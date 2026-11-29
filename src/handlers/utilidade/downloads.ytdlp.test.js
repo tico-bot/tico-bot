@@ -231,8 +231,21 @@ test('diferencia limite de requisições HTTP 429 de acesso negado HTTP 403', ()
   assert.match(_getYtDlpUserError('ERROR: HTTP Error 403: Forbidden', 'fallback'), /recusou o acesso ao áudio/);
 });
 
-test('mantém mensagem específica quando o YouTube exige autenticação', () => {
-  assert.match(_getYtDlpUserError('Sign in to confirm you are not a bot', 'fallback'), /recusou a autenticação/);
+test('diferencia cookie rejeitado de bloqueio persistente do YouTube no /play', () => {
+  const authError = 'ERROR: [youtube] Sign in to confirm you are not a bot';
+
+  assert.match(
+    _getYtDlpUserError(authError, 'fallback', { cookiesProvided: true }),
+    /não aceitou a sessão configurada em YOUTUBE_COOKIES/
+  );
+  assert.match(
+    _getYtDlpUserError(authError, 'fallback', { cookiesProvided: true, retriedWithoutCookies: true }),
+    /rejeitou a sessão de YOUTUBE_COOKIES e também bloqueou a tentativa sem cookies/
+  );
+  assert.match(
+    _getYtDlpUserError(authError, 'fallback', { cookiesProvided: false }),
+    /YOUTUBE_COOKIES não foi configurado/
+  );
 });
 
 

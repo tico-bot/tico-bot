@@ -741,7 +741,7 @@ function createYoutubeCookieContext(id) {
       const normalizedCookies = normalizeYoutubeCookies(youtubeCookiesEnv);
       fs.writeFileSync(cookieTempFile, normalizedCookies, { encoding: 'utf8', mode: 0o600 });
       cookieFilePath = cookieTempFile;
-      log.info('✅ YOUTUBE_COOKIES válido (' + Buffer.byteLength(normalizedCookies) + ' bytes)');
+      log.info('✅ YOUTUBE_COOKIES em formato Netscape reconhecido (' + Buffer.byteLength(normalizedCookies) + ' bytes); a sessão ainda não foi autenticada.');
     } catch (error) {
       safeDel(cookieTempFile);
       cookieTempFile = null;
@@ -790,10 +790,16 @@ function parseYtDlpJson(stdout) {
   return null;
 }
 
-function getYtDlpUserError(stderr, fallback) {
+function getYtDlpUserError(stderr, fallback, { cookiesProvided = false, retriedWithoutCookies = false } = {}) {
   const message = String(stderr || '');
   if (/sign in to confirm|login_required|confirm you.re not a bot/i.test(message)) {
-    return '❌ O YouTube recusou a autenticação desta requisição. Confira se YOUTUBE_COOKIES contém uma sessão recente exportada no formato Netscape.';
+    if (retriedWithoutCookies) {
+      return '❌ O YouTube rejeitou a sessão de YOUTUBE_COOKIES e também bloqueou a tentativa sem cookies. Atualize a sessão do YouTube no Render. Se o erro continuar com uma sessão recente, a conexão/IP do Render pode estar sujeita a restrições do YouTube.';
+    }
+    if (cookiesProvided) {
+      return '❌ O YouTube não aceitou a sessão configurada em YOUTUBE_COOKIES. Exporte novamente os cookies de uma sessão recente do YouTube e atualize essa variável no Render.';
+    }
+    return '❌ O YouTube exige autenticação, mas YOUTUBE_COOKIES não foi configurado no Render. Configure uma exportação recente de cookies no formato Netscape.';
   }
   if (/HTTP Error 429|too many requests|this content isn.t available, try again later/i.test(message)) {
     return '⏳ O YouTube atingiu o limite de requisições deste servidor. Aguarde cerca de 1 minuto antes de tentar novamente.';
@@ -2040,6 +2046,8 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
   const query = `ytsearch1:${nome} official audio`;
 
   const { cookieArgs, cleanup: cleanupCookie } = createYoutubeCookieContext(id);
+  const cookiesProvided = cookieArgs.length > 0;
+  let retriedWithoutCookies = false;
 
   // Uma única pesquisa/extração: evita duplicar requisições ao YouTube em paralelo.
   const dlArgs = [
@@ -2047,35 +2055,34 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
     '--audio-quality', '0', '--match-filter', '!is_live', '--print-json',
     '--max-filesize', '50m', ...cookieArgs, '-o', outTemplate, query
   ];
-  let downloadResult = await ytDlp(ytdlp, dlArgs, 120000);
-  if (!downloadResult.ok && cookieArgs.length && /sign in to confirm|login_required|confirm you.re not a bot/i.test(downloadResult.stderr || '')) {
-    log.warn('[yt-dlp] YouTube recusou a sessão enviada; tentando uma vez sem cookies.');
-    const argsWithoutCookies = [];
-    for (let i = 0; i < dlArgs.length; i++) {
-      if (dlArgs[i] === '--cookies') { i++; continue; }
-      argsWithoutCookies.push(dlArgs[i]);
+
+  let downloadResult;
+  try {
+    downloadResult = await ytDlp(ytdlp, dlArgs, 120000);
+    if (!downloadResult.ok && cookiesProvided && /sign in to confirm|login_required|confirm you.re not a bot/i.test(downloadResult.stderr || '')) {
+      retriedWithoutCookies = true;
+      log.warn('[yt-dlp] YouTube recusou YOUTUBE_COOKIES; tentando uma vez sem sessão.');
+      downloadResult = await ytDlp(ytdlp, argsWithoutYoutubeCookies(dlArgs), 90000);
     }
-    downloadResult = await ytDlp(ytdlp, argsWithoutCookies, 90000);
+  } finally {
+    cleanupCookie();
   }
 
   const { ok, stdout, stderr } = downloadResult;
   if (!ok) {
-    cleanupCookie();
     return sock.sendMessage(jid, {
-      text: getYtDlpUserError(stderr, '❌ Não encontrei a música *"' + nome + '"*.')
+      text: getYtDlpUserError(stderr, '❌ Não encontrei a música *"' + nome + '"*.', { cookiesProvided, retriedWithoutCookies })
     }, { quoted: msg });
   }
 
   const base = outTemplate.replace('.%(ext)s', '');
   const finalPath = ['.mp3','.m4a','.opus','.ogg','.webm'].map(e => base + e).find(p => fs.existsSync(p)) || null;
   if (!finalPath) {
-    cleanupCookie();
     return sock.sendMessage(jid, { text: `❌ Não encontrei a música *"${nome}"*.` }, { quoted: msg });
   }
 
   const audioBuffer = fs.readFileSync(finalPath);
   safeDel(finalPath);
-  cleanupCookie();
   if (audioBuffer.length > SIZE_LIMIT) return sock.sendMessage(jid, { text: '❌ Arquivo muito grande (máx 64MB).' }, { quoted: msg });
 
   const meta = parseYtDlpJson(stdout);
