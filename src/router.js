@@ -169,6 +169,68 @@ async function getSenderName(msg, sock, names = contactNames) {
   });
 }
 
+// Identifica Instagram Shop, convites/recompensas e o redirecionador externo l.instagram.com.
+// Publicações, Reels, Stories e perfis normais continuam liberados.
+function isInstagramShopOrInviteLink(texto) {
+  const regex = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)*instagram\.com(?::\d+)?(?:\/[^\s<>()]*)?/gi;
+  const links = String(texto || '').match(regex) || [];
+
+  return links.some(link => {
+    try {
+      const url = new URL(/^https?:\/\//i.test(link) ? link : 'https://' + link);
+      const host = url.hostname.toLowerCase();
+      const pathname = decodeURIComponent(url.pathname).toLowerCase();
+      const isInstagramHost = host === 'instagram.com' || host.endsWith('.instagram.com');
+      if (!isInstagramHost) return false;
+
+      // Este subdomínio redireciona para destinos externos; não o tratamos como link de conteúdo Instagram.
+      if (host === 'l.instagram.com') return true;
+
+      const isShopHost = host === 'shop.instagram.com' || host.endsWith('.shop.instagram.com');
+      const isShopPath = /\/(?:shop|shopping|product|products|checkout|store)(?:\/|$)/i.test(pathname) ||
+        /\/[^/]+\/shop(?:\/|$)/i.test(pathname);
+      const isInvitePath = /\/(?:invite|invites|invitation|invitations|referral|rewards|join)(?:\/|$)/i.test(pathname) ||
+        /\/accounts\/(?:emailsignup|signup)(?:\/|$)/i.test(pathname);
+      const inviteParams = ['invite', 'invite_code', 'invitecode', 'invite_token', 'referral', 'referral_code', 'referralcode'];
+      const hasInviteParam = inviteParams.some(name => url.searchParams.has(name)) ||
+        url.searchParams.get('template')?.toLowerCase() === 'referral';
+
+      return isShopHost || isShopPath || isInvitePath || hasInviteParam;
+    } catch {
+      return false;
+    }
+  });
+}
+
+// Identifica links comerciais do TikTok Shop e links de convite/recompensa.
+// Links normais de vídeos, perfis e fotos continuam liberados.
+function isTikTokShopOrInviteLink(texto) {
+  const regex = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)*tiktok\.com(?::\d+)?(?:\/[^\s<>()]*)?/gi;
+  const links = String(texto || '').match(regex) || [];
+
+  return links.some(link => {
+    try {
+      const url = new URL(/^https?:\/\//i.test(link) ? link : 'https://' + link);
+      const host = url.hostname.toLowerCase();
+      const pathname = decodeURIComponent(url.pathname).toLowerCase();
+      const isTikTokHost = host === 'tiktok.com' || host.endsWith('.tiktok.com');
+      if (!isTikTokHost) return false;
+
+      const isShopHost = host === 'shop.tiktok.com' || host.endsWith('.shop.tiktok.com');
+      const isShopPath = /\/(?:shop|tiktok-shop|view\/product|product)(?:\/|$)/i.test(pathname);
+      const isInviteHost = host === 't.tiktok.com';
+      const isInvitePath = /\/(?:activity\/referral|referral|invite|invitation|tiktok-rewards|rewards)(?:\/|$)/i.test(pathname);
+      const inviteParams = ['invite', 'invite_code', 'invitecode', 'invite_token', 'referral', 'referral_code', 'referralcode'];
+      const hasInviteParam = inviteParams.some(name => url.searchParams.has(name)) ||
+        url.searchParams.get('template')?.toLowerCase() === 'referral';
+
+      return isShopHost || isShopPath || isInviteHost || isInvitePath || hasInviteParam;
+    } catch {
+      return false;
+    }
+  });
+}
+
 // A proteção Anti-Link é uma exceção ao estado /bot off: ela deve continuar
 // moderando mensagens mesmo quando os demais comandos e recursos estão desligados.
 async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo = null) {
@@ -226,7 +288,11 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
 
   if (!isAdm && dominios.length > 0) {
     const spamMigracaoGrupo = isGroupMigrationSpam(caption);
-    if (spamMigracaoGrupo || !todosLinksPermitidos(caption, cfgLink.linksPermitidos || [])) {
+    // Permite conteúdo normal do TikTok e Instagram, mas mantém lojas e convites bloqueados.
+    const linkTikTokBloqueado = isTikTokShopOrInviteLink(caption);
+    const linkInstagramBloqueado = isInstagramShopOrInviteLink(caption);
+    const linksPermitidosComRedes = [...(cfgLink.linksPermitidos || []), 'tiktok.com', 'instagram.com'];
+    if (spamMigracaoGrupo || linkTikTokBloqueado || linkInstagramBloqueado || !todosLinksPermitidos(caption, linksPermitidosComRedes)) {
       let removida = false;
       try {
         await sock.sendMessage(jid, { delete: msg.key });

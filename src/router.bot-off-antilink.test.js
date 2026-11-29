@@ -69,6 +69,137 @@ test('Anti-Link continua removendo links não autorizados quando /bot off está 
   assert.match(sentMessages[1].text, /removida pelo Anti-Link/);
 });
 
+test('Anti-Link permite vídeos, perfis, fotos e links curtos normais do TikTok', async () => {
+  const linksTikTok = [
+    'https://www.tiktok.com/@criador/video/123456',
+    'https://www.tiktok.com/@criador/photo/123456',
+    'https://vm.tiktok.com/ZM123456/',
+    'https://vt.tiktok.com/ZS123456/',
+  ];
+
+  for (const link of linksTikTok) {
+    router.invalidateGrupoConfigCache(group);
+    sentMessages = [];
+    await router.handleMessage(makeSocket(), makeMessage('Link do TikTok: ' + link));
+    assert.deepEqual(sentMessages, [], 'deve permitir ' + link);
+  }
+});
+
+test('Anti-Link bloqueia TikTok Shop por domínio ou caminho de produto', async () => {
+  const linksShop = [
+    'https://shop.tiktok.com/view/product/123456',
+    'https://www.tiktok.com/view/product/123456',
+    'https://www.tiktok.com/shop',
+  ];
+
+  for (const link of linksShop) {
+    router.invalidateGrupoConfigCache(group);
+    sentMessages = [];
+    const msg = makeMessage('Confira este produto: ' + link);
+    await router.handleMessage(makeSocket(), msg);
+    assert.equal(sentMessages.length, 2, 'deve bloquear ' + link);
+    assert.deepEqual(sentMessages[0].delete, msg.key);
+  }
+});
+
+test('Anti-Link bloqueia links de convite e recompensas para entrar no TikTok', async () => {
+  const linksConvite = [
+    'https://t.tiktok.com/activity/referral/share?template=referral',
+    'https://www.tiktok.com/invite/friend?invite_code=ABC123',
+    'https://www.tiktok.com/tiktok-rewards/invite',
+  ];
+
+  for (const link of linksConvite) {
+    router.invalidateGrupoConfigCache(group);
+    sentMessages = [];
+    const msg = makeMessage('Entre no TikTok pelo meu convite: ' + link);
+    await router.handleMessage(makeSocket(), msg);
+    assert.equal(sentMessages.length, 2, 'deve bloquear ' + link);
+    assert.deepEqual(sentMessages[0].delete, msg.key);
+  }
+});
+
+test('Anti-Link permite publicações, Reels, Stories e perfis normais do Instagram', async () => {
+  const linksInstagram = [
+    'https://www.instagram.com/p/ABC123/',
+    'https://www.instagram.com/reel/ABC123/',
+    'https://www.instagram.com/stories/criador/123456/',
+    'https://m.instagram.com/criador/',
+  ];
+
+  for (const link of linksInstagram) {
+    router.invalidateGrupoConfigCache(group);
+    sentMessages = [];
+    await router.handleMessage(makeSocket(), makeMessage('Link do Instagram: ' + link));
+    assert.deepEqual(sentMessages, [], 'deve permitir ' + link);
+  }
+});
+
+test('Anti-Link bloqueia Instagram Shop e páginas de produtos', async () => {
+  const linksShop = [
+    'https://shop.instagram.com/product/123456',
+    'https://www.instagram.com/shop/',
+    'https://www.instagram.com/shopping/',
+    'https://www.instagram.com/criador/shop/',
+  ];
+
+  for (const link of linksShop) {
+    router.invalidateGrupoConfigCache(group);
+    sentMessages = [];
+    const msg = makeMessage('Confira este produto: ' + link);
+    await router.handleMessage(makeSocket(), msg);
+    assert.equal(sentMessages.length, 2, 'deve bloquear ' + link);
+    assert.deepEqual(sentMessages[0].delete, msg.key);
+  }
+});
+
+test('Anti-Link bloqueia convites e campanhas para entrar no Instagram', async () => {
+  const linksConvite = [
+    'https://www.instagram.com/invite/friend/',
+    'https://www.instagram.com/accounts/emailsignup/',
+    'https://www.instagram.com/criador/?referral_code=ABC123',
+  ];
+
+  for (const link of linksConvite) {
+    router.invalidateGrupoConfigCache(group);
+    sentMessages = [];
+    const msg = makeMessage('Entre no Instagram pelo meu convite: ' + link);
+    await router.handleMessage(makeSocket(), msg);
+    assert.equal(sentMessages.length, 2, 'deve bloquear ' + link);
+    assert.deepEqual(sentMessages[0].delete, msg.key);
+  }
+});
+
+test('Anti-Link bloqueia redirecionadores externos l.instagram.com', async () => {
+  const msg = makeMessage('Acesse: https://l.instagram.com/?u=https%3A%2F%2Fsite-malicioso.example%2F');
+
+  await router.handleMessage(makeSocket(), msg);
+
+  assert.equal(sentMessages.length, 2, 'deve apagar a mensagem e avisar o grupo');
+  assert.deepEqual(sentMessages[0].delete, msg.key);
+});
+
+test('Anti-Link continua bloqueando mensagens com TikTok e outro domínio não autorizado', async () => {
+  const msg = makeMessage(
+    'Vídeo do TikTok: https://www.tiktok.com/@criador/video/123456 e oferta: https://site-malicioso.example.com/oferta'
+  );
+
+  await router.handleMessage(makeSocket(), msg);
+
+  assert.equal(sentMessages.length, 2, 'deve apagar a mensagem e avisar o grupo');
+  assert.deepEqual(sentMessages[0].delete, msg.key);
+  assert.match(sentMessages[1].text, /removida pelo Anti-Link/);
+});
+
+test('Anti-Link não confunde domínios que apenas imitam o TikTok', async () => {
+  const msg = makeMessage('Acesse: https://tiktok.com.site-falso.example/oferta');
+
+  await router.handleMessage(makeSocket(), msg);
+
+  assert.equal(sentMessages.length, 2, 'deve apagar a mensagem e avisar o grupo');
+  assert.deepEqual(sentMessages[0].delete, msg.key);
+});
+
 test('com /bot off, comandos continuam desligados mesmo que não haja link', async () => {
   await router.handleMessage(makeSocket(), makeMessage('!menu'));
 
