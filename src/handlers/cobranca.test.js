@@ -118,6 +118,33 @@ test('convite recebido no privado cria uma intenção e informa planos e condiç
   assert.match(sent[0][1].text, /transferência de grupo.*R\$ 1,99/is);
 });
 
+test('/planos apresenta os valores e instruções com a identidade visual do Tico', async () => {
+  const sent = [];
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+
+  const handled = await billing.handleBillingMessage(sock, { key: {} }, {
+    jid: '5511999999999@s.whatsapp.net',
+    caption: '/planos',
+    senderJid: '5511999999999@s.whatsapp.net',
+    isPrivate: true,
+    prefixes: ['/'],
+    models: {},
+  });
+
+  assert.equal(handled, true);
+  assert.equal(sent.length, 1);
+  const message = sent[0][1].text;
+  assert.match(message, /^╔══════════════════════╗/);
+  assert.match(message, /🔥 Tico 🔥/);
+  assert.match(message, /PLANOS E VALORES/);
+  assert.match(message, /R\$ 4,99 por mês/);
+  assert.match(message, /R\$ 6,99 por mês/);
+  assert.match(message, /R\$ 1,99 por transferência/);
+  assert.match(message, /cobrança única, não mensal/i);
+  assert.match(message, /paguei CODIGO/);
+  assert.match(message, /antes de pagar ou depois que o pagamento for confirmado/i);
+});
+
 test('comandos administrativos não executam em grupos nem para outros números', async () => {
   let reads = 0;
   const models = {

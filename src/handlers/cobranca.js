@@ -147,31 +147,55 @@ function sendText(sock, jid, text, msg) {
   return sock.sendMessage(jid, { text }, msg ? { quoted: msg } : undefined);
 }
 
-function inviteResponse(prefix) {
+function billingCard(title, lines, icon = '💳') {
+  const content = Array.isArray(lines) ? lines : [String(lines ?? '')];
   return [
-    '👋 *TICO BOT — ADICIONAR A UM GRUPO*',
+    '╔══════════════════════╗',
+    '       🔥 Tico 🔥',
+    '╚══════════════════════╝',
     '',
-    'Recebi o link de convite! Para adicionar o Tico ao grupo, escolha um dos planos:',
+    icon + ' *' + title + '*',
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
     '',
-    '🟦 *PLANO BÁSICO — R$ 4,99 por mês*',
-    'Acesso ao Tico no grupo, com renovação mensal.',
+    ...content,
     '',
-    '🟪 *PLANO COM SUPORTE — R$ 6,99 por mês*',
-    'Acesso ao Tico no grupo e atendimento de suporte, com renovação mensal.',
-    '',
-    '📌 *Como contratar:*',
-    '1. Escolha o plano.',
-    '2. Envie *' + prefix + 'pagamento basico* ou *' + prefix + 'pagamento suporte*.',
-    '3. O Tico informará o PIX e um código de solicitação.',
-    '4. Depois de pagar, envie *' + prefix + 'paguei CODIGO*.',
-    '5. Aguarde a conferência manual. O Tico só entrará no grupo depois da aprovação.',
-    '',
-    '🔁 A mensalidade deve ser renovada a cada mês. Consulte com *' + prefix + 'minhamensalidade*.',
-    '',
-    '💸 *Transferência de grupo:* R$ 1,99 por transferência, cobrada uma única vez. Use *' + prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*.',
-    '',
-    '⚠️ O pagamento não é aprovado automaticamente. Aguarde a confirmação do responsável.',
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
   ].join('\n');
+}
+
+function sendBillingCard(sock, jid, title, lines, msg, icon = '💳') {
+  return sendText(sock, jid, billingCard(title, lines, icon), msg);
+}
+
+function inviteResponse(prefix) {
+  return billingCard('CONVITE RECEBIDO', [
+    'Recebi o link! Para adicionar o Tico ao seu grupo, escolha um dos planos:',
+    '',
+    '🟦 *PLANO BÁSICO* — R$ 4,99 por mês',
+    '   ▸ Acesso ao Tico no grupo.',
+    '',
+    '🟪 *PLANO COM SUPORTE* — R$ 6,99 por mês',
+    '   ▸ Acesso ao Tico e atendimento de suporte.',
+    '',
+    '🔁 *TRANSFERÊNCIA DE GRUPO*',
+    '   ▸ R$ 1,99 por transferência — pagamento único.',
+    '',
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
+    '📌 *COMO CONTRATAR*',
+    '1. Escolha o plano desejado.',
+    '2. Envie *' + prefix + 'pagamento basico* ou *' + prefix + 'pagamento suporte*.',
+    '3. Copie o PIX e guarde o código da solicitação.',
+    '4. Após pagar, envie *' + prefix + 'paguei CODIGO*.',
+    '5. Aguarde a conferência manual do pagamento.',
+    '',
+    '📎 *SOBRE O CONVITE*',
+    'Você pode enviar o link antes de pagar ou depois da confirmação. Se já enviou, o Tico usará esse convite após a aprovação.',
+    '',
+    '📅 As mensalidades são renovadas a cada mês. Consulte com *' + prefix + 'minhamensalidade*.',
+    '🔁 A transferência é cobrada uma única vez.',
+    '',
+    '⚠️ O pagamento não é aprovado automaticamente. O Tico só será liberado após a confirmação do responsável.',
+  ], '👋');
 }
 
 async function handleInviteMessage(sock, msg, jid, caption, identity, models, prefix) {
@@ -235,7 +259,12 @@ async function handleInviteMessage(sock, msg, jid, caption, identity, models, pr
             { $set: { consumedAt: new Date(), groupId, groupName } }
           );
         }
-        await sendText(sock, jid, '✅ Link do grupo registrado na solicitação *' + attached.requestId + '*. Assim que o responsável confirmar seu pagamento, o Tico entrará automaticamente nesse grupo.', msg);
+        await sendBillingCard(sock, jid, 'CONVITE VINCULADO À SOLICITAÇÃO', [
+          '✅ Link do grupo registrado na solicitação *' + attached.requestId + '*.',
+          '',
+          'Assim que o responsável confirmar seu pagamento, o Tico entrará automaticamente nesse grupo.',
+          'Assim que o responsável confirmar o pagamento, o Tico entrará automaticamente nesse grupo.',
+        ], msg, '📎');
         return true;
       }
     }
@@ -288,7 +317,10 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
     { new: true }
   );
   if (!payment) {
-    await sendText(sock, jid, 'Seu pagamento já está sendo processado para adicionar o Tico. Aguarde alguns instantes.', msg);
+    await sendBillingCard(sock, jid, 'ATIVAÇÃO EM ANDAMENTO', [
+      'Seu pagamento já está confirmado e o Tico está processando a entrada no grupo.',
+      'Aguarde alguns instantes.',
+    ], msg, '⏳');
     return true;
   }
 
@@ -386,15 +418,16 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
 
     joinedGroupId = null;
     await sock.sendMessage(payment.ownerJid, {
-      text: [
-        '✅ *PAGAMENTO CONFIRMADO E TICO ADICIONADO!*',
+      text: billingCard('PAGAMENTO CONFIRMADO E TICO ADICIONADO', [
+        '✅ A solicitação *' + payment.requestId + '* foi aprovada.',
         '',
-        'A solicitação *' + payment.requestId + '* foi aprovada.',
-        'O Tico entrou automaticamente no grupo *' + (groupName || groupId) + '*.',
+        '👥 Grupo: *' + (groupName || groupId) + '*',
         '📦 Plano: *' + PLANS[payment.plan].label + '*',
-        '📅 Vencimento: *' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*.',
-        'Obrigado por utilizar o Tico Bot! ❤️',
-      ].join('\n'),
+        '📅 Vencimento: *' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*',
+        '',
+        'O Tico já entrou no grupo e está pronto para uso.',
+        'Obrigado por escolher o Tico Bot! ❤️',
+      ], '✅'),
     }).catch(() => {});
     return true;
   } catch (error) {
@@ -408,7 +441,13 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
       { $set: { fulfillmentStatus: 'awaiting_invite' } }
     );
     console.error('[cobranca] Falha ao adicionar o Tico após receber o convite:', error);
-    await sendText(sock, jid, '⚠️ Recebi o convite, mas não consegui adicionar o Tico ao grupo: ' + error.message + '\nEnvie um link de convite atualizado ou fale com o responsável. Seu pagamento continua confirmado.', msg);
+    await sendBillingCard(sock, jid, 'NÃO FOI POSSÍVEL ENTRAR NO GRUPO', [
+      '⚠️ Recebi o convite, mas não consegui adicionar o Tico.',
+      'Motivo: ' + error.message,
+      '',
+      'Envie um link de convite atualizado ou fale com o responsável.',
+      'Seu pagamento continua confirmado.',
+    ], msg, '⚠️');
     return true;
   }
 }
@@ -418,9 +457,16 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
   const pix = getConfiguredPixCode(values.plan);
   if (!pix.code) {
     const message = pix.reason === 'PIX_VALOR_INCORRETO'
-      ? '⚠️ O PIX configurado para ' + config.label + ' não corresponde a ' + formatMoney(config.amountCents) + '. Não faça o pagamento com um código de outro valor. O responsável precisa atualizar o código PIX.'
-      : '⚠️ O PIX de ' + config.label + ' ainda não foi configurado. Nenhum pagamento deve ser enviado até o responsável cadastrar um código PIX de ' + formatMoney(config.amountCents) + '.';
-    await sendText(sock, jid, message, msg);
+      ? [
+        'O PIX configurado para ' + config.label + ' não corresponde a ' + formatMoney(config.amountCents) + '.',
+        'Não faça o pagamento com um código de outro valor.',
+        'O responsável precisa atualizar o código PIX.',
+      ]
+      : [
+        'O PIX de ' + config.label + ' ainda não foi configurado.',
+        'Nenhum pagamento deve ser enviado até o responsável cadastrar um código PIX de ' + formatMoney(config.amountCents) + '.',
+      ];
+    await sendBillingCard(sock, jid, 'PIX INDISPONÍVEL', message, msg, '⚠️');
     return false;
   }
 
@@ -440,37 +486,54 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
     inviteLink: values.inviteLink || null,
   });
 
-  await sendText(sock, jid, [
-    '💳 *TICO BOT — SOLICITAÇÃO DE PAGAMENTO*',
+  const paymentLines = [
+    '🧾 *CÓDIGO DA SOLICITAÇÃO*',
+    '*' + requestId + '*',
     '',
-    '🧾 Solicitação: *' + requestId + '*',
     '📦 Serviço: *' + config.label + '*',
-    '💰 Valor: *' + formatMoney(config.amountCents) + '*' + (config.monthly ? ' por mês' : ' (pagamento único)'),
+    '💰 Valor: *' + formatMoney(config.amountCents) + '*' + (config.monthly ? ' por mês' : ' — pagamento único'),
     '',
-    '*PIX copia e cola:*',
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
+    '📲 *PIX COPIA E COLA*',
+    'Copie o código abaixo e pague exatamente o valor indicado:',
+    '',
     pix.code,
     '',
-    'Após realizar exatamente esse pagamento, envie:',
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
+    '✅ *DEPOIS DE PAGAR*',
+    'Envie o comando:',
     '*' + prefix + 'paguei ' + requestId + '*',
     '',
-    '⏳ O status ficará aguardando conferência manual. O Tico só será liberado após a confirmação do responsável.',
-    values.inviteCode ? '' : '📎 Se ainda não enviou o convite, poderá mandar o link do grupo aqui no privado depois que o pagamento for confirmado.',
-  ].filter(Boolean).join('\n'), msg);
+    '⏳ *CONFERÊNCIA*',
+    'O status ficará aguardando conferência manual. O Tico só será liberado após a confirmação do responsável.',
+  ];
+  if (values.inviteCode) {
+    paymentLines.push('', '📎 O convite do grupo já está vinculado a esta solicitação.');
+  } else if (values.kind !== 'transfer') {
+    paymentLines.push(
+      '',
+      '📎 Ainda não enviou o convite? Você pode mandar o link do grupo aqui no privado depois que o pagamento for confirmado.'
+    );
+  }
+  await sendText(sock, jid, billingCard('SOLICITAÇÃO DE PAGAMENTO', paymentLines, '💳'), msg);
   return true;
 }
 
 async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
   const plan = planFromInput(command.args[0]);
   if (plan !== 'basic' && plan !== 'support') {
-    await sendText(sock, jid, [
-      '💳 *PLANOS DO TICO BOT*',
+    await sendBillingCard(sock, jid, 'ESCOLHA UM PLANO', [
+      '🟦 *BÁSICO* — R$ 4,99 por mês',
+      '   ▸ Use *' + command.prefix + 'pagamento basico*',
       '',
-      '🟦 *Básico:* R$ 4,99 por mês — /pagamento basico',
-      '🟪 *Com suporte:* R$ 6,99 por mês — /pagamento suporte',
+      '🟪 *COM SUPORTE* — R$ 6,99 por mês',
+      '   ▸ Use *' + command.prefix + 'pagamento suporte*',
       '',
-      'A transferência entre grupos custa R$ 1,99, uma única vez.',
-      'Você pode enviar o link de convite antes de pagar ou, caso ainda não tenha enviado, mandar o link no privado depois que o pagamento for confirmado.',
-    ].join('\n'), msg);
+      '🔁 *TRANSFERÊNCIA DE GRUPO* — R$ 1,99 por transferência, cobrada uma única vez.',
+      '   ▸ Use *' + command.prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*',
+      '',
+      'Você pode enviar o convite antes de pagar ou depois que o pagamento for confirmado.',
+    ], msg);
     return;
   }
 
@@ -507,7 +570,11 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
       (item.status !== 'active' || new Date(item.expiresAt) <= now)
     );
     if (expired) {
-      await sendText(sock, jid, '⌛ A assinatura desse grupo já venceu e o Tico saiu dele. Envie novamente o link de convite do grupo no privado. Depois, escolha /pagamento basico ou /pagamento suporte para reativar o acesso.', msg);
+      await sendBillingCard(sock, jid, 'MENSALIDADE VENCIDA', [
+        '⌛ A assinatura desse grupo já venceu e o Tico saiu dele.',
+        'Envie novamente o link de convite do grupo no privado.',
+        'Depois, escolha *' + command.prefix + 'pagamento basico* ou *' + command.prefix + 'pagamento suporte* para reativar o acesso.',
+      ], msg, '⌛');
       return;
     }
     await createPayment(sock, msg, jid, identity, models, {
@@ -517,7 +584,13 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
     return;
   }
   if (selected.length > 1) {
-    await sendText(sock, jid, 'Você possui mais de uma assinatura. Consulte /minhamensalidade e informe o JID do grupo no final, por exemplo: /pagamento basico 120363000000000000@g.us.', msg);
+    await sendBillingCard(sock, jid, 'MAIS DE UMA ASSINATURA', [
+      'Você possui mais de uma assinatura ativa.',
+      'Consulte *' + command.prefix + 'minhamensalidade* e informe o ID do grupo desejado no final do comando.',
+      '',
+      'Exemplo:',
+      '*' + command.prefix + 'pagamento basico 120363000000000000@g.us*',
+    ], msg, '📌');
     return;
   }
 
@@ -543,13 +616,20 @@ async function handlePaidNotice(sock, msg, jid, identity, models, command) {
     const rows = Array.isArray(found) ? found : [];
     if (rows.length === 1) payment = rows[0];
     else if (rows.length > 1) {
-      await sendText(sock, jid, 'Você tem mais de uma solicitação aguardando pagamento. Informe o código recebido: /paguei TK-1A2B3C4D.', msg);
+      await sendBillingCard(sock, jid, 'MAIS DE UMA SOLICITAÇÃO', [
+        'Você tem mais de uma solicitação aguardando pagamento.',
+        'Informe o código recebido ao solicitar o PIX.',
+        'Exemplo: */paguei TK-1A2B3C4D*.',
+      ], msg, '📌');
       return;
     }
   }
 
   if (!payment) {
-    await sendText(sock, jid, 'Não encontrei uma solicitação sua aguardando pagamento. Use /pagamento basico ou /pagamento suporte primeiro.', msg);
+    await sendBillingCard(sock, jid, 'SOLICITAÇÃO NÃO ENCONTRADA', [
+      'Não encontrei uma solicitação sua aguardando pagamento.',
+      'Primeiro, escolha um plano com */pagamento basico* ou */pagamento suporte*.',
+    ], msg, '⚠️');
     return;
   }
 
@@ -559,37 +639,39 @@ async function handlePaidNotice(sock, msg, jid, identity, models, command) {
     { new: true }
   );
   if (!updated) {
-    await sendText(sock, jid, 'Essa solicitação já foi enviada para conferência ou não está mais aguardando pagamento.', msg);
+    await sendBillingCard(sock, jid, 'SOLICITAÇÃO JÁ ENCAMINHADA', [
+      'Essa solicitação já foi enviada para conferência ou não está mais aguardando pagamento.',
+      'Consulte a situação com */statuspagamento ' + payment.requestId + '*.',
+    ], msg, 'ℹ️');
     return;
   }
 
-  const adminText = [
-    '🔔 *TICO BOT — PAGAMENTO INFORMADO*',
-    '',
+  const adminText = billingCard('PAGAMENTO INFORMADO', [
     '🧾 Solicitação: *' + updated.requestId + '*',
     '👤 Cliente: *' + (updated.ownerName || 'Usuário') + '*',
     '📱 Telefone: *' + (updated.ownerPhone || 'Não disponível') + '*',
     '📦 Serviço: *' + PLANS[updated.plan].label + '*',
     '💰 Valor: *' + formatMoney(updated.amountCents) + '*',
-    '🗂️ Grupo: ' + (updated.groupId || updated.inviteLink || 'Novo convite não informado'),
+    '🗂️ Grupo: ' + (updated.groupId || updated.inviteLink || 'Convite ainda não informado'),
     '',
-    'Para conferir: /consultarpagamento ' + updated.requestId,
-    'Para aprovar: /confirmarpagamento ' + updated.requestId,
-    'Para recusar: /recusarpagamento ' + updated.requestId,
-  ].join('\n');
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
+    '🔎 *AÇÕES DO RESPONSÁVEL*',
+    'Consultar: */consultarpagamento ' + updated.requestId + '*',
+    'Aprovar: */confirmarpagamento ' + updated.requestId + '*',
+    'Recusar: */recusarpagamento ' + updated.requestId + '*',
+  ], '🔔');
   await sock.sendMessage(ADMIN_JID, { text: adminText }).catch(error => {
     console.error('[cobranca] Não foi possível notificar o responsável:', error.message);
   });
 
-  await sendText(sock, jid, [
-    '✅ *PAGAMENTO INFORMADO COM SUCESSO*',
+  await sendBillingCard(sock, jid, 'PAGAMENTO INFORMADO COM SUCESSO', [
+    '✅ A solicitação *' + updated.requestId + '* foi encaminhada para conferência.',
     '',
-    'Sua solicitação *' + updated.requestId + '* foi encaminhada para conferência.',
     '⏳ Aguarde o responsável verificar o recebimento e confirmar manualmente.',
     'O Tico ainda não foi liberado/adicionado ao grupo. Você receberá uma mensagem após a análise.',
     '',
-    'Consulte a situação com /statuspagamento ' + updated.requestId + '.',
-  ].join('\n'), msg);
+    '📋 Consulte a situação com */statuspagamento ' + updated.requestId + '*.',
+  ], msg, '✅');
 }
 
 async function handlePaymentStatus(sock, msg, jid, identity, models, command) {
@@ -599,42 +681,60 @@ async function handlePaymentStatus(sock, msg, jid, identity, models, command) {
   const rows = (Array.isArray(result) ? result : [])
     .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 10);
   if (!rows.length) {
-    await sendText(sock, jid, 'Você ainda não possui solicitações de pagamento registradas.', msg);
+    await sendBillingCard(sock, jid, 'SEUS PAGAMENTOS', [
+      'Você ainda não possui solicitações de pagamento registradas.',
+      'Para começar, consulte os planos com */planos*.',
+    ], msg, '📋');
     return;
   }
-  const lines = ['📋 *SEUS PAGAMENTOS*', ''];
+  const lines = [];
   for (const payment of rows) {
     lines.push(
-      '🧾 *' + payment.requestId + '* — ' + paymentStatusLabel(payment.status, payment.fulfillmentStatus),
+      '🧾 *' + payment.requestId + '*',
       '📦 ' + PLANS[payment.plan].label + ' — ' + formatMoney(payment.amountCents),
-      '📅 ' + new Date(payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }),
-      ''
+      '📍 Situação: *' + paymentStatusLabel(payment.status, payment.fulfillmentStatus) + '*',
+      '📅 Solicitação: ' + new Date(payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }),
+      '',
+      '────────────────────────'
     );
   }
-  await sendText(sock, jid, lines.join('\n'), msg);
+  lines.pop();
+  if (!id) lines.push('', 'Para consultar uma solicitação específica, use */statuspagamento CODIGO*.');
+  await sendBillingCard(sock, jid, 'HISTÓRICO DE PAGAMENTOS', lines, msg, '📋');
 }
 
 async function handleMySubscriptions(sock, msg, jid, identity, models) {
   const subscriptions = await findOwnerSubscriptions(models.Subscription, identity);
   if (!subscriptions.length) {
-    await sendText(sock, jid, 'Você ainda não possui uma mensalidade registrada no Tico.', msg);
+    await sendBillingCard(sock, jid, 'SUAS MENSALIDADES', [
+      'Você ainda não possui uma mensalidade registrada no Tico.',
+      'Conheça os planos com */planos*.',
+    ], msg, '📅');
     return;
   }
   subscriptions.sort((a, b) => new Date(a.expiresAt) - new Date(b.expiresAt));
-  const lines = ['📅 *SUAS MENSALIDADES*', ''];
+  const lines = [];
   for (const sub of subscriptions) {
+    const isActive = sub.status === 'active' && new Date(sub.expiresAt) > new Date();
     lines.push(
-      '👥 Grupo: *' + (sub.groupName || sub.groupId) + '*',
+      '👥 *' + (sub.groupName || sub.groupId) + '*',
       '🆔 ID: ' + sub.groupId,
       '📦 Plano: *' + PLANS[sub.plan].label + '*',
-      '💰 Valor: ' + formatMoney(sub.amountCents) + ' por mês',
+      '💰 Valor: *' + formatMoney(sub.amountCents) + ' por mês*',
       '📆 Vencimento: *' + new Date(sub.expiresAt).toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*',
-      '📍 Situação: *' + (sub.status === 'active' && new Date(sub.expiresAt) > new Date() ? 'Ativa' : 'Vencida') + '*',
-      ''
+      '📍 Situação: *' + (isActive ? 'Ativa' : 'Vencida') + '*',
+      '',
+      '────────────────────────'
     );
   }
-  lines.push('Para renovar, use /pagamento basico ou /pagamento suporte. Se houver vários grupos, informe o ID do grupo no final do comando.');
-  await sendText(sock, jid, lines.join('\n'), msg);
+  lines.pop();
+  lines.push(
+    '',
+    '🔁 *PARA RENOVAR*',
+    'Use */pagamento basico* ou */pagamento suporte*.',
+    'Se houver vários grupos, informe o ID do grupo no final do comando.'
+  );
+  await sendBillingCard(sock, jid, 'SUAS MENSALIDADES', lines, msg, '📅');
 }
 
 async function handleTransferRequest(sock, msg, jid, identity, models, command) {
@@ -647,7 +747,15 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command) 
   }
   const inviteCode = extractGroupInviteCode(inviteLink);
   if (!inviteCode) {
-    await sendText(sock, jid, 'Use /transferirgrupo LINK_DO_NOVO_GRUPO. Se possuir mais de uma assinatura, informe também o ID do grupo atual: /transferirgrupo ID_DO_GRUPO_ATUAL LINK_DO_NOVO_GRUPO.', msg);
+    await sendBillingCard(sock, jid, 'TRANSFERÊNCIA DE GRUPO', [
+      'Para solicitar a transferência, envie o link do novo grupo:',
+      '*/transferirgrupo LINK_DO_NOVO_GRUPO*',
+      '',
+      'Se possuir mais de uma assinatura, informe também o ID do grupo atual:',
+      '*/transferirgrupo ID_DO_GRUPO_ATUAL LINK_DO_NOVO_GRUPO*',
+      '',
+      '💰 Valor: *R$ 1,99* — cobrança única.',
+    ], msg, '🔁');
     return;
   }
 
@@ -655,9 +763,15 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command) 
   const active = subscriptions.filter(item => item.status === 'active' && new Date(item.expiresAt) > new Date());
   if (!oldGroupId && active.length === 1) oldGroupId = active[0].groupId;
   if (!oldGroupId || !active.some(item => item.groupId === oldGroupId)) {
-    await sendText(sock, jid, active.length > 1
-      ? 'Você possui mais de uma assinatura ativa. Consulte /minhamensalidade e informe o ID do grupo atual.'
-      : 'Não encontrei uma assinatura ativa para transferir.', msg);
+    await sendBillingCard(sock, jid, 'NÃO FOI POSSÍVEL TRANSFERIR', active.length > 1
+      ? [
+        'Você possui mais de uma assinatura ativa.',
+        'Consulte */minhamensalidade* e informe o ID do grupo atual no comando.',
+      ]
+      : [
+        'Não encontrei uma assinatura ativa para transferir.',
+        'A transferência exige uma mensalidade ativa no grupo de origem.',
+      ], msg, '⚠️');
     return;
   }
 
@@ -680,10 +794,12 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
     const rows = (Array.isArray(result) ? result : [])
       .sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0)).slice(0, 40);
     if (!rows.length) {
-      await sendText(sock, jid, '✅ Não há pagamentos aguardando conferência.', msg);
+      await sendBillingCard(sock, jid, 'FILA DE PAGAMENTOS', [
+        '✅ Não há pagamentos aguardando conferência.',
+      ], msg, '🧾');
       return;
     }
-    const lines = ['🧾 *PAGAMENTOS AGUARDANDO CONFERÊNCIA*', ''];
+    const lines = [];
     for (const payment of rows) {
       lines.push(
         '*' + payment.requestId + '* — ' + (payment.ownerName || 'Usuário'),
@@ -694,7 +810,7 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
       );
     }
     lines.push('Use /consultarpagamento ID para ver detalhes.');
-    await sendText(sock, jid, lines.join('\n'), msg);
+    await sendText(sock, jid, billingCard('PAGAMENTOS AGUARDANDO CONFERÊNCIA', lines, '🧾'), msg);
     return;
   }
 
@@ -703,10 +819,12 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
     const rows = (Array.isArray(result) ? result : [])
       .sort((a, b) => new Date(a.expiresAt) - new Date(b.expiresAt)).slice(0, 60);
     if (!rows.length) {
-      await sendText(sock, jid, 'Ainda não existem mensalidades cadastradas.', msg);
+      await sendBillingCard(sock, jid, 'MENSALIDADES DO TICO', [
+        'Ainda não existem mensalidades cadastradas.',
+      ], msg, '📅');
       return;
     }
-    const lines = ['📅 *MENSALIDADES DO TICO*', ''];
+    const lines = [];
     for (const sub of rows) {
       lines.push(
         '👥 *' + (sub.groupName || sub.groupId) + '*',
@@ -718,23 +836,26 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
         ''
       );
     }
-    await sendText(sock, jid, lines.join('\n'), msg);
+    await sendText(sock, jid, billingCard('MENSALIDADES DO TICO', lines, '📅'), msg);
     return;
   }
 
   if (command.name === 'consultarpagamento') {
     if (!requestId) {
-      await sendText(sock, jid, 'Informe o código. Exemplo: /consultarpagamento TK-1A2B3C4D.', msg);
+      await sendBillingCard(sock, jid, 'CONSULTAR PAGAMENTO', [
+        'Informe o código da solicitação.',
+        'Exemplo: */consultarpagamento TK-1A2B3C4D*.',
+      ], msg, '🔎');
       return;
     }
     const payment = await Payment.findOne({ requestId });
     if (!payment) {
-      await sendText(sock, jid, 'Solicitação não encontrada.', msg);
+      await sendBillingCard(sock, jid, 'SOLICITAÇÃO NÃO ENCONTRADA', [
+        'Não encontrei um pagamento com esse código.',
+      ], msg, '⚠️');
       return;
     }
-    await sendText(sock, jid, [
-      '🔎 *DETALHES DO PAGAMENTO*',
-      '',
+    await sendText(sock, jid, billingCard('DETALHES DO PAGAMENTO', [
       '🧾 Código: *' + payment.requestId + '*',
       '👤 Cliente: ' + (payment.ownerName || 'Usuário'),
       '📱 Telefone: ' + (payment.ownerPhone || 'Não disponível'),
@@ -747,13 +868,16 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
       '🔗 Convite: ' + (payment.inviteLink || 'Não informado'),
       '📅 Criado em: ' + new Date(payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }),
       '📅 Informado em: ' + (payment.paymentReportedAt ? new Date(payment.paymentReportedAt).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }) : 'Ainda não informado'),
-    ].join('\n'), msg);
+    ], '🔎'), msg);
     return;
   }
 
   if (command.name === 'recusarpagamento') {
     if (!requestId) {
-      await sendText(sock, jid, 'Informe o código. Exemplo: /recusarpagamento TK-1A2B3C4D.', msg);
+      await sendBillingCard(sock, jid, 'RECUSAR PAGAMENTO', [
+        'Informe o código da solicitação.',
+        'Exemplo: */recusarpagamento TK-1A2B3C4D*.',
+      ], msg, '❌');
       return;
     }
     const payment = await Payment.findOneAndUpdate(
@@ -762,19 +886,31 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
       { new: true }
     );
     if (!payment) {
-      await sendText(sock, jid, 'Não encontrei esse pagamento aguardando conferência.', msg);
+      await sendBillingCard(sock, jid, 'PAGAMENTO NÃO ENCONTRADO', [
+        'Não encontrei esse pagamento aguardando conferência.',
+        'Confira o código e veja se a solicitação já foi analisada.',
+      ], msg, '⚠️');
       return;
     }
     await sock.sendMessage(payment.ownerJid, {
-      text: '❌ Sua solicitação *' + payment.requestId + '* não foi aprovada. Entre em contato com o responsável para verificar o pagamento.',
+      text: billingCard('PAGAMENTO NÃO APROVADO', [
+        '❌ A solicitação *' + payment.requestId + '* não foi aprovada.',
+        'Entre em contato com o responsável para verificar o pagamento.',
+      ], '❌'),
     }).catch(() => {});
-    await sendText(sock, jid, 'Pagamento *' + requestId + '* recusado. O solicitante foi avisado.', msg);
+    await sendBillingCard(sock, jid, 'PAGAMENTO RECUSADO', [
+      'A solicitação *' + requestId + '* foi recusada.',
+      'O solicitante já recebeu uma notificação.',
+    ], msg, '❌');
     return;
   }
 
   if (command.name === 'confirmarpagamento') {
     if (!requestId) {
-      await sendText(sock, jid, 'Informe o código. Exemplo: /confirmarpagamento TK-1A2B3C4D.', msg);
+      await sendBillingCard(sock, jid, 'CONFIRMAR PAGAMENTO', [
+        'Informe o código da solicitação.',
+        'Exemplo: */confirmarpagamento TK-1A2B3C4D*.',
+      ], msg, '✅');
       return;
     }
     const payment = await Payment.findOneAndUpdate(
@@ -783,7 +919,10 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
       { new: true }
     );
     if (!payment) {
-      await sendText(sock, jid, 'Não encontrei esse pagamento aguardando conferência. Confira o código e o status.', msg);
+      await sendBillingCard(sock, jid, 'PAGAMENTO NÃO ENCONTRADO', [
+        'Não encontrei esse pagamento aguardando conferência.',
+        'Confira o código e o status da solicitação.',
+      ], msg, '⚠️');
       return;
     }
 
@@ -804,18 +943,19 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
           } }
         );
         await sock.sendMessage(payment.ownerJid, {
-          text: [
-            '✅ *PAGAMENTO CONFIRMADO!*',
+          text: billingCard('PAGAMENTO CONFIRMADO', [
+            '✅ A solicitação *' + payment.requestId + '* foi aprovada.',
+            '💰 Pagamento recebido: *' + formatMoney(payment.amountCents) + '*.',
             '',
-            'Sua solicitação *' + payment.requestId + '* foi aprovada.',
-            '💰 Recebemos a confirmação do seu pagamento de ' + formatMoney(payment.amountCents) + '.',
-            '',
-            '📎 Ainda não recebemos o link do grupo.',
-            'Envie agora, aqui nesta conversa privada, o link de convite do grupo do WhatsApp (chat.whatsapp.com).',
+            '📎 Ainda não recebemos o link de convite do grupo.',
+            'Envie agora o link de convite do WhatsApp (chat.whatsapp.com) aqui nesta conversa privada.',
             'Assim que recebermos o link, o Tico entrará automaticamente no grupo e confirmará a ativação.',
-          ].join('\n'),
+          ], '✅'),
         }).catch(() => {});
-        await sendText(sock, jid, '✅ Pagamento *' + requestId + '* confirmado. O cliente foi avisado de que precisa enviar o link do grupo para o Tico entrar automaticamente.', msg);
+        await sendBillingCard(sock, jid, 'PAGAMENTO CONFIRMADO', [
+          'A solicitação *' + requestId + '* foi aprovada.',
+          'O cliente foi avisado de que precisa enviar o link do grupo para o Tico entrar automaticamente.',
+        ], msg, '✅');
         return;
       }
 
@@ -954,18 +1094,19 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
         },
       });
       await sock.sendMessage(payment.ownerJid, {
-        text: [
-          '✅ *PAGAMENTO CONFIRMADO!*',
-          '',
-          'Sua solicitação *' + payment.requestId + '* foi aprovada.',
+        text: billingCard('PAGAMENTO CONFIRMADO', [
+          '✅ A solicitação *' + payment.requestId + '* foi aprovada.',
           isMonthly ? 'O acesso ao Tico está liberado por um mês. Renove antes do vencimento.' : 'A transferência para o novo grupo foi concluída.',
           subscription?.expiresAt ? '📅 Vencimento: *' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*.' : '',
+          '',
           'Obrigado por utilizar o Tico Bot! ❤️',
-        ].filter(Boolean).join('\n'),
+        ].filter(Boolean), '✅'),
       }).catch(() => {});
-      await sendText(sock, jid, '✅ Pagamento *' + requestId + '* aprovado.' +
-        (subscription?.groupId ? '\nGrupo: ' + subscription.groupId : '') +
-        (subscription?.expiresAt ? '\nVencimento: ' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR') : ''), msg);
+      await sendBillingCard(sock, jid, 'PAGAMENTO APROVADO', [
+        'Pagamento *' + requestId + '* aprovado.',
+        subscription?.groupId ? '👥 Grupo: ' + subscription.groupId : '',
+        subscription?.expiresAt ? '📅 Vencimento: ' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR') : '',
+      ].filter(Boolean), msg, '✅');
     } catch (error) {
       if (joinedTargetGroupId && typeof sock.groupLeave === 'function') {
         await sock.groupLeave(joinedTargetGroupId).catch(leaveError => {
@@ -976,8 +1117,12 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
         $set: { status: 'pending_review' },
       });
       console.error('[cobranca] Falha ao aprovar solicitação:', error);
-      await sendText(sock, jid, '⚠️ Não consegui concluir a aprovação: ' + error.message +
-        '\nA solicitação voltou para a fila de conferência e não foi marcada como paga.', msg);
+      await sendBillingCard(sock, jid, 'APROVAÇÃO NÃO CONCLUÍDA', [
+        '⚠️ Não consegui concluir a aprovação.',
+        'Motivo: ' + error.message,
+        '',
+        'A solicitação voltou para a fila de conferência e não foi marcada como paga.',
+      ], msg, '⚠️');
     }
   }
 }
@@ -1021,9 +1166,11 @@ async function handleBillingMessage(sock, msg, options = {}) {
   if (ADMIN_COMMANDS.has(command.name)) {
     const authorized = await resolveAdminPermission(senderJid || jid, alternateJids, isPrivate);
     if (!authorized) {
-      await sendText(sock, jid, isPrivate
-        ? '⛔ Este comando administrativo só pode ser utilizado pelo responsável do Tico, no privado.'
-        : '🔒 Os comandos administrativos de cobrança só funcionam no privado do responsável pelo Tico.', msg);
+      await sendBillingCard(sock, jid, 'ACESSO RESTRITO', [
+        isPrivate
+          ? '⛔ Este comando administrativo só pode ser utilizado pelo responsável do Tico, no privado.'
+          : '🔒 Os comandos administrativos de cobrança só funcionam no privado do responsável pelo Tico.',
+      ], msg, '🔒');
       return true;
     }
     await handleAdminCommand(sock, msg, jid, models, command);
@@ -1031,22 +1178,48 @@ async function handleBillingMessage(sock, msg, options = {}) {
   }
 
   if (!isPrivate) {
-    await sendText(sock, jid, '🔒 Os comandos de planos e pagamentos devem ser utilizados no privado do Tico.', msg);
+    await sendBillingCard(sock, jid, 'ATENDIMENTO NO PRIVADO', [
+      '🔒 Os comandos de planos e pagamentos devem ser utilizados no privado do Tico.',
+      'Abra uma conversa privada com o Tico e envie o comando novamente.',
+    ], msg, '🔒');
     return true;
   }
 
   if (command.name === 'planos') {
-    await sendText(sock, jid, [
-      '💳 *PLANOS E VALORES — TICO BOT*',
+    const prefix = command.prefix || '/';
+    await sendBillingCard(sock, jid, 'PLANOS E VALORES', [
+      'Escolha a modalidade que combina com o seu grupo:',
       '',
-      '🟦 *Básico:* R$ 4,99 por mês.',
-      '🟪 *Com suporte:* R$ 6,99 por mês.',
-      '🔁 *Transferência de grupo:* R$ 1,99 por transferência.',
+      '🟦 *PLANO BÁSICO*',
+      '   *R$ 4,99 por mês*',
+      '   ▸ Acesso ao Tico no grupo.',
+      '   ▸ Contratar: *' + prefix + 'pagamento basico*',
       '',
-      'As mensalidades devem ser renovadas a cada mês. A transferência é cobrada uma única vez.',
-      'Para contratar, use /pagamento basico ou /pagamento suporte. Você pode enviar o convite antes de pagar ou depois da confirmação do pagamento.',
-      'Depois de pagar, informe com /paguei CODIGO e aguarde a conferência manual.',
-    ].join('\n'), msg);
+      '🟪 *PLANO COM SUPORTE*',
+      '   *R$ 6,99 por mês*',
+      '   ▸ Acesso ao Tico e atendimento de suporte.',
+      '   ▸ Contratar: *' + prefix + 'pagamento suporte*',
+      '',
+      '🔁 *TRANSFERÊNCIA DE GRUPO*',
+      '   *R$ 1,99 por transferência*',
+      '   ▸ Cobrança única, não mensal.',
+      '   ▸ Solicitar: *' + prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*',
+      '',
+      '━━━━━━━━━━━━━━━━━━━━━━━━',
+      '📌 *COMO FUNCIONA*',
+      '1. Escolha um dos planos mensais.',
+      '2. O Tico enviará o PIX e um código de solicitação.',
+      '3. Após pagar, envie *' + prefix + 'paguei CODIGO*.',
+      '4. Aguarde a conferência manual do responsável.',
+      '',
+      '📎 *ENVIO DO CONVITE*',
+      'Você pode enviar o link do grupo antes de pagar ou depois que o pagamento for confirmado. Se enviar antes, ele ficará associado à solicitação.',
+      '',
+      '📅 *RENOVAÇÃO*',
+      'Os planos Básico e Com Suporte são renovados a cada mês. Consulte seu vencimento com *' + prefix + 'minhamensalidade*.',
+      '',
+      '⚠️ A ativação só acontece após a confirmação manual do pagamento.',
+    ], msg, '💳');
     return true;
   }
   if (command.name === 'pagamento') {
@@ -1101,7 +1274,10 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
       );
       if (!expired) continue;
       await sock.sendMessage(sub.groupId, {
-        text: '⌛ *A mensalidade do Tico Bot venceu.* O acesso foi encerrado. Para renovar, o responsável deve chamar o Tico no privado, enviar o convite do grupo e escolher um plano com /pagamento.',
+        text: billingCard('MENSALIDADE VENCIDA', [
+          '⌛ O acesso do Tico a este grupo foi encerrado porque a mensalidade venceu.',
+          'Para renovar, o responsável deve chamar o Tico no privado, enviar novamente o convite do grupo e escolher um plano com */pagamento basico* ou */pagamento suporte*.',
+        ], '⌛'),
       }).catch(() => {});
       if (typeof sock.groupLeave === 'function') {
         await sock.groupLeave(sub.groupId).catch(error => {
@@ -1110,8 +1286,10 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
       }
       if (sub.ownerJid) {
         await sock.sendMessage(sub.ownerJid, {
-          text: '⌛ A mensalidade do grupo ' + (sub.groupName || sub.groupId) +
-            ' venceu. Envie novamente o link de convite ao Tico no privado para solicitar a renovação.',
+          text: billingCard('MENSALIDADE VENCIDA', [
+            '⌛ A mensalidade do grupo *' + (sub.groupName || sub.groupId) + '* venceu.',
+            'Envie novamente o link de convite ao Tico no privado para solicitar a renovação.',
+          ], '⌛'),
         }).catch(() => {});
       }
       continue;
@@ -1128,14 +1306,19 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
       );
       if (!reminder) continue;
       await sock.sendMessage(sub.groupId, {
-        text: '⏰ *A mensalidade do Tico Bot está próxima do vencimento.* O acesso vence em ' +
-          expiresAt.toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) +
-          '. Para continuar utilizando o bot, solicite a renovação no privado do Tico.',
+        text: billingCard('LEMBRETE DE RENOVAÇÃO', [
+          '⏰ A mensalidade deste grupo está próxima do vencimento.',
+          '📅 Data de vencimento: *' + expiresAt.toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*.',
+          'Para continuar utilizando o Tico, solicite a renovação no privado.',
+        ], '⏰'),
       }).catch(() => {});
       if (sub.ownerJid) {
         await sock.sendMessage(sub.ownerJid, {
-          text: '⏰ Lembrete: a mensalidade do grupo ' + (sub.groupName || sub.groupId) +
-            ' vence em ' + expiresAt.toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '.',
+          text: billingCard('LEMBRETE DE RENOVAÇÃO', [
+            '⏰ A mensalidade do grupo *' + (sub.groupName || sub.groupId) + '* vence em *' +
+              expiresAt.toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*.',
+            'Não deixe para renovar depois do vencimento.',
+          ], '⏰'),
         }).catch(() => {});
       }
     }
