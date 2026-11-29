@@ -85,6 +85,28 @@ test('/menucasal anuncia /status e nao anuncia mais /statu', async () => {
   assert.doesNotMatch(routerSource, /matchCmd\(cmdWord, 'statu'\)/);
 });
 
+test('/menucasal apresenta /abraço e o router aceita as duas grafias', async () => {
+  const menu = await renderMenu('casal', () =>
+    utilidade.handleMenuRelacionamento(sock, msg, jid, getPrefix));
+
+  assert.match(menu, /!abraço @pessoa — dar um abraço/);
+  assert.match(menu, /aceita também: !abraco/);
+
+  const routerSource = fs.readFileSync(path.resolve(__dirname, '../../router.js'), 'utf8');
+  assert.match(
+    routerSource,
+    /matchCmd\(cmdWord, 'abraco'\)\s*\|\|\s*matchCmd\(cmdWord, 'abraço'\)[\s\S]{0,180}handleAbraco/
+  );
+});
+test('/menucasal mostra aniversario sem underline e documenta as regras do XP Dobro', async () => {
+  const menu = await renderMenu('casal', () =>
+    utilidade.handleMenuRelacionamento(sock, msg, jid, getPrefix));
+
+  assert.match(menu, /!aniversariocasal — conferir a data do relacionamento/);
+  assert.doesNotMatch(menu, /!aniversario_casal/);
+  assert.match(menu, /!xpdobro — 200 Pratas: dobra o XP dos carinhos e surpresas por 1h/);
+  assert.match(menu, /vale para os dois; não acumula/);
+});
 test('/menufilho nao exibe aviso de prefixo fixo', async () => {
   const menu = await renderMenu('filhos', () =>
     utilidade.handleMenuFilho(sock, msg, jid, () => '.'));

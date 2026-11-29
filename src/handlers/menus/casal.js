@@ -40,7 +40,7 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   _Os usos diários podem render XP e alguns exigem itens._
 
 💝 *MOMENTOS A DOIS*
-  ▸ ${P}abraco @pessoa — dar um abraço
+  ▸ ${P}abraço @pessoa — dar um abraço (aceita também: ${P}abraco)
   ▸ ${P}presente — presentear seu par
   ▸ ${P}jantar — jantar romântico
   ▸ ${P}cinema — sessão de cinema (alias: cinematel)
@@ -53,8 +53,8 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
 🏆 *STATUS E COMPETIÇÃO*
   ▸ ${P}status — ver status e nível do casal
   ▸ ${P}meupar — ver quem é seu par
-  ▸ ${P}aniversario_casal — conferir a data do relacionamento
-  ▸ ${P}xpdobro — ativar XP dobrado por 1 hora
+  ▸ ${P}aniversariocasal — conferir a data do relacionamento
+  ▸ ${P}xpdobro — 200 Pratas: dobra o XP dos carinhos e surpresas por 1h (vale para os dois; não acumula)
   ▸ ${P}rankcasais — ranking de casais
   ▸ ${P}duelodecasais @pessoa — desafiar outro casal
 

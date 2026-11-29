@@ -407,111 +407,267 @@ async function handleShip(sock, msg, content, jid, contactNames) {
   if (mencionados.length < 2) {
     await sock.sendMessage(jid, {
       text:
-        `💘 *SHIP* 💘\n\n` +
-        `⚠️ Você precisa marcar *duas pessoas*!\n\n` +
-        `*Exemplo:* !ship @fulano @ciclano`,
+        '💘 *CENTRAL DO SHIP* 💘\n\n' +
+        'Para criar uma análise, marque *duas pessoas diferentes*.\n\n' +
+        '📊 O Tico vai gerar uma porcentagem de compatibilidade, classificação, química, sintonia e um veredito do Cupido.\n\n' +
+        '*Exemplo:* !ship @fulano @ciclano\n\n' +
+        '_Cada resultado é aleatório e feito apenas para diversão._',
     }, { quoted: msg });
     return;
   }
 
   const [jid1, jid2] = mencionados;
+  if (jid1 === jid2) {
+    await sock.sendMessage(jid, {
+      text: '😂 O Cupido precisa de duas pessoas diferentes! Marque dois participantes para criar o ship.',
+    }, { quoted: msg });
+    return;
+  }
+
   const [nome1, nome2] = await Promise.all([
     resolveDisplayName(jid1, sock, contactNames),
     resolveDisplayName(jid2, sock, contactNames),
   ]);
 
-  const metade1  = nome1.slice(0, Math.ceil(nome1.length / 2));
-  const metade2  = nome2.slice(Math.floor(nome2.length / 2));
+  const metade1 = nome1.slice(0, Math.ceil(nome1.length / 2));
+  const metade2 = nome2.slice(Math.floor(nome2.length / 2));
   const nomeShip = (metade1 + metade2).toLowerCase();
 
-  const pct   = Math.floor(Math.random() * 101);
+  const pct = Math.floor(Math.random() * 101);
   const barra = buildBar(pct, '💘');
 
   const faixas = [
     {
-      max: 10, emoji: '💀',
+      max: 10,
+      emoji: '💀',
+      nivel: 'Conexão quase impossível',
+      quimica: 'Nenhuma faísca detectada ⚡',
+      sintonia: 'Os sinais estão completamente desencontrados 📡',
+      potencial: 'Muito baixo — talvez seja melhor começar pela amizade.',
       frases: [
         'Nem em universo paralelo... é um desastre total!',
         'A bola 8 chorou de pena. Não vai rolar jamais.',
         'Incompatíveis no nível molecular. Esquece.',
         'O próprio Cupido jogou o arco fora ao ver esse ship.',
+        'O destino tentou cruzar os caminhos, mas mudou de ideia no último segundo.',
+        'Até os algoritmos desistiram de encontrar um ponto em comum.',
+      ],
+      analises: [
+        'O Cupido analisou os sinais e encontrou mais desencontros do que afinidades.',
+        'A combinação parece precisar de um milagre, três conselhos e uma boa conversa.',
+        'Os dois podem até se dar bem, mas o romance ainda está muito distante.',
+      ],
+      conselhos: [
+        'Sem pressão: uma boa amizade já pode ser um ótimo começo.',
+        'Não forcem o destino. Deixem a convivência falar mais alto.',
+        'O Cupido recomenda paciência e expectativas bem baixas.',
       ],
     },
     {
-      max: 25, emoji: '😬',
+      max: 25,
+      emoji: '😬',
+      nivel: 'Dupla improvável',
+      quimica: 'Faísca tímida e instável ✨',
+      sintonia: 'Poucos pontos em comum por enquanto 🎧',
+      potencial: 'Baixo — seria preciso bastante entrosamento.',
       frases: [
         'Muito difícil... melhor nem tentar!',
         'Tem mais chance de cair um raio. Desiste.',
         'Seria necessário um milagre. E milagres são raros.',
         'O grupo torce, mas a matemática diz não.',
+        'O Cupido está fazendo hora extra para tentar entender essa combinação.',
+        'Pode existir uma história aqui, mas o primeiro capítulo está complicado.',
+      ],
+      analises: [
+        'A compatibilidade é baixa, mas ainda existe espaço para surpresas.',
+        'A dupla parece seguir ritmos diferentes e precisaria encontrar um meio-termo.',
+        'Os sinais são tímidos; falta descobrir se existe interesse dos dois lados.',
+      ],
+      conselhos: [
+        'Uma conversa sincera vale mais do que qualquer porcentagem.',
+        'Comecem sem pressa e descubram o que realmente têm em comum.',
+        'O Cupido sugere não confundir curiosidade com paixão.',
       ],
     },
     {
-      max: 40, emoji: '🤷',
+      max: 40,
+      emoji: '🤷',
+      nivel: 'Amizade em potencial',
+      quimica: 'Alguns sinais de química 🔎',
+      sintonia: 'Entrosamento moderado 🤝',
+      potencial: 'Moderado — a amizade parece mais promissora que o romance.',
       frases: [
         'Tem mais chance de virar amizade do que namoro.',
-        'Dá pra ser colega de trabalho no máximo.',
+        'Dá para ser colega de trabalho no máximo.',
         'Nada de mais. Talvez uns dois dias de conversa.',
         'Ship fraquinho. Existe esperança, mas pouca.',
+        'O Cupido vê uma possibilidade, mas não está comprando as alianças ainda.',
+        'Pode dar certo como dupla, desde que ninguém apresse as coisas.',
+      ],
+      analises: [
+        'Existe alguma afinidade, mas ela ainda não se transformou em química romântica.',
+        'A dupla pode funcionar muito bem na amizade e surpreender com o tempo.',
+        'Há pontos em comum, porém ainda falta aquela conexão especial.',
+      ],
+      conselhos: [
+        'Invistam em boas conversas e deixem a afinidade crescer naturalmente.',
+        'Não pulem etapas: conheçam um ao outro primeiro.',
+        'O Cupido recomenda um rolê de amigos antes de qualquer declaração.',
       ],
     },
     {
-      max: 55, emoji: '🤝',
+      max: 55,
+      emoji: '🤝',
+      nivel: 'Sintonia em construção',
+      quimica: 'Química equilibrada 💫',
+      sintonia: 'Boa possibilidade de conversa 🗣️',
+      potencial: 'Intermediário — depende da dedicação dos dois.',
       frases: [
         'Uma amizade improvável, mas possível!',
         'Pode rolar algo, mas alguém vai ter que se esforçar muito.',
         'Na média. Com dedicação pode evoluir!',
         'Nem ótimo, nem ruim. Depende da vibe do dia.',
+        'O resultado ficou no meio-termo: o Cupido não aprova nem reprova.',
+        'A história pode começar devagar e ganhar força com o tempo.',
+      ],
+      analises: [
+        'A dupla tem uma base razoável e pode desenvolver uma conexão mais forte.',
+        'Existe equilíbrio entre os dois, mas ainda falta um pouco de ousadia.',
+        'A compatibilidade está aberta: pequenas atitudes podem mudar o rumo da história.',
+      ],
+      conselhos: [
+        'Se houver interesse, demonstrem com respeito e sem joguinhos.',
+        'Uma boa conversa pode revelar muito mais do que este teste.',
+        'O Cupido recomenda dar uma chance ao diálogo.',
       ],
     },
     {
-      max: 70, emoji: '👀',
+      max: 70,
+      emoji: '👀',
+      nivel: 'Clima promissor',
+      quimica: 'Faísca bem visível 🔥',
+      sintonia: 'Boa sintonia e troca de energia 🎶',
+      potencial: 'Bom — há espaço para algo especial.',
       frases: [
         'Esse ship tem potencial! Alguém incentiva!',
         'Tem algo aí. Só falta o empurrãozinho certo.',
         'A faísca existe. Alguém precisa soprar.',
-        'O grupo já tá vendo o que eles não viram ainda.',
+        'O grupo já está vendo o que eles ainda não perceberam.',
+        'O Cupido está observando de perto. Essa dupla merece atenção!',
+        'A combinação tem tudo para render boas histórias.',
+      ],
+      analises: [
+        'Os sinais são positivos e a dupla parece ter bastante coisa em comum.',
+        'A química está aparecendo; agora falta descobrir se a sintonia é recíproca.',
+        'Existe potencial para transformar uma boa conexão em algo maior.',
+      ],
+      conselhos: [
+        'Não deixem a timidez atrapalhar uma boa oportunidade.',
+        'Se o interesse for mútuo, um convite pode ser o próximo passo.',
+        'O Cupido recomenda investir em momentos juntos.',
       ],
     },
     {
-      max: 85, emoji: '🔥',
+      max: 85,
+      emoji: '🔥',
+      nivel: 'Casal de respeito',
+      quimica: 'Química intensa ❤️‍🔥',
+      sintonia: 'Sintonia acima da média 🎯',
+      potencial: 'Muito bom — combinação forte.',
       frases: [
-        'Tá pegando fogo esse ship! Vai em frente!',
+        'Está pegando fogo esse ship! Vai em frente!',
         'Quente demais! Só falta oficializar!',
         'Combinação explosiva. O grupo aprova com entusiasmo.',
-        'Deu match nos astros. Não desperdiça isso!',
+        'Deu match nos astros. Não desperdicem isso!',
+        'O Cupido já está separando as melhores músicas para a história.',
+        'Essa dupla tem presença, energia e um potencial enorme.',
+      ],
+      analises: [
+        'A combinação apresenta sinais fortes de afinidade e interesse.',
+        'A dupla parece se complementar e tem boas chances de se entender.',
+        'O nível de sintonia é alto; o próximo passo depende dos envolvidos.',
+      ],
+      conselhos: [
+        'Aproveitem a conexão, mas mantenham sempre o respeito e a sinceridade.',
+        'Uma iniciativa na hora certa pode transformar o clima em algo real.',
+        'O Cupido recomenda não deixar uma boa oportunidade passar.',
       ],
     },
     {
-      max: 95, emoji: '💍',
+      max: 95,
+      emoji: '💍',
+      nivel: 'Quase almas gêmeas',
+      quimica: 'Química de cinema 🎬',
+      sintonia: 'Sintonia quase perfeita 💞',
+      potencial: 'Altíssimo — o grupo já pode começar a torcer.',
       frases: [
         'SHIP CONFIRMADO! Alguém avisa logo!',
         'Isso é praticamente um noivado. Falta só o anel.',
-        'Nível casamento civil. O cartório tá esperando.',
-        'O universo inteiro torce por esse casal. Não decepciona!',
+        'Nível casamento civil. O cartório está esperando.',
+        'O universo inteiro torce por esse casal. Não decepcionem!',
+        'O Cupido está sorrindo: essa combinação é especial.',
+        'Se depender da torcida do grupo, esse casal já está formado.',
+      ],
+      analises: [
+        'A afinidade é muito alta e a dupla parece combinar em vários aspectos.',
+        'O resultado aponta para uma conexão marcante e cheia de possibilidades.',
+        'Os sinais são fortes: existe uma boa chance de essa dupla render uma história bonita.',
+      ],
+      conselhos: [
+        'Valorizem a conexão e conversem abertamente sobre o que sentem.',
+        'O Cupido recomenda coragem, carinho e reciprocidade.',
+        'Está na hora de descobrir se a sintonia do teste também existe fora dele.',
       ],
     },
     {
-      max: 101, emoji: '👑',
+      max: 101,
+      emoji: '👑',
+      nivel: 'Almas gêmeas lendárias',
+      quimica: 'Química máxima — faíscas por todos os lados 💥',
+      sintonia: 'Sintonia de outro universo 🌌',
+      potencial: 'Extraordinário — o Cupido está de pé aplaudindo.',
       frases: [
-        'AMOR PERFEITO! Feitos um pro outro! 🌹',
+        'AMOR PERFEITO! Feitos um para o outro! 🌹',
         'ALMAS GÊMEAS CONFIRMADAS! Isso é raro demais!',
-        'Nível épico! Esse ship vai entrar pra história do grupo!',
+        'Nível épico! Esse ship vai entrar para a história do grupo!',
         '100%! O destino já escolheu. É inevitável. 💫',
+        'O Cupido pediu férias: encontrou a combinação perfeita!',
+        'Até as estrelas parecem estar torcendo por essa dupla. ✨',
+      ],
+      analises: [
+        'A análise fictícia encontrou uma combinação extraordinária em todos os aspectos.',
+        'A dupla alcançou o topo do medidor: o Cupido não tem mais nada a acrescentar.',
+        'É o tipo de resultado que vira assunto no grupo por muito tempo.',
+      ],
+      conselhos: [
+        'Se existir interesse dos dois lados, não tenham medo de demonstrar.',
+        'Cuidem da conexão com carinho, respeito e reciprocidade.',
+        'O Cupido recomenda guardar este resultado para a história do casal.',
       ],
     },
   ];
 
-  const faixa    = faixas.find(f => pct < f.max);
-  const comentario = faixa.frases[Math.floor(Math.random() * faixa.frases.length)];
+  const faixa = faixas.find(item => pct < item.max);
+  const escolher = lista => lista[Math.floor(Math.random() * lista.length)];
+  const comentario = escolher(faixa.frases);
+  const analise = escolher(faixa.analises);
+  const conselho = escolher(faixa.conselhos);
 
   await sock.sendMessage(jid, {
     text:
-      `💘 *SHIP* 💘\n\n` +
-      `*${nome1}* 💞 *${nome2}*\n` +
-      `🏷️ *Nome do casal:* _${nomeShip}_\n\n` +
-      `${barra} *${pct}%* ${faixa.emoji}\n\n` +
-      `💬 _${comentario}_`,
+      '💘 *RELATÓRIO DE COMPATIBILIDADE* 💘\n\n' +
+      '👥 *Dupla analisada:* *' + nome1 + '* 💞 *' + nome2 + '*\n' +
+      '🏷️ *Nome do ship:* _' + nomeShip + '_\n\n' +
+      '📊 *Compatibilidade:* *' + pct + '%*\n' +
+      barra + '\n\n' +
+      '🏆 *Classificação:* ' + faixa.emoji + ' ' + faixa.nivel + '\n' +
+      '🔥 *Química:* ' + faixa.quimica + '\n' +
+      '🗣️ *Sintonia:* ' + faixa.sintonia + '\n' +
+      '🚀 *Potencial:* ' + faixa.potencial + '\n\n' +
+      '🧠 *Análise do Cupido:*\n_' + analise + '_\n\n' +
+      '💬 *Veredito:* _' + comentario + '_\n\n' +
+      '💌 *Conselho do Cupido:*\n_' + conselho + '_\n\n' +
+      '_Resultado aleatório, criado apenas para diversão. O Cupido não é responsável por declarações inesperadas._',
     mentions: [jid1, jid2],
   }, { quoted: msg });
 }

@@ -4,7 +4,7 @@
  *           !cancelarcasamento, !terminar, !flores, !doces, !carta,
  *           !mimo, !beijo, !rankcasais, !fixar, !pinned, !desfixar,
  *           !abraco, !presente, !jantar, !cinema, !viajar,
- *           !declarar, !ciumento, !status, !aniversario_casal,
+ *           !declarar, !ciumento, !status, !aniversariocasal,
  *           !meupar, !xpdobro, !serenata, !duelodecasais, !surpresa
  */
 
@@ -244,8 +244,14 @@ async function findRelByJid(jid, userJid, relacionamentos, alternateJids = []) {
 function temXpBonus(key) {
   if (!xpBonus.has(key)) return false;
   const b = xpBonus.get(key);
-  if (!b.ativo || Date.now() > b.expiry) { xpBonus.delete(key); return false; }
+  if (!b.ativo || Date.now() >= b.expiry) { xpBonus.delete(key); return false; }
   return true;
+}
+
+function calcularXpCasal(key, xpBase) {
+  const base = Math.max(0, Number(xpBase) || 0);
+  const temBonus = Boolean(key) && temXpBonus(key);
+  return { temBonus, ganho: temBonus ? base * 2 : base };
 }
 
 function formatarTempo(ms) {
@@ -299,12 +305,28 @@ async function hidratarEstadoCasais(relacionamentos) {
     }
 
     const bonus = await CasalEstado.find({ tipo: 'xpBonus', expiry: { $gt: new Date() } }).lean();
+    const chavesAtivas = new Set(relacionamentos.keys());
+    let bonusRestaurados = 0;
+    let bonusOrfaos = 0;
     for (const b of bonus) {
-      const key = b.chave.replace(/^bonus:/, '');
-      xpBonus.set(key, { ativo: true, expiry: new Date(b.expiry).getTime() });
+      const key = String(b.chave || '').replace(/^bonus:/, '');
+      const expiry = new Date(b.expiry).getTime();
+      if (!key || !chavesAtivas.has(key) || !Number.isFinite(expiry) || expiry <= Date.now()) {
+        bonusOrfaos++;
+        await CasalEstado.deleteOne({ chave: b.chave }).catch(error => {
+          console.error('[relacionamento] Não foi possível limpar XP Dobro sem casal ativo:', error.message);
+        });
+        continue;
+      }
+      xpBonus.set(key, { ativo: true, expiry });
+      bonusRestaurados++;
     }
 
-    console.log(`♻️ [relacionamento] XP restaurado para ${casaisRestaurados} casal(is); ${bonus.length} XP Dobro ativo(s) restaurado(s).`);
+    console.log(
+      '[relacionamento] XP restaurado para ' + casaisRestaurados + ' casal(is); ' +
+      bonusRestaurados + ' XP Dobro ativo(s) restaurado(s); ' +
+      bonusOrfaos + ' bônus órfão(s) removido(s).'
+    );
   } catch (e) {
     console.error('⚠️ [relacionamento] Erro ao hidratar estado dos casais:', e.message);
   }
@@ -460,8 +482,9 @@ async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, 
   }
 
   // ── 3. Cálculo e Persistência de XP ──
-  const temBonus = temRelacionamento && temXpBonus(key);
-  const ganho    = temBonus ? xpValor * 2 : xpValor;
+  const xpCalculado = calcularXpCasal(temRelacionamento ? key : null, xpValor);
+  const temBonus = xpCalculado.temBonus;
+  const ganho = xpCalculado.ganho;
   const xpAtual  = (xpCasais.get(key) || 0) + ganho;
 
   xpCasais.set(key, xpAtual);
@@ -948,6 +971,7 @@ module.exports = Object.assign(
     clearCasamentoDb,
     findRelByJid,
     temXpBonus,
+    calcularXpCasal,
     formatarTempo,
     prefixo,
     hidratarEstadoCasais,

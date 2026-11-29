@@ -338,44 +338,150 @@ async function handleMeuPar(sock, msg, jid, senderJid, relacionamentos) {
   await responder(sock, msg, jid, texto);
 }
 
-async function handleXpDobro(sock, msg, jid, senderJid, relacionamentos) {
-  const senderNorm = jidNormalizedUser(senderJid);
-  const found = await exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos,
+async function handleXpDobro(sock, msg, jid, senderJid, relacionamentos, deps = {}) {
+  const exigirRel = deps.exigirRelacionamento || exigirRelacionamento;
+  const found = await exigirRel(sock, msg, jid, jidNormalizedUser(senderJid), relacionamentos,
     '💔 Você precisa estar em um relacionamento para ativar o XP Dobro!');
   if (!found) return;
 
-  const { key } = found;
-  if (ativandoXpDobro.has(key)) return; // ativação já em andamento para este casal
+  const key = found.key;
+  const relAtivacao = found.rel;
+  const config = deps.config || CONFIG;
+  const bonusMap = deps.xpBonusMap || rel().xpBonus;
+  const temBonus = deps.temXpBonus || temXpBonus;
+  const agora = deps.now || Date.now;
+
+  if (!String(jid || '').endsWith('@g.us') || !key || !key.startsWith(jid + '|')) {
+    await responder(sock, msg, jid, '⚠️ O XP Dobro só pode ser ativado no grupo onde o relacionamento foi iniciado.');
+    return;
+  }
+  if (typeof relacionamentos?.get === 'function' && relacionamentos.get(key) !== relAtivacao) {
+    await responder(sock, msg, jid, '💔 O relacionamento não está mais ativo neste grupo. Nenhuma cobrança foi realizada.');
+    return;
+  }
+
+  if (ativandoXpDobro.has(key)) {
+    await responder(sock, msg, jid, '⏳ A ativação do XP Dobro deste casal já está sendo processada. Aguarde um instante; não será feita outra cobrança.');
+    return;
+  }
+
   ativandoXpDobro.add(key);
-
   try {
-    const xpBonus = rel().xpBonus;
-
-    if (temXpBonus(key)) {
-      const restMins = Math.ceil((xpBonus.get(key).expiry - Date.now()) / 60000);
-      await responder(sock, msg, jid, `⚡ O bônus de XP Dobro já está ATIVO por mais ${restMins} minuto(s)!`);
-      return;
-    }
-    const { ok, carteira } = await debitarGold(jid, senderJid, CONFIG.CUSTO_XP_DOBRO, 'XP Dobro');
-    if (!ok) {
+    const bonusEmMemoria = temBonus(key) ? bonusMap.get(key) : null;
+    if (bonusEmMemoria?.ativo && Number(bonusEmMemoria.expiry) > agora()) {
+      const restMins = Math.max(1, Math.ceil((Number(bonusEmMemoria.expiry) - agora()) / 60000));
       await responder(sock, msg, jid,
-        `🪙 Você precisa de *${formatarSaldo(CONFIG.CUSTO_XP_DOBRO, carteira)}* para ativar o XP Dobro por 1 hora!\n` +
-        `💰 Seu saldo neste grupo: *${formatarSaldo(carteira?.gold ?? 0, carteira)}*`);
+        '⚡ O XP Dobro já está ativo para este casal por mais *' + restMins + ' minuto(s)*.\n' +
+        '_O bônus não acumula nem renova antes de terminar; nenhuma Prata foi cobrada._');
       return;
     }
 
-    const expiry = Date.now() + CONFIG.DURACAO_XP_DOBRO_MS;
-    xpBonus.set(key, { ativo: true, expiry });
-    CasalEstado.updateOne(
-      { chave: `bonus:${key}` },
-      { $set: { tipo: 'xpBonus', expiry: new Date(expiry) } },
-      { upsert: true }
-    ).catch(e => console.error('[handleXpDobro] Erro ao persistir XP Dobro:', e.message));
+    let bonusPersistido = null;
+    try {
+      bonusPersistido = deps.buscarBonusAtivo
+        ? await deps.buscarBonusAtivo(key, new Date(agora()))
+        : await CasalEstado.findOne({
+            chave: 'bonus:' + key,
+            tipo: 'xpBonus',
+            expiry: { $gt: new Date(agora()) },
+          }).lean();
+    } catch (error) {
+      console.error('[handleXpDobro] Não foi possível consultar o bônus persistido:', error.message);
+      await responder(sock, msg, jid,
+        '⚠️ Não consegui verificar o XP Dobro no banco de dados. Por segurança, não houve cobrança; tente novamente em instantes.');
+      return;
+    }
 
+    if (bonusPersistido) {
+      const expiryPersistido = new Date(bonusPersistido.expiry).getTime();
+      if (Number.isFinite(expiryPersistido) && expiryPersistido > agora()) {
+        bonusMap.set(key, { ativo: true, expiry: expiryPersistido });
+        const restMins = Math.max(1, Math.ceil((expiryPersistido - agora()) / 60000));
+        await responder(sock, msg, jid,
+          '⚡ O XP Dobro já está ativo para este casal por mais *' + restMins + ' minuto(s)*.\n' +
+          '_O bônus não acumula nem renova antes de terminar; nenhuma Prata foi cobrada._');
+        return;
+      }
+    }
+
+    const debitar = deps.debitarGold || debitarGold;
+    const resultadoDebito = await debitar(jid, senderJid, config.CUSTO_XP_DOBRO, 'XP Dobro');
+    if (!resultadoDebito.ok) {
+      const carteira = resultadoDebito.carteira;
+      await responder(sock, msg, jid,
+        '🪙 Você precisa de *' + formatarSaldo(config.CUSTO_XP_DOBRO, carteira) + '* para ativar o XP Dobro por 1 hora!\n' +
+        '💰 Seu saldo neste grupo: *' + formatarSaldo(carteira?.gold ?? 0, carteira) + '*');
+      return;
+    }
+
+    const carteira = resultadoDebito.carteira;
+    const expiry = agora() + config.DURACAO_XP_DOBRO_MS;
+    const salvarBonus = deps.salvarBonus || (async (chave, expiracao) => CasalEstado.updateOne(
+      { chave: 'bonus:' + chave },
+      { $set: { tipo: 'xpBonus', expiry: new Date(expiracao) } },
+      { upsert: true }
+    ));
+    try {
+      await salvarBonus(key, expiry);
+    } catch (error) {
+      console.error('[handleXpDobro] Erro ao persistir XP Dobro:', error.message);
+      try {
+        if (deps.removerBonus) await deps.removerBonus(key);
+        else await CasalEstado.deleteOne({ chave: 'bonus:' + key });
+      } catch (cleanupError) {
+        console.error('[handleXpDobro] Não foi possível limpar o bônus incompleto:', cleanupError.message);
+      }
+
+      let estornado = false;
+      try {
+        if (deps.estornarGold) {
+          await deps.estornarGold(jid, senderJid, config.CUSTO_XP_DOBRO, 'Estorno XP Dobro');
+        } else {
+          await alterarGold(normalizarJid(senderJid), jid, config.CUSTO_XP_DOBRO, 'Estorno XP Dobro');
+        }
+        estornado = true;
+      } catch (refundError) {
+        console.error('[handleXpDobro] Falha ao estornar a cobrança:', refundError.message);
+      }
+
+      await responder(sock, msg, jid,
+        estornado
+          ? '⚠️ Não consegui salvar o XP Dobro no banco de dados. As *200 Pratas foram estornadas* e o bônus não foi ativado. Tente novamente mais tarde.'
+          : '🚨 Não consegui salvar o XP Dobro nem confirmar o estorno. Não tente ativar novamente antes de verificar seu saldo; a equipe deve conferir a carteira.');
+      return;
+    }
+
+    if (typeof relacionamentos?.get === 'function' && relacionamentos.get(key) !== relAtivacao) {
+      try {
+        if (deps.removerBonus) await deps.removerBonus(key);
+        else await CasalEstado.deleteOne({ chave: 'bonus:' + key });
+      } catch (error) {
+        console.error('[handleXpDobro] Falha ao remover bônus de relacionamento encerrado:', error.message);
+      }
+      try {
+        if (deps.estornarGold) {
+          await deps.estornarGold(jid, senderJid, config.CUSTO_XP_DOBRO, 'Estorno XP Dobro - relacionamento encerrado');
+        } else {
+          await alterarGold(normalizarJid(senderJid), jid, config.CUSTO_XP_DOBRO, 'Estorno XP Dobro - relacionamento encerrado');
+        }
+        await responder(sock, msg, jid,
+          '💔 O relacionamento foi encerrado durante a ativação. O bônus não foi ativado e as Pratas foram estornadas.');
+      } catch (error) {
+        console.error('[handleXpDobro] Falha ao estornar após término:', error.message);
+        await responder(sock, msg, jid,
+          '🚨 O relacionamento foi encerrado durante a ativação e não foi possível confirmar o estorno. A carteira precisa ser conferida.');
+      }
+      return;
+    }
+
+    bonusMap.set(key, { ativo: true, expiry: expiry });
+    const formatar = deps.formatarSaldo || formatarSaldo;
     await responder(sock, msg, jid,
-      `⚡ *XP DOBRO ATIVADO!* ⚡\n\n` +
-      `Todos os carinhos de vocês renderão o dobro de XP pela próxima *1 hora*! 🎉\n` +
-      `💰 Saldo restante: *${formatarSaldo(carteira.gold, carteira)}*`);
+      '⚡ *XP DOBRO ATIVADO!* ⚡\n\n' +
+      '💞 O XP recebido pelas ações do casal será multiplicado por *2* durante a próxima *1 hora*.\n' +
+      '💰 Custo: *' + formatar(config.CUSTO_XP_DOBRO, carteira) + '*\n' +
+      '💳 Saldo restante: *' + formatar(carteira.gold, carteira) + '*\n\n' +
+      '_Regras: vale para os dois parceiros e para carinhos/surpresas no grupo de origem; não acumula, não pode ser renovado enquanto estiver ativo e termina após 1 hora._');
   } finally {
     ativandoXpDobro.delete(key);
   }
@@ -438,8 +544,9 @@ async function handleSurpresa(sock, msg, jid, author, senderJid, relacionamentos
 
   const { key, rel: r } = found;
   const surpresa = sortear(SURPRESAS);
-  const temBonus = temXpBonus(key);
-  const ganho    = temBonus ? surpresa.xp * 2 : surpresa.xp;
+  const xpCalculado = rel().calcularXpCasal(key, surpresa.xp);
+  const temBonus = xpCalculado.temBonus;
+  const ganho = xpCalculado.ganho;
 
   const xpCasais = rel().xpCasais;
   const xpAtual  = (xpCasais.get(key) || 0) + ganho;
