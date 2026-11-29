@@ -44,6 +44,7 @@ const CarteiraGrupo = require(path.join(__dirname, 'models', 'CarteiraGrupo'));
 // ─── Handlers ─────────────────────────────────────────────────────────────
 const menuHandler           = require('./handlers/menus');
 const figurinhaHandler      = require('./handlers/figurinha');
+const renomearFigHandler    = require('./handlers/renomearfig');
 const audioStickerHandler   = require('./handlers/audio-sticker');
 const diversaoHandler       = require('./handlers/diversao');
 const futebolApiHandler     = require('./handlers/futebol-api');
@@ -1192,6 +1193,11 @@ async function handleMessage(sock, msg) {
   }
 
   // ── FIGURINHAS ────────────────────────────────────────────────
+  if (matchCmd(cmdWord, 'renomearfig') || matchCmdStart(cmd, 'renomearfig ')) {
+    await renomearFigHandler.handleRenomearFig(sock, msg, content, jid, caption, author, stickerCount);
+    return;
+  }
+
   if (
     (matchCmd(cmd, 's') || matchCmdStart(cmd, 's ')) &&
     (imageMsg || videoMsg || content.extendedTextMessage?.contextInfo?.quotedMessage)

@@ -1,0 +1,157 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const sharp = require('sharp');
+const WebP = require('node-webpmux');
+const {
+  STICKER_PACK_NAME,
+  STICKER_PACK_PUBLISHER,
+  installTicoStickerMetadata,
+} = require('../utils/sticker-metadata');
+const {
+  handleRenomearFig,
+  MAX_DESCRIPTION_LENGTH,
+} = require('./renomearfig');
+
+const jid = 'renomearfig-test@g.us';
+const sender = '5565990000000@s.whatsapp.net';
+
+function makeMessage() {
+  return {
+    key: { remoteJid: jid, participant: sender, id: 'command-1' },
+    message: {},
+  };
+}
+
+function makeContent(withSticker = true) {
+  const contextInfo = {
+    stanzaId: 'quoted-sticker-1',
+    participant: sender,
+    quotedMessage: withSticker ? { stickerMessage: { mimetype: 'image/webp' } } : { imageMessage: {} },
+  };
+  return { extendedTextMessage: { text: '/renomearfig texto', contextInfo } };
+}
+
+function makeSocket() {
+  const sock = {
+    sent: [],
+    async sendMessage(...args) {
+      this.sent.push(args);
+      return { key: { id: 'sent-' + this.sent.length } };
+    },
+  };
+  installTicoStickerMetadata(sock);
+  return sock;
+}
+
+async function readStickerMetadata(buffer) {
+  const image = new WebP.Image();
+  await image.load(buffer);
+  const length = image.exif.readUIntLE(14, 4);
+  return JSON.parse(image.exif.subarray(22, 22 + length).toString('utf8'));
+}
+
+async function createSticker() {
+  return sharp({
+    create: {
+      width: 160,
+      height: 160,
+      channels: 4,
+      background: { r: 70, g: 130, b: 190, alpha: 1 },
+    },
+  }).webp().toBuffer();
+}
+
+test('renomeia uma figurinha citada, mantendo o Tico, o telefone e adicionando descrição e autor', async () => {
+  const sock = makeSocket();
+  const msg = makeMessage();
+  const content = makeContent(true);
+  const sourceSticker = await createSticker();
+  let downloaderCalled = false;
+
+  const result = await handleRenomearFig(
+    sock,
+    msg,
+    content,
+    jid,
+    '/renomearfig Minha figurinha especial',
+    'Fulano',
+    new Map(),
+    {
+      async downloadMediaMessage(quotedMsg, mode) {
+        downloaderCalled = true;
+        assert.equal(mode, 'buffer');
+        assert.equal(quotedMsg.message.stickerMessage.mimetype, 'image/webp');
+        assert.equal(quotedMsg.key.id, 'quoted-sticker-1');
+        return sourceSticker;
+      },
+    },
+  );
+
+  assert.equal(result, true);
+  assert.equal(downloaderCalled, true);
+  assert.equal(sock.sent.length, 2);
+
+  const metadata = await readStickerMetadata(sock.sent[0][1].sticker);
+  assert.equal(metadata['sticker-pack-name'], STICKER_PACK_NAME);
+  assert.ok(metadata['sticker-pack-publisher'].includes(STICKER_PACK_PUBLISHER));
+  assert.match(metadata['sticker-pack-publisher'], /Descrição: Minha figurinha especial/);
+  assert.match(metadata['sticker-pack-publisher'], /Feito por: Fulano/);
+  assert.deepEqual(sock.sent[1][1].react.text, '✅');
+});
+
+test('exige uma descrição e resposta directa a uma figurinha', async () => {
+  const sock = makeSocket();
+  const msg = makeMessage();
+
+  const noDescription = await handleRenomearFig(
+    sock, msg, makeContent(true), jid, '/renomearfig', 'Fulano', new Map(),
+    { async downloadMediaMessage() { throw new Error('não deveria baixar'); } },
+  );
+  assert.equal(noDescription, false);
+  assert.match(sock.sent[0][1].text, /Minha descrição/);
+
+  const noSticker = await handleRenomearFig(
+    sock, msg, makeContent(false), jid, '/renomearfig texto', 'Fulano', new Map(),
+    { async downloadMediaMessage() { throw new Error('não deveria baixar'); } },
+  );
+  assert.equal(noSticker, false);
+  assert.match(sock.sent[1][1].text, /Responda directamente/);
+});
+
+test('recusa descrições acima de 120 caracteres sem baixar a mídia', async () => {
+  const sock = makeSocket();
+  const msg = makeMessage();
+  const result = await handleRenomearFig(
+    sock,
+    msg,
+    makeContent(true),
+    jid,
+    '/renomearfig ' + 'x'.repeat(MAX_DESCRIPTION_LENGTH + 1),
+    'Fulano',
+    new Map(),
+    { async downloadMediaMessage() { throw new Error('não deveria baixar'); } },
+  );
+
+  assert.equal(result, false);
+  assert.match(sock.sent[0][1].text, /120 caracteres/);
+});
+
+test('não envia dados inválidos como figurinha', async () => {
+  const sock = makeSocket();
+  const result = await handleRenomearFig(
+    sock,
+    makeMessage(),
+    makeContent(true),
+    jid,
+    '/renomearfig descrição',
+    'Fulano',
+    new Map(),
+    { async downloadMediaMessage() { return Buffer.from('não é WebP'); } },
+  );
+
+  assert.equal(result, false);
+  assert.equal(sock.sent.some(([, payload]) => Boolean(payload.sticker)), false);
+  assert.match(sock.sent[sock.sent.length - 1][1].text, /não consegui renomear/i);
+});

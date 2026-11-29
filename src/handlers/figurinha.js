@@ -1414,6 +1414,7 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
 🖼️ *CRIAR*
   ▸ ${P}s — imagem/vídeo → sticker
   ▸ ${P}f — alias do ${P}s
+  ▸ ${P}renomearfig <descrição> — respondendo a uma figurinha
   ▸ ${P}attp — texto animado
   ▸ ${P}attp2 — texto animado v2
   ▸ ${P}attp3 — texto animado colorido

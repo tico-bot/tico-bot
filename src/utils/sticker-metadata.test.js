@@ -12,6 +12,7 @@ const {
   STICKER_PACK_NAME,
   STICKER_PACK_PUBLISHER,
   addTicoStickerMetadata,
+  createTicoStickerMessage,
   installTicoStickerMetadata,
 } = require('./sticker-metadata');
 
@@ -124,6 +125,38 @@ test('intercepta envios normais e sonoros sem alterar o payload de áudio ou as 
   const textPayload = { text: 'mensagem normal' };
   await sock.sendMessage('group@g.us', textPayload, options);
   assert.equal(sock.sent[1][1], textPayload);
+});
+
+test('permite descrição e crédito sem remover nome ou telefone oficiais do Tico', async () => {
+  const source = await sharp({
+    create: { width: 128, height: 128, channels: 3, background: '#44aa88' },
+  }).webp().toBuffer();
+  const sock = {
+    sent: [],
+    async sendMessage(...args) { this.sent.push(args); return true; },
+  };
+  installTicoStickerMetadata(sock);
+
+  await sock.sendMessage('group@g.us', createTicoStickerMessage(source, {
+    description: 'Minha descrição personalizada',
+    creatorName: 'Fulano',
+  }));
+
+  const metadata = (await extractMetadata(sock.sent[0][1].sticker)).metadata;
+  assert.equal(metadata['sticker-pack-name'], STICKER_PACK_NAME);
+  assert.ok(metadata['sticker-pack-publisher'].includes(STICKER_PACK_PUBLISHER));
+  assert.match(metadata['sticker-pack-publisher'], /Descrição: Minha descrição personalizada/);
+  assert.match(metadata['sticker-pack-publisher'], /Feito por: Fulano/);
+  assert.equal(Object.getOwnPropertySymbols(sock.sent[0][1]).length, 0);
+});
+
+test('mantém os metadados padrão quando não há renomeação', async () => {
+  const source = await sharp({
+    create: { width: 64, height: 64, channels: 3, background: '#336699' },
+  }).webp().toBuffer();
+  const metadata = (await extractMetadata(await addTicoStickerMetadata(source))).metadata;
+  assert.equal(metadata['sticker-pack-name'], STICKER_PACK_NAME);
+  assert.equal(metadata['sticker-pack-publisher'], STICKER_PACK_PUBLISHER);
 });
 
 test('preserva o envio caso o conteúdo não seja um WebP em buffer', async () => {

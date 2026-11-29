@@ -6,12 +6,29 @@ const STICKER_PACK_ID = 'com.tico.whatsapp.stickers';
 const STICKER_PACK_NAME = 'Tico';
 const STICKER_PACK_PUBLISHER = '+55 61 98327-0461';
 const INSTALL_FLAG = Symbol.for('tico.stickerMetadata.installed');
+const STICKER_METADATA_OPTIONS = Symbol.for('tico.stickerMetadata.options');
+const MAX_STICKER_DESCRIPTION_LENGTH = 120;
 
-function createStickerExif() {
+function normalizeMetadataText(value, maxLength) {
+  return String(value == null ? '' : value)
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength);
+}
+
+function createStickerExif(options = {}) {
+  const description = normalizeMetadataText(options.description, MAX_STICKER_DESCRIPTION_LENGTH);
+  const creatorName = normalizeMetadataText(options.creatorName, 48);
+  const publisherLines = [STICKER_PACK_PUBLISHER];
+
+  if (description) publisherLines.push('Descrição: ' + description);
+  if (creatorName) publisherLines.push('Feito por: ' + creatorName);
+
   const metadata = {
     'sticker-pack-id': STICKER_PACK_ID,
     'sticker-pack-name': STICKER_PACK_NAME,
-    'sticker-pack-publisher': STICKER_PACK_PUBLISHER,
+    'sticker-pack-publisher': publisherLines.join('\n'),
     emojis: [],
   };
 
@@ -31,11 +48,7 @@ function createStickerExif() {
   return exif;
 }
 
-/**
- * Insere os metadados de pacote do Tico em um WebP estático ou animado.
- * Outros tipos de entrada são devolvidos sem alteração para não interromper envios.
- */
-async function addTicoStickerMetadata(sticker) {
+async function addTicoStickerMetadata(sticker, metadataOptions = {}) {
   const isBytes = Buffer.isBuffer(sticker) || sticker instanceof Uint8Array;
   if (!isBytes) return sticker;
 
@@ -50,7 +63,7 @@ async function addTicoStickerMetadata(sticker) {
 
   const image = new WebP.Image();
   await image.load(input);
-  image.exif = createStickerExif();
+  image.exif = createStickerExif(metadataOptions);
 
   const output = await image.save(null);
   if (!Buffer.isBuffer(output) || output.length < 100) {
@@ -59,11 +72,20 @@ async function addTicoStickerMetadata(sticker) {
   return output;
 }
 
-/**
- * Aplica a identificação centralmente a todo sticker enviado pelo socket.
- * O fallback envia o WebP original caso a inclusão de EXIF falhe, evitando
- * que uma falha de metadados impeça o envio da própria figurinha.
- */
+function createTicoStickerMessage(sticker, metadataOptions = {}) {
+  const content = { sticker };
+  Object.defineProperty(content, STICKER_METADATA_OPTIONS, {
+    configurable: false,
+    enumerable: false,
+    value: {
+      description: normalizeMetadataText(metadataOptions.description, MAX_STICKER_DESCRIPTION_LENGTH),
+      creatorName: normalizeMetadataText(metadataOptions.creatorName, 48),
+    },
+    writable: false,
+  });
+  return content;
+}
+
 function installTicoStickerMetadata(sock) {
   if (!sock || typeof sock.sendMessage !== 'function') {
     throw new TypeError('Socket inválido para instalar os metadados de figurinhas.');
@@ -76,11 +98,13 @@ function installTicoStickerMetadata(sock) {
       return originalSendMessage(jid, content, options);
     }
 
-    let preparedContent = content;
+    const metadataOptions = content[STICKER_METADATA_OPTIONS] || {};
+    const hasCustomMetadata = Object.keys(metadataOptions).length > 0;
+    let preparedContent = hasCustomMetadata ? { ...content } : content;
     try {
-      const sticker = await addTicoStickerMetadata(content.sticker);
+      const sticker = await addTicoStickerMetadata(content.sticker, metadataOptions);
       if (sticker !== content.sticker) {
-        preparedContent = { ...content, sticker };
+        preparedContent = { ...preparedContent, sticker };
       }
     } catch (error) {
       console.error('[StickerMetadata] Não foi possível inserir os metadados do Tico:', error.message);
@@ -103,6 +127,7 @@ module.exports = {
   STICKER_PACK_NAME,
   STICKER_PACK_PUBLISHER,
   createStickerExif,
+  createTicoStickerMessage,
   addTicoStickerMetadata,
   installTicoStickerMetadata,
 };
