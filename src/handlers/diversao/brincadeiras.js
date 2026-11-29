@@ -4,6 +4,7 @@ const path = require('path');
 const { buscarTabelaCBF } = require('./brasileirao-cbf');
 const { resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids } = require('../../utils/identity');
 const { logError } = require('../../utils/logging');
+const { CANTADAS_EXTRAS } = require('./cantadas');
 
 async function getAlvo(contextInfo, senderJid, contactNames, sock) {
   const mentionedJid = contextInfo?.mentionedJid?.[0] || null;
@@ -922,6 +923,7 @@ async function handleCantada(sock, msg, content, jid, author, contactNames) {
     'É médico(a)? Porque meu coração acelera quando você aparece. 💓',
     'Você é wi-fi? Porque sinto sua conexão de longe. 📡',
     'É padeiro(a)? Porque você é um pão. 🍞',
+    ...CANTADAS_EXTRAS,
   ];
 
   const cantada = cantadas[Math.floor(Math.random() * cantadas.length)];

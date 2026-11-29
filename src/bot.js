@@ -92,6 +92,7 @@ const SESSION_DIR = path.resolve(__dirname, '../session');
 if (!fs.existsSync(SESSION_DIR)) fs.mkdirSync(SESSION_DIR, { recursive: true });
 
 let _botSock = null;
+let billingSchedulerTimer = null;
 
 const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio } = require('./utils/jid');
 const { getParticipantJids } = require('./utils/identity');
@@ -355,6 +356,10 @@ async function startBot() {
     if (connection === 'close') {
       pararAgendadorAvisosEmprego();
       republicaScheduler.pararCiclo();
+      if (billingSchedulerTimer) {
+        clearInterval(billingSchedulerTimer);
+        billingSchedulerTimer = null;
+      }
       schedulersIniciados = false;
       _botSock = null;
 
@@ -408,6 +413,17 @@ async function startBot() {
         initFilhosScheduler();
         iniciarAgendadorAvisosEmprego(sock);
         republicaScheduler.iniciarCiclo(sock);
+
+        const cobrancaHandler = require('./handlers/cobranca');
+        cobrancaHandler.processBillingMaintenance(sock).catch(error => {
+          console.error('[cobranca] Erro na verificação inicial das mensalidades:', error.message);
+        });
+        if (billingSchedulerTimer) clearInterval(billingSchedulerTimer);
+        billingSchedulerTimer = setInterval(() => {
+          cobrancaHandler.processBillingMaintenance(sock).catch(error => {
+            console.error('[cobranca] Erro na verificação das mensalidades:', error.message);
+          });
+        }, 15 * 60 * 1000);
 
         setInterval(() => downloadsHandler.limparTmpAntigos(10 * 60 * 1000), 5 * 60 * 1000);
         downloadsHandler.limparTmpAntigos(10 * 60 * 1000);

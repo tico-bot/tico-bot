@@ -512,6 +512,17 @@ async function handleMessage(sock, msg) {
   // ── Anti-Link com lista branca e bloqueio de mensagens de pagamento ──
   if (await handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo)) return;
 
+  // ── Planos, pagamentos e convites para adicionar o Tico a grupos ──
+  const billingHandled = await require('./handlers/cobranca').handleBillingMessage(sock, msg, {
+    jid,
+    caption,
+    senderJid,
+    alternateJids: senderAlternateJids,
+    isPrivate,
+    prefixes: VALID_PREFIXES,
+  });
+  if (billingHandled) return;
+
   // Se alguém iniciou /saudio respondendo a um áudio, a próxima imagem/vídeo completa a figurinha.
   const soundStickerVisualHandled = await audioStickerHandler.handlePendingVisual(
     sock, msg, content, jid, author, senderJid, stickerCount
