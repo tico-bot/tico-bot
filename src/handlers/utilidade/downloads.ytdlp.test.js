@@ -6,6 +6,10 @@ const {
   _normalizeYoutubeCookies,
   _normalizeInstagramCookies,
   _createInstagramCookieContext,
+  _normalizeXCookies,
+  _createXCookieContext,
+  _isXUrl,
+  _buildXVideoArgs,
   _parseYtDlpJson,
   _isYouTubeTarget,
   _getYtDlpUserError,
@@ -29,6 +33,7 @@ const {
 const COOKIE_HEADER = '# Netscape HTTP Cookie File';
 const YOUTUBE_COOKIE = '.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\ttest-session-value';
 const TIKTOK_COOKIE = '.tiktok.com\tTRUE\t/\tTRUE\t1893456000\tsid_tt\ttest-tiktok-session';
+const X_COOKIE = '.x.com\tTRUE\t/\tTRUE\t1893456000\tauth_token\ttest-x-session';
 
 test('valida cookies Netscape do Instagram e rejeita cookies de outros domínios', () => {
   const fixture = COOKIE_HEADER + '\n' + '.instagram.com\tTRUE\t/\tTRUE\t1893456000\tsessionid\ttest-session';
@@ -51,6 +56,96 @@ test('cria e remove o ficheiro temporário de cookies do Instagram', () => {
     context.cleanup();
     if (previous === undefined) delete process.env.INSTAGRAM_COOKIES;
     else process.env.INSTAGRAM_COOKIES = previous;
+  }
+});
+
+test('reconhece links HTTPS do X/Twitter sem aceitar domínios parecidos', () => {
+  assert.equal(_isXUrl('https://x.com/creator/status/123456789'), true);
+  assert.equal(_isXUrl('https://www.x.com/creator/status/123456789'), true);
+  assert.equal(_isXUrl('https://mobile.twitter.com/creator/status/123456789'), true);
+  assert.equal(_isXUrl('https://twitter.com/creator/status/123456789'), true);
+  assert.equal(_isXUrl('https://x.com.evil.example/creator/status/123456789'), false);
+  assert.equal(_isXUrl('https://notx.com/creator/status/123456789'), false);
+  assert.equal(_isXUrl('http://x.com/creator/status/123456789'), false);
+  assert.equal(_isXUrl('not-a-url'), false);
+});
+
+test('monta os argumentos específicos para baixar vídeos do X em MP4', () => {
+  const outputPath = 'C:\\temp\\x-video.%(ext)s';
+  const cookiePath = 'C:\\temp\\x-cookies.txt';
+  const link = 'https://x.com/creator/status/123456789';
+  const args = _buildXVideoArgs({
+    baseArgs: ['--no-playlist', '--max-filesize', '200m'],
+    cookieFilePath: cookiePath,
+    outputPath,
+    link,
+  });
+
+  assert.ok(args.includes('--referer'));
+  assert.equal(args[args.indexOf('--referer') + 1], 'https://x.com/');
+  assert.equal(args[args.indexOf('-f') + 1], 'bv*+ba/b');
+  assert.equal(args[args.indexOf('--merge-output-format') + 1], 'mp4');
+  assert.equal(args[args.indexOf('--cookies') + 1], cookiePath);
+  assert.equal(args[args.indexOf('-o') + 1], outputPath);
+  assert.equal(args.at(-1), link);
+
+  assert.throws(() => _buildXVideoArgs({
+    outputPath: '',
+    link,
+  }), /Caminho de saída/);
+  assert.throws(() => _buildXVideoArgs({
+    outputPath: 'out.mp4',
+    link: 'https://x.com.evil.example/status/123',
+  }), /Link do X\/Twitter inválido/);
+});
+
+test('normaliza cookies Netscape do X e descarta cookies de outros domínios', () => {
+  const input = COOKIE_HEADER + '\r\n' + X_COOKIE + '\r\n' +
+    '.example.com\tTRUE\t/\tTRUE\t1893456000\tSID\tunrelated\r\n';
+  const normalized = _normalizeXCookies(input);
+
+  assert.equal(normalized, COOKIE_HEADER + '\n' + X_COOKIE + '\n');
+  assert.equal(normalized.includes('example.com'), false);
+  assert.throws(() => _normalizeXCookies(COOKIE_HEADER + '\n' + YOUTUBE_COOKIE), /x.com\/twitter.com/);
+});
+
+test('converte cookies JSON e base64 do X para Netscape', () => {
+  const json = JSON.stringify([{
+    domain: '.x.com',
+    hostOnly: false,
+    path: '/',
+    secure: true,
+    httpOnly: true,
+    expirationDate: 1893456000,
+    name: 'auth_token',
+    value: 'test-x-session',
+  }]);
+  const expected = '# Netscape HTTP Cookie File\n#HttpOnly_.x.com\tTRUE\t/\tTRUE\t1893456000\tauth_token\ttest-x-session\n';
+
+  assert.equal(_normalizeXCookies(json), expected);
+  assert.equal(_normalizeXCookies('base64:' + Buffer.from(json, 'utf8').toString('base64')), expected);
+  assert.throws(() => _normalizeXCookies('{"invalid":true}'), /lista de cookies/);
+});
+
+test('cria e remove ficheiro temporário com X_COOKIES', () => {
+  const previousX = process.env.X_COOKIES;
+  const previousTwitter = process.env.TWITTER_COOKIES;
+  process.env.X_COOKIES = COOKIE_HEADER + '\n' + X_COOKIE;
+  delete process.env.TWITTER_COOKIES;
+  const context = _createXCookieContext('test-x-cookie-context');
+
+  try {
+    assert.ok(context.cookieFilePath);
+    const fs = require('node:fs');
+    assert.equal(fs.readFileSync(context.cookieFilePath, 'utf8'), COOKIE_HEADER + '\n' + X_COOKIE + '\n');
+    context.cleanup();
+    assert.equal(fs.existsSync(context.cookieFilePath), false);
+  } finally {
+    context.cleanup();
+    if (previousX === undefined) delete process.env.X_COOKIES;
+    else process.env.X_COOKIES = previousX;
+    if (previousTwitter === undefined) delete process.env.TWITTER_COOKIES;
+    else process.env.TWITTER_COOKIES = previousTwitter;
   }
 });
 
@@ -407,7 +502,10 @@ test('monta argumentos do gallery-dl para baixar fotos e guardar os metadados da
   assert.ok(args.includes('extractor.tiktok.audio=false'));
   assert.equal(args[args.indexOf('--cookies') + 1], cookiePath);
   assert.equal(args.at(-1), link);
-  assert.throws(() => _buildTikTokPhotoArgs({ outputDir: '', link }), /Pasta de saída/);
+  assert.throws(() => _buildTikTokPhotoArgs({
+    outputDir: '',
+    link,
+  }), /Pasta de saída/);
   assert.throws(() => _buildTikTokPhotoArgs({
     outputDir,
     link: 'https://www.tiktok.com/@creator/video/123456789',
@@ -420,17 +518,25 @@ test('monta legenda completa para carrossel TikTok com os metadados disponíveis
     user: 'criador_teste',
     createTime: 1735689600,
     author: { uniqueId: 'criador_teste', nickname: 'Criador de teste' },
-    stats: { playCount: 12345, diggCount: 2345, commentCount: 123, shareCount: 45 },
+    stats: {
+      playCount: 12345,
+      diggCount: 2345,
+      commentCount: 123,
+      shareCount: 45,
+    },
     textExtra: [{ hashtagName: 'Brasil' }],
-    imagePost: { images: [
-      { imageWidth: 1080, imageHeight: 1350 },
-      { imageWidth: 1080, imageHeight: 1350 },
-      { imageWidth: 1200, imageHeight: 1600 },
-    ] },
+    imagePost: {
+      images: [
+        { imageWidth: 1080, imageHeight: 1350 },
+        { imageWidth: 1080, imageHeight: 1350 },
+        { imageWidth: 1200, imageHeight: 1600 },
+      ],
+    },
   };
   const link = 'https://www.tiktok.com/@criador_teste/photo/123456789';
   const caption = _buildTikTokPhotoCaption(metadata, 2 * 1024 * 1024, 3, link);
 
+  assert.ok(caption.includes('━━━ [ 🎵 *TikTok* 🎵 ] ━━━'));
   assert.ok(caption.includes('📌 *Título:* Um exemplo de publicação'));
   assert.ok(caption.includes('👤 *Criador:* @criador_teste'));
   assert.ok(caption.includes('📸 *Tipo:* Publicação de fotos'));

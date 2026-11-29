@@ -15,6 +15,10 @@ const {
   createTicoStickerMessage,
   installTicoStickerMetadata,
 } = require('./sticker-metadata');
+test('usa Tico Bot como nome oficial do pacote de figurinhas', () => {
+  assert.equal(STICKER_PACK_NAME, 'Tico Bot');
+});
+
 
 async function extractMetadata(buffer) {
   const image = new WebP.Image();

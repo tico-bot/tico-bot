@@ -4,7 +4,7 @@
  *           !cancelarcasamento, !terminar, !flores, !doces, !carta,
  *           !mimo, !beijo, !rankcasais, !fixar, !pinned, !desfixar,
  *           !abraco, !presente, !jantar, !cinema, !viajar,
- *           !declarar, !ciumento, !statu, !aniversario_casal,
+ *           !declarar, !ciumento, !status, !aniversario_casal,
  *           !meupar, !xpdobro, !serenata, !duelodecasais, !surpresa
  */
 

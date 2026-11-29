@@ -255,6 +255,15 @@ async function startBot() {
         await CarteiraGrupo.deleteMany({ idGrupo: id });
         await GrupoConfig.deleteOne({ idGrupo: id });
       } else {
+        // Se um parceiro deixar o grupo de origem, encerra o relacionamento e seus bônus.
+        const relacionamentosEncerrados = await relacionamentoHandler.handleGroupParticipantLeave(
+          sock, id, participants, action, relacionamentos
+        );
+        if (relacionamentosEncerrados > 0) {
+          saveData();
+          console.log('[relacionamento] Encerrados automaticamente ' + relacionamentosEncerrados + ' vínculo(s) após saída de participante.');
+        }
+
         // Um ou mais integrantes saíram/foram removidos do grupo — remove do rank do grupo
         const CarteiraGrupo = require('./models/CarteiraGrupo');
         const LidMapping    = require('./models/LidMapping');

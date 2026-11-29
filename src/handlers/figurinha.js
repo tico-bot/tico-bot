@@ -35,10 +35,10 @@ const { logError } = require(path.join(__dirname, '..', 'utils', 'logging'));
 // ─── CONSTANTS ────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-const VIDEO_FPS      = 8;
+const VIDEO_FPS      = 12;
 const VIDEO_SIZE     = 384;
 const VIDEO_QUALITY  = 25;
-const VIDEO_MAX_FRAMES = 72;
+const VIDEO_MAX_FRAMES = 108;
 const VIDEO_STICKER_MAX_SECONDS = 9;
 const VIDEO_INPUT_MAX_SECONDS = 20;
 const ANIMATED_WEBP_MAX_FRAMES = 300;
@@ -132,7 +132,7 @@ function detectExt(buffer) {
 
 /**
  * Converte um buffer de vídeo ou GIF em WebP animado via ffmpeg.
- * Usa parâmetros otimizados para mobile: 384px, 8fps, qualidade 25.
+ * Usa parâmetros otimizados para mobile: 384px, 12fps, qualidade 25.
  *
  * @param {Buffer} inputBuffer
  * @param {string} [inputExt='mp4']

@@ -822,7 +822,7 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'fixargrupo') || matchCmdStart(cmd, 'fixargrupo '))
     { await grupoHandler.handleFixarGrupo(sock, msg, content, jid, caption); return; }
   if (matchCmd(cmdWord, 'sorteio') || matchCmdStart(cmd, 'sorteio '))
-    { await grupoHandler.handleSorteio(sock, msg, content, jid, botJid, contactNames); return; }
+    { await grupoHandler.handleSorteio(sock, msg, content, jid, botJid, contactNames, caption); return; }
   if (matchCmd(cmdWord, 'enquete') || matchCmdStart(cmd, 'enquete '))
     { await grupoHandler.handleEnquete(sock, msg, jid, caption); return; }
   if (matchPrefixCmd(caption, 'fotogp', jid) || matchPrefixCmd(caption, 'setfotogp', jid))
@@ -1258,8 +1258,8 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'serenata'))         { await relacionamentoHandler.handleSerenata(sock, msg, jid, author, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'declarar'))         { await relacionamentoHandler.handleDeclarar(sock, msg, content, jid, author, senderJid, relacionamentos); return; }
   if (matchCmdStart(cmd, 'ciumento'))        { await relacionamentoHandler.handleCiumento(sock, msg, jid, senderJid, relacionamentos); return; }
-  if (matchCmd(cmdWord, 'statu') || matchCmd(cmdWord, 'status'))
-    { await relacionamentoHandler.handleStatu(sock, msg, jid, senderJid, relacionamentos); return; }
+  if (matchCmd(cmdWord, 'status'))
+    { await relacionamentoHandler.handleStatus(sock, msg, jid, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'meupar'))           { await relacionamentoHandler.handleMeuPar(sock, msg, jid, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'xpdobro'))          { await relacionamentoHandler.handleXpDobro(sock, msg, jid, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'aniversario_casal') || matchCmd(cmdWord, 'aniversariocasal'))

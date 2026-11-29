@@ -6,7 +6,7 @@ const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CasalEstado   = require(path.join(__dirname, '..', '..', 'models', 'CasalEstado'));
 const { getNivelInfo }  = require(path.join(__dirname, '..', '..', 'utils', 'levelUtils'));
-const { normalizarJid, resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
+const { normalizarJid, resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { bloqueadoPorVinculo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira', 'vinculo'));
 const { alterarGold, getCarteira, formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 
@@ -257,7 +257,7 @@ async function handleCiumento(sock, msg, jid, senderJid, relacionamentos) {
   await responder(sock, msg, jid, frase);
 }
 
-async function handleStatu(sock, msg, jid, senderJid, relacionamentos) {
+async function handleStatus(sock, msg, jid, senderJid, relacionamentos) {
   const senderNorm = jidNormalizedUser(senderJid);
   const found = await exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos,
     `💔 Você está solteiro(a)! Use *${prefixo(jid)}casar @alguem* para mudar isso.`);
@@ -308,11 +308,34 @@ async function handleMeuPar(sock, msg, jid, senderJid, relacionamentos) {
     '💔 Você não tem um par no momento!');
   if (!found) return;
 
-  const parcJid = await parceiroDe(found.rel, senderNorm, sock, msg);
+  const { key, rel: relacionamento } = found;
+  const parcJid = await parceiroDe(relacionamento, senderNorm, sock, msg);
   const nomeParceiro = await resolveDisplayName(parcJid, sock, {}, { fallback: 'Parceiro(a)' });
-  const tipo = found.rel.tipo === 'namoro' ? 'namorado(a)' : 'esposo(a)';
+  const tipo = relacionamento.tipo === 'namoro' ? 'Namoro' : 'Casamento';
+  const tipoEmoji = relacionamento.tipo === 'namoro' ? '\u{1F495}' : '\u{1F48D}';
+  const desde = inicioDe(relacionamento);
+  const dataInicio = new Date(desde).toLocaleDateString('pt-BR', {
+    timeZone: CONFIG.FUSO,
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
+  const tempoJuntos = formatarTempo(Math.max(0, Date.now() - desde));
+  const xp = rel().xpCasais.get(key) || 0;
+  const nivelInfo = infoNivel(xp);
+  const tituloNivel = nivelInfo.nome || nivelInfo.titulo || 'Casal Iniciante';
 
-  await responder(sock, msg, jid, '💖 Seu(ua) ' + tipo + ' é *' + nomeParceiro + '*!');
+  const texto =
+    '\u{1F496} *SEU PAR E SEU RELACIONAMENTO* ' + tipoEmoji + '\n\n' +
+    '\u{1F464} *Parceiro(a):* *' + nomeParceiro + '*\n' +
+    '\u{1F49E} *Tipo de relacionamento:* ' + tipo + '\n' +
+    '\u{1F4C5} *Juntos desde:* ' + dataInicio + '\n' +
+    '\u{23F3} *Tempo juntos:* ' + tempoJuntos + '\n\n' +
+    '\u2728 *XP acumulado pelo casal:* ' + xp + ' XP\n' +
+    '\u{1F3C5} *Faixa atual:* ' + tituloNivel + '\n\n' +
+    '_Continuem compartilhando momentos e carinho para conquistar ainda mais XP!_ \u{1F496}';
+
+  await responder(sock, msg, jid, texto);
 }
 
 async function handleXpDobro(sock, msg, jid, senderJid, relacionamentos) {
@@ -440,6 +463,81 @@ async function handleSurpresa(sock, msg, jid, author, senderJid, relacionamentos
     `💰 Saldo restante: *${formatarSaldo(carteira.gold, carteira)}*`);
 }
 
+/** Encerra relacionamentos registrados no grupo quando um dos parceiros sai ou e removido. */
+async function handleGroupParticipantLeave(sock, groupJid, participants, action, relacionamentos) {
+  if (!String(groupJid || '').endsWith('@g.us')) return 0;
+  if (!['leave', 'remove'].includes(action) || !Array.isArray(participants) || !participants.length) return 0;
+  if (!relacionamentos || typeof relacionamentos.entries !== 'function') return 0;
+
+  const participantIds = [...new Set(participants.flatMap(participant => getParticipantJids(participant)))];
+  if (!participantIds.length) return 0;
+
+  const matchesParticipant = async candidateJid => {
+    const candidate = jidNormalizedUser(candidateJid);
+    if (!candidate) return false;
+    if (participantIds.includes(candidate)) return true;
+    for (const participantId of participantIds) {
+      try {
+        if (await sameWhatsAppIdentity(candidate, participantId, sock, [], participantIds)) return true;
+      } catch (error) {
+        console.warn('[relacionamento] Falha ao comparar identidade de participante:', error.message);
+      }
+    }
+    return false;
+  };
+
+  let encerrados = 0;
+  for (const [key, relacionamento] of [...relacionamentos.entries()]) {
+    if (!key.startsWith(groupJid + '|')) continue;
+    const partes = key.slice(groupJid.length + 1).split('|');
+    const jidA = jidNormalizedUser(relacionamento?.jidA || partes[0]);
+    const jidB = jidNormalizedUser(relacionamento?.jidB || partes[1]);
+    if (!jidA || !jidB) continue;
+
+    const [saiuA, saiuB] = await Promise.all([
+      matchesParticipant(jidA),
+      matchesParticipant(jidB),
+    ]);
+    if (!saiuA && !saiuB) continue;
+
+    try {
+      await rel().clearCasamentoDb(jidA, jidB, groupJid);
+    } catch (error) {
+      console.error('[relacionamento] Nao foi possivel encerrar no banco um casal que saiu do grupo:', error.message);
+      continue;
+    }
+
+    relacionamentos.delete(key);
+    rel().xpCasais.delete(key);
+    rel().xpBonus.delete(key);
+    encerrados += 1;
+
+    const [nomeA, nomeB] = await Promise.all([
+      resolveDisplayName(jidA, sock, {}, { preferredName: relacionamento.nomeA, fallback: 'Participante A' }),
+      resolveDisplayName(jidB, sock, {}, { preferredName: relacionamento.nomeB, fallback: 'Participante B' }),
+    ]);
+    const quemSaiu = saiuA && saiuB
+      ? 'ambos os integrantes saíram'
+      : saiuA
+        ? '*' + nomeA + '* ' + (action === 'leave' ? 'saiu' : 'foi removido(a)')
+        : '*' + nomeB + '* ' + (action === 'leave' ? 'saiu' : 'foi removido(a)');
+    const tipoRelacionamento = relacionamento.tipo === 'namoro' ? 'namoro' : 'casamento';
+    const text =
+      '💔 *RELACIONAMENTO ENCERRADO AUTOMATICAMENTE* 💔\n\n' +
+      'O ' + tipoRelacionamento + ' de *' + nomeA + '* e *' + nomeB + '* foi encerrado automaticamente porque ' + quemSaiu +
+      ' do grupo onde o vínculo foi iniciado.\n\n' +
+      'O XP do casal e eventuais bônus ativos também foram encerrados.';
+
+    try {
+      await sock.sendMessage(groupJid, { text, mentions: [jidA, jidB] });
+    } catch (error) {
+      console.error('[relacionamento] O vínculo foi encerrado, mas o aviso no grupo falhou:', error.message);
+    }
+  }
+
+  return encerrados;
+}
+
 // ═══════════════════════════════════════════════════════════════
 // ─── EXPORTS ───────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
@@ -452,10 +550,11 @@ module.exports = {
   handleRankCasais,
   handleDeclarar,
   handleCiumento,
-  handleStatu,
+  handleStatus,
   handleAniversarioCasal,
   handleMeuPar,
   handleXpDobro,
   handleDueloCasais,
   handleSurpresa,
+  handleGroupParticipantLeave,
 };

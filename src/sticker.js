@@ -13,9 +13,9 @@ const os             = require('os');
 
 const STICKER_SIZE   = 512;
 const VIDEO_SIZE     = 384;
-const VIDEO_FPS      = 8;
+const VIDEO_FPS      = 12;
 const VIDEO_QUALITY  = 25;
-const VIDEO_MAX_FRAMES = 72;
+const VIDEO_MAX_FRAMES = 108;
 const VIDEO_STICKER_MAX_SECONDS = 9;
 const VIDEO_INPUT_MAX_SECONDS = 20;
 
@@ -420,8 +420,8 @@ async function convertAttp3Sticker(text) {
     throw error;
   }
 
-  const frameCount = 16;
-  const fps = 8;
+  const frameCount = 24;
+  const fps = 12;
   const tempDir = path.join(os.tmpdir(), `tico-attp3-${randomUUID()}`);
   const outputPath = path.join(tempDir, 'attp3.webp');
 

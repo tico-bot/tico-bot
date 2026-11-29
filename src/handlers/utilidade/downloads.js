@@ -470,6 +470,40 @@ function isYouTubeTarget(value) {
   );
 }
 
+function isXUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:') return false;
+    const hostname = url.hostname.toLowerCase();
+    return ['x.com', 'twitter.com'].some(domain =>
+      hostname === domain || hostname.endsWith('.' + domain)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function buildXVideoArgs({ baseArgs = [], cookieFilePath = null, outputPath, link }) {
+  if (typeof outputPath !== 'string' || !outputPath.trim()) {
+    throw new TypeError('Caminho de saída do X inválido.');
+  }
+  if (!isXUrl(link)) {
+    throw new TypeError('Link do X/Twitter inválido.');
+  }
+
+  const args = [
+    ...baseArgs,
+    '--referer', 'https://x.com/',
+    '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    // O X frequentemente entrega vídeo e áudio em faixas separadas/HLS.
+    '-f', 'bv*+ba/b',
+    '--merge-output-format', 'mp4',
+  ];
+  if (cookieFilePath) args.push('--cookies', cookieFilePath);
+  args.push('-o', outputPath, link);
+  return args;
+}
+
 function ytDlp(ytdlp, args, timeout = 120000) {
   if (!ytdlp) {
     log.warn('yt-dlp err: executável não encontrado; verifique o log de build do Render e a instalação do yt-dlp.');
@@ -724,6 +758,142 @@ function createInstagramCookieContext(id) {
   }
 
   if (!cookieFilePath) log.warn('⚠️ Sem cookies do Instagram; publicações que exigem login podem falhar.');
+  return {
+    cookieFilePath,
+    cleanup() { if (cookieTempFile) safeDel(cookieTempFile); },
+  };
+}
+
+function isXCookieDomain(value) {
+  const domain = String(value || '')
+    .replace(/^#HttpOnly_/i, '')
+    .replace(/^\./, '')
+    .toLowerCase();
+  return ['x.com', 'twitter.com', 'twimg.com', 't.co'].some(base =>
+    domain === base || domain.endsWith('.' + base)
+  );
+}
+
+function normalizeXCookies(raw) {
+  let content = String(raw || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .trim();
+  if (!content) throw new Error('arquivo vazio');
+
+  if (/^base64:/i.test(content)) {
+    const encoded = content.slice(content.indexOf(':') + 1).replace(/\s/g, '');
+    if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+      throw new Error('conteúdo base64 inválido');
+    }
+    content = Buffer.from(encoded, 'base64').toString('utf8')
+      .replace(/^\uFEFF/, '')
+      .replace(/\r\n?/g, '\n')
+      .trim();
+  }
+
+  if (/^[\[{]/.test(content)) {
+    let parsed;
+    try { parsed = JSON.parse(content); } catch {
+      throw new Error('JSON de cookies inválido');
+    }
+    const cookies = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.cookies) ? parsed.cookies
+        : Array.isArray(parsed?.Cookies) ? parsed.Cookies : null;
+    if (!cookies) throw new Error('JSON precisa conter uma lista de cookies');
+
+    const rows = [];
+    for (const cookie of cookies) {
+      if (!cookie || typeof cookie !== 'object') continue;
+      const rawDomain = String(cookie.domain || cookie.host || '').trim();
+      const name = String(cookie.name || '');
+      const value = String(cookie.value ?? '');
+      if (!rawDomain || !name || /[\t\r\n]/.test(name + value) || !isXCookieDomain(rawDomain)) continue;
+
+      const includeSubdomains = rawDomain.startsWith('.') ||
+        cookie.hostOnly === false || cookie.includeSubdomains === true;
+      const domain = rawDomain.replace(/^\./, '').replace(/^#HttpOnly_/i, '').toLowerCase();
+      const domainField = (includeSubdomains ? '.' : '') + domain;
+      const cookiePath = String(cookie.path || '/').replace(/[\t\r\n]/g, '') || '/';
+      const secure = cookie.secure === true ? 'TRUE' : 'FALSE';
+      let expires = 0;
+      if (cookie.session !== true) {
+        const rawExpires = cookie.expirationDate ?? cookie.expires ?? cookie.expiration ?? cookie.expiry;
+        const parsedExpires = Number(rawExpires);
+        if (Number.isFinite(parsedExpires) && parsedExpires > 0) {
+          expires = Math.floor(parsedExpires > 1e12 ? parsedExpires / 1000 : parsedExpires);
+        }
+      }
+      const httpOnly = cookie.httpOnly === true || cookie.http_only === true;
+      const finalDomain = httpOnly ? '#HttpOnly_' + domainField : domainField;
+      rows.push([finalDomain, includeSubdomains ? 'TRUE' : 'FALSE', cookiePath, secure, String(expires), name, value].join('\t'));
+    }
+
+    const hasXSession = rows.some(line => {
+      const domain = line.split('\t')[0].replace(/^#HttpOnly_/i, '').replace(/^\./, '').toLowerCase();
+      return domain === 'x.com' || domain.endsWith('.x.com') ||
+        domain === 'twitter.com' || domain.endsWith('.twitter.com');
+    });
+    if (!hasXSession) throw new Error('JSON não contém cookies válidos de x.com/twitter.com');
+    content = '# Netscape HTTP Cookie File\n' + rows.join('\n');
+  }
+
+  const lines = content.split('\n');
+  const headerIndex = lines.findIndex(line => line.trim());
+  const header = lines[headerIndex] || '';
+  if (!/^#\s*(?:Netscape HTTP Cookie File|HTTP Cookie File)\b/i.test(header)) {
+    throw new Error('formato inválido; esperado Netscape HTTP Cookie File');
+  }
+
+  const rows = lines.slice(headerIndex + 1).filter(line => {
+    if (!line.trim() || (line.startsWith('#') && !line.startsWith('#HttpOnly_'))) return false;
+    const fields = line.split('\t');
+    return fields.length === 7 &&
+      /^(?:TRUE|FALSE)$/i.test(fields[1]) &&
+      /^(?:TRUE|FALSE)$/i.test(fields[3]) &&
+      /^\d+$/.test(fields[4]) &&
+      fields[5] && fields[6] && isXCookieDomain(fields[0]);
+  });
+  const hasXSession = rows.some(line => {
+    const domain = line.split('\t')[0].replace(/^#HttpOnly_/i, '').replace(/^\./, '').toLowerCase();
+    return domain === 'x.com' || domain.endsWith('.x.com') ||
+      domain === 'twitter.com' || domain.endsWith('.twitter.com');
+  });
+  if (!hasXSession) throw new Error('nenhum cookie válido dos domínios x.com/twitter.com');
+  return [header, ...rows].join('\n') + '\n';
+}
+
+function createXCookieContext(id) {
+  let cookieFilePath = null;
+  let cookieTempFile = null;
+  const candidates = [
+    { value: process.env.X_COOKIES, label: 'X_COOKIES' },
+    { value: process.env.TWITTER_COOKIES, label: 'TWITTER_COOKIES' },
+    ...['x_cookies.txt', 'twitter_cookies.txt'].map(filename => {
+      const local = path.join(__dirname, '../../', filename);
+      return {
+        value: fs.existsSync(local) ? fs.readFileSync(local, 'utf8') : '',
+        label: filename,
+      };
+    }),
+  ];
+
+  for (const candidate of candidates) {
+    if (!candidate.value?.trim()) continue;
+    try {
+      const normalized = normalizeXCookies(candidate.value);
+      cookieTempFile = tmpPath(id, '_x_cookies.txt');
+      fs.writeFileSync(cookieTempFile, normalized, { encoding: 'utf8', mode: 0o600 });
+      cookieFilePath = cookieTempFile;
+      log.info('🍪 Cookies do X/Twitter válidos (' + Buffer.byteLength(normalized) + ' bytes)');
+      break;
+    } catch (error) {
+      log.warn('[yt-dlp] ' + candidate.label + ' inválido:', error.message);
+    }
+  }
+
+  if (!cookieFilePath) log.info('ℹ️ Sem cookies do X; publicações públicas continuam a ser tentadas sem sessão.');
   return {
     cookieFilePath,
     cleanup() { if (cookieTempFile) safeDel(cookieTempFile); },
@@ -1014,26 +1184,46 @@ async function handleSave(sock, msg, jid, caption) {
   const baseArgs = [...getYtDlpArgs(), '--no-playlist', '--max-filesize', '200m'];
   const parsedLink = new URL(link);
   const isInstagram = parsedLink.hostname === 'instagram.com' || parsedLink.hostname.endsWith('.instagram.com');
-  let instagramCookieContext = null;
-  if (isInstagram) {
-    instagramCookieContext = createInstagramCookieContext(id);
-    if (instagramCookieContext.cookieFilePath) baseArgs.push('--cookies', instagramCookieContext.cookieFilePath);
-    baseArgs.push('--referer', 'https://www.instagram.com/');
-  }
+  const isX = isXUrl(link);
   const isPinterest = /pinterest|pin\.it/i.test(link);
-  if (isPinterest) {
-    baseArgs.push(
-      '--referer', 'https://www.pinterest.com',
-      '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      // Não aceitar miniaturas como se fossem o conteúdo principal: prioriza
-      // streams de vídeo e deixa Pins estáticos para o fallback de imagem.
-      '-f', 'bestvideo*+bestaudio/bestvideo*/best[protocol^=http][vcodec!=none]'
-    );
-  }
-  baseArgs.push('-o', outTemplate, link);
+  let instagramCookieContext = null;
+  let xCookieContext = null;
+  let downloadArgs = baseArgs;
 
-  const { ok: dlOk, stderr: dlStderr } = await ytDlp(ytdlp, baseArgs, 120000);
-  instagramCookieContext?.cleanup();
+  if (isX) {
+    xCookieContext = createXCookieContext(id);
+    downloadArgs = buildXVideoArgs({
+      baseArgs,
+      cookieFilePath: xCookieContext.cookieFilePath,
+      outputPath: outTemplate,
+      link,
+    });
+  } else {
+    if (isInstagram) {
+      instagramCookieContext = createInstagramCookieContext(id);
+      if (instagramCookieContext.cookieFilePath) baseArgs.push('--cookies', instagramCookieContext.cookieFilePath);
+      baseArgs.push('--referer', 'https://www.instagram.com/');
+    }
+    if (isPinterest) {
+      baseArgs.push(
+        '--referer', 'https://www.pinterest.com',
+        '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        // Não aceitar miniaturas como se fossem o conteúdo principal: prioriza
+        // streams de vídeo e deixa Pins estáticos para o fallback de imagem.
+        '-f', 'bestvideo*+bestaudio/bestvideo*/best[protocol^=http][vcodec!=none]'
+      );
+    }
+    baseArgs.push('-o', outTemplate, link);
+  }
+
+  let downloadResult;
+  try {
+    downloadResult = await ytDlp(ytdlp, downloadArgs, 120000);
+  } finally {
+    instagramCookieContext?.cleanup();
+    xCookieContext?.cleanup();
+  }
+  const { ok: dlOk, stderr: dlStderr } = downloadResult;
   const base = outTemplate.replace('.%(ext)s', '');
   const exts = ['.mp4','.mkv','.webm','.mov','.mp3','.m4a','.jpg','.jpeg','.png','.gif','.webp','.opus','.ogg','.pdf','.zip','.txt'];
   let filePath = exts.map(e => base + e).find(p => fs.existsSync(p)) || null;
@@ -1047,11 +1237,15 @@ async function handleSave(sock, msg, jid, caption) {
   if (!dlOk && !filePath) {
     const failureText = isPinterest
       ? '❌ Não consegui baixar o conteúdo do Pinterest. Confirme se o Pin está público e tente novamente.'
-      : isInstagram
-        ? (/login|cookie|authentication|sign in|checkpoint/i.test(dlStderr || '')
-          ? '❌ O Instagram exige uma sessão válida. Configure INSTAGRAM_COOKIES ou o ficheiro instagram_cookies.txt e tente novamente.'
-          : '❌ Não consegui baixar essa publicação do Instagram. Confirme se o perfil/publicação está público ou se os cookies do Instagram estão actualizados.')
-        : '❌ Não consegui baixar o conteúdo. Verifique se o link é válido e se a publicação está disponível.';
+      : isX
+        ? (/login|cookie|authentication|sign in|auth|age.?restrict|sensitive|401|403|guest token/i.test(dlStderr || '')
+          ? '❌ O X recusou o acesso a esta publicação. Para vídeos com restrição ou que exigem login, configure X_COOKIES (ou TWITTER_COOKIES) com cookies Netscape exportados de uma sessão logada.'
+          : '❌ Não consegui baixar esse vídeo do X. Confirme se a publicação está disponível e contém vídeo; publicações protegidas podem exigir X_COOKIES.')
+        : isInstagram
+          ? (/login|cookie|authentication|sign in|checkpoint/i.test(dlStderr || '')
+            ? '❌ O Instagram exige uma sessão válida. Configure INSTAGRAM_COOKIES ou o ficheiro instagram_cookies.txt e tente novamente.'
+            : '❌ Não consegui baixar essa publicação do Instagram. Confirme se o perfil/publicação está público ou se os cookies do Instagram estão actualizados.')
+          : '❌ Não consegui baixar o conteúdo. Verifique se o link é válido e se a publicação está disponível.';
     return sock.sendMessage(jid, { text: failureText }, { quoted: msg });
   }
 
@@ -1736,7 +1930,12 @@ async function handleTiktok(sock, msg, jid, caption, getPrefix) {
         const photoPost = await downloadTiktokPhotoPost(link, id, cookieFilePath);
         try {
           const total = photoPost.files.length;
-          const photoCaption = buildTikTokPhotoCaption(photoPost.metadata, photoPost.totalBytes, total, link);
+          const photoCaption = buildTikTokPhotoCaption(
+            photoPost.metadata,
+            photoPost.totalBytes,
+            total,
+            link
+          );
           for (let index = 0; index < total; index++) {
             const file = photoPost.files[index];
             const buffer = fs.readFileSync(file);
@@ -2510,6 +2709,10 @@ module.exports = {
   _normalizeYoutubeCookies: normalizeYoutubeCookies,
   _normalizeInstagramCookies: normalizeInstagramCookies,
   _createInstagramCookieContext: createInstagramCookieContext,
+  _normalizeXCookies: normalizeXCookies,
+  _createXCookieContext: createXCookieContext,
+  _isXUrl: isXUrl,
+  _buildXVideoArgs: buildXVideoArgs,
   _parseYtDlpJson: parseYtDlpJson,
   _isYouTubeTarget: isYouTubeTarget,
   _getYtDlpUserError: getYtDlpUserError,

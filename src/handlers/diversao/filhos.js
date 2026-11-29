@@ -997,7 +997,8 @@ async function handleCuidarFilho(sock, msg, jid) {
 
       // guarda === null → casal junto, guarda livre, qualquer um cuida.
       // guarda !== null → separados, só quem está com a guarda cuida.
-      if (guarda !== null && !identidadesSeSobrepoem(userIds, [guarda])) {        texto += `👶 *${filho.nome}* está sob os cuidados do outro responsável hoje.\n\n`;
+      if (guarda !== null && !identidadesSeSobrepoem(userIds, [guarda])) {
+        texto += `👶 *${filho.nome}* está sob os cuidados do outro responsável hoje.\n\n`;
         algumIndisponivel = true;
         continue;
       }

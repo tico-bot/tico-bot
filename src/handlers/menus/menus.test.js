@@ -65,6 +65,34 @@ test('all active Tico menus render with a configured prefix and no missing value
   }
 });
 
+test('/menucasal nao exibe aviso de prefixo fixo', async () => {
+  const menu = await renderMenu('casal', () =>
+    utilidade.handleMenuRelacionamento(sock, msg, jid, () => '.'));
+
+  assert.match(menu, /\.namorar @pessoa/);
+  assert.doesNotMatch(menu, /Use sempre o prefixo configurado neste grupo/);
+});
+
+test('/menucasal anuncia /status e nao anuncia mais /statu', async () => {
+  const menu = await renderMenu('casal', () =>
+    utilidade.handleMenuRelacionamento(sock, msg, jid, getPrefix));
+
+  assert.match(menu, /\!status — ver status e nível do casal/);
+  assert.doesNotMatch(menu, /\!statu\b/);
+
+  const routerSource = fs.readFileSync(path.resolve(__dirname, '../../router.js'), 'utf8');
+  assert.match(routerSource, /matchCmd\(cmdWord, 'status'\)[\s\S]{0,180}handleStatus/);
+  assert.doesNotMatch(routerSource, /matchCmd\(cmdWord, 'statu'\)/);
+});
+
+test('/menufilho nao exibe aviso de prefixo fixo', async () => {
+  const menu = await renderMenu('filhos', () =>
+    utilidade.handleMenuFilho(sock, msg, jid, () => '.'));
+
+  assert.match(menu, /\.tentarfilho/);
+  assert.doesNotMatch(menu, /Use o prefixo configurado neste grupo/);
+});
+
 test('admin menu documents approval and rejection of group join requests', async () => {
   const menu = await renderMenu('administração', () =>
     grupo.handleMenuAdm(sock, msg, jid, getPrefix));

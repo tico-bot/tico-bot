@@ -51,7 +51,7 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   ▸ ${P}surpresa — preparar uma surpresa
 
 🏆 *STATUS E COMPETIÇÃO*
-  ▸ ${P}statu — ver status e nível do casal
+  ▸ ${P}status — ver status e nível do casal
   ▸ ${P}meupar — ver quem é seu par
   ▸ ${P}aniversario_casal — conferir a data do relacionamento
   ▸ ${P}xpdobro — ativar XP dobrado por 1 hora
@@ -61,7 +61,6 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
 🛍️ *ITENS E ACESSÓRIOS*
   ▸ ${P}lojacasal — abrir a loja do casal
 
-ℹ️ Use sempre o prefixo configurado neste grupo: *${P}*
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
   await enviarMenu(sock, msg, jid, menu);
@@ -101,7 +100,6 @@ async function handleMenuFilho(sock, msg, jid, getPrefix) {
   😊 Felicidade  •  🍽️ Fome
   😴 Sono        •  🎈 Alegria
 
-ℹ️ Use o prefixo configurado neste grupo: *${P}*
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
   await enviarMenu(sock, msg, jid, menu);

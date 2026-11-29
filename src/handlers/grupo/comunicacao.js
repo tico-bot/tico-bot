@@ -19,9 +19,17 @@ const grupoAvisosMap = new Map();
 // ─── !sorteio ──────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleSorteio(sock, msg, content, jid, botJid, contactNames) {
-  const mentions = content.extendedTextMessage?.contextInfo?.mentionedJid || [];
+async function handleSorteio(sock, msg, content, jid, botJid, contactNames, caption = '') {
+  // Optional text after the command supplies the draw title.
+  const titulo = String(caption || '').trim().replace(/^\S+\s*/, '').replace(/\s+/g, ' ').trim();
+  if (titulo.length > 160) {
+    await sock.sendMessage(jid, {
+      text: '\u26A0\uFE0F O t\u00edtulo do sorteio deve ter no m\u00e1ximo *160 caracteres*.',
+    }, { quoted: msg });
+    return;
+  }
 
+  const mentions = content.extendedTextMessage?.contextInfo?.mentionedJid || [];
   const seen = new Set();
   let participantes = mentions.filter(p => {
     const base = normalizarJidUsuario(p) || p;
@@ -46,25 +54,30 @@ async function handleSorteio(sock, msg, content, jid, botJid, contactNames) {
 
   if (participantes.length < 2) {
     await sock.sendMessage(jid, {
-      text: '⚠️ Preciso de pelo menos *2 participantes*!\nMarque quem vai concorrer ou use em um grupo com mais gente.',
+      text: '\u26A0\uFE0F Preciso de pelo menos *2 participantes*!\nMarque quem vai concorrer ou use em um grupo com mais gente.',
     }, { quoted: msg });
     return;
   }
 
+  const tituloLinha = titulo ? '\u{1F381} *' + titulo + '*\n\n' : '';
   await sock.sendMessage(jid, {
-    text: `🎰 *SORTEANDO...*\n\nEntre *${participantes.length}* participante(s)...\n\n_Girando a roleta.._ 🌀`,
+    text: tituloLinha + '\u{1F3B0} *SORTEANDO...*\n\nEntre *' + participantes.length + '* participante(s)...\n\n_Girando a roleta.._ \u{1F300}',
   }, { quoted: msg });
   await new Promise(r => setTimeout(r, 1500));
 
   const vencedor = participantes[Math.floor(Math.random() * participantes.length)];
-  const nome     = await resolveDisplayName(vencedor, sock, contactNames);
+  const vencedorJid = normalizarJidUsuario(vencedor) || vencedor;
+  const vencedorNumero = vencedorJid.split('@')[0];
+  const nome = await resolveDisplayName(vencedor, sock, contactNames);
 
   await sock.sendMessage(jid, {
     text:
-      `🎉🏆 *RESULTADO DO SORTEIO* 🏆🎉\n\n` +
-      `👑 Vencedor: *${nome}*\n\n` +
-      `🎊 Parabéns, *${nome}*! Você foi sorteado(a) entre *${participantes.length}* participante(s)!\n\n` +
-      `_Boa sorte foi você que teve!_ 🍀`,
+      tituloLinha +
+      '\u{1F389}\u{1F3C6} *RESULTADO DO SORTEIO* \u{1F3C6}\u{1F389}\n\n' +
+      '\u{1F451} Vencedor: *@' + vencedorNumero + '* (' + nome + ')\n\n' +
+      '\u{1F38A} Parab\u00e9ns, ' + nome + '! Voc\u00ea foi sorteado(a) entre *' + participantes.length + '* participante(s)!\n\n' +
+      '_Boa sorte foi voc\u00ea que teve!_ \u{1F340}',
+    mentions: [vencedorJid],
   }, { quoted: msg });
 }
 

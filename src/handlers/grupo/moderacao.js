@@ -31,6 +31,100 @@ function getContextTargetJids(content) {
     .filter(value => typeof value === 'string' && value.trim());
 }
 
+function avaliarResultadoRemocao(resposta, participantes) {
+  const entradas = Array.isArray(resposta)
+    ? resposta
+    : resposta && typeof resposta === 'object'
+      ? [resposta]
+      : [];
+
+  return participantes.map((jid, indice) => {
+    const alvo = normalizarJidUsuario(jid);
+    let entrada = entradas.find(item => {
+      const ids = [item?.jid, item?.id, item?.participant]
+        .filter(value => typeof value === 'string')
+        .map(normalizarJidUsuario)
+        .filter(Boolean);
+      return alvo && ids.includes(alvo);
+    });
+
+    // A resposta do Baileys costuma preservar a ordem do lote. Usa o índice
+    // apenas quando a resposta não inclui o JID e o tamanho coincide.
+    if (!entrada && entradas.length === participantes.length) {
+      entrada = entradas[indice];
+    }
+
+    const status = entrada?.status === undefined || entrada?.status === null
+      ? ''
+      : String(entrada.status);
+    return {
+      jid,
+      ok: status === '200',
+      status: status || 'sem confirmação',
+      resposta: entrada,
+    };
+  });
+}
+
+function descreverFalhaRemocao(resultado) {
+  if (resultado.status === '403' || resultado.status === '401') {
+    return 'WhatsApp recusou a remoção (status ' + resultado.status + '). Verifique se o Tico é administrador e se o alvo não é administrador protegido.';
+  }
+  if (resultado.status === '404') {
+    return 'O participante não está mais no grupo ou o identificador não foi reconhecido pelo WhatsApp (status 404).';
+  }
+  if (resultado.status === 'sem confirmação') {
+    return 'O WhatsApp não confirmou a remoção.';
+  }
+  return 'O WhatsApp retornou status ' + resultado.status + '.';
+}
+
+async function enviarMidiasBan(sock, jid, targetJid, legenda) {
+  let videoEnviado = false;
+  try {
+    const video = await fs.promises.readFile(BAN_VIDEO_PATH);
+    await sock.sendMessage(jid, {
+      video,
+      gifPlayback: true,
+      caption: legenda,
+      mentions: [targetJid],
+    });
+    videoEnviado = true;
+  } catch (erroVideo) {
+    if (erroVideo?.code !== 'ENOENT') {
+      console.warn('[handleBan] Não consegui enviar o vídeo de ban:', erroVideo?.message || erroVideo);
+    }
+  }
+
+  if (!videoEnviado) {
+    try {
+      const imagem = await fs.promises.readFile(BAN_IMAGE_PATH);
+      await sock.sendMessage(jid, {
+        image: imagem,
+        caption: legenda,
+        mentions: [targetJid],
+      });
+    } catch (erroImagem) {
+      if (erroImagem?.code !== 'ENOENT') {
+        console.warn('[handleBan] Não consegui enviar a imagem de ban:', erroImagem?.message || erroImagem);
+      }
+    }
+  }
+
+  try {
+    const audio = await fs.promises.readFile(BAN_AUDIO_PATH);
+    await sock.sendMessage(jid, {
+      audio,
+      mimetype: 'audio/mp4',
+      ptt: false,
+    });
+  } catch (erroAudio) {
+    if (erroAudio?.code !== 'ENOENT') {
+      console.warn('[handleBan] Não consegui enviar o áudio de ban:', erroAudio?.message || erroAudio);
+    }
+  }
+}
+
 function getSenderIdentity(msg) {
   const rawSender = msg?.key?.participant || msg?.key?.remoteJid;
   const senderJids = [...new Set([rawSender, ...getAlternateSenderJids(msg)]
@@ -92,35 +186,71 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
     }, { quoted: msg });
 
     let ok = 0, fail = 0;
+    const falhas = [];
+    const removidos = [];
 
     for (let i = 0; i < targets.length; i += 5) {
       const lote = targets.slice(i, i + 5);
       try {
-        await sock.groupParticipantsUpdate(jid, lote, 'remove');
-        ok += lote.length;
-      } catch {
-        for (const t of lote) {
-          try {
-            await sock.groupParticipantsUpdate(jid, [t], 'remove');
+        const resposta = await sock.groupParticipantsUpdate(jid, lote, 'remove');
+        const resultados = avaliarResultadoRemocao(resposta, lote);
+        for (const resultado of resultados) {
+          if (resultado.ok) {
             ok++;
-          } catch (err) {
-            console.warn('[handleBan @all] Falha ao remover', t, err.message);
+            removidos.push(resultado.jid);
+          } else {
             fail++;
+            falhas.push(resultado);
+            console.warn(
+              '[handleBan @all] WhatsApp não confirmou a remoção de',
+              resultado.jid,
+              'status:',
+              resultado.status
+            );
+          }
+        }
+      } catch (erroLote) {
+        // Só faz fallback individual quando a chamada em lote lança erro.
+        // Uma resposta HTTP com status de falha não deve ser contada como sucesso.
+        for (const participante of lote) {
+          try {
+            const resposta = await sock.groupParticipantsUpdate(jid, [participante], 'remove');
+            const [resultado] = avaliarResultadoRemocao(resposta, [participante]);
+            if (resultado?.ok) {
+              ok++;
+              removidos.push(participante);
+            } else {
+              fail++;
+              falhas.push(resultado || { jid: participante, status: 'sem confirmação' });
+            }
+          } catch (erroIndividual) {
+            fail++;
+            falhas.push({
+              jid: participante,
+              status: String(erroIndividual?.statusCode || erroIndividual?.status || 'erro'),
+              erro: erroIndividual?.message || erroLote?.message || 'Falha desconhecida',
+            });
+            console.warn('[handleBan @all] Falha ao remover', participante, erroIndividual?.message || erroIndividual);
           }
         }
       }
 
-      if (i + 5 < targets.length) await new Promise(r => setTimeout(r, 1500));
+      if (i + 5 < targets.length) await new Promise(r => setTimeout(r, 500));
     }
 
-    for (const t of targets) unmuteUser(jid, t);
+    for (const participante of removidos) unmuteUser(jid, participante);
 
+    const resumoFalhas = falhas.slice(0, 5).map(resultado =>
+      `• @${normalizeJidBase(resultado.jid)}: ${resultado.erro || descreverFalhaRemocao(resultado)}`
+    ).join('\n');
     await sock.sendMessage(jid, {
       text:
-        `✅ *Ban em massa concluído!*\n\n` +
-        `🔨 Removidos: *${ok}*` +
-        `${fail > 0 ? `\n❌ Falhas: *${fail}*\n⚠️ Confira se o *Tico Bot é administrador* do grupo e pode remover participantes.` : ''}\n` +
-        `_(Admins e o bot foram preservados)_`,
+        `🔨 *Ban em massa finalizado*\n\n` +
+        `✅ Removidos confirmados: *${ok}*\n` +
+        `❌ Não removidos/sem confirmação: *${fail}*\n` +
+        (fail ? `\n*Detalhes das falhas:*\n${resumoFalhas}\n\n⚠️ Verifique se o Tico é administrador e se os alvos não são administradores protegidos.` : '') +
+        `\n_(Admins e o bot foram preservados)_`,
+      mentions: falhas.slice(0, 5).map(resultado => resultado.jid),
     }, { quoted: msg });
     return;
   }
@@ -144,44 +274,50 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
     return;
   }
 
-  // Tenta enviar mídias sem deixar falhas de mídia abortarem o banimento
+  // Remove primeiro. O retorno precisa confirmar status 200 para não anunciar
+  // um ban que o WhatsApp recusou silenciosamente.
   try {
-    const banCaption = `🔨 @${normalizeJidBase(targetJid)} foi banido(a) do grupo! Tchau! 👋`;
-    if (fs.existsSync(BAN_VIDEO_PATH)) {
-      await sock.sendMessage(jid, {
-        video:    fs.readFileSync(BAN_VIDEO_PATH),
-        gifPlayback: true,
-        caption:  banCaption,
+    const resposta = await sock.groupParticipantsUpdate(jid, [targetJid], 'remove');
+    const [resultado] = avaliarResultadoRemocao(resposta, [targetJid]);
+    if (!resultado?.ok) {
+      console.warn(
+        '[handleBan] WhatsApp não confirmou a remoção:',
+        targetJid,
+        'status:',
+        resultado?.status || 'sem confirmação'
+      );
+      return sock.sendMessage(jid, {
+        text: '❌ Não consegui confirmar a remoção de @' + normalizeJidBase(targetJid) + '.\n' +
+          descreverFalhaRemocao(resultado || { status: 'sem confirmação' }),
         mentions: [targetJid],
-      }).catch(async () => {
-        if (fs.existsSync(BAN_IMAGE_PATH)) {
-          await sock.sendMessage(jid, { image: fs.readFileSync(BAN_IMAGE_PATH), caption: banCaption, mentions: [targetJid] }).catch(() => {});
-        }
-      });
-    } else if (fs.existsSync(BAN_IMAGE_PATH)) {
-      await sock.sendMessage(jid, {
-        image:    fs.readFileSync(BAN_IMAGE_PATH),
-        caption:  banCaption,
-        mentions: [targetJid],
-      }).catch(() => {});
+      }, { quoted: msg });
     }
-
-    if (fs.existsSync(BAN_AUDIO_PATH)) {
-      await sock.sendMessage(jid, {
-        audio:    fs.readFileSync(BAN_AUDIO_PATH),
-        mimetype: 'audio/mp4',
-        ptt:      false,
-      }).catch(() => {});
-    }
-
-    await sock.groupParticipantsUpdate(jid, [targetJid], 'remove');
-    unmuteUser(jid, targetJid);
   } catch (err) {
-    console.error('[handleBan] Erro ao remover:', err.message);
-    await sock.sendMessage(jid, {
-      text: '❌ Não consegui remover o participante. O *Tico Bot precisa ser administrador do grupo* para banir membros.',
+    console.error('[handleBan] Erro ao remover:', err?.stack || err?.message || err);
+    const status = String(err?.statusCode || err?.status || '');
+    const detalhe = status
+      ? descreverFalhaRemocao({ status })
+      : 'Ocorreu um erro de comunicação com o WhatsApp. Tente novamente.';
+    return sock.sendMessage(jid, {
+      text: '❌ Não consegui remover @' + normalizeJidBase(targetJid) + '.\n' + detalhe,
+      mentions: [targetJid],
     }, { quoted: msg });
   }
+
+  // O servidor confirmou a remoção. Limpeza e resposta não dependem do envio de mídia.
+  unmuteUser(jid, targetJid, getContextTargetJids(content));
+  const banCaption = `🔨 @${normalizeJidBase(targetJid)} foi banido(a) do grupo! Tchau! 👋`;
+  await sock.sendMessage(jid, {
+    text: banCaption,
+    mentions: [targetJid],
+  }, { quoted: msg }).catch(err => {
+    console.warn('[handleBan] Remoção confirmada, mas não consegui enviar o aviso:', err?.message || err);
+  });
+
+  // Vídeo/áudio são complementos: nunca atrasam nem bloqueiam a remoção.
+  void enviarMidiasBan(sock, jid, targetJid, banCaption).catch(err => {
+    console.warn('[handleBan] Remoção confirmada, mas a mídia falhou:', err?.message || err);
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════

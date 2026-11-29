@@ -17,7 +17,7 @@ const bot = '5511777777777@s.whatsapp.net';
 function makeHarness(participants = [
   { id: admin, admin: 'admin' },
   { id: target, admin: null },
-]) {
+], updateResponse = null) {
   global._groupMetadataCache?.delete(group);
   const updates = [];
   const replies = [];
@@ -25,6 +25,9 @@ function makeHarness(participants = [
     async groupMetadata() { return { participants }; },
     async groupParticipantsUpdate(jid, jids, action) {
       updates.push({ jid, jids, action });
+      return typeof updateResponse === 'function'
+        ? updateResponse(jids, action)
+        : jids.map(participant => ({ jid: participant, status: '200' }));
     },
     async sendMessage(_jid, payload) { replies.push(payload); },
     getName(jid) { return jid === target ? 'Membro teste' : null; },
@@ -85,6 +88,78 @@ test('ADM comum pode usar /ban', async () => {
   await handleBan(h.sock, h.msg, h.content, group, bot, {});
 
   assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
+});
+
+
+test('não anuncia /ban como sucesso quando o WhatsApp devolve status 403', async () => {
+  const h = makeHarness(undefined, jids =>
+    jids.map(jid => ({ jid, status: '403' }))
+  );
+  h.content.extendedTextMessage.text = '/ban @5511999999999';
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
+  assert.match(h.replies.at(-1).text, /não consegui confirmar a remoção/i);
+  assert.match(h.replies.at(-1).text, /status 403/i);
+  assert.equal(h.replies.some(reply => /foi banido/.test(reply.text || '')), false);
+});
+
+test('não considera o /ban concluído quando a API não devolve confirmação', async () => {
+  const h = makeHarness(undefined, () => undefined);
+  h.content.extendedTextMessage.text = '/ban @5511999999999';
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.match(h.replies.at(-1).text, /não consegui confirmar a remoção/i);
+  assert.match(h.replies.at(-1).text, /não confirmou a remoção/i);
+});
+
+test('/ban @all conta apenas os participantes confirmados pelo WhatsApp', async () => {
+  const h = makeHarness([
+    { id: admin, admin: 'admin' },
+    { id: target, admin: null },
+    { id: '5511777777666@s.whatsapp.net', admin: null },
+  ], jids => jids.map((jid, index) => ({
+    jid,
+    status: index === 0 ? '200' : '403',
+  })));
+  h.content.extendedTextMessage.text = '/ban @all';
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  const resposta = h.replies.at(-1).text;
+  assert.match(resposta, /Removidos confirmados: \*1\*/);
+  assert.match(resposta, /Não removidos\/sem confirmação: \*1\*/);
+  assert.equal(h.updates.length, 1);
+  assert.deepEqual(h.updates[0].jids, [target, '5511777777666@s.whatsapp.net']);
+});
+
+test('/ban não espera o envio do vídeo e do áudio para confirmar a remoção', async () => {
+  const fs = require('fs');
+  const leituraOriginal = fs.promises.readFile;
+  const h = makeHarness();
+  let tentativaDeMidia = false;
+  h.content.extendedTextMessage.text = '/ban @5511999999999';
+
+  h.sock.sendMessage = async (_jid, payload) => {
+    if (payload.video || payload.image || payload.audio) {
+      tentativaDeMidia = true;
+      return new Promise(() => {});
+    }
+    h.replies.push(payload);
+  };
+  fs.promises.readFile = async () => Buffer.from('media');
+
+  try {
+    await handleBan(h.sock, h.msg, h.content, group, bot, {});
+    await Promise.resolve();
+    assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
+    assert.equal(tentativaDeMidia, true);
+    assert.match(h.replies.at(-1).text, /foi banido/);
+  } finally {
+    fs.promises.readFile = leituraOriginal;
+  }
 });
 
 test('membro comum continua sem permissão para /promover', async () => {

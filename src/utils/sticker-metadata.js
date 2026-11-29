@@ -3,7 +3,7 @@
 const WebP = require('node-webpmux');
 
 const STICKER_PACK_ID = 'com.tico.whatsapp.stickers';
-const STICKER_PACK_NAME = 'Tico';
+const STICKER_PACK_NAME = 'Tico Bot';
 const STICKER_PACK_PUBLISHER = '+55 61 98327-0461';
 const INSTALL_FLAG = Symbol.for('tico.stickerMetadata.installed');
 const STICKER_METADATA_OPTIONS = Symbol.for('tico.stickerMetadata.options');

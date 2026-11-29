@@ -49,7 +49,10 @@ test('ADM+ consegue executar /ban sem erro de variável de identidade e não pod
   const replies = [];
   const sock = {
     async sendMessage(_jid, payload) { replies.push(payload); },
-    async groupParticipantsUpdate(jid, jids, action) { updates.push({ jid, jids, action }); },
+    async groupParticipantsUpdate(jid, jids, action) {
+      updates.push({ jid, jids, action });
+      return jids.map(participant => ({ jid: participant, status: '200' }));
+    },
   };
   const msg = {
     key: { remoteJid: group, participant: owner },
