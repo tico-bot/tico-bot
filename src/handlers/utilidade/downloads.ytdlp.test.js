@@ -17,6 +17,9 @@ const {
   _argsWithoutYoutubeCookies,
   _listTiktokPhotoFiles,
   _isTikTokPhotoUrl,
+  _buildTikTokPhotoArgs,
+  _buildTikTokPhotoCaption,
+  _formatTikTokPhotoDate,
   _buildTikTokPhotoAudioArgs,
   _listTikTokAudioFiles,
   _getQuotedVideoContext,
@@ -388,6 +391,66 @@ test('reconhece publicações de fotos do TikTok sem confundir links de vídeo o
   assert.equal(_isTikTokPhotoUrl('https://tiktok.com.evil.example/@creator/photo/123456789'), false);
   assert.equal(_isTikTokPhotoUrl('http://www.tiktok.com/@creator/photo/123456789'), false);
   assert.equal(_isTikTokPhotoUrl('not-a-url'), false);
+});
+
+test('monta argumentos do gallery-dl para baixar fotos e guardar os metadados da publicação', () => {
+  const link = 'https://www.tiktok.com/@creator/photo/123456789?_r=1';
+  const outputDir = 'C:\\\\temp\\\\tiktok-photos';
+  const cookiePath = 'C:\\\\temp\\\\tiktok-cookies.txt';
+  const args = _buildTikTokPhotoArgs({ outputDir, cookieFilePath: cookiePath, link });
+
+  assert.ok(args.includes('--config-ignore'));
+  assert.ok(args.includes('--write-info-json'));
+  assert.equal(args[args.indexOf('-D') + 1], outputDir);
+  assert.ok(args.includes('extractor.tiktok.photos=true'));
+  assert.ok(args.includes('extractor.tiktok.videos=false'));
+  assert.ok(args.includes('extractor.tiktok.audio=false'));
+  assert.equal(args[args.indexOf('--cookies') + 1], cookiePath);
+  assert.equal(args.at(-1), link);
+  assert.throws(() => _buildTikTokPhotoArgs({ outputDir: '', link }), /Pasta de saída/);
+  assert.throws(() => _buildTikTokPhotoArgs({
+    outputDir,
+    link: 'https://www.tiktok.com/@creator/video/123456789',
+  }), /publicação de fotos/);
+});
+
+test('monta legenda completa para carrossel TikTok com os metadados disponíveis', () => {
+  const metadata = {
+    desc: 'Um exemplo de publicação #Brasil #memes',
+    user: 'criador_teste',
+    createTime: 1735689600,
+    author: { uniqueId: 'criador_teste', nickname: 'Criador de teste' },
+    stats: { playCount: 12345, diggCount: 2345, commentCount: 123, shareCount: 45 },
+    textExtra: [{ hashtagName: 'Brasil' }],
+    imagePost: { images: [
+      { imageWidth: 1080, imageHeight: 1350 },
+      { imageWidth: 1080, imageHeight: 1350 },
+      { imageWidth: 1200, imageHeight: 1600 },
+    ] },
+  };
+  const link = 'https://www.tiktok.com/@criador_teste/photo/123456789';
+  const caption = _buildTikTokPhotoCaption(metadata, 2 * 1024 * 1024, 3, link);
+
+  assert.ok(caption.includes('📌 *Título:* Um exemplo de publicação'));
+  assert.ok(caption.includes('👤 *Criador:* @criador_teste'));
+  assert.ok(caption.includes('📸 *Tipo:* Publicação de fotos'));
+  assert.ok(caption.includes('🖼️ *Imagens:* 3'));
+  assert.ok(caption.includes('📅 *Postado em:* 01/01/2025'));
+  assert.ok(caption.includes('🎞️ *Resolução:* Variadas (1080x1350, 1200x1600)'));
+  assert.ok(caption.includes('💾 *Tamanho:* 2.0 MB'));
+  assert.ok(caption.includes('👁️ *Views:* 12.345'));
+  assert.ok(caption.includes('❤️ *Curtidas:* 2.345'));
+  assert.ok(caption.includes('💬 *Comentários:* 123'));
+  assert.ok(caption.includes('🔁 *Compartilhamentos:* 45'));
+  assert.ok(caption.includes('🏷️ *Tags:* #Brasil #memes'));
+  assert.ok(caption.includes(link));
+  assert.doesNotMatch(caption, /Duração:|FPS:/);
+});
+
+test('formata a data da publicação de fotos do TikTok em formato brasileiro', () => {
+  assert.equal(_formatTikTokPhotoDate(1735689600), '01/01/2025');
+  assert.equal(_formatTikTokPhotoDate('20250101'), '01/01/2025');
+  assert.equal(_formatTikTokPhotoDate('data inválida'), null);
 });
 
 test('monta argumentos do gallery-dl para descarregar apenas o áudio de um post TikTok /photo/', () => {

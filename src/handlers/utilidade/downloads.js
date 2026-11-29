@@ -1385,6 +1385,96 @@ const TIKTOK_PHOTO_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const MAX_TIKTOK_PHOTOS = 35;
 const MAX_TIKTOK_PHOTO_TOTAL_BYTES = 256 * 1024 * 1024;
 
+function formatTikTokPhotoDate(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const raw = String(value).trim();
+  let date;
+
+  if (/^\d{8}$/.test(raw)) {
+    date = new Date(Date.UTC(Number(raw.slice(0, 4)), Number(raw.slice(4, 6)) - 1, Number(raw.slice(6, 8))));
+  } else if (/^\d{10,13}(?:\.\d+)?$/.test(raw)) {
+    const timestamp = Number(raw);
+    date = new Date(raw.length >= 13 ? timestamp : timestamp * 1000);
+  } else {
+    date = new Date(raw);
+  }
+
+  if (!Number.isFinite(date.getTime())) return null;
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  return day + '/' + month + '/' + date.getUTCFullYear();
+}
+
+function formatTikTokPhotoCount(value) {
+  const count = Number(value);
+  return Number.isFinite(count) && count > 0 ? Math.floor(count).toLocaleString('pt-BR') : null;
+}
+
+function buildTikTokPhotoCaption(meta, totalBytes, imageCount, link) {
+  const data = meta && typeof meta === 'object' ? meta : {};
+  const author = data.author && typeof data.author === 'object' ? data.author : {};
+  let creatorFromLink = null;
+  try {
+    creatorFromLink = decodeURIComponent(new URL(link).pathname.match(/\/@([^/]+)\/photo\//i)?.[1] || '');
+  } catch {}
+  const rawCreator = data.user || author.uniqueId || author.unique_id ||
+    (typeof data.author === 'string' ? data.author : null) ||
+    data.uploader || data.uploader_id || creatorFromLink || null;
+  const creator = typeof rawCreator === 'string' ? rawCreator.replace(/^@+/, '') : null;
+  const description = String(data.desc || data.description || data.title || '').trim();
+  const title = description ? description.slice(0, 100) : 'Publicação de fotos';
+  const stats = data.stats || data.statistics || {};
+  const views = formatTikTokPhotoCount(stats.playCount ?? stats.viewCount ?? data.view_count);
+  const likes = formatTikTokPhotoCount(stats.diggCount ?? stats.likeCount ?? data.like_count);
+  const comments = formatTikTokPhotoCount(stats.commentCount ?? data.comment_count);
+  const shares = formatTikTokPhotoCount(stats.shareCount ?? stats.repostCount ?? data.repost_count);
+  const uploadDate = formatTikTokPhotoDate(
+    data.createTime ?? data.create_time ?? data.timestamp ?? data.date ?? data.upload_date
+  );
+
+  const images = Array.isArray(data.imagePost?.images)
+    ? data.imagePost.images
+    : Array.isArray(data.images) ? data.images : [];
+  const dimensions = [...new Set(images.map(image => {
+    const width = Number(image?.imageWidth ?? image?.width);
+    const height = Number(image?.imageHeight ?? image?.height);
+    return width > 0 && height > 0 ? width + 'x' + height : null;
+  }).filter(Boolean))];
+  const resolution = dimensions.length > 1
+    ? 'Variadas (' + dimensions.slice(0, 3).join(', ') + ')'
+    : dimensions[0] || null;
+
+  const apiTags = Array.isArray(data.textExtra)
+    ? data.textExtra.map(item => item?.hashtagName || item?.hashtag_name).filter(Boolean)
+    : [];
+  const descriptionTags = [...description.matchAll(/#([\p{L}\p{N}_]+)/gu)].map(match => match[1]);
+  const tags = [...new Set([...apiTags, ...descriptionTags]
+    .map(tag => String(tag).replace(/^#+/, '').trim())
+    .filter(Boolean))]
+    .slice(0, 5)
+    .map(tag => '#' + tag)
+    .join(' ');
+  const fileSize = totalBytes > 0 ? (totalBytes / 1024 / 1024).toFixed(1) + ' MB' : null;
+  const photoCount = Number.isFinite(Number(imageCount)) ? Number(imageCount) : 0;
+
+  let txt = '━━━ [ 🎵 *TikTok* 🎵 ] ━━━\n\n';
+  txt += '📌 *Título:* ' + title + '\n';
+  if (creator) txt += '👤 *Criador:* @' + creator + '\n';
+  txt += '📸 *Tipo:* Publicação de fotos\n';
+  txt += '🖼️ *Imagens:* ' + photoCount + '\n';
+  if (uploadDate) txt += '📅 *Postado em:* ' + uploadDate + '\n';
+  if (resolution) txt += '🎞️ *Resolução:* ' + resolution + '\n';
+  if (fileSize) txt += '💾 *Tamanho:* ' + fileSize + '\n';
+  if (views || likes || comments || shares) txt += '\n';
+  if (views) txt += '👁️ *Views:* ' + views + '\n';
+  if (likes) txt += '❤️ *Curtidas:* ' + likes + '\n';
+  if (comments) txt += '💬 *Comentários:* ' + comments + '\n';
+  if (shares) txt += '🔁 *Compartilhamentos:* ' + shares + '\n';
+  if (tags) txt += '\n🏷️ *Tags:* ' + tags + '\n';
+  txt += '\n🔗 ' + (data.webpage_url || link);
+  return txt;
+}
+
 function getGalleryDlRuntime() {
   const projectRoot = path.resolve(__dirname, '..', '..', '..');
   const runtimeRoot = path.join(projectRoot, '.yt-dlp-runtime', 'gallery-dl-python');
@@ -1453,17 +1543,7 @@ async function downloadTiktokPhotoPost(link, id, cookieFilePath) {
   fs.mkdirSync(outputDir, { recursive: true });
 
   try {
-    const args = [
-      '--config-ignore',
-      '-D', outputDir,
-      '-f', '{id}_{num}.{extension}',
-      '-o', 'extractor.tiktok.photos=true',
-      '-o', 'extractor.tiktok.videos=false',
-      '-o', 'extractor.tiktok.audio=false',
-    ];
-    if (cookieFilePath) args.push('--cookies', cookieFilePath);
-    args.push(link);
-
+    const args = buildTikTokPhotoArgs({ outputDir, cookieFilePath, link });
     const result = await runGalleryDl(args, 120000);
     if (!result.ok) {
       const diagnostic = (result.stderr || result.stdout || 'sem detalhes').trim().slice(-1200);
@@ -1490,7 +1570,18 @@ async function downloadTiktokPhotoPost(link, id, cookieFilePath) {
       throw new Error('O conjunto de imagens excede o limite de download de 256 MB.');
     }
 
-    return { outputDir, files };
+    let metadata = null;
+    const metadataPath = path.join(outputDir, 'info.json');
+    try {
+      if (fs.existsSync(metadataPath)) {
+        const parsed = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) metadata = parsed;
+      }
+    } catch (error) {
+      log.warn('[TikTok] Não foi possível ler os metadados da publicação:', error.message);
+    }
+
+    return { outputDir, files, totalBytes, metadata };
   } catch (error) {
     fs.rmSync(outputDir, { recursive: true, force: true });
     throw error;
@@ -1508,6 +1599,30 @@ function isTikTokPhotoUrl(input) {
   } catch {
     return false;
   }
+}
+
+function buildTikTokPhotoArgs({ outputDir, cookieFilePath, link }) {
+  if (typeof outputDir !== 'string' || !outputDir.trim()) {
+    throw new Error('Pasta de saída das fotos TikTok inválida.');
+  }
+  if (!isTikTokPhotoUrl(link)) {
+    throw new Error('Link de publicação de fotos do TikTok inválido.');
+  }
+
+  const args = [
+    '--config-ignore',
+    '-D', outputDir,
+    '-f', '{id}_{num}.{extension}',
+    '-o', 'extractor.tiktok.photos=true',
+    '-o', 'extractor.tiktok.videos=false',
+    '-o', 'extractor.tiktok.audio=false',
+    '--write-info-json',
+  ];
+  if (typeof cookieFilePath === 'string' && cookieFilePath.trim()) {
+    args.push('--cookies', cookieFilePath);
+  }
+  args.push(link);
+  return args;
 }
 
 function buildTikTokPhotoAudioArgs({ outputDir, cookieFilePath, link }) {
@@ -1621,7 +1736,7 @@ async function handleTiktok(sock, msg, jid, caption, getPrefix) {
         const photoPost = await downloadTiktokPhotoPost(link, id, cookieFilePath);
         try {
           const total = photoPost.files.length;
-          const photoCaption = '━━━ [ 🎵 *TikTok* 🎵 ] ━━━\n\n📸 *Publicação de fotos*\n🖼️ *Imagens:* ' + total + '\n\n🔗 ' + link;
+          const photoCaption = buildTikTokPhotoCaption(photoPost.metadata, photoPost.totalBytes, total, link);
           for (let index = 0; index < total; index++) {
             const file = photoPost.files[index];
             const buffer = fs.readFileSync(file);
@@ -2403,7 +2518,11 @@ module.exports = {
   limparTmpAntigos,
   _isPublicAddress: isPublicAddress,
   _validateExternalUrl: validateExternalUrl,
-  _listTiktokPhotoFiles: listTiktokPhotoFiles,  _isTikTokPhotoUrl: isTikTokPhotoUrl,
+  _listTiktokPhotoFiles: listTiktokPhotoFiles,
+  _isTikTokPhotoUrl: isTikTokPhotoUrl,
+  _buildTikTokPhotoArgs: buildTikTokPhotoArgs,
+  _buildTikTokPhotoCaption: buildTikTokPhotoCaption,
+  _formatTikTokPhotoDate: formatTikTokPhotoDate,
   _buildTikTokPhotoAudioArgs: buildTikTokPhotoAudioArgs,
   _listTikTokAudioFiles: listTikTokAudioFiles,
   _buildTikTokVideoArgs: buildTikTokVideoArgs,
