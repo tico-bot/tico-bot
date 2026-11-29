@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const {
+  resolveCloudflaredCommand,
   extractQuickTunnelUrl,
   normaliseConfiguredApiUrl,
   normalisePublicApiUrl,
@@ -202,4 +203,44 @@ test('aguarda o registo da ligação, devolve o túnel e reutiliza o processo at
   } finally {
     stopPublicApiTunnel();
   }
+});
+
+
+test('resolve cloudflared locates a Windows Program Files installation without PATH', () => {
+  const expected = 'D:\\Apps\\cloudflared\\cloudflared.exe';
+  const checked = [];
+  const resolved = resolveCloudflaredCommand({
+    platform: 'win32',
+    env: { 'ProgramFiles(x86)': 'D:\\Apps', ProgramFiles: 'D:\\Program Files' },
+    homeDir: 'C:\\Users\\Tico',
+    existsSync: candidate => {
+      checked.push(candidate);
+      return candidate === expected;
+    },
+  });
+
+  assert.equal(resolved, expected);
+  assert.deepEqual(checked, [expected]);
+});
+
+test('resolve cloudflared prioritises CLOUDFLARED_PATH on Windows', () => {
+  const configured = 'D:\\Ferramentas\\cloudflared.exe';
+  const resolved = resolveCloudflaredCommand({
+    platform: 'win32',
+    env: { CLOUDFLARED_PATH: configured },
+    existsSync: () => false,
+  });
+
+  assert.equal(resolved, configured);
+});
+
+test('resolve cloudflared keeps the PATH fallback on Windows when no install is found', () => {
+  const resolved = resolveCloudflaredCommand({
+    platform: 'win32',
+    env: {},
+    homeDir: 'C:\\Users\\Tico',
+    existsSync: () => false,
+  });
+
+  assert.equal(resolved, 'cloudflared.exe');
 });

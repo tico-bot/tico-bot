@@ -12,10 +12,32 @@ let tunnelProcess = null;
 let tunnelUrl = null;
 let startPromise = null;
 
-function resolveCloudflaredCommand() {
-  if (process.env.CLOUDFLARED_PATH?.trim()) return process.env.CLOUDFLARED_PATH.trim();
-  const localBinary = path.join(os.homedir(), '.local', 'bin', 'cloudflared');
-  return fs.existsSync(localBinary) ? localBinary : 'cloudflared';
+function resolveCloudflaredCommand({
+  platform = process.platform,
+  env = process.env,
+  homeDir = os.homedir(),
+  existsSync = fs.existsSync,
+} = {}) {
+  const configured = env.CLOUDFLARED_PATH?.trim();
+  if (configured) return configured;
+
+  if (platform === 'win32') {
+    const join = path.win32.join;
+    const programFilesX86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+    const programFiles = env.ProgramFiles || 'C:\\Program Files';
+    const localAppData = env.LOCALAPPDATA || join(homeDir, 'AppData', 'Local');
+    const candidates = [
+      join(programFilesX86, 'cloudflared', 'cloudflared.exe'),
+      join(programFiles, 'cloudflared', 'cloudflared.exe'),
+      join(localAppData, 'Microsoft', 'WinGet', 'Links', 'cloudflared.exe'),
+      join(homeDir, '.local', 'bin', 'cloudflared.exe'),
+    ];
+
+    return candidates.find(candidate => existsSync(candidate)) || 'cloudflared.exe';
+  }
+
+  const localBinary = path.join(homeDir, '.local', 'bin', 'cloudflared');
+  return existsSync(localBinary) ? localBinary : 'cloudflared';
 }
 
 function extractQuickTunnelUrl(output = '') {
@@ -197,6 +219,7 @@ async function getPublicApiUrl() {
 process.once('exit', stopPublicApiTunnel);
 
 module.exports = {
+  resolveCloudflaredCommand,
   extractQuickTunnelUrl,
   normaliseConfiguredApiUrl,
   normalisePublicApiUrl,

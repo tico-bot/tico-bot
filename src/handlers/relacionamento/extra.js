@@ -175,10 +175,11 @@ async function handleRankCasais(sock, msg, jid, relacionamentos) {
   const xpCasais = rel().xpCasais;
   const lista = [];
 
-  for (const [key, r] of relacionamentos?.entries?.() ?? []) {
-    if (key.startsWith(jid + '|')) {
-      lista.push({ ...r, key, xp: xpCasais.get(key) || 0 });
-    }
+  for (const [key, relacionamento] of relacionamentos?.entries?.() ?? []) {
+    if (!key.startsWith(jid + '|')) continue;
+
+    const xp = Number(xpCasais.get(key)) || 0;
+    lista.push({ ...relacionamento, key, xp });
   }
 
   if (lista.length === 0) {
@@ -188,16 +189,45 @@ async function handleRankCasais(sock, msg, jid, relacionamentos) {
 
   lista.sort((a, b) => b.xp - a.xp);
 
-  const medalhas = ['👑', '🥈', '🥉'];
-  let text = `🏆 *RANKING DE CASAIS DO GRUPO* 🏆\n\n`;
+  const medalhas = ['🥇', '🥈', '🥉'];
+  const linhas = [
+    '╔══════════════════════╗',
+    '       🏆 RANKING DE CASAIS',
+    '╚══════════════════════╝',
+    '',
+    '💞 *CLASSIFICAÇÃO DO GRUPO*',
+    '',
+  ];
 
-  lista.slice(0, CONFIG.RANK_CASAIS_TOP).forEach((c, idx) => {
-    const medalha = idx < 3 ? medalhas[idx] : `*${idx + 1}º*`;
-    const tipo = c.tipo === 'namoro' ? '💕' : '💍';
-    text += `${medalha} ${tipo} *${c.nomeA}* & *${c.nomeB}* — *${c.xp} XP*\n`;
+  lista.slice(0, CONFIG.RANK_CASAIS_TOP).forEach((casal, indice, exibidos) => {
+    const posicao = indice + 1;
+    const colocacao = posicao <= 3 ? medalhas[indice] : '🏅';
+    const tipo = casal.tipo === 'namoro' ? '❤️ Namoro' : '💍 Casamento';
+    const nomeA = String(casal.nomeA || 'Participante A');
+    const nomeB = String(casal.nomeB || 'Participante B');
+    const xpFormatado = casal.xp.toLocaleString('pt-BR');
+
+    linhas.push(
+      colocacao + ' *' + posicao + 'º LUGAR*',
+      '   ' + tipo,
+      '   *' + nomeA + ' & ' + nomeB + '*',
+      '   ⭐ XP acumulado: *' + xpFormatado + '*'
+    );
+
+    if (indice < exibidos.length - 1) linhas.push('');
   });
 
-  await responder(sock, msg, jid, text);
+  linhas.push(
+    '',
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
+    '📊 *SOBRE O RANKING*',
+    '  ▸ Classificação baseada no XP acumulado pelo casal.',
+    '  ▸ São exibidos os 10 primeiros casais registrados.',
+    '  ▸ O ranking considera apenas os relacionamentos deste grupo.',
+    '━━━━━━━━━━━━━━━━━━━━━━━━'
+  );
+
+  await responder(sock, msg, jid, linhas.join('\n'));
 }
 
 async function handleDeclarar(sock, msg, content, jid, author, senderJid, relacionamentos) {

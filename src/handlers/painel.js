@@ -53,8 +53,7 @@ async function handleMeuPainel(sock, msg, jid) {
         `Olá *${nome}*!\n` +
         `Clique no link abaixo para entrar no site com seu **login reconhecido automaticamente**:\n\n` +
         `👉 ${magicUrl}\n\n` +
-        `⏰ *Link de acesso rápido válido por 30 minutos.*\n` +
-        `🔌 _O Tico precisa permanecer ligado no computador que está a executar o bot._`,
+        `⏰ *Link de acesso rápido válido por 30 minutos.*`,
     }, { quoted: msg });
 
   } catch (err) {
