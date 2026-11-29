@@ -12,6 +12,7 @@ const {
   isBotJid,
   normalizeJidBase,
   resolveTargetJid,
+  sameGroupParticipant,
   muteUser,
   unmuteUser,
   isMuted,
@@ -259,12 +260,12 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
   const targetJid = await resolveTargetJid(sock, msg, content, jid);
   if (!targetJid) {
     await sock.sendMessage(jid, {
-      text: '⚠️ Marque alguém.\nExemplo: *!ban @fulano* ou *!ban @all*',
+      text: '⚠️ Marque alguém ou responda à mensagem da pessoa.\nExemplo: *!ban @fulano*, responda à mensagem com *!ban* ou use *!ban @all*.',
     }, { quoted: msg });
     return;
   }
 
-  if (senderBases.has(normalizarJidUsuario(targetJid))) {
+  if (await sameGroupParticipant(sock, jid, senderJid, targetJid, getAlternateSenderJids(msg))) {
     await sock.sendMessage(jid, { text: '🤡 Você não pode banir a si mesmo.' }, { quoted: msg });
     return;
   }

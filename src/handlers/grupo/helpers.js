@@ -2,7 +2,7 @@
 
 const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio } = require('../../utils/jid');
 const LidMapping = require('../../models/LidMapping');
-const { getAlternateSenderJids, getParticipantJids } = require('../../utils/identity');
+const { getAlternateSenderJids, getParticipantJids, sameWhatsAppIdentity } = require('../../utils/identity');
 const { isOwnerIdentity } = require('../extras/_shared');
 
 // ═══════════════════════════════════════════════════════════════
@@ -156,20 +156,34 @@ function isBotJid(jid, botJid, alternateJids = []) {
  * Tenta resolver @lid para @s.whatsapp.net quando possível.
  */
 async function resolveTargetJid(sock, msg, content, jid) {
-  const ctx               = content?.extendedTextMessage?.contextInfo;
-  const mentionedJid      = ctx?.mentionedJid || [];
-  const quotedParticipant = ctx?.participant;
+  // Em mensagens normais o comando /ban chega como extendedTextMessage.
+  // Mantém fallbacks para envelopes de mídia/documento e para a mensagem original.
+  const documentContent = content?.documentWithCaptionMessage?.message;
+  const ctx =
+    content?.extendedTextMessage?.contextInfo ||
+    documentContent?.extendedTextMessage?.contextInfo ||
+    content?.imageMessage?.contextInfo ||
+    content?.videoMessage?.contextInfo ||
+    content?.documentMessage?.contextInfo ||
+    content?.audioMessage?.contextInfo ||
+    content?.stickerMessage?.contextInfo ||
+    msg?.message?.extendedTextMessage?.contextInfo ||
+    msg?.message?.documentWithCaptionMessage?.message?.extendedTextMessage?.contextInfo ||
+    null;
 
-  // Sem menção → tenta reply
-  if (mentionedJid.length === 0) {
-    if (!quotedParticipant) return null;
-    return normalizarJidUsuario(quotedParticipant);
-  }
+  const mentionedJid = Array.isArray(ctx?.mentionedJid) ? ctx.mentionedJid : [];
+  const quotedCandidates = [
+    ctx?.participant,
+    ctx?.participantPn ? normalizarJidComDominio(ctx.participantPn, 's.whatsapp.net') : null,
+    ctx?.participantLid ? normalizarJidComDominio(ctx.participantLid, 'lid') : null,
+  ].filter(Boolean);
 
-  let rawJid = normalizarJidUsuario(mentionedJid[0]);
+  // Menção tem prioridade; caso não exista, usa o autor da mensagem respondida.
+  let rawJid = normalizarJidUsuario(mentionedJid[0] || quotedCandidates[0]);
   if (!rawJid) return null;
 
-  // Resolve @lid → @s.whatsapp.net quando o grupo fornece o mapeamento
+  // Resolve @lid → @s.whatsapp.net usando primeiro a lista atual do grupo,
+  // e depois o vínculo persistido, tanto para menções quanto para respostas.
   if (rawJid.endsWith('@lid') && jid.endsWith('@g.us')) {
     try {
       const meta = await getGroupMetadataCached(sock, jid);
@@ -187,6 +201,51 @@ async function resolveTargetJid(sock, msg, content, jid) {
   }
 
   return rawJid;
+}
+
+/**
+ * Confere se dois JIDs representam o mesmo participante do grupo.
+ * A metadata do grupo tem prioridade sobre vínculos PN/LID antigos do Mongo:
+ * se os dois identificadores aparecem em participantes diferentes, são pessoas diferentes.
+ */
+async function sameGroupParticipant(sock, groupJid, jidA, jidB, alternateA = [], alternateB = []) {
+  const asArray = value => Array.isArray(value) ? value : [value];
+  const principalA = normalizarJidUsuario(jidA);
+  const principalB = normalizarJidUsuario(jidB);
+  if (principalA && principalA === principalB) return true;
+
+  const aliasesA = new Set([principalA, ...asArray(alternateA)]
+    .map(normalizarJidUsuario).filter(Boolean));
+  const aliasesB = new Set([principalB, ...asArray(alternateB)]
+    .map(normalizarJidUsuario).filter(Boolean));
+
+  try {
+    const meta = await getGroupMetadataCached(sock, groupJid);
+    const participants = Array.isArray(meta?.participants) ? meta.participants : [];
+    if (participants.length) {
+      const localizar = ids => participants.findIndex(participant =>
+        getParticipantJids(participant).some(id => ids.has(id))
+      );
+
+      // Primeiro tenta os JIDs principais, sem aliases potencialmente desatualizados.
+      const indicePrincipalA = principalA ? localizar(new Set([principalA])) : -1;
+      const indicePrincipalB = principalB ? localizar(new Set([principalB])) : -1;
+      if (indicePrincipalA >= 0 && indicePrincipalB >= 0) {
+        return indicePrincipalA === indicePrincipalB;
+      }
+
+      // Quando o WhatsApp entrega apenas um dos identificadores, usa os aliases
+      // fornecidos pelo próprio evento para localizar o mesmo registro de participante.
+      const indiceA = indicePrincipalA >= 0 ? indicePrincipalA : localizar(aliasesA);
+      const indiceB = indicePrincipalB >= 0 ? indicePrincipalB : localizar(aliasesB);
+      if (indiceA >= 0 && indiceB >= 0) return indiceA === indiceB;
+    }
+  } catch (error) {
+    console.warn('[sameGroupParticipant] Não consegui validar pela metadata do grupo:', error?.message || error);
+  }
+
+  // Fallback para grupos cuja metadata não exponha os campos PN/LID.
+  return sameWhatsAppIdentity(jidA, jidB, sock, alternateA, alternateB);
 }
 
 function somenteGrupo(jid) {
@@ -275,6 +334,7 @@ module.exports = {
   normalizeJidBase,
   isBotJid,
   resolveTargetJid,
+  sameGroupParticipant,
   somenteGrupo,
   checkAdmin,
 

@@ -101,6 +101,75 @@ test('renomeia uma figurinha citada, mantendo o Tico, o telefone e adicionando d
   assert.deepEqual(sock.sent[1][1].react.text, '✅');
 });
 
+test('renomeia figurinha sonora preservando o áudio incorporado', async () => {
+  const sock = makeSocket();
+  const msg = makeMessage();
+  const sourceSticker = await createSticker();
+  const sourceAudio = Buffer.alloc(256, 7);
+  const quotedSticker = {
+    stickerMessage: {
+      mimetype: 'image/webp',
+      audioMessage: {
+        mimetype: 'audio/ogg; codecs=opus',
+        seconds: 3,
+        ptt: false,
+        fileLength: 256,
+      },
+    },
+  };
+  const content = {
+    extendedTextMessage: {
+      text: '/renomearfig figurinha com som',
+      contextInfo: {
+        stanzaId: 'quoted-sound-sticker',
+        participant: sender,
+        quotedMessage: quotedSticker,
+      },
+    },
+  };
+  const downloadedTypes = [];
+
+  const result = await handleRenomearFig(
+    sock,
+    msg,
+    content,
+    jid,
+    '/renomearfig Figurinha sonora renomeada',
+    'Fulano',
+    new Map(),
+    {
+      async downloadMediaMessage(quotedMsg, mode) {
+        assert.equal(mode, 'buffer');
+        if (quotedMsg.message.stickerMessage) {
+          downloadedTypes.push('sticker');
+          return sourceSticker;
+        }
+        if (quotedMsg.message.audioMessage) {
+          downloadedTypes.push('audio');
+          assert.equal(quotedMsg.message.audioMessage.mimetype, 'audio/ogg; codecs=opus');
+          return sourceAudio;
+        }
+        throw new Error('Tipo de mídia inesperado.');
+      },
+    },
+  );
+
+  assert.equal(result, true);
+  assert.deepEqual(downloadedTypes, ['sticker', 'audio']);
+  assert.equal(sock.sent.length, 2);
+
+  const payload = sock.sent[0][1];
+  assert.ok(Buffer.isBuffer(payload.sticker));
+  assert.deepEqual(payload.stickerAudio.audio, sourceAudio);
+  assert.equal(payload.stickerAudio.seconds, 3);
+  assert.equal(payload.stickerAudio.mimetype, 'audio/ogg; codecs=opus');
+
+  const metadata = await readStickerMetadata(payload.sticker);
+  assert.match(metadata['sticker-pack-publisher'], /Descrição: Figurinha sonora renomeada/);
+  assert.match(metadata['sticker-pack-publisher'], /Feito por: Fulano/);
+  assert.deepEqual(sock.sent[1][1].react.text, '✅');
+});
+
 test('exige uma descrição e resposta directa a uma figurinha', async () => {
   const sock = makeSocket();
   const msg = makeMessage();

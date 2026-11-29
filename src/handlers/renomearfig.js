@@ -81,10 +81,42 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
     const senderJid = msg && msg.key && (msg.key.participant || msg.key.remoteJid);
     const creatorName = String(author || (msg && msg.pushName) || '').trim() || 'Participante';
 
-    await sock.sendMessage(jid, createTicoStickerMessage(sticker, {
+    // Figurinhas sonoras guardam o áudio dentro do próprio StickerMessage.
+    // Baixar apenas o WebP preserva a animação, mas remove a faixa de áudio.
+    const embeddedAudio = quotedContent.stickerMessage.audioMessage || null;
+    const stickerPayload = createTicoStickerMessage(sticker, {
       description,
       creatorName,
-    }));
+    });
+
+    if (embeddedAudio) {
+      const audioQuotedMsg = buildQuotedMessage(jid, contextInfo, {
+        audioMessage: embeddedAudio,
+      });
+      const downloadedAudio = await downloader(
+        audioQuotedMsg,
+        'buffer',
+        {},
+        { logger, reuploadRequest: sock.updateMediaMessage },
+      );
+      const audioBuffer = Buffer.isBuffer(downloadedAudio)
+        ? downloadedAudio
+        : Buffer.from(downloadedAudio || []);
+
+      if (audioBuffer.length < 100) {
+        throw new Error('O áudio incorporado na figurinha está vazio ou inválido.');
+      }
+
+      stickerPayload.stickerAudio = {
+        audio: audioBuffer,
+        ...(Number.isFinite(Number(embeddedAudio.seconds)) && Number(embeddedAudio.seconds) > 0
+          ? { seconds: Number(embeddedAudio.seconds) }
+          : {}),
+        mimetype: embeddedAudio.mimetype || 'audio/ogg; codecs=opus',
+      };
+    }
+
+    await sock.sendMessage(jid, stickerPayload);
 
     if (senderJid) registrarSticker(senderJid, jid, stickerCount);
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });

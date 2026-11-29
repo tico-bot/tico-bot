@@ -22,6 +22,7 @@ const {
 const { resolveDisplayName, resolvePhoneAndJid, sameWhatsAppIdentity, getAlternateSenderJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { normalizarJidUsuario } = require(path.join(__dirname, '..', '..', 'utils', 'jid'));
 const { getGroupPrefix } = require(path.join(__dirname, '..', '..', 'utils', 'prefixos'));
+const { sameGroupParticipant } = require('../grupo/helpers');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── ESTADO GLOBAL ────────────────────────────────────────────
@@ -558,9 +559,13 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
   }
 
   const alvoJid = jidNormalizedUser(mentionedJid[0]);
+  if (!alvoJid || !alvoJid.includes('@')) {
+    await sock.sendMessage(jid, { text: '⚠️ Não consegui identificar a pessoa marcada. Tente mencionar novamente.' }, { quoted: msg });
+    return;
+  }
   const nomeAlvo = await resolveDisplayName(alvoJid, sock, contactNames);
 
-  if (await sameWhatsAppIdentity(alvoJid, senderJid, sock, [], getAlternateSenderJids(msg))) {
+  if (await sameGroupParticipant(sock, jid, senderJid, alvoJid, getAlternateSenderJids(msg))) {
     const frases = [
       '😅 Narcisista demais! Procura alguém de verdade!',
       '🤡 Casamento consigo mesmo? Tá ouvindo voz?',
@@ -685,7 +690,20 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
     return;
   }
 
-  const pedido = { tipo, jidPedinte: senderJid, jidPedinteAliases: getAlternateSenderJids(msg), nomePedinte: author, jid };
+  const nomePedinte = String(author || msg.pushName || 'Participante').trim();
+  const normalizarNome = valor => String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase('pt-BR');
+  // Dois contactos podem ter o mesmo nome salvo. Evita que o texto pareça
+  // um pedido para si mesmo quando os JIDs já foram confirmados como distintos.
+  const nomeAlvoMensagem = normalizarNome(nomeAlvo) === normalizarNome(nomePedinte)
+    ? 'a pessoa marcada'
+    : nomeAlvo;
+
+  const pedido = { tipo, jidPedinte: senderJid, jidPedinteAliases: getAlternateSenderJids(msg), nomePedinte, jid };
   pedidosPendentes.set(alvoJid, pedido);
 
   // O timer fica guardado no próprio pedido (pedido.timer): aceitar, recusar e cancelar
@@ -694,7 +712,7 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
     if (pedidosPendentes.get(alvoJid) !== pedido) return;
     pedidosPendentes.delete(alvoJid);
     sock.sendMessage(jid, {
-      text: '⌛ O pedido de *' + author + '* para *' + nomeAlvo + '* expirou sem resposta. Que falta de respeito!',
+      text: '⌛ O pedido de *' + nomePedinte + '* para *' + nomeAlvoMensagem + '* expirou sem resposta. Que falta de respeito!',
       mentions: [alvoJid],
     }).catch(() => {});
   }, 5 * 60 * 1000);
@@ -702,8 +720,8 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
   const tipoEmoji = tipo === 'casamento' ? '💍' : '💝';
   const tipoVerbo = tipo === 'casamento' ? 'casar' : 'namorar';
   const caption =
-    tipoEmoji + ' *' + author + '* está pedindo *' + nomeAlvo + '* em ' + tipo + '!\n\n' +
-    '*' + nomeAlvo + '*, você aceita ' + tipoVerbo + ' com *' + author + '*? 🥺\n\n' +
+    tipoEmoji + ' *' + nomePedinte + '* está pedindo *' + nomeAlvoMensagem + '* em ' + tipo + '!\n\n' +
+    '*' + nomeAlvoMensagem + '*, você aceita ' + tipoVerbo + ' com *' + nomePedinte + '*? 🥺\n\n' +
     `Use *${prefixo(jid)}euaceito* ou *${prefixo(jid)}eurecuso*\n_⏰ Expira em 5 minutos_`;
 
   const imagemNome = tipo === 'casamento'

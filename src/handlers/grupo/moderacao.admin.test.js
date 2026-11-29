@@ -176,3 +176,56 @@ test('membro comum continua sem permissão para /promover', async () => {
   assert.deepEqual(h.updates, []);
   assert.match(h.replies.at(-1).text, /Apenas admins podem usar/);
 });
+
+test('/ban bloqueia auto-ban quando o remetente chega como LID e a marcação como PN', async () => {
+  const senderLid = '104535947214891@lid';
+  const senderPn = '5561999999999@s.whatsapp.net';
+  const h = makeHarness([
+    { id: senderLid, lid: senderLid, pn: senderPn, admin: 'admin' },
+    { id: target, admin: null },
+  ]);
+  h.msg.key.participant = senderLid;
+  h.content.extendedTextMessage.text = '/ban @5561999999999';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [senderPn];
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, []);
+  assert.match(h.replies.at(-1).text, /Você não pode banir a si mesmo/);
+});
+
+test('/ban remove o autor da mensagem respondida sem exigir menção', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/ban';
+  h.content.extendedTextMessage.contextInfo = {
+    stanzaId: 'quoted-message-123',
+    participant: target,
+    mentionedJid: [],
+    quotedMessage: { conversation: 'Mensagem da pessoa que será banida' },
+  };
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
+  assert.match(h.replies.at(-1).text, /foi banido/);
+});
+
+test('/ban em resposta resolve o PN quando a mensagem citada usa LID', async () => {
+  const targetLid = '104535947214892@lid';
+  const targetPn = '5511999999999@s.whatsapp.net';
+  const h = makeHarness([
+    { id: admin, admin: 'admin' },
+    { id: targetLid, lid: targetLid, pn: targetPn, admin: null },
+  ]);
+  h.content.extendedTextMessage.text = '/ban';
+  h.content.extendedTextMessage.contextInfo = {
+    stanzaId: 'quoted-lid-message-123',
+    participant: targetLid,
+    mentionedJid: [],
+    quotedMessage: { conversation: 'Mensagem de participante identificado por LID' },
+  };
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, [{ jid: group, jids: [targetPn], action: 'remove' }]);
+});
