@@ -336,10 +336,13 @@ test('diferencia cookie rejeitado de bloqueio persistente do YouTube no /play', 
     _getYtDlpUserError(authError, 'fallback', { cookiesProvided: true }),
     /não aceitou a sessão configurada em YOUTUBE_COOKIES/
   );
-  assert.match(
-    _getYtDlpUserError(authError, 'fallback', { cookiesProvided: true, retriedWithoutCookies: true }),
-    /rejeitou a sessão de YOUTUBE_COOKIES e também bloqueou a tentativa sem cookies/
-  );
+  const userMessage = _getYtDlpUserError(authError, 'fallback', {
+    cookiesProvided: true,
+    retriedWithoutCookies: true,
+  });
+  assert.match(userMessage, /Não foi possível acessar o conteúdo do YouTube neste momento/);
+  assert.match(userMessage, /Tente novamente mais tarde ou envie outro link/);
+  assert.doesNotMatch(userMessage, /YOUTUBE_COOKIES|Render|cookies|conexão\/IP/i);
   assert.match(
     _getYtDlpUserError(authError, 'fallback', { cookiesProvided: false }),
     /YOUTUBE_COOKIES não foi configurado/

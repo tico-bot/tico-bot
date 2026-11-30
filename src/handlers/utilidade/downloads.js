@@ -964,7 +964,7 @@ function getYtDlpUserError(stderr, fallback, { cookiesProvided = false, retriedW
   const message = String(stderr || '');
   if (/sign in to confirm|login_required|confirm you.re not a bot/i.test(message)) {
     if (retriedWithoutCookies) {
-      return '❌ O YouTube rejeitou a sessão de YOUTUBE_COOKIES e também bloqueou a tentativa sem cookies. Atualize a sessão do YouTube no Render. Se o erro continuar com uma sessão recente, a conexão/IP do Render pode estar sujeita a restrições do YouTube.';
+      return '❌ Não foi possível acessar o conteúdo do YouTube neste momento. Tente novamente mais tarde ou envie outro link.';
     }
     if (cookiesProvided) {
       return '❌ O YouTube não aceitou a sessão configurada em YOUTUBE_COOKIES. Exporte novamente os cookies de uma sessão recente do YouTube e atualize essa variável no Render.';
