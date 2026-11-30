@@ -741,9 +741,48 @@ async function handleDesfig(sock, msg, content, jid) {
     }, { quoted: msg });
   } else {
     const jpegBuffer = await sharp(buffer, { limitInputPixels: 16_000_000 }).jpeg({ quality: 90 }).toBuffer();
+    const embeddedAudio = quoted.stickerMessage.audioMessage;
+    let audioBuffer = null;
+    let audioError = null;
+
+    if (embeddedAudio) {
+      try {
+        const audioMsg = buildQuotedMsg(jid, contextInfo, { audioMessage: embeddedAudio });
+        const downloadedAudio = await downloadMediaMessage(
+          audioMsg,
+          'buffer', {},
+          { logger, reuploadRequest: sock.updateMediaMessage }
+        );
+        audioBuffer = Buffer.isBuffer(downloadedAudio)
+          ? downloadedAudio
+          : Buffer.from(downloadedAudio || []);
+        if (!audioBuffer.length) {
+          throw new Error('O áudio incorporado na figurinha está vazio.');
+        }
+      } catch (error) {
+        audioError = error;
+        console.error('❌ desfig: falha ao recuperar o áudio da figurinha de imagem:', error.message);
+      }
+    }
+
     await sock.sendMessage(jid, {
       image: jpegBuffer, mimetype: 'image/jpeg', caption: '🖼️ Imagem da figurinha!',
     }, { quoted: msg });
+
+    if (audioBuffer) {
+      await sock.sendMessage(jid, {
+        audio: audioBuffer,
+        mimetype: embeddedAudio.mimetype || 'audio/ogg; codecs=opus',
+        ptt: Boolean(embeddedAudio.ptt),
+        ...(Number(embeddedAudio.seconds) > 0 ? { seconds: Number(embeddedAudio.seconds) } : {}),
+      }, { quoted: msg });
+      console.log('🔊 desfig: áudio da figurinha de imagem enviado separadamente (' +
+        (audioBuffer.length / 1024).toFixed(0) + 'KB)');
+    } else if (audioError) {
+      await sock.sendMessage(jid, {
+        text: '⚠️ Enviei a imagem da figurinha, mas não consegui recuperar o áudio incorporado.',
+      }, { quoted: msg });
+    }
   }
 }
 

@@ -13,7 +13,7 @@ const paymentSchema = new mongoose.Schema({
   amountCents: { type: Number, required: true, min: 1 },
   status: {
     type: String,
-    enum: ['awaiting_payment', 'pending_review', 'processing', 'approved', 'rejected'],
+    enum: ['awaiting_payment', 'pending_review', 'processing', 'approved', 'rejected', 'cancelled'],
     default: 'awaiting_payment',
     index: true,
   },
@@ -30,6 +30,7 @@ const paymentSchema = new mongoose.Schema({
   reviewedAt: { type: Date, default: null },
   reviewedBy: { type: String, default: null },
   rejectionReason: { type: String, default: null, maxlength: 300 },
+  cancelledAt: { type: Date, default: null },
 }, { timestamps: true, collection: 'ticobillingpayments' });
 
 paymentSchema.index({ ownerJid: 1, status: 1, createdAt: -1 });

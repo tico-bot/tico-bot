@@ -137,12 +137,16 @@ test('/planos apresenta os valores e instruções com a identidade visual do Tic
   assert.match(message, /^╔══════════════════════╗/);
   assert.match(message, /🔥 Tico 🔥/);
   assert.match(message, /PLANOS E VALORES/);
+  assert.match(message, /MAIS DE 500 COMANDOS/);
+  assert.match(message, /Jogos, figurinhas, downloads, relacionamentos, ferramentas para grupos/i);
   assert.match(message, /R\$ 4,99 por mês/);
   assert.match(message, /R\$ 6,99 por mês/);
   assert.match(message, /R\$ 1,99 por transferência/);
   assert.match(message, /cobrança única, não mensal/i);
   assert.match(message, /paguei CODIGO/);
   assert.match(message, /antes de pagar ou depois que o pagamento for confirmado/i);
+  assert.match(message, /NÃO HÁ ESTORNO OU DEVOLUÇÃO/i);
+  assert.match(message, /não fazemos estornos nem devoluções de valores/i);
 });
 
 test('comandos administrativos não executam em grupos nem para outros números', async () => {
@@ -306,13 +310,111 @@ test('cria solicitação com valor exato e código de referência após configur
     assert.equal(created.status, 'awaiting_payment');
     assert.match(created.requestId, /^TK-[A-F0-9]{8}$/);
     assert.equal(consumed, 1);
+    assert.equal(sent.length, 2);
     assert.match(sent[0][1].text, /R\$\s*4,99/);
+    assert.ok(sent[0][1].text.includes(pixPayload('4.99')), 'a mensagem principal deve manter o PIX completo');
     assert.match(sent[0][1].text, new RegExp(created.requestId));
     assert.match(sent[0][1].text, /paguei/);
+    assert.ok(sent[0][1].text.includes('/cancelarpagamento ' + created.requestId));
+    assert.equal(sent[1][1].text, pixPayload('4.99'), 'a segunda mensagem deve conter somente o PIX');
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_BASIC;
     else process.env.TICO_PIX_BASIC = original;
   }
+});
+
+test('plano com suporte também envia o PIX isolado sem removê-lo da mensagem principal', async () => {
+  const original = process.env.TICO_PIX_SUPPORT;
+  const payload = pixPayload('6.99');
+  process.env.TICO_PIX_SUPPORT = payload;
+  const sent = [];
+  const models = {
+    InviteIntent: { findOne: async () => null },
+    Subscription: { find: async () => [] },
+    Payment: { create: async values => values },
+  };
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const identity = '5511999999999@s.whatsapp.net';
+
+  try {
+    const handled = await billing.handleBillingMessage(sock, {}, {
+      jid: identity,
+      caption: '/pagamento suporte',
+      senderJid: identity,
+      isPrivate: true,
+      prefixes: ['/'],
+      models,
+    });
+
+    assert.equal(handled, true);
+    assert.equal(sent.length, 2);
+    assert.ok(sent[0][1].text.includes(payload), 'a mensagem principal deve manter o PIX completo');
+    assert.ok(sent[0][1].text.includes('/cancelarpagamento ' + sent[0][1].text.match(/TK-[A-F0-9]{8}/)?.[0]));
+    assert.equal(sent[1][1].text, payload, 'a segunda mensagem deve conter somente o PIX');
+  } finally {
+    if (original === undefined) delete process.env.TICO_PIX_SUPPORT;
+    else process.env.TICO_PIX_SUPPORT = original;
+  }
+});
+
+test('/cancelarpagamento cancela somente a solicitação do próprio usuário que aguarda pagamento', async () => {
+  const identity = '5511999999999@s.whatsapp.net';
+  let update = null;
+  const sent = [];
+  const models = {
+    Payment: {
+      findOneAndUpdate: async (filter, change, options) => {
+        update = { filter, change, options };
+        return { requestId: 'TK-AB12CD34', status: 'cancelled' };
+      },
+      findOne: async () => null,
+    },
+  };
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+
+  const handled = await billing.handleBillingMessage(sock, {}, {
+    jid: identity,
+    caption: '/cancelarpagamento TK-AB12CD34',
+    senderJid: identity,
+    isPrivate: true,
+    prefixes: ['/'],
+    models,
+  });
+
+  assert.equal(handled, true);
+  assert.equal(update.filter.requestId, 'TK-AB12CD34');
+  assert.equal(update.filter.status, 'awaiting_payment');
+  assert.ok(update.filter.$or.some(item => item.ownerJid.$in.includes(identity)));
+  assert.equal(update.change.$set.status, 'cancelled');
+  assert.ok(update.change.$set.cancelledAt instanceof Date);
+  assert.match(sent[0][1].text, /PEDIDO CANCELADO/);
+});
+
+test('/cancelarpagamento não cancela pedido já enviado para conferência', async () => {
+  const identity = '5511999999999@s.whatsapp.net';
+  const sent = [];
+  let updates = 0;
+  const models = {
+    Payment: {
+      findOneAndUpdate: async () => { updates += 1; return null; },
+      findOne: async () => ({ requestId: 'TK-AB12CD34', status: 'pending_review', fulfillmentStatus: 'not_required' }),
+    },
+  };
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+
+  const handled = await billing.handleBillingMessage(sock, {}, {
+    jid: identity,
+    caption: '/cancelarpagamento TK-AB12CD34',
+    senderJid: identity,
+    isPrivate: true,
+    prefixes: ['/'],
+    models,
+  });
+
+  assert.equal(handled, true);
+  assert.equal(updates, 1);
+  assert.match(sent[0][1].text, /NÃO FOI POSSÍVEL CANCELAR/);
+  assert.match(sent[0][1].text, /Aguardando conferência manual/);
 });
 
 test('mensalidade vencida exige novo convite antes de emitir pagamento para reativação', async () => {

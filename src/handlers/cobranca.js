@@ -14,7 +14,7 @@ const PLANS = Object.freeze({
   transfer: { label: 'Transferência de grupo', amountCents: 199, monthly: false, envKey: 'TICO_PIX_TRANSFER' },
 });
 const ADMIN_COMMANDS = new Set(['pagamentos', 'confirmarpagamento', 'recusarpagamento', 'mensalidades', 'consultarpagamento']);
-const USER_COMMANDS = new Set(['planos', 'pagamento', 'paguei', 'statuspagamento', 'minhamensalidade', 'transferirgrupo']);
+const USER_COMMANDS = new Set(['planos', 'pagamento', 'paguei', 'statuspagamento', 'minhamensalidade', 'transferirgrupo', 'cancelarpagamento']);
 
 function formatMoney(cents) {
   return (Number(cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -140,6 +140,7 @@ function paymentStatusLabel(status, fulfillmentStatus) {
     processing: 'Em processamento',
     approved: 'Aprovado',
     rejected: 'Recusado',
+    cancelled: 'Cancelado pelo usuário',
   })[status] || status || 'Desconhecido';
 }
 
@@ -506,6 +507,10 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
     '',
     '⏳ *CONFERÊNCIA*',
     'O status ficará aguardando conferência manual. O Tico só será liberado após a confirmação do responsável.',
+    '',
+    '🛑 *CANCELAR PEDIDO*',
+    'Se desistir, envie *' + prefix + 'cancelarpagamento ' + requestId + '* enquanto a solicitação ainda aguarda pagamento.',
+    'Se já realizou o PIX, não cancele pelo comando: fale com o responsável.',
   ];
   if (values.inviteCode) {
     paymentLines.push('', '📎 O convite do grupo já está vinculado a esta solicitação.');
@@ -515,7 +520,14 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
       '📎 Ainda não enviou o convite? Você pode mandar o link do grupo aqui no privado depois que o pagamento for confirmado.'
     );
   }
+  // Mantém o PIX na mensagem completa e envia uma cópia isolada em seguida,
+  // facilitando copiar o código inteiro no WhatsApp sem selecionar o restante.
   await sendText(sock, jid, billingCard('SOLICITAÇÃO DE PAGAMENTO', paymentLines, '💳'), msg);
+  try {
+    await sendText(sock, jid, pix.code, msg);
+  } catch (error) {
+    console.warn('[cobranca] Não foi possível enviar a mensagem PIX separada:', error.message);
+  }
   return true;
 }
 
@@ -672,6 +684,59 @@ async function handlePaidNotice(sock, msg, jid, identity, models, command) {
     '',
     '📋 Consulte a situação com */statuspagamento ' + updated.requestId + '*.',
   ], msg, '✅');
+}
+
+async function handleCancelPayment(sock, msg, jid, identity, models, command) {
+  const requestId = String(command.args[0] || '').trim().toUpperCase();
+  if (!/^TK-[A-Z0-9]{8}$/.test(requestId)) {
+    await sendBillingCard(sock, jid, 'CANCELAR SOLICITAÇÃO', [
+      'Informe o código da solicitação que deseja cancelar.',
+      'Exemplo: */cancelarpagamento TK-1A2B3C4D*.',
+      '',
+      'O cancelamento só é permitido enquanto o pedido aguarda pagamento.',
+    ], msg, '🛑');
+    return;
+  }
+
+  const cancelled = await models.Payment.findOneAndUpdate(
+    { requestId, ...getOwnerQuery(identity), status: 'awaiting_payment' },
+    { $set: { status: 'cancelled', cancelledAt: new Date(), rejectionReason: 'Cancelado pelo próprio solicitante.' } },
+    { new: true }
+  );
+
+  if (cancelled) {
+    await sendBillingCard(sock, jid, 'PEDIDO CANCELADO', [
+      '✅ A solicitação *' + requestId + '* foi cancelada.',
+      'O Tico não encaminhará esse pedido para conferência nem ativará o serviço.',
+      '',
+      'Caso queira contratar novamente, escolha um plano em */planos*.',
+      '',
+      '⚠️ Se você já realizou o PIX antes do cancelamento, entre em contato com o responsável para verificar o pagamento. O cancelamento não realiza estorno.',
+    ], msg, '🛑');
+    return;
+  }
+
+  const existing = await models.Payment.findOne({ requestId, ...getOwnerQuery(identity) });
+  if (!existing) {
+    await sendBillingCard(sock, jid, 'SOLICITAÇÃO NÃO ENCONTRADA', [
+      'Não encontrei uma solicitação sua com esse código.',
+      'Confira o código e tente novamente.',
+    ], msg, '⚠️');
+    return;
+  }
+
+  if (existing.status === 'cancelled') {
+    await sendBillingCard(sock, jid, 'PEDIDO JÁ CANCELADO', [
+      'A solicitação *' + requestId + '* já está cancelada.',
+    ], msg, 'ℹ️');
+    return;
+  }
+
+  await sendBillingCard(sock, jid, 'NÃO FOI POSSÍVEL CANCELAR', [
+    'A solicitação *' + requestId + '* não está mais aguardando pagamento.',
+    'Situação atual: *' + paymentStatusLabel(existing.status, existing.fulfillmentStatus) + '*.',
+    'Depois que o pagamento é informado ou entra em análise, o cancelamento precisa ser tratado pelo responsável.',
+  ], msg, '⚠️');
 }
 
 async function handlePaymentStatus(sock, msg, jid, identity, models, command) {
@@ -1190,6 +1255,9 @@ async function handleBillingMessage(sock, msg, options = {}) {
     await sendBillingCard(sock, jid, 'PLANOS E VALORES', [
       'Escolha a modalidade que combina com o seu grupo:',
       '',
+      '🚀 *MAIS DE 500 COMANDOS!*',
+      '   🎮 Jogos, figurinhas, downloads, relacionamentos, ferramentas para grupos e muito mais!',
+      '',
       '🟦 *PLANO BÁSICO*',
       '   *R$ 4,99 por mês*',
       '   ▸ Acesso ao Tico no grupo.',
@@ -1219,6 +1287,9 @@ async function handleBillingMessage(sock, msg, options = {}) {
       'Os planos Básico e Com Suporte são renovados a cada mês. Consulte seu vencimento com *' + prefix + 'minhamensalidade*.',
       '',
       '⚠️ A ativação só acontece após a confirmação manual do pagamento.',
+      '',
+      '🚫 *NÃO HÁ ESTORNO OU DEVOLUÇÃO!*',
+      'Após a realização do pagamento, não fazemos estornos nem devoluções de valores.',
     ], msg, '💳');
     return true;
   }
@@ -1228,6 +1299,10 @@ async function handleBillingMessage(sock, msg, options = {}) {
   }
   if (command.name === 'paguei') {
     await handlePaidNotice(sock, msg, jid, identity, models, command);
+    return true;
+  }
+  if (command.name === 'cancelarpagamento') {
+    await handleCancelPayment(sock, msg, jid, identity, models, command);
     return true;
   }
   if (command.name === 'statuspagamento') {
