@@ -148,15 +148,36 @@ const VALID_PREFIXES = (Array.isArray(DEFAULT_PREFIXES) && DEFAULT_PREFIXES.leng
 function isAnyCmd(text) {
   return VALID_PREFIXES.some(p => text.startsWith(p));
 }
+
+// Canonicaliza somente o nome do comando. Os argumentos permanecem intactos
+// para não alterar nomes de músicas, links, textos ou pesquisas.
+function normalizeCommandCaption(text) {
+  const value = String(text || '').trim();
+  const prefix = VALID_PREFIXES.find(candidate => value.startsWith(candidate));
+  if (!prefix) return value;
+
+  const remainder = value.slice(prefix.length);
+  const whitespaceAt = remainder.search(/\s/);
+  const commandLength = whitespaceAt === -1 ? remainder.length : whitespaceAt;
+  if (!commandLength) return value;
+
+  const commandToken = remainder.slice(0, commandLength);
+  return prefix + commandToken.toLowerCase() + remainder.slice(commandLength);
+}
+
 function matchCmd(raw, cmdName) {
+  const normalizedRaw = String(raw || '').toLowerCase();
+  const normalizedName = String(cmdName || '').toLowerCase();
   for (const p of VALID_PREFIXES) {
-    if (raw === p + cmdName) return true;
+    if (normalizedRaw === p + normalizedName) return true;
   }
   return false;
 }
 function matchCmdStart(raw, cmdName) {
+  const normalizedRaw = String(raw || '').toLowerCase();
+  const normalizedName = String(cmdName || '').toLowerCase();
   for (const p of VALID_PREFIXES) {
-    if (raw.startsWith(p + cmdName)) return true;
+    if (normalizedRaw.startsWith(p + normalizedName)) return true;
   }
   return false;
 }
@@ -335,7 +356,7 @@ async function handleMessage(sock, msg) {
     content.extendedTextMessage?.text ||
     documentContent?.extendedTextMessage?.text ||
     '';
-  const caption   = (
+  const captionOriginal = (
     imageMsg?.caption ||
     videoMsg?.caption ||
     audioMsg?.caption ||
@@ -343,6 +364,7 @@ async function handleMessage(sock, msg) {
     textMsg ||
     ''
   ).trim();
+  const caption = normalizeCommandCaption(captionOriginal);
   const author    = await getSenderName(msg, sock, contactNames);
   const senderJid = msg.key.participant || msg.key.remoteJid;
   const senderAlternateJids = getAlternateSenderJids(msg);
@@ -1439,4 +1461,5 @@ module.exports = {
   getBotJid,
   contactNames, // exportado para bot.js poder popular via contacts.upsert/update
   invalidateGrupoConfigCache,
+  normalizeCommandCaption,
 };

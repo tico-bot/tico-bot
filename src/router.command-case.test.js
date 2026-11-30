@@ -1,0 +1,135 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const router = require('./router');
+const utilidadeHandler = require('./handlers/utilidade');
+const downloadsHandler = require('./handlers/utilidade/downloads');
+
+test('normaliza maiúsculas e minúsculas no nome de qualquer comando', () => {
+  const examples = [
+    ['/Play Daft Punk - Get Lucky', '/play Daft Punk - Get Lucky'],
+    ['/BAN 5511999999999', '/ban 5511999999999'],
+    ['!STICKER Texto Original', '!sticker Texto Original'],
+    ['.MeUpAiNeL', '.meupainel'],
+    ['#CLIMA Cuiabá', '#clima Cuiabá'],
+    ['/PLAY', '/play'],
+  ];
+
+  for (const [input, expected] of examples) {
+    assert.equal(router.normalizeCommandCaption(input), expected);
+  }
+});
+
+test('preserva a capitalização dos argumentos e de mensagens comuns', () => {
+  assert.equal(
+    router.normalizeCommandCaption('/Play Taylor Swift - Love Story'),
+    '/play Taylor Swift - Love Story'
+  );
+  assert.equal(
+    router.normalizeCommandCaption('Taylor Swift - Love Story'),
+    'Taylor Swift - Love Story'
+  );
+});
+
+test('todos os comandos do /menubaixar são encaminhados sem diferenciar maiúsculas e minúsculas', async () => {
+  const cases = [
+    ['SoM', 'handleSom', 'Daft Punk - Get Lucky'],
+    ['PlAy', 'handleSom', 'Taylor Swift - Love Story'],
+    ['AuDiO', 'handleAudioDownload', 'https://example.com/audio.mp3'],
+    ['PLAYMP4', 'handlePlayMp4', ''],
+    ['PlayDoc', 'handlePlayDoc', ''],
+    ['LETRAMÚSICA', 'handleLetraMusica', 'Radiohead - Creep'],
+    ['LeTraMuSiCa', 'handleLetraMusica', 'Adele - Hello'],
+    ['leTrAmSc', 'handleLetraMusica', 'Coldplay - Yellow'],
+    ['TikTok', 'handleTiktok', 'https://www.tiktok.com/@example/video/123'],
+    ['SaVe', 'handleSave', 'https://example.com/video'],
+    ['SaveRec', 'handleSaveRec', 'https://example.com/video'],
+    ['PINterest', 'handlePinterest', 'https://pinterest.com/pin/123'],
+    ['Pinterest2', 'handlePinterest', 'https://pinterest.com/pin/456'],
+  ];
+
+  const calls = [];
+  const originals = new Map();
+  const sock = { sendMessage: async () => ({}) };
+  const sender = '5511999999999@s.whatsapp.net';
+
+  const stub = (target, name) => {
+    const key = (target === downloadsHandler ? 'downloads:' : 'utilidade:') + name;
+    if (!originals.has(key)) originals.set(key, { target, name, value: target[name] });
+    target[name] = async (...args) => {
+      calls.push({ name, args });
+      return undefined;
+    };
+  };
+
+  for (const [, method] of cases) {
+    stub(method === 'handlePinterest' ? downloadsHandler : utilidadeHandler, method);
+  }
+
+  try {
+    for (const [command, method, args] of cases) {
+      const before = calls.length;
+      const body = '/' + command + (args ? ' ' + args : '');
+      const msg = {
+        key: { remoteJid: sender, fromMe: false },
+        message: { conversation: body },
+        pushName: 'Teste',
+      };
+
+      await router.handleMessage(sock, msg);
+
+      assert.equal(calls.length, before + 1, '/' + command + ' deve chamar um único handler');
+      assert.equal(calls.at(-1).name, method, '/' + command + ' deve chamar ' + method);
+      if (args) {
+        const forwardedCaption = calls.at(-1).args.find(value =>
+          typeof value === 'string' && value.startsWith('/')
+        );
+        assert.equal(
+          forwardedCaption,
+          '/' + command.toLowerCase() + ' ' + args,
+          '/' + command + ' deve normalizar somente o nome e preservar os argumentos'
+        );
+      }
+    }
+  } finally {
+    for (const { target, name, value } of originals.values()) {
+      target[name] = value;
+    }
+  }
+});
+
+test('os menus principais também aceitam variações de maiúsculas e minúsculas', async () => {
+  const cases = [
+    ['MENUBAIXAR', 'handleMenuBaixar'],
+    ['MenuUtil', 'handleMenuUtil'],
+    ['MENUJOGOS', 'handleMenuJogos'],
+    ['mEnU', 'handleMenu'],
+  ];
+  const calls = [];
+  const originals = new Map();
+  const sock = { sendMessage: async () => ({}) };
+  const sender = '5511999999999@s.whatsapp.net';
+
+  try {
+    for (const [, method] of cases) {
+      originals.set(method, utilidadeHandler[method]);
+      utilidadeHandler[method] = async () => { calls.push(method); };
+    }
+
+    for (const [command, method] of cases) {
+      const before = calls.length;
+      await router.handleMessage(sock, {
+        key: { remoteJid: sender, fromMe: false },
+        message: { conversation: '/' + command },
+        pushName: 'Teste',
+      });
+      assert.equal(calls.length, before + 1, '/' + command + ' deve ser reconhecido');
+      assert.equal(calls.at(-1), method);
+    }
+  } finally {
+    for (const [method, original] of originals) {
+      utilidadeHandler[method] = original;
+    }
+  }
+});
