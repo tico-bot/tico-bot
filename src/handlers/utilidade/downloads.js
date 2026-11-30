@@ -2056,6 +2056,37 @@ function unwrapQuotedMessage(message) {
   return current;
 }
 
+function getQuotedStickerContext(msg, jid) {
+  const content = unwrapQuotedMessage(msg?.message);
+  const contextInfo =
+    content?.extendedTextMessage?.contextInfo ||
+    content?.imageMessage?.contextInfo ||
+    content?.videoMessage?.contextInfo ||
+    content?.audioMessage?.contextInfo ||
+    content?.documentMessage?.contextInfo ||
+    content?.stickerMessage?.contextInfo;
+  const quotedMessage = contextInfo?.quotedMessage;
+  if (!quotedMessage) return null;
+
+  const quotedContent = unwrapQuotedMessage(quotedMessage);
+  const stickerMessage = quotedContent?.stickerMessage;
+  if (!stickerMessage) return null;
+
+  const stanzaId = contextInfo.stanzaId;
+  const key = stanzaId ? {
+    remoteJid: msg?.key?.remoteJid || jid,
+    id: stanzaId,
+    fromMe: Boolean(contextInfo.fromMe),
+    ...(contextInfo.participant ? { participant: contextInfo.participant } : {}),
+  } : null;
+
+  return {
+    key,
+    message: quotedContent,
+    audioMessage: stickerMessage.audioMessage || null,
+  };
+}
+
 function getQuotedVideoContext(msg, jid) {
   const content = unwrapQuotedMessage(msg?.message);
   const contextInfo =
@@ -2082,6 +2113,96 @@ function getQuotedVideoContext(msg, jid) {
   } : null;
 
   return { key, message: quotedContent };
+}
+
+async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker) {
+  const { randomUUID } = require('crypto');
+  const id = randomUUID();
+  const inputPath = tmpPath(id, '_quoted_sticker_audio.bin');
+  const outputPath = tmpPath(id, '_quoted_sticker_audio.mp3');
+
+  if (!quotedSticker.audioMessage) {
+    await sock.sendMessage(jid, {
+      text: '⚠️ A figurinha citada não possui áudio incorporado. Responda a uma figurinha sonora com /audio.',
+    }, { quoted: msg });
+    return;
+  }
+
+  if (!quotedSticker.key) {
+    await sock.sendMessage(jid, {
+      text: '❌ Não consegui identificar a figurinha citada. Responda a ela novamente com /audio.',
+    }, { quoted: msg });
+    return;
+  }
+
+  await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } }).catch(() => {});
+
+  try {
+    const downloaded = await downloadMediaMessage(
+      {
+        key: quotedSticker.key,
+        message: { audioMessage: quotedSticker.audioMessage },
+      },
+      'buffer',
+      {},
+      { logger: _logger, reuploadRequest: sock.updateMediaMessage }
+    );
+    const sourceAudio = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded || []);
+
+    if (!sourceAudio.length) {
+      throw new Error('O áudio incorporado na figurinha está vazio ou indisponível.');
+    }
+    if (sourceAudio.length > SIZE_LIMIT) {
+      await sock.sendMessage(jid, {
+        text: '❌ O áudio incorporado ultrapassa o limite de 64 MB para extração.',
+      }, { quoted: msg });
+      await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
+      return;
+    }
+
+    fs.writeFileSync(inputPath, sourceAudio, { flag: 'wx', mode: 0o600 });
+    const converted = await ffmpeg(getFfmpegPath(), [
+      '-y',
+      '-i', inputPath,
+      '-map', '0:a:0',
+      '-vn',
+      '-c:a', 'libmp3lame',
+      '-b:a', '192k',
+      '-ar', '44100',
+      '-ac', '2',
+      outputPath,
+    ], 180000);
+
+    if (!converted || !fs.existsSync(outputPath)) {
+      throw new Error('O FFmpeg não conseguiu converter o áudio incorporado.');
+    }
+
+    const audioBuffer = fs.readFileSync(outputPath);
+    if (!audioBuffer.length) throw new Error('O áudio convertido ficou vazio.');
+    if (audioBuffer.length > SIZE_LIMIT) {
+      await sock.sendMessage(jid, {
+        text: '❌ O áudio extraído ultrapassa o limite de 64 MB do WhatsApp.',
+      }, { quoted: msg });
+      await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
+      return;
+    }
+
+    await sock.sendMessage(jid, {
+      audio: audioBuffer,
+      mimetype: 'audio/mpeg',
+      ptt: false,
+    }, { quoted: msg });
+    await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } }).catch(() => {});
+    log.info('✅ Áudio extraído de figurinha sonora e enviado em MP3.');
+  } catch (error) {
+    log.error('[audio] Falha ao extrair áudio de figurinha sonora:', error.message);
+    await sock.sendMessage(jid, {
+      text: '❌ Não consegui extrair o áudio desta figurinha. Ela pode ter expirado ou estar danificada.',
+    }, { quoted: msg }).catch(() => {});
+    await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
+  } finally {
+    safeDel(inputPath, outputPath);
+  }
 }
 
 async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo) {
@@ -2180,6 +2301,12 @@ async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo) {
 
 // !audio
 async function handleAudioDownload(sock, msg, jid, caption) {
+  const quotedSticker = getQuotedStickerContext(msg, jid);
+  if (quotedSticker) {
+    await handleQuotedStickerAudio(sock, msg, jid, quotedSticker);
+    return;
+  }
+
   const quotedVideo = getQuotedVideoContext(msg, jid);
   if (quotedVideo) {
     await handleQuotedVideoAudio(sock, msg, jid, quotedVideo);
@@ -2189,7 +2316,7 @@ async function handleAudioDownload(sock, msg, jid, caption) {
   let link = caption.replace(/^[!.,\/]*audio\s*/i, '').trim();
   if (!link || !link.startsWith('http')) {
     return sock.sendMessage(jid, {
-      text: '⚠️ Envie um link de vídeo ou responda diretamente a um vídeo com /audio.\nExemplo: */audio https://youtu.be/xxx*',
+      text: '⚠️ Envie um link de vídeo ou responda a um vídeo ou figurinha sonora com /audio.\nExemplo: */audio https://youtu.be/xxx*',
     }, { quoted: msg });
   }
   link = await aceitarLinkDownload(sock, msg, jid, link);
@@ -2703,6 +2830,7 @@ module.exports = {
   _argsWithoutYoutubeCookies: argsWithoutYoutubeCookies,
   _findPendingMusicForMessage: findPendingMusicForMessage,
   _getQuotedVideoContext: getQuotedVideoContext,
+  _getQuotedStickerContext: getQuotedStickerContext,
   _storePendingMusicForMessage: storePendingMusicForMessage,
   _getYtDlpFfmpegLocation: getYtDlpFfmpegLocation,
   getYtDlpYouTubeArgs,
