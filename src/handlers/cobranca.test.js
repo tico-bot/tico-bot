@@ -383,6 +383,27 @@ test('comandos administrativos funcionam no privado do número autorizado', asyn
   assert.match(sent[0][1].text, /não existem mensalidades/i);
 });
 
+test('comandos administrativos aceitam a variante brasileira do telefone autorizado sem nono dígito', async () => {
+  const sent = [];
+  let queryCount = 0;
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const phoneWithoutNinthDigit = '556593354137@s.whatsapp.net';
+  const handled = await billing.handleBillingMessage(sock, {
+    key: { remoteJid: phoneWithoutNinthDigit },
+  }, {
+    jid: phoneWithoutNinthDigit,
+    caption: '/mensalidades',
+    senderJid: phoneWithoutNinthDigit,
+    isPrivate: true,
+    prefixes: ['/'],
+    models: { Subscription: { find: async () => { queryCount += 1; return []; } } },
+  });
+
+  assert.equal(handled, true);
+  assert.equal(queryCount, 1, 'a consulta administrativa deve ser executada');
+  assert.match(sent[0][1].text, /não existem mensalidades/i);
+});
+
 test('/pagamentos reconhece o telefone administrativo no JID privado mesmo quando o remetente chega como LID', async () => {
   const sent = [];
   let queryCount = 0;

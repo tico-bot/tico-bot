@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { normalizarJid, extrairNumero, sameWhatsAppIdentity } = require('../utils/identity');
+const { normalizarJid, extrairNumero, sameWhatsAppIdentity, gerarVariantesTelefone } = require('../utils/identity');
 const { unwrapMessageContent } = require('../utils/message-content');
 
 const ADMIN_PHONE = '5565993354137';
@@ -1291,17 +1291,23 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
   }
 }
 
+function isAdminPhone(phone) {
+  const received = gerarVariantesTelefone(String(phone || '').replace(/\D/g, ''));
+  const allowed = new Set(gerarVariantesTelefone(ADMIN_PHONE));
+  return received.some(variant => allowed.has(variant));
+}
+
 async function resolveAdminPermission(senderJid, alternateJids, isPrivate, sock) {
   if (!isPrivate) return false;
   const aliases = Array.isArray(alternateJids) ? alternateJids : [];
   const knownIdentity = buildIdentity(senderJid, aliases);
 
-  // Se já existe um PN explícito, ele é a identidade autoritativa da conversa.
-  // Não tenta substituir um telefone conhecido por um LID divergente.
-  if (knownIdentity.phone) return knownIdentity.phone === ADMIN_PHONE;
+  // Aceita variantes brasileiras equivalentes (com/sem nono dígito),
+  // mas somente quando o WhatsApp fornece um PN explícito.
+  if (knownIdentity.phone) return isAdminPhone(knownIdentity.phone);
 
-  // Para remetentes identificados apenas por LID, delega a resolução ao
-  // comparador central PN/LID, que consulta os vínculos oficiais persistidos.
+  // Para remetentes identificados apenas por LID, consulta o vínculo oficial
+  // PN/LID persistido. Nunca interpreta os dígitos do LID como telefone.
   try {
     return await sameWhatsAppIdentity(ADMIN_JID, senderJid, sock, [], aliases);
   } catch {
