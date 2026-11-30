@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const { normalizarJid, extrairNumero, sameWhatsAppIdentity } = require('../utils/identity');
+const { unwrapMessageContent } = require('../utils/message-content');
 
 const ADMIN_PHONE = '5565993354137';
 const ADMIN_JID = ADMIN_PHONE + '@s.whatsapp.net';
@@ -29,6 +30,72 @@ function extractGroupInviteCode(text) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Converte a expiração do convite nativo do WhatsApp para Date.
+ * O protocolo representa esse campo como timestamp Unix em segundos,
+ * mas aceita milissegundos e Long do protobuf para compatibilidade.
+ */
+function parseGroupInviteExpiration(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const numericValue = typeof value?.toNumber === 'function' ? value.toNumber() : Number(value);
+  if (!Number.isFinite(numericValue) || numericValue <= 0) return null;
+  const timestamp = numericValue > 1e12 ? numericValue : numericValue * 1000;
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Reconhece tanto URLs copiadas quanto cartões nativos groupInviteMessage.
+ * O conteúdo é desembrulhado para cobrir mensagens efêmeras/encapsuladas.
+ */
+function extractGroupInviteDetails(caption, messageContent = null) {
+  const content = unwrapMessageContent(messageContent);
+  const nativeInvite = content?.groupInviteMessage;
+  const nativeCode = String(nativeInvite?.inviteCode || '').trim();
+  const inviteCode = /^[A-Za-z0-9_-]{8,}$/.test(nativeCode)
+    ? nativeCode
+    : extractGroupInviteCode(caption);
+
+  if (!inviteCode) return null;
+
+  const expiresAt = nativeInvite && inviteCode === nativeCode
+    ? parseGroupInviteExpiration(nativeInvite.inviteExpiration)
+    : null;
+  const rawGroupId = typeof nativeInvite?.groupJid === 'string'
+    ? nativeInvite.groupJid.trim()
+    : '';
+  const groupId = rawGroupId.endsWith('@g.us') ? rawGroupId : null;
+  const groupName = typeof nativeInvite?.groupName === 'string'
+    ? nativeInvite.groupName.trim() || null
+    : null;
+
+  return {
+    inviteCode,
+    inviteLink: 'https://chat.whatsapp.com/' + inviteCode,
+    groupId,
+    groupName,
+    expiresAt,
+    expired: Boolean(expiresAt && expiresAt.getTime() <= Date.now()),
+    source: nativeInvite && inviteCode === nativeCode ? 'native' : 'link',
+  };
+}
+
+function isInviteExpirationPast(value, now = new Date()) {
+  if (!value) return false;
+  const expiresAt = value instanceof Date ? value : new Date(value);
+  return !Number.isNaN(expiresAt.getTime()) && expiresAt.getTime() <= now.getTime();
+}
+
+async function sendExpiredInviteNotice(sock, jid, requestId, msg) {
+  await sendBillingCard(sock, jid, 'CONVITE EXPIRADO', [
+    '✅ O pagamento da solicitação *' + requestId + '* está confirmado.',
+    '⚠️ O convite nativo do grupo expirou antes de o Tico conseguir entrar.',
+    '',
+    'Envie novamente um convite atualizado aqui nesta conversa privada.',
+    'Não é necessário realizar outro pagamento. Assim que recebermos o novo convite, o Tico tentará entrar automaticamente.',
+  ], msg, '⚠️');
 }
 
 function extractPixAmount(payloadInput) {
@@ -176,7 +243,7 @@ function inviteResponse(prefix) {
     '   ▸ Acesso ao Tico no grupo.',
     '',
     '🟪 *PLANO COM SUPORTE* — R$ 6,99 por mês',
-    '   ▸ Acesso ao Tico e atendimento de suporte.',
+    '   ▸ Acesso ao Tico e atendimento de suporte 24 horas.',
     '',
     '🔁 *TRANSFERÊNCIA DE GRUPO*',
     '   ▸ R$ 1,99 por transferência — pagamento único.',
@@ -190,7 +257,7 @@ function inviteResponse(prefix) {
     '5. Aguarde a conferência manual do pagamento.',
     '',
     '📎 *SOBRE O CONVITE*',
-    'Você pode enviar o link antes de pagar ou depois da confirmação. Se já enviou, o Tico usará esse convite após a aprovação.',
+    'Você pode enviar o convite antes de pagar ou depois que o pagamento for aprovado. O Tico tentará usar o link após a aprovação. Se ele estiver expirado, o Tico avisará você para enviar um novo convite, sem precisar pagar novamente.',
     '',
     '📅 As mensalidades são renovadas a cada mês. Consulte com *' + prefix + 'minhamensalidade*.',
     '🔁 A transferência é cobrada uma única vez.',
@@ -199,19 +266,30 @@ function inviteResponse(prefix) {
   ], '👋');
 }
 
-async function handleInviteMessage(sock, msg, jid, caption, identity, models, prefix) {
-  const inviteCode = extractGroupInviteCode(caption);
-  if (!inviteCode || !identity.ownerJid) return false;
-  let groupName = null;
-  let groupId = null;
-  if (typeof sock.groupGetInviteInfo === 'function') {
+async function handleInviteMessage(sock, msg, jid, caption, identity, models, prefix, messageContent) {
+  const invite = extractGroupInviteDetails(caption, messageContent);
+  if (!invite || !identity.ownerJid) return false;
+
+  // A contratação deve continuar normalmente mesmo que o cartão nativo já
+  // esteja expirado. A validade é guardada e só é avisada após a confirmação
+  // manual do pagamento, quando o Tico realmente precisar entrar no grupo.
+  let groupName = invite.groupName;
+  let groupId = invite.groupId;
+  if (!invite.expired && typeof sock.groupGetInviteInfo === 'function') {
     try {
-      const info = await sock.groupGetInviteInfo(inviteCode);
-      groupName = info?.subject || info?.name || null;
-      groupId = info?.id || info?.jid || null;
-    } catch {}
+      const info = await sock.groupGetInviteInfo(invite.inviteCode);
+      groupName = info?.subject || info?.name || groupName;
+      const resolvedGroupId = info?.id || info?.jid;
+      if (typeof resolvedGroupId === 'string' && resolvedGroupId.endsWith('@g.us')) {
+        groupId = resolvedGroupId;
+      }
+    } catch {
+      // O convite textual pode ser registrado mesmo quando a consulta de metadados
+      // falha temporariamente; a aceitação será confirmada no fluxo de aprovação.
+    }
   }
-  const inviteLink = 'https://chat.whatsapp.com/' + inviteCode;
+
+  const { inviteCode, inviteLink } = invite;
   await models.InviteIntent.findOneAndUpdate(
     {
       $or: [
@@ -226,6 +304,7 @@ async function handleInviteMessage(sock, msg, jid, caption, identity, models, pr
       ownerName: msg.pushName || 'Usuário',
       inviteCode,
       inviteLink,
+      inviteExpiresAt: invite.expiresAt,
       groupId,
       groupName,
       expiresAt: new Date(Date.now() + INVITE_INTENT_TTL_MS),
@@ -234,23 +313,28 @@ async function handleInviteMessage(sock, msg, jid, caption, identity, models, pr
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
-  if (models.Payment && typeof models.Payment.findOne === 'function') {
-    const paymentAwaitingReview = await models.Payment.findOne({
+  if (models.Payment && typeof models.Payment.findOne === 'function' &&
+      typeof models.Payment.findOneAndUpdate === 'function') {
+    const pendingQuery = models.Payment.findOne({
       ...getOwnerQuery(identity),
       kind: 'new',
       plan: { $in: ['basic', 'support'] },
       status: { $in: ['awaiting_payment', 'pending_review'] },
-      inviteCode: null,
     });
+    // Caso existam várias solicitações abertas, associe o convite à mais recente.
+    const paymentAwaitingReview = pendingQuery && typeof pendingQuery.sort === 'function'
+      ? await pendingQuery.sort({ createdAt: -1 })
+      : await pendingQuery;
+
     if (paymentAwaitingReview) {
       const attached = await models.Payment.findOneAndUpdate(
         {
           _id: paymentAwaitingReview._id,
           kind: 'new',
+          plan: { $in: ['basic', 'support'] },
           status: { $in: ['awaiting_payment', 'pending_review'] },
-          inviteCode: null,
         },
-        { $set: { inviteCode, inviteLink, groupId, groupName } },
+        { $set: { inviteCode, inviteLink, inviteExpiresAt: invite.expiresAt, groupId, groupName } },
         { new: true }
       );
       if (attached) {
@@ -264,7 +348,6 @@ async function handleInviteMessage(sock, msg, jid, caption, identity, models, pr
           '✅ Link do grupo registrado na solicitação *' + attached.requestId + '*.',
           '',
           'Assim que o responsável confirmar seu pagamento, o Tico entrará automaticamente nesse grupo.',
-          'Assim que o responsável confirmar o pagamento, o Tico entrará automaticamente nesse grupo.',
         ], msg, '📎');
         return true;
       }
@@ -274,6 +357,8 @@ async function handleInviteMessage(sock, msg, jid, caption, identity, models, pr
   const activated = await fulfillAwaitingInvite(sock, msg, jid, identity, models, {
     inviteCode,
     inviteLink,
+    expiresAt: invite.expiresAt,
+    expired: invite.expired,
     groupId,
     groupName,
   });
@@ -311,6 +396,13 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
     plan: { $in: ['basic', 'support'] },
   });
   if (!pending) return false;
+
+  // Só avisa sobre expiração depois que o pagamento foi aprovado manualmente.
+  // Antes disso, a validade permanece guardada para a conferência posterior.
+  if (invite.expired || isInviteExpirationPast(invite.expiresAt)) {
+    await sendExpiredInviteNotice(sock, jid, pending.requestId, msg);
+    return true;
+  }
 
   const payment = await models.Payment.findOneAndUpdate(
     { _id: pending._id, status: 'approved', fulfillmentStatus: 'awaiting_invite' },
@@ -412,6 +504,7 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
         groupId,
         inviteCode: invite.inviteCode,
         inviteLink: invite.inviteLink,
+        inviteExpiresAt: invite.expiresAt || null,
       } },
       { new: true }
     );
@@ -441,6 +534,10 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
       { _id: payment._id, status: 'approved', fulfillmentStatus: 'processing' },
       { $set: { fulfillmentStatus: 'awaiting_invite' } }
     );
+    if (isInviteExpirationPast(invite.expiresAt)) {
+      await sendExpiredInviteNotice(sock, jid, payment.requestId, msg);
+      return true;
+    }
     console.error('[cobranca] Falha ao adicionar o Tico após receber o convite:', error);
     await sendBillingCard(sock, jid, 'NÃO FOI POSSÍVEL ENTRAR NO GRUPO', [
       '⚠️ Recebi o convite, mas não consegui adicionar o Tico.',
@@ -485,6 +582,7 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
     groupId: values.groupId || null,
     inviteCode: values.inviteCode || null,
     inviteLink: values.inviteLink || null,
+    inviteExpiresAt: values.inviteExpiresAt || null,
   });
 
   const paymentLines = [
@@ -561,7 +659,13 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
       new Date(existingSubscription.expiresAt) > new Date();
     const created = await createPayment(sock, msg, jid, identity, models, subscriptionIsActive
       ? { kind: 'renewal', plan, groupId: intent.groupId }
-      : { kind: 'new', plan, inviteCode: intent.inviteCode, inviteLink: intent.inviteLink }, command.prefix);
+      : {
+        kind: 'new',
+        plan,
+        inviteCode: intent.inviteCode,
+        inviteLink: intent.inviteLink,
+        inviteExpiresAt: intent.inviteExpiresAt || null,
+      }, command.prefix);
     if (created) {
       await models.InviteIntent.updateOne({ _id: intent._id }, { $set: { consumedAt: new Date() } });
     }
@@ -997,30 +1101,59 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
       const isMonthly = payment.plan === 'basic' || payment.plan === 'support';
       let subscription;
 
-      if (payment.kind === 'new' && !payment.inviteCode) {
+      const inviteExpired = Boolean(
+        payment.inviteCode && isInviteExpirationPast(payment.inviteExpiresAt, now)
+      );
+      if (payment.kind === 'new' && (!payment.inviteCode || inviteExpired)) {
+        const approvalUpdate = {
+          status: 'approved',
+          fulfillmentStatus: 'awaiting_invite',
+          reviewedAt: now,
+          reviewedBy: ADMIN_JID,
+        };
+        if (inviteExpired) {
+          // O PIX já foi confirmado. Remova apenas os dados do convite vencido
+          // para que o próximo convite enviado seja usado na ativação.
+          approvalUpdate.inviteCode = null;
+          approvalUpdate.inviteLink = null;
+          approvalUpdate.inviteExpiresAt = null;
+          approvalUpdate.groupId = null;
+          approvalUpdate.groupName = null;
+        }
         await Payment.updateOne(
           { _id: payment._id, status: 'processing' },
-          { $set: {
-            status: 'approved',
-            fulfillmentStatus: 'awaiting_invite',
-            reviewedAt: now,
-            reviewedBy: ADMIN_JID,
-          } }
+          { $set: approvalUpdate }
         );
-        await sock.sendMessage(payment.ownerJid, {
-          text: billingCard('PAGAMENTO CONFIRMADO', [
+
+        const ownerLines = inviteExpired
+          ? [
+            '✅ A solicitação *' + payment.requestId + '* foi aprovada e o pagamento está confirmado.',
+            '⚠️ O convite nativo que você enviou expirou antes de o Tico conseguir entrar no grupo.',
+            '',
+            '📎 Reenvie um novo convite atualizado aqui nesta conversa privada.',
+            'Não é necessário realizar outro pagamento. Assim que recebermos o novo convite, o Tico tentará entrar automaticamente.',
+          ]
+          : [
             '✅ A solicitação *' + payment.requestId + '* foi aprovada.',
             '💰 Pagamento recebido: *' + formatMoney(payment.amountCents) + '*.',
             '',
             '📎 Ainda não recebemos o link de convite do grupo.',
             'Envie agora o link de convite do WhatsApp (chat.whatsapp.com) aqui nesta conversa privada.',
             'Assim que recebermos o link, o Tico entrará automaticamente no grupo e confirmará a ativação.',
-          ], '✅'),
+          ];
+        await sock.sendMessage(payment.ownerJid, {
+          text: billingCard(inviteExpired ? 'PAGAMENTO CONFIRMADO — CONVITE EXPIRADO' : 'PAGAMENTO CONFIRMADO', ownerLines, inviteExpired ? '⚠️' : '✅'),
         }).catch(() => {});
-        await sendBillingCard(sock, jid, 'PAGAMENTO CONFIRMADO', [
-          'A solicitação *' + requestId + '* foi aprovada.',
-          'O cliente foi avisado de que precisa enviar o link do grupo para o Tico entrar automaticamente.',
-        ], msg, '✅');
+        await sendBillingCard(sock, jid, 'PAGAMENTO CONFIRMADO', inviteExpired
+          ? [
+            'A solicitação *' + requestId + '* foi aprovada e o pagamento está confirmado.',
+            'O convite enviado expirou. O cliente foi orientado a reenviar um convite atualizado.',
+            'A solicitação permanece aprovada e aguardando o novo convite.',
+          ]
+          : [
+            'A solicitação *' + requestId + '* foi aprovada.',
+            'O cliente foi avisado de que precisa enviar o link do grupo para o Tico entrar automaticamente.',
+          ], msg, '✅');
         return;
       }
 
@@ -1213,6 +1346,7 @@ async function resolveAdminPermission(senderJid, alternateJids, isPrivate, sock)
 async function handleBillingMessage(sock, msg, options = {}) {
   const {
     jid, caption, senderJid, alternateJids = [], isPrivate, prefixes,
+    messageContent,
     models: modelOverrides,
   } = options;
   // Em conversas privadas, o JID do chat também identifica o remetente.
@@ -1229,7 +1363,9 @@ async function handleBillingMessage(sock, msg, options = {}) {
   const prefix = command?.prefix || prefixList[0] || '/';
 
   if (isPrivate) {
-    const handledInvite = await handleInviteMessage(sock, msg, jid, caption, identity, models, prefix);
+    const handledInvite = await handleInviteMessage(
+      sock, msg, jid, caption, identity, models, prefix, messageContent || msg?.message
+    );
     if (handledInvite) return true;
   }
   if (!command || (!ADMIN_COMMANDS.has(command.name) && !USER_COMMANDS.has(command.name))) return false;
@@ -1271,7 +1407,7 @@ async function handleBillingMessage(sock, msg, options = {}) {
       '',
       '🟪 *PLANO COM SUPORTE*',
       '   *R$ 6,99 por mês*',
-      '   ▸ Acesso ao Tico e atendimento de suporte.',
+      '   ▸ Acesso ao Tico e atendimento de suporte 24 horas.',
       '   ▸ Contratar: *' + prefix + 'pagamento suporte*',
       '',
       '🔁 *TRANSFERÊNCIA DE GRUPO*',
@@ -1408,7 +1544,8 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
 
 module.exports = {
   ADMIN_PHONE, ADMIN_JID, PLANS, ADMIN_COMMANDS, USER_COMMANDS,
-  formatMoney, extractGroupInviteCode, extractPixAmount, isPixPayloadForAmount,
+  formatMoney, extractGroupInviteCode, extractGroupInviteDetails, parseGroupInviteExpiration,
+  extractPixAmount, isPixPayloadForAmount,
   getConfiguredPixCode, addOneCalendarMonth, parseCommand, buildIdentity,
   isAuthorizedAdminSender, planFromInput, paymentStatusLabel,
   handleBillingMessage, processBillingMaintenance,

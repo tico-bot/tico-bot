@@ -539,6 +539,7 @@ async function handleMessage(sock, msg) {
     alternateJids: senderAlternateJids,
     isPrivate,
     prefixes: VALID_PREFIXES,
+    messageContent: content,
   });
   if (billingHandled) return;
 

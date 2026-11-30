@@ -114,8 +114,191 @@ test('convite recebido no privado cria uma intenção e informa planos e condiç
   assert.equal(saved.update.$set.inviteLink, 'https://chat.whatsapp.com/AbCdEf_123456');
   assert.match(sent[0][1].text, /R\$ 4,99 por mês/);
   assert.match(sent[0][1].text, /R\$ 6,99 por mês/);
+  assert.match(sent[0][1].text, /atendimento de suporte 24 horas/i);
   assert.match(sent[0][1].text, /conferência manual/);
   assert.match(sent[0][1].text, /transferência de grupo.*R\$ 1,99/is);
+});
+
+test('extrai convite nativo groupInviteMessage inclusive dentro de mensagem efêmera', () => {
+  const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+  const content = {
+    ephemeralMessage: {
+      message: {
+        groupInviteMessage: {
+          groupJid: '120363000000000000@g.us',
+          inviteCode: 'NativeCode_123456',
+          inviteExpiration: expiresAt,
+          groupName: 'Grupo Nativo',
+          caption: 'Convite para participar do meu grupo no WhatsApp',
+        },
+      },
+    },
+  };
+
+  const invite = billing.extractGroupInviteDetails('', content);
+  assert.equal(invite.inviteCode, 'NativeCode_123456');
+  assert.equal(invite.inviteLink, 'https://chat.whatsapp.com/NativeCode_123456');
+  assert.equal(invite.groupId, '120363000000000000@g.us');
+  assert.equal(invite.groupName, 'Grupo Nativo');
+  assert.equal(invite.source, 'native');
+  assert.equal(invite.expired, false);
+  assert.equal(invite.expiresAt.getTime(), expiresAt * 1000);
+});
+
+test('cartão nativo de convite recebe a resposta completa de planos no prefixo padrão !', async () => {
+  let saved = null;
+  const sent = [];
+  const ownerJid = '5511999999999@s.whatsapp.net';
+  const content = {
+    groupInviteMessage: {
+      groupJid: '120363000000000000@g.us',
+      inviteCode: 'NativeCode_123456',
+      inviteExpiration: Math.floor(Date.now() / 1000) + 3600,
+      groupName: 'Grupo Nativo',
+    },
+  };
+  const models = {
+    InviteIntent: {
+      findOneAndUpdate: async (filter, update, options) => {
+        saved = { filter, update, options };
+        return { _id: 'native-invite-1' };
+      },
+    },
+  };
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const msg = { pushName: 'Cliente', key: { remoteJid: ownerJid } };
+
+  const handled = await billing.handleBillingMessage(sock, msg, {
+    jid: ownerJid,
+    caption: '',
+    senderJid: ownerJid,
+    alternateJids: [],
+    isPrivate: true,
+    prefixes: ['!', '.', '/', ',', '#'],
+    messageContent: content,
+    models,
+  });
+
+  assert.equal(handled, true);
+  assert.equal(saved.update.$set.inviteCode, 'NativeCode_123456');
+  assert.equal(saved.update.$set.inviteLink, 'https://chat.whatsapp.com/NativeCode_123456');
+  assert.equal(saved.update.$set.groupId, '120363000000000000@g.us');
+  assert.equal(saved.update.$set.groupName, 'Grupo Nativo');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][1].text, billing._helpers.inviteResponse('!'));
+  assert.match(sent[0][1].text, /!pagamento basico/);
+  assert.match(sent[0][1].text, /!pagamento suporte/);
+  assert.match(sent[0][1].text, /!paguei CODIGO/);
+  assert.match(sent[0][1].text, /!minhamensalidade/);
+});
+
+test('guarda convite nativo expirado sem avisar antes da aprovação manual do pagamento', async () => {
+  let saved = null;
+  const sent = [];
+  const ownerJid = '5511999999999@s.whatsapp.net';
+  const expiredAt = new Date(Math.floor((Date.now() - 60 * 1000) / 1000) * 1000);
+  const models = {
+    InviteIntent: {
+      findOneAndUpdate: async (filter, update) => {
+        saved = { filter, update };
+        return { _id: 'expired-invite-intent' };
+      },
+    },
+  };
+  const sock = {
+    sendMessage: async (...args) => sent.push(args),
+    groupGetInviteInfo: async () => {
+      throw new Error('Não deve consultar um convite que já expirou');
+    },
+  };
+  const msg = { key: { remoteJid: ownerJid } };
+
+  const handled = await billing.handleBillingMessage(sock, msg, {
+    jid: ownerJid,
+    caption: '',
+    senderJid: ownerJid,
+    isPrivate: true,
+    prefixes: ['!'],
+    messageContent: {
+      groupInviteMessage: {
+        groupJid: '120363000000000000@g.us',
+        inviteCode: 'ExpiredCode_123456',
+        inviteExpiration: Math.floor(expiredAt.getTime() / 1000),
+        groupName: 'Grupo Expirado',
+      },
+    },
+    models,
+  });
+
+  assert.equal(handled, true);
+  assert.equal(saved.update.$set.inviteCode, 'ExpiredCode_123456');
+  assert.equal(saved.update.$set.inviteExpiresAt.getTime(), expiredAt.getTime());
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][1].text, /CONVITE RECEBIDO/);
+  assert.match(sent[0][1].text, /!pagamento basico/);
+  assert.doesNotMatch(sent[0][1].text, /CONVITE EXPIRADO|O convite nativo do grupo expirou/i);
+});
+
+test('convite válido substitui convite antigo numa solicitação que ainda aguarda pagamento', async () => {
+  let attached = null;
+  let savedInvite = null;
+  const sent = [];
+  const ownerJid = '5511999999999@s.whatsapp.net';
+  const payment = { _id: 'payment-pending', requestId: 'TK-AB12CD34', inviteCode: 'OldExpiredCode_123' };
+  const models = {
+    InviteIntent: {
+      findOneAndUpdate: async (filter, update) => {
+        savedInvite = { filter, update };
+        return { _id: 'intent' };
+      },
+      updateOne: async () => {},
+    },
+    Payment: {
+      findOne: async filter => {
+        assert.equal(filter.kind, 'new');
+        assert.deepEqual(filter.status.$in, ['awaiting_payment', 'pending_review']);
+        assert.equal(Object.prototype.hasOwnProperty.call(filter, 'inviteCode'), false);
+        return payment;
+      },
+      findOneAndUpdate: async (filter, update) => {
+        attached = { filter, update };
+        return { ...payment, requestId: 'TK-AB12CD34' };
+      },
+    },
+  };
+  const sock = {
+    sendMessage: async (...args) => sent.push(args),
+    groupGetInviteInfo: async () => ({
+      id: '120363000000000001@g.us',
+      subject: 'Grupo Atualizado',
+    }),
+  };
+  const msg = { key: { remoteJid: ownerJid } };
+
+  const handled = await billing.handleBillingMessage(sock, msg, {
+    jid: ownerJid,
+    caption: '',
+    senderJid: ownerJid,
+    isPrivate: true,
+    prefixes: ['!'],
+    messageContent: {
+      groupInviteMessage: {
+        groupJid: '120363000000000001@g.us',
+        inviteCode: 'FreshInviteCode_12345',
+        inviteExpiration: Math.floor(Date.now() / 1000) + 3600,
+        groupName: 'Grupo Atualizado',
+      },
+    },
+    models,
+  });
+
+  assert.equal(handled, true);
+  assert.equal(savedInvite.update.$set.inviteCode, 'FreshInviteCode_12345');
+  assert.equal(attached.filter._id, payment._id);
+  assert.equal(Object.prototype.hasOwnProperty.call(attached.filter, 'inviteCode'), false);
+  assert.equal(attached.update.$set.inviteCode, 'FreshInviteCode_12345');
+  assert.equal(attached.update.$set.groupId, '120363000000000001@g.us');
+  assert.match(sent[0][1].text, /CONVITE VINCULADO À SOLICITAÇÃO/);
 });
 
 test('/planos apresenta os valores e instruções com a identidade visual do Tico', async () => {
@@ -141,6 +324,7 @@ test('/planos apresenta os valores e instruções com a identidade visual do Tic
   assert.match(message, /Jogos, figurinhas, downloads, relacionamentos, ferramentas para grupos/i);
   assert.match(message, /R\$ 4,99 por mês/);
   assert.match(message, /R\$ 6,99 por mês/);
+  assert.match(message, /atendimento de suporte 24 horas/i);
   assert.match(message, /R\$ 1,99 por transferência/);
   assert.match(message, /cobrança única, não mensal/i);
   assert.match(message, /paguei CODIGO/);
@@ -348,6 +532,55 @@ test('cria solicitação com valor exato e código de referência após configur
     assert.match(sent[0][1].text, /paguei/);
     assert.ok(sent[0][1].text.includes('/cancelarpagamento ' + created.requestId));
     assert.equal(sent[1][1].text, pixPayload('4.99'), 'a segunda mensagem deve conter somente o PIX');
+  } finally {
+    if (original === undefined) delete process.env.TICO_PIX_BASIC;
+    else process.env.TICO_PIX_BASIC = original;
+  }
+});
+
+test('leva a data de expiração do convite nativo para a solicitação PIX', async () => {
+  const original = process.env.TICO_PIX_BASIC;
+  process.env.TICO_PIX_BASIC = pixPayload('4.99');
+  const ownerJid = '5511999999999@s.whatsapp.net';
+  const inviteExpiresAt = new Date(Date.now() - 60 * 1000);
+  let created = null;
+  let consumed = 0;
+  const sent = [];
+  const models = {
+    InviteIntent: {
+      findOne: async () => ({
+        _id: 'intent-expired',
+        ownerJid,
+        inviteCode: 'ExpiredNative_12345',
+        inviteLink: 'https://chat.whatsapp.com/ExpiredNative_12345',
+        inviteExpiresAt,
+        groupId: null,
+      }),
+      updateOne: async () => { consumed += 1; },
+    },
+    Payment: {
+      create: async values => { created = values; return values; },
+    },
+  };
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+
+  try {
+    const handled = await billing.handleBillingMessage(sock, {}, {
+      jid: ownerJid,
+      caption: '!pagamento basico',
+      senderJid: ownerJid,
+      isPrivate: true,
+      prefixes: ['!'],
+      models,
+    });
+
+    assert.equal(handled, true);
+    assert.equal(created.inviteCode, 'ExpiredNative_12345');
+    assert.equal(created.inviteExpiresAt.getTime(), inviteExpiresAt.getTime());
+    assert.equal(created.status, 'awaiting_payment');
+    assert.equal(consumed, 1);
+    assert.equal(sent.length, 2);
+    assert.doesNotMatch(sent[0][1].text, /convite.*expirado/i);
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_BASIC;
     else process.env.TICO_PIX_BASIC = original;
@@ -601,6 +834,69 @@ test('confirmação administrativa aprova o PIX e registra a assinatura do grupo
 });
 
 
+test('ao confirmar pagamento com convite nativo expirado, mantém aprovação e pede novo convite', async () => {
+  const adminJid = '5565993354137@s.whatsapp.net';
+  const ownerJid = '5511999999999@s.whatsapp.net';
+  const payment = {
+    _id: 'payment-expired-native',
+    requestId: 'TK-EXPIRED01',
+    ownerJid,
+    ownerAliases: [ownerJid],
+    ownerPhone: '5511999999999',
+    ownerName: 'Cliente',
+    kind: 'new',
+    plan: 'basic',
+    amountCents: 499,
+    status: 'processing',
+    inviteCode: 'ExpiredNative_12345',
+    inviteLink: 'https://chat.whatsapp.com/ExpiredNative_12345',
+    inviteExpiresAt: new Date(Date.now() - 60 * 1000),
+    groupId: '120363000000000000@g.us',
+    groupName: 'Grupo Expirado',
+  };
+  let approvalUpdate = null;
+  let inviteLookupCalls = 0;
+  let joinCalls = 0;
+  const sent = [];
+  const models = {
+    Payment: {
+      findOneAndUpdate: async () => ({ ...payment, status: 'processing' }),
+      updateOne: async (filter, update) => { approvalUpdate = { filter, update }; },
+    },
+  };
+  const sock = {
+    sendMessage: async (...args) => sent.push(args),
+    groupGetInviteInfo: async () => { inviteLookupCalls += 1; throw new Error('Convite expirado'); },
+    groupAcceptInvite: async () => { joinCalls += 1; throw new Error('Não deveria tentar entrar'); },
+  };
+
+  const handled = await billing.handleBillingMessage(sock, {}, {
+    jid: adminJid,
+    caption: '/confirmarpagamento TK-EXPIRED01',
+    senderJid: adminJid,
+    isPrivate: true,
+    prefixes: ['/'],
+    models,
+  });
+
+  assert.equal(handled, true);
+  assert.equal(approvalUpdate.update.$set.status, 'approved');
+  assert.equal(approvalUpdate.update.$set.fulfillmentStatus, 'awaiting_invite');
+  assert.equal(approvalUpdate.update.$set.inviteCode, null);
+  assert.equal(approvalUpdate.update.$set.inviteLink, null);
+  assert.equal(approvalUpdate.update.$set.inviteExpiresAt, null);
+  assert.equal(approvalUpdate.update.$set.groupId, null);
+  assert.equal(inviteLookupCalls, 0);
+  assert.equal(joinCalls, 0);
+  const ownerMessage = sent.find(call => call[0] === ownerJid)?.[1]?.text || '';
+  const adminMessage = sent.find(call => call[0] === adminJid)?.[1]?.text || '';
+  assert.match(ownerMessage, /pagamento está confirmado/i);
+  assert.match(ownerMessage, /convite nativo.*expirou/i);
+  assert.match(ownerMessage, /Reenvie um novo convite/i);
+  assert.match(ownerMessage, /não é necessário realizar outro pagamento/i);
+  assert.match(adminMessage, /solicitação permanece aprovada/i);
+});
+
 test('mantém o Tico no grupo enquanto uma renovação aguarda conferência manual', async () => {
   const expiredSoon = {
     _id: 'subscription-pending',
@@ -803,6 +1099,116 @@ test('adiciona automaticamente o Tico quando o cliente envia o link após a conf
 });
 
 
+test('após a aprovação, avisa sobre convite nativo expirado e aceita o novo convite', async () => {
+  const ownerJid = '5511999999999@s.whatsapp.net';
+  const groupId = '120363000000000011@g.us';
+  const payment = {
+    _id: 'payment-approved-awaiting-invite',
+    requestId: 'TK-APPROVED1',
+    ownerJid,
+    ownerAliases: [ownerJid],
+    ownerPhone: '5511999999999',
+    ownerName: 'Cliente',
+    kind: 'new',
+    plan: 'basic',
+    amountCents: 499,
+    status: 'approved',
+    fulfillmentStatus: 'awaiting_invite',
+    inviteCode: null,
+  };
+  const sent = [];
+  const acceptedCodes = [];
+  const paymentUpdates = [];
+  const subscriptionCreated = [];
+  let intentUpdates = 0;
+  const models = {
+    InviteIntent: {
+      findOneAndUpdate: async () => ({ _id: 'new-intent' }),
+      updateOne: async () => { intentUpdates += 1; },
+    },
+    Payment: {
+      findOne: async query => query.status?.$in ? null : payment,
+      findOneAndUpdate: async (filter, update) => {
+        paymentUpdates.push({ filter, update });
+        return { ...payment, ...update.$set };
+      },
+      updateOne: async (...args) => paymentUpdates.push(args),
+    },
+    Subscription: {
+      findOne: async () => null,
+      create: async values => {
+        subscriptionCreated.push(values);
+        return values;
+      },
+    },
+  };
+  const sock = {
+    sendMessage: async (...args) => sent.push(args),
+    groupFetchAllParticipating: async () => ({}),
+    groupAcceptInvite: async code => {
+      acceptedCodes.push(code);
+      return groupId;
+    },
+  };
+
+  const expiredHandled = await billing.handleBillingMessage(sock, {}, {
+    jid: ownerJid,
+    caption: '',
+    senderJid: ownerJid,
+    isPrivate: true,
+    prefixes: ['!'],
+    messageContent: {
+      groupInviteMessage: {
+        groupJid: groupId,
+        inviteCode: 'ExpiredNative_12345',
+        inviteExpiration: Math.floor(Date.now() / 1000) - 60,
+        groupName: 'Grupo Expirado',
+      },
+    },
+    models,
+  });
+
+  assert.equal(expiredHandled, true);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][1].text, /CONVITE EXPIRADO/);
+  assert.match(sent[0][1].text, /pagamento.*confirmado/i);
+  assert.match(sent[0][1].text, /Envie novamente um convite atualizado/i);
+  assert.deepEqual(acceptedCodes, []);
+  assert.equal(paymentUpdates.length, 0);
+
+  sent.length = 0;
+  const freshExpiration = Math.floor(Date.now() / 1000) + 3600;
+  const freshHandled = await billing.handleBillingMessage(sock, {}, {
+    jid: ownerJid,
+    caption: '',
+    senderJid: ownerJid,
+    isPrivate: true,
+    prefixes: ['!'],
+    messageContent: {
+      groupInviteMessage: {
+        groupJid: groupId,
+        inviteCode: 'FreshNative_123456',
+        inviteExpiration: freshExpiration,
+        groupName: 'Grupo Atualizado',
+      },
+    },
+    models,
+  });
+
+  assert.equal(freshHandled, true);
+  assert.deepEqual(acceptedCodes, ['FreshNative_123456']);
+  assert.equal(subscriptionCreated.length, 1);
+  assert.equal(subscriptionCreated[0].groupId, groupId);
+  assert.equal(subscriptionCreated[0].ownerJid, ownerJid);
+  assert.equal(paymentUpdates.some(item =>
+    item.update?.$set?.fulfillmentStatus === 'completed' &&
+    item.update?.$set?.inviteCode === 'FreshNative_123456' &&
+    item.update?.$set?.inviteExpiresAt instanceof Date
+  ), true);
+  assert.equal(sent.some(call => /PAGAMENTO CONFIRMADO E TICO ADICIONADO/.test(call[1].text)), true);
+  assert.equal(intentUpdates, 1);
+});
+
 test('guarda o link enviado após solicitar o PIX para usá-lo quando o pagamento for aprovado', async () => {
   const ownerJid = '5511999999999@s.whatsapp.net';
   const groupId = '120363000000000010@g.us';
@@ -817,7 +1223,7 @@ test('guarda o link enviado após solicitar o PIX para usá-lo quando o pagament
     Payment: {
       findOne: async query => {
         assert.equal(query.status.$in.includes('awaiting_payment'), true);
-        assert.equal(query.inviteCode, null);
+        assert.equal(Object.prototype.hasOwnProperty.call(query, 'inviteCode'), false);
         return {
           _id: 'payment-awaiting-payment',
           requestId: 'TK-BEFORE01',
