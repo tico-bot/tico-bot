@@ -4,14 +4,13 @@ const path = require('path');
 const fs   = require('fs');
 const { fetchBuffer } = require(path.join(__dirname, '..', '..', 'fetchurl'));
 const Usuario = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
-const LidMapping = require(path.join(__dirname, '..', '..', 'models', 'LidMapping'));
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
 const { ACESSORIOS_CASAL } = require('../diversao/acessoriosCasal');
 
 const { resolveUsuarioInfo, resolveDisplayName } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { calcularMensagensPerfil, somarContagensIdentidades } = require(path.join(__dirname, '..', '..', 'utils', 'message-count'));
 const { countGroupCounter, listGroupCounters } = require(path.join(__dirname, '..', '..', 'utils', 'group-activity'));
-const { normalizarJid } = require(path.join(__dirname, '..', '..', 'utils', 'jid'));
+const { normalizarJid, resolveIdentityAliases } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { getCarteira, formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { logError } = require(path.join(__dirname, '..', '..', 'utils', 'logging'));
 
@@ -414,15 +413,7 @@ async function handleBio(sock, msg, jid, caption) {
   try {
     // Resolve PN/LID aliases once. In a group the bio is stored only in that group's
     // CarteiraGrupo records; in private chat it remains the global Usuario bio.
-    let mapping = null;
-    if (senderOriginal.endsWith('@lid')) {
-      mapping = await LidMapping.findOne({ lid: senderOriginal }).select('lid pn').lean();
-    } else if (senderPn.endsWith('@s.whatsapp.net')) {
-      mapping = await LidMapping.findOne({ pn: senderPn }).select('lid pn').lean();
-    }
-    const idsBio = [...new Set([senderOriginal, senderPn, senderJid, mapping?.lid, mapping?.pn]
-      .filter(value => typeof value === 'string' && value.length)
-      .map(value => value.split(':')[0].trim().toLowerCase()))];
+    const idsBio = await resolveIdentityAliases([senderOriginal, senderPn, senderJid]);
 
     if (jid?.endsWith('@g.us')) {
       const atualizacao = await CarteiraGrupo.updateMany(

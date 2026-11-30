@@ -8,8 +8,7 @@ const {
   getGroupMetadataCached,
 } = require('./helpers');
 const { getAlternateSenderJids, getParticipantJids } = require('../../utils/identity');
-const { normalizarJidUsuario, normalizarJidComDominio } = require('../../utils/jid');
-const LidMapping = require('../../models/LidMapping');
+const { normalizarJidUsuario, resolveIdentityAliases } = require('../../utils/identity');
 const { isOwnerIdentity } = require('../extras/_shared');
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -79,21 +78,8 @@ async function handleFotoGrupo(sock, msg, content, jid) {
   const senderJid = msg.key.participant || msg.key.remoteJid;
   const senderAlternateJids = getAlternateSenderJids(msg);
   const senderIds = new Set([senderJid, ...senderAlternateJids].map(normalizarJidUsuario).filter(Boolean));
-  const senderPns = [...senderIds].filter(value => value.endsWith('@s.whatsapp.net'));
-  const senderLids = [...senderIds].filter(value => value.endsWith('@lid'));
-  const condicoesMapa = [
-    ...(senderPns.length ? [{ pn: { $in: senderPns } }] : []),
-    ...(senderLids.length ? [{ lid: { $in: senderLids } }] : []),
-  ];
-  if (condicoesMapa.length) {
-    const mapas = await LidMapping.find({ $or: condicoesMapa }).select('pn lid').lean();
-    for (const mapa of mapas) {
-      const pn = normalizarJidComDominio(mapa.pn, 's.whatsapp.net');
-      const lid = normalizarJidComDominio(mapa.lid, 'lid');
-      if (pn?.endsWith('@s.whatsapp.net')) senderIds.add(pn);
-      if (lid?.endsWith('@lid')) senderIds.add(lid);
-    }
-  }
+  const aliasesRemetente = await resolveIdentityAliases([...senderIds]);
+  for (const alias of aliasesRemetente) senderIds.add(alias);
   const globalOwner = await isOwnerIdentity(senderJid, senderAlternateJids);
   const senderParticipant = metadata?.participants?.find(p =>
     getParticipantJids(p).some(value => senderIds.has(value))

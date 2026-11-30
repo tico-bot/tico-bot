@@ -4,10 +4,9 @@
  *           !listaniversarios, !sistemaniversario, !menuaniversario
  */
 
-const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const Aniversario = require('../models/Aniversario');
 const GrupoConfig = require('../models/GrupoConfig');
-const { resolveDisplayName, getParticipantJids } = require('../utils/identity');
+const { normalizarJid, normalizarJidUsuario, resolveDisplayName, getParticipantJids, resolveIdentityAliases } = require('../utils/identity');
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -56,8 +55,8 @@ function reply(sock, chatJid, msg, text, extra = {}) {
 
 async function handleRegAniversario(sock, msg, jid, caption, author, senderJid) {
   if (!senderJid) return;
-  const senderJidNormalizado = jidNormalizedUser(senderJid);
-  const chatJid              = jidNormalizedUser(jid);
+  const senderJidNormalizado = normalizarJidUsuario(senderJid);
+  const chatJid              = normalizarJid(jid);
 
   const dateStr = (caption || '').replace(/^[!.,/]reganiversario\s*/i, '').trim();
 
@@ -102,8 +101,8 @@ async function handleRegAniversario(sock, msg, jid, caption, author, senderJid) 
 
 async function handleExcluirAniversario(sock, msg, jid, author, senderJid) {
   if (!senderJid) return;
-  const senderJidNormalizado = jidNormalizedUser(senderJid);
-  const chatJid              = jidNormalizedUser(jid);
+  const senderJidNormalizado = normalizarJidUsuario(senderJid);
+  const chatJid              = normalizarJid(jid);
 
   let deletado;
   try {
@@ -128,8 +127,8 @@ async function handleExcluirAniversario(sock, msg, jid, author, senderJid) {
 
 async function handleMeuAniversario(sock, msg, jid, author, senderJid) {
   if (!senderJid) return;
-  const senderJidNormalizado = jidNormalizedUser(senderJid);
-  const chatJid              = jidNormalizedUser(jid);
+  const senderJidNormalizado = normalizarJidUsuario(senderJid);
+  const chatJid              = normalizarJid(jid);
 
   let entry;
   try {
@@ -163,7 +162,7 @@ async function handleMeuAniversario(sock, msg, jid, author, senderJid) {
 // ─── !listaniversarios ────────────────────────────────────────────────────────
 
 async function handleListAniversarios(sock, msg, jid, contactNames = {}) {
-  const chatJid = jidNormalizedUser(jid);
+  const chatJid = normalizarJid(jid);
 
   let list;
   try {
@@ -177,23 +176,10 @@ async function handleListAniversarios(sock, msg, jid, contactNames = {}) {
     try {
       const meta = await sock.groupMetadata(chatJid);
       const membrosSet = new Set(meta.participants.flatMap(getParticipantJids));
-      const pnsMembros = [...membrosSet].filter(id => id.endsWith('@s.whatsapp.net'));
-      const lidsMembros = [...membrosSet].filter(id => id.endsWith('@lid'));
-      const condicoesMapa = [
-        ...(pnsMembros.length ? [{ pn: { $in: pnsMembros } }] : []),
-        ...(lidsMembros.length ? [{ lid: { $in: lidsMembros } }] : []),
-      ];
-      if (condicoesMapa.length) {
-        const mapas = await LidMapping.find({ $or: condicoesMapa }).select('pn lid').lean();
-        for (const mapa of mapas) {
-          const pn = normalizarJidComDominio(mapa.pn, 's.whatsapp.net');
-          const lid = normalizarJidComDominio(mapa.lid, 'lid');
-          if (pn) membrosSet.add(pn);
-          if (lid) membrosSet.add(lid);
-        }
-      }
+      const membrosAliases = await resolveIdentityAliases([...membrosSet]);
+      for (const alias of membrosAliases) membrosSet.add(alias);
       const membrosSetLower = new Set([...membrosSet].map(id => id.toLowerCase()));
-      list = list.filter(entry => entry.idWhatsApp && membrosSetLower.has(jidNormalizedUser(entry.idWhatsApp).toLowerCase()));
+      list = list.filter(entry => entry.idWhatsApp && membrosSetLower.has(normalizarJidUsuario(entry.idWhatsApp).toLowerCase()));
     } catch (e) {
       console.error('⚠️ Erro ao filtrar aniversários por grupo:', e.message);
     }
@@ -235,7 +221,7 @@ async function handleListAniversarios(sock, msg, jid, contactNames = {}) {
 // ─── !sistemaniversario ───────────────────────────────────────────────────────
 
 async function handleSistemaAniversario(sock, msg, jid, isGroupAdmin) {
-  const chatJid = jidNormalizedUser(jid);
+  const chatJid = normalizarJid(jid);
 
   if (!isGroupAdmin) {
     return reply(sock, chatJid, msg, '⚠️ Apenas admins podem usar esse comando.');
@@ -259,7 +245,7 @@ async function handleSistemaAniversario(sock, msg, jid, isGroupAdmin) {
 // ─── !menuaniversario ─────────────────────────────────────────────────────────
 
 async function handleMenuAniversario(sock, msg, jid, getPrefix) {
-  const chatJid = jidNormalizedUser(jid);
+  const chatJid = normalizarJid(jid);
   const P       = typeof getPrefix === 'function' ? getPrefix(chatJid) : '!';
 
   const menu =

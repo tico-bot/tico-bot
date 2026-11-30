@@ -2,9 +2,8 @@
 
 const Usuario      = require('../../models/Usuario');
 const GrupoConfig  = require('../../models/GrupoConfig');
-const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero } = require('../../utils/jid');
+const { normalizarJid, normalizarJidUsuario, extrairNumero, resolvePhoneAndJid } = require('../../utils/identity');
 const { resolveDisplayName, getParticipantJids } = require('../../utils/identity');
-const LidMapping = require('../../models/LidMapping');
 
 const {
   somenteGrupo,
@@ -231,8 +230,8 @@ async function handleTempo(sock, msg, content, jid, author, contactNames) {
       p && getParticipantJids(p).includes(alvoNorm)
     );
     if (!part && alvoNorm?.endsWith('@lid')) {
-      const mapping = await LidMapping.findOne({ lid: alvoNorm }).select('pn').lean();
-      const pn = normalizarJidComDominio(mapping?.pn, 's.whatsapp.net');
+      const identidade = await resolvePhoneAndJid(alvoNorm, sock);
+      const pn = identidade.pnJid;
       if (pn?.endsWith('@s.whatsapp.net')) {
         part = meta?.participants?.find(p =>
           p && getParticipantJids(p).includes(pn)

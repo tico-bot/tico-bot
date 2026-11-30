@@ -7,9 +7,8 @@ const router        = express.Router();
 const AuthToken     = require('../models/AuthToken');
 const Usuario       = require('../models/Usuario');
 const CarteiraGrupo = require('../models/CarteiraGrupo');
-const LidMapping    = require('../models/LidMapping');
 const JogoRequest   = require('../models/JogoRequest');
-const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero } = require('../utils/jid');
+const { normalizarJid, normalizarJidUsuario, extrairNumero, resolveIdentityAliases, resolveIdentityMappings, gerarVariantesTelefone, gerarJidsTelefone: gerarJidsTelefoneCentral, resolvePhoneAndJid } = require('../utils/identity');
 const { resolveDisplayName, validarNomeExibicao } = require('../utils/identity');
 const { getCarteira, alterarGold, transferirGold, formatarSaldo } = require('../utils/carteira');
 const { mapParaObjeto, somarMap } = require('../utils/mapas');
@@ -86,44 +85,13 @@ function dadosPublicosUsuario(candidatos = [], fallbackJid = '') {
 // Retorna variantes de números brasileiros com e sem o nono dígito.
 // Para números de outros países, mantém apenas o número original.
 function gerarJidsTelefone(numero = '') {
-  const original = String(numero).replace(/\D/g, '');
-  if (!original) return [];
-  const variantes = new Set(gerarVariantesNumero(original));
-  // Também procura números brasileiros sem o DDI 55; o WhatsApp pode devolver
-  // o mesmo PN em formatos diferentes dependendo do registro histórico.
-  if (original.startsWith('55')) {
-    for (const variante of gerarVariantesNumero(original.slice(2))) variantes.add(variante);
-  }
-  return [...variantes].map(n => `${n}@s.whatsapp.net`);
+  return gerarJidsTelefoneCentral(numero);
 }
 
 async function resolverJidsEquivalentes(idWhatsApp) {
   const id = normalizarJidUsuario(idWhatsApp) || '';
-  const ids = new Set(id ? [id] : []);
-  const pns = new Set(id.endsWith('@s.whatsapp.net') ? gerarJidsTelefone(id.split('@')[0]) : []);
-  const lids = new Set(id.endsWith('@lid') ? [id] : []);
-  for (const pn of pns) ids.add(pn);
-  const mapas = await LidMapping.find({
-    $or: [
-      { lid: { $in: [...lids] } },
-      { pn: { $in: [...pns] } },
-    ],
-  }).select('lid pn').lean();
-  for (const mapa of mapas) {
-    if (mapa.lid) {
-      const lid = normalizarJidComDominio(mapa.lid, 'lid');
-      if (lid) { lids.add(lid); ids.add(lid); }
-    }
-    if (mapa.pn) {
-      const pnMapeado = normalizarJidComDominio(mapa.pn, 's.whatsapp.net');
-      if (!pnMapeado) continue;
-      for (const pn of gerarJidsTelefone(pnMapeado.split('@')[0])) {
-        pns.add(pn);
-        ids.add(pn);
-      }
-    }
-  }
-  return [...ids];
+  if (!id) return [];
+  return resolveIdentityAliases([id], { includeBrazilianVariants: true });
 }
 
 /**
@@ -133,30 +101,7 @@ async function resolverJidsEquivalentes(idWhatsApp) {
 async function resolverIdentidadesUsuario(rawId) {
   const jid = normalizarJidUsuario(rawId);
   if (!jid) return [];
-
-  const ids = new Set([jid]);
-  const variantesPn = jid.endsWith('@s.whatsapp.net')
-    ? gerarJidsTelefone(extrairNumero(jid))
-    : [];
-  for (const pn of variantesPn) ids.add(pn);
-
-  const condicoes = [
-    ...(jid.endsWith('@lid') ? [{ lid: jid }] : []),
-    ...(variantesPn.length ? [{ pn: { $in: variantesPn } }] : []),
-  ];
-  if (condicoes.length) {
-    const mapas = await LidMapping.find({ $or: condicoes }).select('lid pn').lean();
-    for (const mapa of mapas) {
-      const lid = normalizarJidComDominio(mapa.lid, 'lid');
-      const pn = normalizarJidComDominio(mapa.pn, 's.whatsapp.net');
-      if (lid?.endsWith('@lid')) ids.add(lid);
-      if (pn?.endsWith('@s.whatsapp.net')) {
-        ids.add(pn);
-        for (const variante of gerarJidsTelefone(extrairNumero(pn))) ids.add(variante);
-      }
-    }
-  }
-  return [...ids];
+  return resolveIdentityAliases([jid], { includeBrazilianVariants: true });
 }
 
 async function resolverIdWhatsApp(rawId, idGrupo) {
@@ -170,28 +115,7 @@ async function resolverIdWhatsApp(rawId, idGrupo) {
 }
 
 function gerarVariantesNumero(numero = '') {
-  const original = String(numero).replace(/\D/g, '');
-  if (!original) return [];
-
-  const variantes = new Set([original]);
-  const temCodigoPais = original.startsWith('55') && (original.length === 12 || original.length === 13);
-  const nacional = temCodigoPais ? original.slice(2) : original;
-  if (nacional.length !== 10 && nacional.length !== 11) return [...variantes];
-
-  const ddd = nacional.slice(0, 2);
-  const assinante = nacional.slice(2);
-  const prefixos = temCodigoPais ? ['55'] : ['', '55'];
-
-  for (const prefixo of prefixos) {
-    variantes.add(`${prefixo}${nacional}`);
-    if (assinante.length === 8) {
-      variantes.add(`${prefixo}${ddd}9${assinante}`);
-    } else if (assinante.length === 9 && assinante.startsWith('9')) {
-      variantes.add(`${prefixo}${ddd}${assinante.slice(1)}`);
-    }
-  }
-
-  return [...variantes];
+  return gerarVariantesTelefone(numero);
 }
 
 // ─── Variáveis obrigatórias ───────────────────────────────────────────────────
@@ -453,15 +377,10 @@ router.get('/user/ranking', async (req, res) => {
     ]);
 
     const jids = agregados.map(a => a._id);
-    const lids = jids.filter(j => j?.endsWith('@lid'));
-    const pns = jids.filter(j => j?.endsWith('@s.whatsapp.net'));
-    // Resolve aliases in both directions. Older wallet records may be PN-backed even
-    // when the canonical profile (and its privacy/bio settings) is stored under a LID.
-    const lidMaps = lids.length || pns.length
-      ? await LidMapping.find({ $or: [{ lid: { $in: lids } }, { pn: { $in: pns } }] }).lean()
-      : [];
-    const lidParaPn = Object.fromEntries(lidMaps.map(l => [normalizarJidComDominio(l.lid, 'lid'), normalizarJidComDominio(l.pn, 's.whatsapp.net')]).filter(([lid, pn]) => lid && pn));
-    const pnParaLid = Object.fromEntries(lidMaps.map(l => [normalizarJidComDominio(l.pn, 's.whatsapp.net'), normalizarJidComDominio(l.lid, 'lid')]).filter(([pn, lid]) => pn && lid));
+    // Resolve aliases em ambos os sentidos exclusivamente pelo módulo central.
+    const lidMaps = await resolveIdentityMappings(jids);
+    const lidParaPn = Object.fromEntries(lidMaps.map(({ lid, pn }) => [lid, pn]));
+    const pnParaLid = Object.fromEntries(lidMaps.map(({ pn, lid }) => [pn, lid]));
 
     const todosJidsBusca = [...new Set([...jids, ...Object.values(lidParaPn), ...Object.values(pnParaLid)])];
     const usuarios = todosJidsBusca.length
@@ -536,13 +455,9 @@ router.get('/user/ranking/grupo', async (req, res) => {
       .lean();
 
     const jidsUsuarios = membros.map(m => m.idWhatsApp);
-    const lids = jidsUsuarios.filter(j => j?.endsWith('@lid'));
-    const pns = jidsUsuarios.filter(j => j?.endsWith('@s.whatsapp.net'));
-    const lidMaps = lids.length || pns.length
-      ? await LidMapping.find({ $or: [{ lid: { $in: lids } }, { pn: { $in: pns } }] }).lean()
-      : [];
-    const lidParaPn = Object.fromEntries(lidMaps.map(l => [normalizarJidComDominio(l.lid, 'lid'), normalizarJidComDominio(l.pn, 's.whatsapp.net')]).filter(([lid, pn]) => lid && pn));
-    const pnParaLid = Object.fromEntries(lidMaps.map(l => [normalizarJidComDominio(l.pn, 's.whatsapp.net'), normalizarJidComDominio(l.lid, 'lid')]).filter(([pn, lid]) => pn && lid));
+    const lidMaps = await resolveIdentityMappings(jidsUsuarios);
+    const lidParaPn = Object.fromEntries(lidMaps.map(({ lid, pn }) => [lid, pn]));
+    const pnParaLid = Object.fromEntries(lidMaps.map(({ pn, lid }) => [pn, lid]));
 
     const todosJidsBusca = [...new Set([...jidsUsuarios, ...Object.values(lidParaPn), ...Object.values(pnParaLid)])];
     const usuarios = todosJidsBusca.length
@@ -735,10 +650,9 @@ if (!carteiras.length) {
     // Resolve casamento / relacionamento detalhado
     let casamentoInfo = null;
     let casadoComResolvido = usuario.casadoCom ?? null;
-    if (casadoComResolvido && casadoComResolvido.endsWith('@lid')) {
-      const mapa = await LidMapping.findOne({ lid: casadoComResolvido }).lean();
-      const pnParceiro = normalizarJidComDominio(mapa?.pn, 's.whatsapp.net');
-      if (pnParceiro) casadoComResolvido = pnParceiro;
+    if (casadoComResolvido) {
+      const identidadeParceiro = await resolvePhoneAndJid(casadoComResolvido);
+      if (identidadeParceiro.pnJid) casadoComResolvido = identidadeParceiro.pnJid;
     }
 
     if (casadoComResolvido) {
@@ -748,14 +662,12 @@ if (!carteiras.length) {
         ? gerarJidsTelefone(extrairNumero(parceiroNorm))
         : [];
 
-      const [lidMapParceiro, uParceiro] = await Promise.all([
-        variantesParceiro.length
-          ? LidMapping.findOne({ pn: { $in: variantesParceiro } }).lean()
-          : Promise.resolve(null),
+      const [mapasParceiro, uParceiro] = await Promise.all([
+        resolveIdentityMappings(variantesParceiro),
         Usuario.findOne({ idWhatsApp: { $in: [casadoComResolvido, ...variantesParceiro] } }).lean(),
       ]);
 
-      const lidParceiro = normalizarJidComDominio(lidMapParceiro?.lid, 'lid');
+      const lidParceiro = mapasParceiro.find(m => variantesParceiro.includes(m.pn))?.lid || null;
       const parceiroFinal = uParceiro
         ?? (lidParceiro ? await Usuario.findOne({ idWhatsApp: lidParceiro }).lean() : null);
 
@@ -899,17 +811,11 @@ router.patch('/user/privacy', auth, async (req, res) => {
 
     // PN and LID may have legacy duplicate User documents. Synchronise the preference
     // to both identities so a hidden phone never leaks through the other ranking entry.
-    let alias = null;
-    if (idProprio.endsWith('@lid')) {
-      alias = await LidMapping.findOne({ lid: idProprio }).select('pn').lean();
-      alias = normalizarJidComDominio(alias?.pn, 's.whatsapp.net');
-    } else if (idProprio.endsWith('@s.whatsapp.net')) {
-      alias = await LidMapping.findOne({ pn: idProprio }).select('lid').lean();
-      alias = normalizarJidComDominio(alias?.lid, 'lid');
-    }
-    if (alias && typeof alias === 'string' && alias.trim().toLowerCase() !== idProprio) {
+    const aliases = await resolveIdentityAliases([idProprio]);
+    const outrosAliases = aliases.filter(alias => alias !== idProprio);
+    if (outrosAliases.length) {
       await Usuario.updateMany(
-        { idWhatsApp: { $in: [idProprio, alias.trim().toLowerCase()] } },
+        { idWhatsApp: { $in: [idProprio, ...outrosAliases] } },
         { $set: { mostrarTelefonePublico: valor } },
       );
     }
@@ -1084,19 +990,7 @@ router.get('/admin/usuario/:idWhatsApp', adminAuth, async (req, res) => {
     const jidNorm = normalizarJidUsuario(termo);
     if (!jidNorm) return res.status(400).json({ error: 'Identificador inválido.' });
     // Dígitos de @lid jamais viram variantes @s.whatsapp.net.
-    const variantesPn = jidNorm.endsWith('@s.whatsapp.net')
-      ? gerarVariantesNumero(extrairNumero(jidNorm)).map(d => `${d}@s.whatsapp.net`)
-      : [];
-    const condicoesMapa = [
-      ...(variantesPn.length ? [{ pn: { $in: variantesPn } }] : []),
-      ...(jidNorm.endsWith('@lid') ? [{ lid: jidNorm }] : []),
-    ];
-    const lidMap = condicoesMapa.length
-      ? await LidMapping.findOne({ $or: condicoesMapa }).lean()
-      : null;
-    const lidMapLid = normalizarJidComDominio(lidMap?.lid, 'lid');
-    const lidMapPn = normalizarJidComDominio(lidMap?.pn, 's.whatsapp.net');
-    const jidsBusca = [...new Set([jidNorm, lidMapLid, lidMapPn, ...variantesPn].filter(Boolean))];
+    const jidsBusca = await resolveIdentityAliases([jidNorm], { includeBrazilianVariants: true });
 
     let carteiras = await CarteiraGrupo.find({ idWhatsApp: { $in: jidsBusca } }).sort({ xp: -1 }).lean();
     const usuario = await Usuario.findOne({ idWhatsApp: { $in: jidsBusca } }).lean();
@@ -1511,10 +1405,8 @@ router.get('/admin/grupo/:jid/gold-ranking', adminAuth, async (req, res) => {
     const jids = membros.map(m => m.idWhatsApp);
 
     // Resolve @lid → PN para buscar nomes no Usuario
-    const lidMappings = await LidMapping.find({
-      lid: { $in: jids.filter(j => j?.endsWith('@lid')) }
-    }).lean();
-    const lidParaPn = Object.fromEntries(lidMappings.map(m => [normalizarJidComDominio(m.lid, 'lid'), normalizarJidComDominio(m.pn, 's.whatsapp.net')]).filter(([lid, pn]) => lid && pn));
+    const lidMappings = await resolveIdentityMappings(jids);
+    const lidParaPn = Object.fromEntries(lidMappings.map(({ lid, pn }) => [lid, pn]));
     const pnsResolvidos = Object.values(lidParaPn);
 
     const usuariosMap = {};
@@ -2570,15 +2462,15 @@ function parseNumeroWhatsApp(valor) {
 async function encontrarUsuarioPorNumero(digitosBase) {
   const variantes = gerarVariantesNumero(digitosBase);
   const variantesPn = variantes.map(numero => `${numero}@s.whatsapp.net`);
-  const [lidMap, usuariosPn] = await Promise.all([
-    LidMapping.findOne({ pn: { $in: variantesPn } }).select('lid pn').lean(),
+  const [mapasIdentidade, usuariosPn] = await Promise.all([
+    resolveIdentityMappings(variantesPn),
     Usuario.find({ idWhatsApp: { $in: variantesPn } })
       .select('idWhatsApp username passwordHash telefone tokenVersion')
       .lean(),
   ]);
-  const usuarioLidJid = normalizarJidComDominio(lidMap?.lid, 'lid');
-  const usuarioLid = usuarioLidJid
-    ? await Usuario.findOne({ idWhatsApp: usuarioLidJid })
+  const lidMap = mapasIdentidade[0] || null;
+  const usuarioLid = lidMap?.lid
+    ? await Usuario.findOne({ idWhatsApp: lidMap.lid })
       .select('idWhatsApp username passwordHash telefone tokenVersion')
       .lean()
     : null;
@@ -2791,9 +2683,8 @@ router.post('/auth/login', rateLimitLogin, rateLimitLoginIdentificador, async (r
       const variantes = gerarVariantesNumero(digitos);
       const variantesPn = variantes.map(numero => `${numero}@s.whatsapp.net`);
       candidatos.push({ telefone: { $in: variantes } }, { idWhatsApp: { $in: variantesPn } });
-      const lidMap = await LidMapping.findOne({ pn: { $in: variantesPn } }).select('lid').lean();
-      const lidJid = normalizarJidComDominio(lidMap?.lid, 'lid');
-      if (lidJid) candidatos.push({ idWhatsApp: lidJid });
+      const mapasIdentidade = await resolveIdentityMappings(variantesPn);
+      for (const { lid } of mapasIdentidade) candidatos.push({ idWhatsApp: lid });
     }
 
     const usuario = await Usuario.findOne({ $or: candidatos }).lean();
@@ -3034,11 +2925,11 @@ router.get('/admin/relacionamentos', adminAuth, async (req, res) => {
       casadoCom: { $exists: true, $ne: null, $ne: '' }
     }).select('idWhatsApp nome telefone casadoCom casadoTipo casadoDesde casadoGrupo').lean();
 
-    // Resolve @lid para pn via LidMapping
-    const lids = comRelacionamento.map(u => u.idWhatsApp).filter(j => j?.endsWith('@lid'));
-    const lidMaps = lids.length ? await LidMapping.find({ lid: { $in: lids } }).lean() : [];
-    const lidParaPn = Object.fromEntries(lidMaps.map(m => [m.lid, m.pn]));
-    const pnParaLid = Object.fromEntries(lidMaps.map(m => [m.pn, m.lid]));
+    // Resolve os pares PN/LID pela camada central de identidade.
+    const idsRelacionamento = comRelacionamento.map(u => u.idWhatsApp);
+    const lidMaps = await resolveIdentityMappings(idsRelacionamento);
+    const lidParaPn = Object.fromEntries(lidMaps.map(({ lid, pn }) => [lid, pn]));
+    const pnParaLid = Object.fromEntries(lidMaps.map(({ pn, lid }) => [pn, lid]));
 
     // Índice por JID E por PN equivalente
     const porJid = new Map();
@@ -3090,10 +2981,8 @@ router.get('/admin/relacionamentos', adminAuth, async (req, res) => {
     // Resolve @lid → telefone real para todos os JIDs envolvidos
     const todosLidsRel = [...comRelacionamento.map(u => u.idWhatsApp), ...comRelacionamento.map(u => u.casadoCom)]
       .filter(j => j?.endsWith('@lid'));
-    const lidMapsRel = todosLidsRel.length
-      ? await LidMapping.find({ lid: { $in: todosLidsRel } }).lean()
-      : [];
-    const lidParaPnRel = Object.fromEntries(lidMapsRel.map(m => [normalizarJidComDominio(m.lid, 'lid'), normalizarJidComDominio(m.pn, 's.whatsapp.net')]).filter(([lid, pn]) => lid && pn));
+    const lidMapsRel = await resolveIdentityMappings(todosLidsRel);
+    const lidParaPnRel = Object.fromEntries(lidMapsRel.map(({ lid, pn }) => [lid, pn]));
 
     function telefoneExibicao(jid) {
       const pn = normalizarJid(lidParaPnRel[jid] || jid) || '';
@@ -3283,7 +3172,7 @@ router.post('/admin/pets/alimentar', adminAuth, async (req, res) => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/user/telefone/:idWhatsApp
-// Resolve @lid → telefone real via LidMapping.
+// Resolve @lid para telefone real pela camada central de identidade.
 // Rota pública — não expõe dados sensíveis além do número formatado.
 // ─────────────────────────────────────────────────────────────────────────────
 router.get('/user/telefone/:idWhatsApp', auth, async (req, res) => {
@@ -3300,12 +3189,9 @@ router.get('/user/telefone/:idWhatsApp', auth, async (req, res) => {
       return res.json({ telefone: numero || null });
     }
 
-    // Tenta resolver via LidMapping
-    const mapa = await LidMapping.findOne({ lid: idRaw }).lean();
-    if (!mapa?.pn) return res.json({ telefone: null });
-
-    const pn = normalizarJidComDominio(mapa.pn, 's.whatsapp.net');
-    const numero = pn ? extrairNumero(pn) : '';
+    // Consulta apenas o vínculo validado pelo módulo central.
+    const identidade = await resolvePhoneAndJid(idRaw);
+    const numero = identidade.pnJid ? extrairNumero(identidade.pnJid) : '';
     return res.json({ telefone: numero || null });
 
   } catch (err) {

@@ -1,9 +1,8 @@
 'use strict';
 
-const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const CarteiraGrupo = require('../models/CarteiraGrupo');
 const ExtraState = require('../models/ExtraState');
-const { resolveDisplayName } = require('../utils/identity');
+const { resolveDisplayName, normalizarJidUsuario } = require('../utils/identity');
 const { TZ, agoraLocal } = require('../utils/tempo');
 
 const PREMIOS_PRATA = [10000, 5000, 3500];
@@ -185,7 +184,7 @@ async function executarPremiacao(sock, gruposAtivos, data = agoraLocal().iso, ho
 
       if (evento.status === 'processing') {
         for (const vencedor of evento.vencedores) {
-          const jid = jidNormalizedUser(vencedor.idWhatsApp);
+          const jid = normalizarJidUsuario(vencedor.idWhatsApp);
           await CarteiraGrupo.updateOne(
             { idWhatsApp: vencedor.idWhatsApp, idGrupo: groupJid, quizPrizeDate: { $ne: data } },
             {
@@ -221,7 +220,7 @@ async function executarPremiacao(sock, gruposAtivos, data = agoraLocal().iso, ho
         texto += 'Parabéns aos campeões de hoje!\n\n';
         for (const vencedor of evento.vencedores) {
           const nome = await resolveDisplayName(
-            vencedor.jidNormalizado || jidNormalizedUser(vencedor.idWhatsApp),
+            vencedor.jidNormalizado || normalizarJidUsuario(vencedor.idWhatsApp),
             sock,
             {},
             { fallback: 'Participante' }

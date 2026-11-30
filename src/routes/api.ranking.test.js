@@ -58,7 +58,7 @@ Usuario.findOne = () => ({
   select() { return this; },
   async lean() { return { idWhatsApp, tokenVersion: 0, username: null, passwordHash: null }; },
 });
-LidMapping.find = () => ({ async lean() { return resolverAliasPn ? [{ lid: idWhatsApp, pn: pnJidTeste }] : []; } });
+LidMapping.find = () => ({ select() { return this; }, async lean() { return resolverAliasPn ? [{ lid: idWhatsApp, pn: pnJidTeste }] : []; } });
 CarteiraGrupo.aggregate = async pipeline => {
   const match = pipeline[0]?.$match || {};
   if (Array.isArray(match.idGrupo?.$in)) {

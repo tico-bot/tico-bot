@@ -11,6 +11,7 @@ const originals = {
   usuarioUpdateMany: Usuario.updateMany,
   usuarioFindOneAndUpdate: Usuario.findOneAndUpdate,
   lidFindOne: LidMapping.findOne,
+  lidFind: LidMapping.find,
   walletUpdateMany: CarteiraGrupo.updateMany,
   walletFindOneAndUpdate: CarteiraGrupo.findOneAndUpdate,
 };
@@ -49,6 +50,20 @@ LidMapping.findOne = query => ({
     return query.lid === lid || query.pn === pn ? { lid, pn } : null;
   },
 });
+LidMapping.find = query => ({
+  select() { return this; },
+  async lean() {
+    lastMappingQuery = query;
+    const conditions = Array.isArray(query?.$or) ? query.$or : [query];
+    const matches = conditions.some(condition => {
+      const pns = condition?.pn?.$in;
+      const lids = condition?.lid?.$in;
+      return (Array.isArray(pns) && pns.includes(pn))
+        || (Array.isArray(lids) && lids.includes(lid));
+    });
+    return matches ? [{ lid, pn }] : [];
+  },
+});
 
 test.beforeEach(() => {
   globalUpdate = null;
@@ -64,6 +79,7 @@ test.after(() => {
   Usuario.updateMany = originals.usuarioUpdateMany;
   Usuario.findOneAndUpdate = originals.usuarioFindOneAndUpdate;
   LidMapping.findOne = originals.lidFindOne;
+  LidMapping.find = originals.lidFind;
   CarteiraGrupo.updateMany = originals.walletUpdateMany;
   CarteiraGrupo.findOneAndUpdate = originals.walletFindOneAndUpdate;
 });
@@ -78,7 +94,7 @@ test('!bio em grupo salva a bio somente nas carteiras daquele grupo e sincroniza
     key: { participant: lid, participantPn: pn },
   }, group, `!bio ${bio}`);
 
-  assert.deepEqual(lastMappingQuery, { lid });
+  assert.deepEqual(lastMappingQuery, { $or: [{ pn: { $in: [pn] } }, { lid: { $in: [lid] } }] });
   assert.deepEqual(groupUpdate.filter, { idGrupo: group, idWhatsApp: { $in: [lid, pn] } });
   assert.deepEqual(groupUpdate.update, { $set: { bio } });
   assert.equal(globalUpdate, null, 'a group bio must not overwrite the global bio');
@@ -99,7 +115,7 @@ test('!bio em grupo cria uma carteira com a bio quando o usuário ainda não tem
 
 test('!bio no privado continua atualizando a bio global do usuário', async () => {
   await handleBio(mockSocket(), { key: { remoteJid: pn } }, pn, '!bio Bio global');
-  assert.deepEqual(globalUpdate.filter, { idWhatsApp: { $in: [pn] } });
+  assert.deepEqual(globalUpdate.filter, { idWhatsApp: { $in: [pn, lid] } });
   assert.deepEqual(globalUpdate.update, { $set: { bio: 'Bio global' } });
   assert.equal(groupUpdate, null);
   assert.match(lastMessage.text, /Bio atualizada!/);

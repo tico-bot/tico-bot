@@ -1,11 +1,10 @@
 'use strict';
 
 const path = require('path');
-const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const Usuario       = require(path.join(__dirname, '..', '..', '..', 'models', 'Usuario'));
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', '..', 'models', 'CarteiraGrupo'));
 const { alterarGold, formatarSaldo } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira'));
-const { getSenderJid } = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
+const { getSenderJid, normalizarJidUsuario } = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
 const crypto = require('crypto');
 const { logError } = require(path.join(__dirname, '..', '..', '..', 'utils', 'logging'));
 const republicaEconomia = require('../../republica/economia');
@@ -68,7 +67,7 @@ async function handleMinerios(sock, msg, jid, getPrefix) {
 async function handleGarimpar(sock, msg, jid, getPrefix) {
   const prefix = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
   const userIdRaw = getSenderJid(msg);
-  const userId    = jidNormalizedUser(userIdRaw);
+  const userId    = normalizarJidUsuario(userIdRaw);
   const agora     = Date.now();
 
   // Falha fechada: sem saber se a conta é vinculada, não garimpa (evita pagar no saldo errado).

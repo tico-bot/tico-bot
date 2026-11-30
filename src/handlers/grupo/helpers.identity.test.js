@@ -37,7 +37,7 @@ test('ADM+ é reconhecido pelo PN da metadata mesmo quando o remetente só chega
   const previous = cache.get(group);
 
   LidMapping.findOne = () => ({ lean: async () => null });
-  LidMapping.find = () => ({ select: () => ({ lean: async () => [] }) });
+  LidMapping.find = () => ({ select() { return this; }, lean: async () => [{ lid, pn: '5565993354137@s.whatsapp.net' }] });
   cache.set(group, {
     meta: { participants: [{ id: '5565993354137@s.whatsapp.net', lid, admin: null }] },
     fetchedAt: Date.now(),
@@ -80,7 +80,9 @@ test('não confunde PN e LID que só têm os mesmos dígitos, sem par confirmado
 test('ADM supremo não é confundido com um LID que tenha os mesmos dígitos do telefone', async () => {
   const LidMapping = require('../../models/LidMapping');
   const originalFindOne = LidMapping.findOne;
+  const originalFind = LidMapping.find;
   LidMapping.findOne = () => ({ lean: async () => null });
+  LidMapping.find = () => ({ select() { return this; }, lean: async () => [] });
   try {
     assert.equal(isOwnerJid('5565993354137@s.whatsapp.net'), true);
     assert.equal(isOwnerJid('65993354137@s.whatsapp.net'), true);
@@ -89,5 +91,6 @@ test('ADM supremo não é confundido com um LID que tenha os mesmos dígitos do 
     assert.equal(await isOwnerIdentity('5565993354137@lid'), false);
   } finally {
     LidMapping.findOne = originalFindOne;
+    LidMapping.find = originalFind;
   }
 });

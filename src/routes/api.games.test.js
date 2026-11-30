@@ -21,6 +21,7 @@ const originals = {
   usuarioFindOne: Usuario.findOne,
   carteiraFind: CarteiraGrupo.find,
   lidFindOne: LidMapping.findOne,
+  lidFind: LidMapping.find,
 };
 
 let server;
@@ -41,6 +42,10 @@ LidMapping.findOne = () => {
   databaseLookups++;
   throw new Error('A validação inválida não deveria consultar mapeamentos LID.');
 };
+LidMapping.find = () => {
+  databaseLookups++;
+  throw new Error('A validação inválida não deveria consultar mapeamentos LID.');
+};
 
 test.before(async () => {
   const app = express();
@@ -57,6 +62,7 @@ test.after(async () => {
   Usuario.findOne = originals.usuarioFindOne;
   CarteiraGrupo.find = originals.carteiraFind;
   LidMapping.findOne = originals.lidFindOne;
+  LidMapping.find = originals.lidFind;
   if (server) await new Promise(resolve => server.close(resolve));
 });
 

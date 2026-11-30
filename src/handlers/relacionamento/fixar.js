@@ -1,7 +1,7 @@
 'use strict';
 
-const { jidNormalizedUser, proto } = require('@whiskeysockets/baileys');
-const { resolveDisplayName } = require('../../utils/identity');
+const { proto } = require('@whiskeysockets/baileys');
+const { resolveDisplayName, normalizarJid, normalizarJidUsuario } = require('../../utils/identity');
 
 /**
  * !fixar (Comando Novo/Aprimorado)
@@ -9,8 +9,8 @@ const { resolveDisplayName } = require('../../utils/identity');
  * Exemplo de uso: Responder a uma mensagem com "!fixar" ou "!fixar 24h" ou "!fixar 30"
  */
 async function handleFixar(sock, msg, jid, pinnedMessages) {
-  const chatJid = jidNormalizedUser(jid);
-  const senderJid = jidNormalizedUser(msg.key.participant || msg.key.remoteJid);
+  const chatJid = normalizarJid(jid);
+  const senderJid = normalizarJidUsuario(msg.key.participant || msg.key.remoteJid);
 
   // Verifica se o usuário está respondendo a alguma mensagem
   const quotedMsg = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
@@ -40,14 +40,14 @@ async function handleFixar(sock, msg, jid, pinnedMessages) {
   if (args[1] === '30') durationInSeconds = 2592000;
 
   try {
-    const quotedParticipantNorm = quotedParticipant ? jidNormalizedUser(quotedParticipant) : chatJid;
+    const quotedParticipantNorm = quotedParticipant ? normalizarJidUsuario(quotedParticipant) : chatJid;
 
     // PROTOCOLO REAL DO WHATSAPP PARA FIXAR UMA MENSAGEM NO CHAT
     await sock.sendMessage(chatJid, {
       pin: {
         key: {
           remoteJid: chatJid,
-          fromMe: quotedParticipantNorm === jidNormalizedUser(sock.user?.id),
+          fromMe: quotedParticipantNorm === normalizarJidUsuario(sock.user?.id),
           id: quotedSign,
           participant: quotedParticipantNorm
         },
@@ -89,7 +89,7 @@ async function handleFixar(sock, msg, jid, pinnedMessages) {
  * Mostra os detalhes e o texto da mensagem fixada na memória do bot.
  */
 async function handlePinned(sock, msg, jid, pinnedMessages) {
-  const chatJid = jidNormalizedUser(jid);
+  const chatJid = normalizarJid(jid);
   const pm = pinnedMessages.get(chatJid);
 
   if (!pm) {
@@ -100,7 +100,7 @@ async function handlePinned(sock, msg, jid, pinnedMessages) {
   }
 
   const when = new Date(pm.time).toLocaleString('pt-BR');
-  const jidOrigem = jidNormalizedUser(pm.orig);
+  const jidOrigem = normalizarJidUsuario(pm.orig);
   const [nomeOrigem, nomeFixador] = await Promise.all([
     jidOrigem ? resolveDisplayName(jidOrigem, sock, {}, { fallback: 'Desconhecido' }) : 'Desconhecido',
     resolveDisplayName(pm.byJid || '', sock, {}, { preferredName: pm.byName || pm.by, fallback: 'Usuário' }),
@@ -117,7 +117,7 @@ async function handlePinned(sock, msg, jid, pinnedMessages) {
  * Remove a mensagem do topo do WhatsApp real e limpa o banco/memória.
  */
 async function handleDesfixar(sock, msg, jid, pinnedMessages) {
-  const chatJid = jidNormalizedUser(jid);
+  const chatJid = normalizarJid(jid);
   const pm = pinnedMessages.get(chatJid);
 
   try {

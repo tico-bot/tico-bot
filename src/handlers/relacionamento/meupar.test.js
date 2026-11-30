@@ -12,9 +12,9 @@ const parceiro = '5511999990000@s.whatsapp.net';
 const chave = [grupo, ...[remetente, parceiro].sort()].join('|');
 
 test('meupar mostra parceiro, tipo, data, tempo juntos, XP e classificacao', async t => {
-  const originalFindOne = LidMapping.findOne;
-  LidMapping.findOne = () => ({ lean: async () => null });
-  t.after(() => { LidMapping.findOne = originalFindOne; });
+  const originalFind = LidMapping.find;
+  LidMapping.find = () => ({ select() { return this; }, lean: async () => [] });
+  t.after(() => { LidMapping.find = originalFind; });
 
   const xpAnterior = relacionamento.xpCasais.get(chave);
   relacionamento.xpCasais.set(chave, 175);

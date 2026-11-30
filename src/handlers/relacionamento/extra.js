@@ -1,12 +1,11 @@
 'use strict';
 
 const path = require('path');
-const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CasalEstado   = require(path.join(__dirname, '..', '..', 'models', 'CasalEstado'));
 const { getNivelInfo }  = require(path.join(__dirname, '..', '..', 'utils', 'levelUtils'));
-const { normalizarJid, resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
+const { normalizarJid, normalizarJidUsuario, resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { bloqueadoPorVinculo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira', 'vinculo'));
 const { alterarGold, getCarteira, formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 
@@ -85,7 +84,7 @@ function responder(sock, msg, jid, text, mentions) {
 /** Devolve o parceiro usando aliases PN/LID confirmados, nunca só os dígitos. */
 async function parceiroDe(r, senderNorm, sock, msg) {
   const remetenteEhA = await sameWhatsAppIdentity(r.jidA, senderNorm, sock, getAlternateSenderJids(msg));
-  return jidNormalizedUser(remetenteEhA ? r.jidB : r.jidA);
+  return normalizarJidUsuario(remetenteEhA ? r.jidB : r.jidA);
 }
 
 /** Busca o relacionamento; se não existir, avisa o usuário e devolve null. */
@@ -133,7 +132,7 @@ const ativandoXpDobro = new Set();
 // ═══════════════════════════════════════════════════════════════
 
 async function handleCancelarPedido(sock, msg, jid, senderJid, pedidosPendentes) {
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
   const senderAliases = getAlternateSenderJids(msg);
   let cancelado = false;
 
@@ -231,7 +230,7 @@ async function handleRankCasais(sock, msg, jid, relacionamentos) {
 }
 
 async function handleDeclarar(sock, msg, content, jid, author, senderJid, relacionamentos) {
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
   const found = await exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos,
     '💔 Você precisa estar em um relacionamento para se declarar!');
   if (!found) return;
@@ -260,7 +259,7 @@ async function handleDeclarar(sock, msg, content, jid, author, senderJid, relaci
 }
 
 async function handleCiumento(sock, msg, jid, senderJid, relacionamentos) {
-  const senderNorm   = jidNormalizedUser(senderJid);
+  const senderNorm   = normalizarJidUsuario(senderJid);
   const ciumentosMap = rel().ciumentosMap;
 
   const found = await exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos,
@@ -288,7 +287,7 @@ async function handleCiumento(sock, msg, jid, senderJid, relacionamentos) {
 }
 
 async function handleStatus(sock, msg, jid, senderJid, relacionamentos) {
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
   const found = await exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos,
     `💔 Você está solteiro(a)! Use *${prefixo(jid)}casar @alguem* para mudar isso.`);
   if (!found) return;
@@ -313,7 +312,7 @@ async function handleStatus(sock, msg, jid, senderJid, relacionamentos) {
 }
 
 async function handleAniversarioCasal(sock, msg, jid, senderJid, relacionamentos) {
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
   const found = await exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos,
     '💔 Você não está em nenhum relacionamento!');
   if (!found) return;
@@ -333,7 +332,7 @@ async function handleAniversarioCasal(sock, msg, jid, senderJid, relacionamentos
 }
 
 async function handleMeuPar(sock, msg, jid, senderJid, relacionamentos) {
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
   const found = await exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos,
     '💔 Você não tem um par no momento!');
   if (!found) return;
@@ -370,7 +369,7 @@ async function handleMeuPar(sock, msg, jid, senderJid, relacionamentos) {
 
 async function handleXpDobro(sock, msg, jid, senderJid, relacionamentos, deps = {}) {
   const exigirRel = deps.exigirRelacionamento || exigirRelacionamento;
-  const found = await exigirRel(sock, msg, jid, jidNormalizedUser(senderJid), relacionamentos,
+  const found = await exigirRel(sock, msg, jid, normalizarJidUsuario(senderJid), relacionamentos,
     '💔 Você precisa estar em um relacionamento para ativar o XP Dobro!');
   if (!found) return;
 
@@ -518,7 +517,7 @@ async function handleXpDobro(sock, msg, jid, senderJid, relacionamentos, deps = 
 }
 
 async function handleDueloCasais(sock, msg, content, jid, senderJid, relacionamentos) {
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
   const foundA = await exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos,
     '💔 Você precisa estar em um relacionamento para desafiar outro casal!');
   if (!foundA) return;
@@ -529,7 +528,7 @@ async function handleDueloCasais(sock, msg, content, jid, senderJid, relacioname
     return;
   }
 
-  const foundB = await findRelByJid(jid, jidNormalizedUser(mentionedJid[0]), relacionamentos);
+  const foundB = await findRelByJid(jid, normalizarJidUsuario(mentionedJid[0]), relacionamentos);
   if (!foundB) {
     await responder(sock, msg, jid, '💔 O adversário marcado não está em um relacionamento!');
     return;
@@ -560,7 +559,7 @@ async function handleDueloCasais(sock, msg, content, jid, senderJid, relacioname
 }
 
 async function handleSurpresa(sock, msg, jid, author, senderJid, relacionamentos) {
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
   const found = await exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos,
     '💔 Você precisa estar em um relacionamento para dar uma surpresa!');
   if (!found) return;
@@ -587,7 +586,7 @@ async function handleSurpresa(sock, msg, jid, author, senderJid, relacionamentos
   const nomeParceiro = await resolveDisplayName(parcJid, sock, {}, { fallback: 'Parceiro(a)' });
 
   Usuario.updateMany(
-    { idWhatsApp: { $in: [jidNormalizedUser(r.jidA), jidNormalizedUser(r.jidB)] } },
+    { idWhatsApp: { $in: [normalizarJidUsuario(r.jidA), normalizarJidUsuario(r.jidB)] } },
     { $inc: { xpCasal: ganho } }
   ).catch(e => console.error('[handleSurpresa] Erro ao salvar XP no DB:', e.message));
 
@@ -610,7 +609,7 @@ async function handleGroupParticipantLeave(sock, groupJid, participants, action,
   if (!participantIds.length) return 0;
 
   const matchesParticipant = async candidateJid => {
-    const candidate = jidNormalizedUser(candidateJid);
+    const candidate = normalizarJidUsuario(candidateJid);
     if (!candidate) return false;
     if (participantIds.includes(candidate)) return true;
     for (const participantId of participantIds) {
@@ -627,8 +626,8 @@ async function handleGroupParticipantLeave(sock, groupJid, participants, action,
   for (const [key, relacionamento] of [...relacionamentos.entries()]) {
     if (!key.startsWith(groupJid + '|')) continue;
     const partes = key.slice(groupJid.length + 1).split('|');
-    const jidA = jidNormalizedUser(relacionamento?.jidA || partes[0]);
-    const jidB = jidNormalizedUser(relacionamento?.jidB || partes[1]);
+    const jidA = normalizarJidUsuario(relacionamento?.jidA || partes[0]);
+    const jidB = normalizarJidUsuario(relacionamento?.jidB || partes[1]);
     if (!jidA || !jidB) continue;
 
     const [saiuA, saiuB] = await Promise.all([

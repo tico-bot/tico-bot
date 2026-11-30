@@ -3,8 +3,7 @@
 const Aniversario   = require('../../models/Aniversario');
 const GrupoConfig   = require('../../models/GrupoConfig');
 const CarteiraGrupo = require('../../models/CarteiraGrupo');
-const LidMapping = require('../../models/LidMapping');
-const { normalizarJid, normalizarJidComDominio } = require('../../utils/jid');
+const { normalizarJid, resolveIdentityMappings } = require('../../utils/identity');
 const ExtraState    = require('../../models/ExtraState');
 const { agoraLocal } = require('../../utils/tempo');
 const { getGroupMetadataCached, isAdmin, normalizeJidBase } = require('../grupo/helpers');
@@ -51,22 +50,12 @@ async function anunciarAniversarios(sock, agora) {
         participantesIds.push(...ids);
         for (const id of ids) identidades.set(id, participanteJid);
       }
-      const pnsGrupo = participantesIds.filter(id => id.endsWith('@s.whatsapp.net'));
-      const lidsGrupo = participantesIds.filter(id => id.endsWith('@lid'));
-      const condicoesMapa = [
-        ...(pnsGrupo.length ? [{ pn: { $in: pnsGrupo } }] : []),
-        ...(lidsGrupo.length ? [{ lid: { $in: lidsGrupo } }] : []),
-      ];
-      if (condicoesMapa.length) {
-        const mapas = await LidMapping.find({ $or: condicoesMapa }).select('pn lid').lean();
-        for (const mapa of mapas) {
-          const pn = normalizarJidComDominio(mapa.pn, 's.whatsapp.net');
-          const lid = normalizarJidComDominio(mapa.lid, 'lid');
-          const jidReal = (lid && identidades.get(lid)) || (pn && identidades.get(pn));
-          if (jidReal) {
-            if (pn?.endsWith('@s.whatsapp.net')) identidades.set(pn, jidReal);
-            if (lid?.endsWith('@lid')) identidades.set(lid, jidReal);
-          }
+      const mapasIdentidade = await resolveIdentityMappings(participantesIds);
+      for (const { pn, lid } of mapasIdentidade) {
+        const jidReal = identidades.get(lid) || identidades.get(pn);
+        if (jidReal) {
+          identidades.set(pn, jidReal);
+          identidades.set(lid, jidReal);
         }
       }
 

@@ -6,8 +6,7 @@
 const path = require('path');
 const mongoose   = require('mongoose');
 const Usuario    = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
-const LidMapping = require(path.join(__dirname, '..', '..', 'models', 'LidMapping'));
-const { normalizarJid, normalizarJidComDominio } = require(path.join(__dirname, '..', '..', 'utils', 'jid'));
+const { normalizarJid, resolveCanonicalUserId } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const carteiraService = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { formatarSaldo } = carteiraService;
 
@@ -33,23 +32,8 @@ const MISSION_IDS = new Set(dailyMissionDefinitions.map(m => m.id));
 // documento diferente do que addUserXp estava de fato atualizando, e o
 // progresso "sumia" para quem usa @lid.
 async function getUserId(msg) {
-  const raw  = msg.key.participant || msg.key.remoteJid;
-  const norm = normalizarJid(raw) || raw;
-
-  if (!norm.endsWith('@lid')) {
-    try {
-      const lidMap = await LidMapping.findOne({ pn: norm }).lean();
-      const lid = normalizarJidComDominio(lidMap?.lid, 'lid');
-      if (lid && await Usuario.exists({ idWhatsApp: lid })) {
-        return lid;
-      }
-    } catch {
-      // Falha na consulta de mapeamento não deve travar o comando —
-      // segue com o JID normalizado mesmo.
-    }
-  }
-
-  return norm;
+  const raw = msg.key.participant || msg.key.remoteJid;
+  return await resolveCanonicalUserId(raw).catch(() => normalizarJid(raw) || raw);
 }
 
 // Data de hoje no fuso de Brasília, não UTC — com UTC, as missões

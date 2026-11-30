@@ -47,6 +47,7 @@ const originals = {
   usuarioExists: Usuario.exists,
   usuarioFind: Usuario.find,
   lidFindOne: LidMapping.findOne,
+  lidFind: LidMapping.find,
   otpFindOneAndUpdate: OtpCadastro.findOneAndUpdate,
   otpUpdateOne: OtpCadastro.updateOne,
 };
@@ -123,6 +124,20 @@ LidMapping.findOne = query => ({
     return null;
   },
 });
+LidMapping.find = query => ({
+  select() { return this; },
+  async lean() {
+    if (!activeLidMapping) return [];
+    const conditions = Array.isArray(query?.$or) ? query.$or : [query];
+    const matches = conditions.some(condition => {
+      const pns = condition?.pn?.$in;
+      const lids = condition?.lid?.$in;
+      return (Array.isArray(pns) && pns.includes(activeLidMapping.pn))
+        || (Array.isArray(lids) && lids.includes(activeLidMapping.lid));
+    });
+    return matches ? [{ ...activeLidMapping }] : [];
+  },
+});
 OtpCadastro.findOneAndUpdate = async (filter, update) => {
   if (!otpRecord || otpRecord.usado || otpRecord.expiresAt <= new Date()
       || otpRecord.tentativas >= 5 || filter.idWhatsApp !== otpRecord.idWhatsApp) return null;
@@ -171,6 +186,7 @@ test.after(async () => {
   Usuario.exists = originals.usuarioExists;
   Usuario.find = originals.usuarioFind;
   LidMapping.findOne = originals.lidFindOne;
+  LidMapping.find = originals.lidFind;
   OtpCadastro.findOneAndUpdate = originals.otpFindOneAndUpdate;
   OtpCadastro.updateOne = originals.otpUpdateOne;
   if (server) await new Promise(resolve => server.close(resolve));

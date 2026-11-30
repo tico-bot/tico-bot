@@ -94,8 +94,7 @@ if (!fs.existsSync(SESSION_DIR)) fs.mkdirSync(SESSION_DIR, { recursive: true });
 let _botSock = null;
 let billingSchedulerTimer = null;
 
-const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio } = require('./utils/jid');
-const { getParticipantJids } = require('./utils/identity');
+const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, getParticipantJids, resolveIdentityAliases } = require('./utils/identity');
 
 function obterJidsParticipante(participante) {
   return getParticipantJids(participante);
@@ -267,43 +266,14 @@ async function startBot() {
 
         // Um ou mais integrantes saíram/foram removidos do grupo — remove do rank do grupo
         const CarteiraGrupo = require('./models/CarteiraGrupo');
-        const LidMapping    = require('./models/LidMapping');
-
-        // Nunca fabricar um PN a partir dos dígitos de um LID: são espaços
-        // de identidade diferentes e isso poderia apagar a carteira de outra pessoa.
+        // A camada central expande somente vínculos PN/LID confirmados e variantes
+        // telefónicas brasileiras; nunca fabrica PN a partir dos dígitos de um LID.
         const targetJids = [...new Set(participants.flatMap(obterJidsParticipante))];
-
-        const lidMaps = await LidMapping.find({
-          $or: [
-            { pn: { $in: targetJids } },
-            { lid: { $in: targetJids } }
-          ]
-        }).lean();
-
-        for (const lm of lidMaps) {
-          if (lm.pn)  targetJids.push(lm.pn);
-          if (lm.lid) targetJids.push(lm.lid);
-        }
-
-        const setJids = new Set(targetJids);
-        for (const jid of targetJids) {
-          if (!jid.endsWith('@s.whatsapp.net')) continue;
-          const num = jid.split('@')[0].replace(/\D/g, '');
-          if (num && num.length >= 10 && num.length <= 15) {
-            const digitos = String(num || '').replace(/\D/g, '');
-            setJids.add(`${digitos}@s.whatsapp.net`);
-            if (digitos.startsWith('55') && digitos.length >= 12) {
-              const ddd = digitos.slice(2, 4);
-              const resto = digitos.slice(4);
-              if (resto.length === 8) setJids.add(`55${ddd}9${resto}@s.whatsapp.net`);
-              else if (resto.length === 9 && resto.startsWith('9')) setJids.add(`55${ddd}${resto.slice(1)}@s.whatsapp.net`);
-            }
-          }
-        }
+        const setJids = await resolveIdentityAliases(targetJids, { includeBrazilianVariants: true });
 
         const deletados = await CarteiraGrupo.deleteMany({
           idGrupo: id,
-          idWhatsApp: { $in: Array.from(setJids) }
+          idWhatsApp: { $in: setJids }
         });
 
         if (deletados.deletedCount > 0) {

@@ -14,15 +14,25 @@
 function splitJid(rawJid) {
   if (typeof rawJid !== 'string') return null;
 
-  const jid = rawJid.trim();
+  const jid = rawJid.trim().toLowerCase();
   if (!jid) return null;
 
-  const [userPartRaw, domain] = jid.split('@');
-  if (!domain || !userPartRaw) return null;
+  const separator = jid.indexOf('@');
+  if (separator <= 0 || separator !== jid.lastIndexOf('@')) return null;
 
-  const userPart = userPartRaw.split(':')[0]; // remove sufixo de dispositivo (:12)
-  if (!userPart) return null;
+  let userPart = jid.slice(0, separator);
+  const domain = jid.slice(separator + 1);
+  if (!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(domain)) return null;
 
+  // Só removemos o identificador de dispositivo quando o sufixo é numérico.
+  const deviceSeparator = userPart.lastIndexOf(':');
+  if (deviceSeparator >= 0) {
+    const deviceId = userPart.slice(deviceSeparator + 1);
+    if (!/^\d+$/.test(deviceId)) return null;
+    userPart = userPart.slice(0, deviceSeparator);
+  }
+
+  if (!userPart || !/^[a-z0-9._-]+$/.test(userPart)) return null;
   return { userPart, domain };
 }
 

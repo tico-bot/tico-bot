@@ -1,12 +1,11 @@
 'use strict';
 
 const path = require('path');
-const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const Usuario       = require(path.join(__dirname, '..', '..', '..', 'models', 'Usuario'));
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', '..', 'models', 'CarteiraGrupo'));
 const { getCarteira, alterarGold, comprarComGold, venderComGold, formatarSaldo } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira'));
 const republicaEconomia = require('../../republica/economia');
-const { getSenderJid, resolveGlobalId, resolveUserFromMsg, extrairNumero, resolveDisplayName } = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
+const { getSenderJid, resolveGlobalId, resolveUserFromMsg, extrairNumero, resolveDisplayName, normalizarJidUsuario } = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
 const { ITENS_LOJA } = require(path.join(__dirname, '..', '..', '..', 'config', 'economia'));
 
 // Safe lazy fallback if pesca config is missing
@@ -25,7 +24,7 @@ const { formatWalletAmount, getWalletBalance } = require('../../../utils/carteir
 const { logError } = require('../../../utils/logging');
 
 async function getMoneyFormatter(msg) {
-  const userId = jidNormalizedUser(resolveUserFromMsg(msg));
+  const userId = normalizarJidUsuario(resolveUserFromMsg(msg));
   const wallet = await getWalletBalance(userId);
   return amount => formatWalletAmount(amount, wallet);
 }
@@ -37,7 +36,7 @@ async function moedaDaConta() {
 // !prata
 async function handleGold(sock, msg, jid, getPrefix, contactNames) {
   const userIdRaw = getSenderJid(msg);
-  const userId    = jidNormalizedUser(resolveGlobalId(userIdRaw));
+  const userId    = normalizarJidUsuario(resolveGlobalId(userIdRaw));
   const idGrupo   = jid;
 
   try {
@@ -231,7 +230,7 @@ async function handleLojaCasal(sock, msg, jid, getPrefix) {
 
 // !buy
 async function handleComprar(sock, msg, jid, caption) {
-  const userId  = jidNormalizedUser(resolveUserFromMsg(msg));
+  const userId  = normalizarJidUsuario(resolveUserFromMsg(msg));
   const idGrupo = jid;
   const match   = caption.match(/buy\s+(.+)/i);
 
@@ -341,7 +340,7 @@ async function handleComprar(sock, msg, jid, caption) {
 
 // !vender
 async function handleVender(sock, msg, jid, caption) {
-  const userId = jidNormalizedUser(resolveUserFromMsg(msg));
+  const userId = normalizarJidUsuario(resolveUserFromMsg(msg));
   const wallet = await getWalletBalance(userId);
   if (wallet.linked) {
     await sock.sendMessage(jid, {
@@ -455,7 +454,7 @@ const MSG_INVENTARIO_VAZIO =
   `Use *!buy <item>* para começar!`;
 
 async function handleInventario(sock, msg, jid) {
-  const userId = jidNormalizedUser(resolveUserFromMsg(msg));
+  const userId = normalizarJidUsuario(resolveUserFromMsg(msg));
   const [user, carteira] = await Promise.all([
     Usuario.findOne({ idWhatsApp: userId }).select('inventory').lean(),
     getCarteira(userId, jid),

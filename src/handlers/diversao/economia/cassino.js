@@ -1,13 +1,12 @@
 'use strict';
 
 const path = require('path');
-const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const { getCarteira, alterarGold } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira'));
 const {
   formatWalletAmount,
   localMinorUnitsToBrlCents,
 } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira', 'wallet'));
-const { resolveGlobalId } = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
+const { resolveGlobalId, normalizarJidUsuario } = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
 const { logError } = require(path.join(__dirname, '..', '..', '..', 'utils', 'logging'));
 const { randomUUID, randomInt } = require('crypto');
 
@@ -142,7 +141,7 @@ async function handleSlots(sock, msg, jid, senderJid, caption) {
   if (!jid || !senderJid) return;
   const args       = (typeof caption === 'string' ? caption : '').trim().split(/\s+/);
   let aposta       = parseAposta(args[1]);
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
 
   if (aposta === null) {
     await sock.sendMessage(jid, {
@@ -258,7 +257,7 @@ async function handleCorrida(sock, msg, jid, senderJid, caption) {
   const apostaRaw  = argumento(caption, 2);
   const escolha    = /^\d+$/.test(String(escolhaRaw ?? '')) ? Number(escolhaRaw) : NaN;
   let aposta       = parseAposta(apostaRaw);
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
 
   const escolhaValida = escolha >= 1 && escolha <= CORRIDA_BICHOS.length;
 
@@ -366,7 +365,7 @@ async function handleApostar(sock, msg, jid, senderJid, caption) {
   if (!jid || !senderJid) return;
   const args       = (typeof caption === 'string' ? caption : '').trim().split(/\s+/);
   let aposta       = parseAposta(args[1]);
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
 
   if (aposta === null) {
     await sock.sendMessage(jid, {

@@ -1,8 +1,7 @@
 'use strict';
 
 const GrupoConfig = require('../../models/GrupoConfig');
-const LidMapping = require('../../models/LidMapping');
-const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio } = require('../../utils/jid');
+const { normalizarJid, normalizarJidUsuario, resolvePhoneAndJid } = require('../../utils/identity');
 const {
   somenteGrupo,
   checkAdmin,
@@ -41,13 +40,8 @@ async function encontrarParticipanteDoGrupo(meta, jid) {
   if (!jidNorm) return null;
   const encontrado = encontrarParticipante(meta, jidNorm);
   if (encontrado) return encontrado;
-  const mapping = await LidMapping.findOne({
-    $or: [{ pn: jidNorm }, { lid: jidNorm }],
-  }).select('pn lid').lean().catch(() => null);
-  if (!mapping) return null;
-  const mapPn = normalizarJidComDominio(mapping.pn, 's.whatsapp.net');
-  const mapLid = normalizarJidComDominio(mapping.lid, 'lid');
-  const alternateJid = mapPn === jidNorm ? mapLid : mapPn;
+  const identidade = await resolvePhoneAndJid(jidNorm).catch(() => null);
+  const alternateJid = identidade?.pnJid === jidNorm ? identidade.lidJid : identidade?.pnJid;
   return alternateJid ? encontrarParticipante(meta, alternateJid) : null;
 }
 

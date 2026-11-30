@@ -1,9 +1,8 @@
 'use strict';
 
 const Usuario       = require('../models/Usuario');
-const LidMapping    = require('../models/LidMapping');
 const CarteiraGrupo = require('../models/CarteiraGrupo');
-const { normalizarJid, normalizarJidComDominio } = require('./jid');
+const { normalizarJid, resolveCanonicalUserId } = require('./identity');
 const { prepareDailyMissionState, incrementMission } = require('../handlers/diversao/missoes');
 
 /**
@@ -83,14 +82,7 @@ async function resolveIdAlvo(userIdNorm) {
   const cached = _lidResolveCache.get(userIdNorm);
   if (cached && (Date.now() - cached.ts) < LID_CACHE_TTL) return cached.idAlvo;
 
-  let idAlvo = userIdNorm;
-  if (!userIdNorm.endsWith('@lid')) {
-    const lidMap = await LidMapping.findOne({ pn: userIdNorm }).lean();
-    const lid = normalizarJidComDominio(lidMap?.lid, 'lid');
-    if (lid && await Usuario.exists({ idWhatsApp: lid })) {
-      idAlvo = lid;
-    }
-  }
+  const idAlvo = await resolveCanonicalUserId(userIdNorm);
 
   _lidResolveCache.set(userIdNorm, { idAlvo, ts: Date.now() });
   // Limitar tamanho do cache

@@ -17,9 +17,7 @@ const path          = require('path');
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
 const { getCarteira, alterarGold, resolverJidCarteira, formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { bloqueadoPorVinculo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira', 'vinculo'));
-const LidMapping = require(path.join(__dirname, '..', '..', 'models', 'LidMapping'));
-const { normalizarJidComDominio } = require(path.join(__dirname, '..', '..', 'utils', 'jid'));
-const { resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
+const { resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids, resolveIdentityAliases } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { normalizarNomeComando, resolverChaveCatalogo, extrairArgumentosComando } = require(path.join(__dirname, '..', '..', 'utils', 'commandItem'));
 const republicaEconomia = require('../republica/economia');
 
@@ -1137,21 +1135,8 @@ async function handleRankingPesca(sock, msg, jid, contactNames) {
     // Coleta os membros que pertencem ao grupo neste exato momento
     const metadata = await sock.groupMetadata(jid);
     const membrosAtuais = new Set(metadata.participants.flatMap(getParticipantJids));
-    const pnsMembros = [...membrosAtuais].filter(value => value.endsWith('@s.whatsapp.net'));
-    const lidsMembros = [...membrosAtuais].filter(value => value.endsWith('@lid'));
-    const condicoesMapa = [
-      ...(pnsMembros.length ? [{ pn: { $in: pnsMembros } }] : []),
-      ...(lidsMembros.length ? [{ lid: { $in: lidsMembros } }] : []),
-    ];
-    if (condicoesMapa.length) {
-      const mapas = await LidMapping.find({ $or: condicoesMapa }).select('pn lid').lean();
-      for (const mapa of mapas) {
-        const pn = normalizarJidComDominio(mapa.pn, 's.whatsapp.net');
-        const lid = normalizarJidComDominio(mapa.lid, 'lid');
-        if (pn) membrosAtuais.add(pn);
-        if (lid) membrosAtuais.add(lid);
-      }
-    }
+    const aliasesMembros = await resolveIdentityAliases([...membrosAtuais]);
+    for (const alias of aliasesMembros) membrosAtuais.add(alias);
 
     // ── BUG 11 FIX: antes buscava TODOS os documentos do grupo (com o
     // itensPesca inteiro de cada um) e só depois somava/ordenava em memória —

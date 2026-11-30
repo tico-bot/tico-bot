@@ -1,8 +1,7 @@
 'use strict';
 
-const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const PinnedMessage = require('../../models/PinnedMessage');
-const { resolveDisplayName } = require('../../utils/identity');
+const { resolveDisplayName, normalizarJid, normalizarJidUsuario } = require('../../utils/identity');
 
 // ── helpers ──────────────────────────────────────────────────
 function getNumeroPuro(jid) {
@@ -29,8 +28,8 @@ function duracaoLabel(s) {
 
 // ── !fixar ───────────────────────────────────────────────────
 async function handleFixar(sock, msg, jid) {
-  const chatJid   = jidNormalizedUser(jid);
-  const senderJid = jidNormalizedUser(msg.key.participant || msg.key.remoteJid);
+  const chatJid   = normalizarJid(jid);
+  const senderJid = normalizarJidUsuario(msg.key.participant || msg.key.remoteJid);
 
   const ctx        = msg.message?.extendedTextMessage?.contextInfo;
   const quotedMsg  = ctx?.quotedMessage;
@@ -64,7 +63,7 @@ async function handleFixar(sock, msg, jid) {
   const duration = parseDuration(args[1]);
 
   const isFromMe = quotedPart
-    ? jidNormalizedUser(quotedPart) === jidNormalizedUser(sock.user?.id ?? '')
+    ? normalizarJidUsuario(quotedPart) === normalizarJidUsuario(sock.user?.id ?? '')
     : false;
 
   const targetKey = {
@@ -91,7 +90,7 @@ async function handleFixar(sock, msg, jid) {
       {
         text:      msgText,
         messageId: quotedSign,
-        orig:      quotedPart ? jidNormalizedUser(quotedPart) : null,
+        orig:      quotedPart ? normalizarJidUsuario(quotedPart) : null,
         fixadoPor: senderJid,
         fixadoEm:  new Date(),
       },
@@ -112,7 +111,7 @@ async function handleFixar(sock, msg, jid) {
 
 // ── !pinned ──────────────────────────────────────────────────
 async function handlePinned(sock, msg, jid) {
-  const chatJid = jidNormalizedUser(jid);
+  const chatJid = normalizarJid(jid);
 
   try {
     const pm = await PinnedMessage.findOne({ chatJid }).lean();
@@ -148,7 +147,7 @@ async function handlePinned(sock, msg, jid) {
 
 // ── !desfixar ────────────────────────────────────────────────
 async function handleDesfixar(sock, msg, jid) {
-  const chatJid = jidNormalizedUser(jid);
+  const chatJid = normalizarJid(jid);
 
   const ctx        = msg.message?.extendedTextMessage?.contextInfo;
   const quotedSign = ctx?.stanzaId;
@@ -164,7 +163,7 @@ async function handleDesfixar(sock, msg, jid) {
   // 1. Caso o usuário responda diretamente à mensagem que deseja desfixar
   if (quotedSign) {
     const isFromMe = quotedPart
-      ? jidNormalizedUser(quotedPart) === jidNormalizedUser(sock.user?.id ?? '')
+      ? normalizarJidUsuario(quotedPart) === normalizarJidUsuario(sock.user?.id ?? '')
       : false;
 
     const unpinKey = {
@@ -200,7 +199,7 @@ async function handleDesfixar(sock, msg, jid) {
   try {
     if (pm?.messageId) {
       const isFromMe = pm.orig
-        ? jidNormalizedUser(pm.orig) === jidNormalizedUser(sock.user?.id ?? '')
+        ? normalizarJidUsuario(pm.orig) === normalizarJidUsuario(sock.user?.id ?? '')
         : false;
 
       const unpinKey = {
@@ -238,7 +237,7 @@ async function handleDesfixar(sock, msg, jid) {
 
 // ── !fixarinfo ───────────────────────────────────────────────
 async function handleFixarInfo(sock, msg, jid) {
-  const chatJid = jidNormalizedUser(jid);
+  const chatJid = normalizarJid(jid);
 
   const menu =
     `📌 *SISTEMA DE MENSAGENS FIXADAS* 📌\n\n` +

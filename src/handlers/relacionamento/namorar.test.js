@@ -55,14 +55,20 @@ test('não confunde duas pessoas distintas mesmo com vínculo PN/LID antigo inco
   global._groupMetadataCache?.delete(group);
 
   const originalLidFindOne = LidMapping.findOne;
+  const originalLidFind = LidMapping.find;
   const originalUsuarioFindOne = Usuario.findOne;
   // Simula um vínculo antigo incorreto entre o LID do remetente e o PN do alvo.
   LidMapping.findOne = () => ({
     lean: async () => ({ lid: senderLid, pn: targetPn }),
   });
+  LidMapping.find = () => ({
+    select() { return this; },
+    lean: async () => [{ lid: senderLid, pn: targetPn }],
+  });
   Usuario.findOne = () => ({ lean: async () => null });
   t.after(() => {
     LidMapping.findOne = originalLidFindOne;
+    LidMapping.find = originalLidFind;
     Usuario.findOne = originalUsuarioFindOne;
   });
 

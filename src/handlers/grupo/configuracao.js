@@ -6,7 +6,7 @@ const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const sharp = require('sharp');
 const GrupoConfig = require('../../models/GrupoConfig');
 const { resolveDisplayName, resolvePhoneAndJid } = require('../../utils/identity');
-const { normalizarJid, normalizarJidUsuario, extrairNumero } = require('../../utils/jid');
+const { normalizarJid, normalizarJidUsuario, extrairNumero } = require('../../utils/identity');
 
 const {
   somenteGrupo,

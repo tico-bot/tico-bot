@@ -10,7 +10,7 @@ const path          = require('path');
 const Usuario       = require(path.join(__dirname, '..', 'models', 'Usuario'));
 const CarteiraGrupo = require(path.join(__dirname, '..', 'models', 'CarteiraGrupo'));
 const Filho         = require(path.join(__dirname, '..', 'models', 'Filho'));
-const LidMapping    = require(path.join(__dirname, '..', 'models', 'LidMapping'));
+const { listIdentityMappings } = require('../../utils/identity');
 
 // ─── Cores ───────────────────────────────────────────────────────────────────
 const RESET    = '\x1b[0m';
@@ -72,7 +72,7 @@ async function main() {
     Usuario.find({}).lean(),
     CarteiraGrupo.find({}).lean(),
     Filho.find({}).lean(),
-    LidMapping.find({}).lean(),
+    listIdentityMappings(),
   ]);
 
   // ── Mapa lid → número limpo ───────────────────────────────────────────────

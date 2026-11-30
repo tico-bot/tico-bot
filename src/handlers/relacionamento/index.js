@@ -11,7 +11,6 @@
 const path = require('path');
 const fs   = require('fs');
 const mongoose = require('mongoose');
-const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CasalEstado   = require(path.join(__dirname, '..', '..', 'models', 'CasalEstado'));
 const Relacionamento = require(path.join(__dirname, '..', '..', 'models', 'Relacionamento'));
@@ -19,8 +18,7 @@ const {
   normalizarRegistro,
   podeConverterNamoroEmCasamento,
 } = require(path.join(__dirname, '..', '..', 'utils', 'relacionamentos'));
-const { resolveDisplayName, resolvePhoneAndJid, sameWhatsAppIdentity, getAlternateSenderJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
-const { normalizarJidUsuario } = require(path.join(__dirname, '..', '..', 'utils', 'jid'));
+const { normalizarJid, normalizarJidUsuario, resolveDisplayName, resolvePhoneAndJid, sameWhatsAppIdentity, getAlternateSenderJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { getGroupPrefix } = require(path.join(__dirname, '..', '..', 'utils', 'prefixos'));
 const { sameGroupParticipant } = require('../grupo/helpers');
 
@@ -129,25 +127,25 @@ setInterval(limparDiariosAntigos, 60 * 60 * 1000);
 setInterval(limparExpirados, 15 * 60 * 1000);
 
 function isBloqueado(jid) {
-  const norm = jidNormalizedUser(jid);
+  const norm = normalizarJidUsuario(jid);
   if (!bloqueados.has(norm)) return false;
   if (Date.now() > bloqueados.get(norm)) { bloqueados.delete(norm); return false; }
   return true;
 }
 
 function minutosRestantes(jid) {
-  const norm = jidNormalizedUser(jid);
+  const norm = normalizarJidUsuario(jid);
   if (!bloqueados.has(norm)) return 0;
   return Math.ceil((bloqueados.get(norm) - Date.now()) / (1000 * 60));
 }
 
 function getRelacionamento(jid, a, b, relacionamentos) {
-  return relacionamentos.get(relKey(jid, jidNormalizedUser(a), jidNormalizedUser(b))) || null;
+  return relacionamentos.get(relKey(normalizarJid(jid), normalizarJidUsuario(a), normalizarJidUsuario(b))) || null;
 }
 
 async function syncCasamentoToDb(jidA, jidB, tipo = 'casamento', desde = Date.now(), idGrupo = null, nomeA = '', nomeB = '', xpInicial = 0) {
-  const normA = jidNormalizedUser(jidA);
-  const normB = jidNormalizedUser(jidB);
+  const normA = normalizarJidUsuario(jidA);
+  const normB = normalizarJidUsuario(jidB);
   const registro = normalizarRegistro({
     idGrupo,
     jidA: normA,
@@ -193,8 +191,8 @@ async function syncCasamentoToDb(jidA, jidB, tipo = 'casamento', desde = Date.no
 }
 
 async function clearCasamentoDb(jidA, jidB, idGrupo) {
-  const normA = jidNormalizedUser(jidA);
-  const normB = jidNormalizedUser(jidB);
+  const normA = normalizarJidUsuario(jidA);
+  const normB = normalizarJidUsuario(jidB);
   if (!idGrupo || !String(idGrupo).endsWith('@g.us')) {
     throw new TypeError('O grupo é obrigatório para encerrar o relacionamento.');
   }
@@ -284,8 +282,8 @@ async function hidratarEstadoCasais(relacionamentos) {
   try {
     const jids = new Set();
     for (const [, r] of relacionamentos.entries()) {
-      if (r.jidA) jids.add(jidNormalizedUser(r.jidA));
-      if (r.jidB) jids.add(jidNormalizedUser(r.jidB));
+      if (r.jidA) jids.add(normalizarJidUsuario(r.jidA));
+      if (r.jidB) jids.add(normalizarJidUsuario(r.jidB));
     }
 
     let casaisRestaurados = 0;
@@ -298,8 +296,8 @@ async function hidratarEstadoCasais(relacionamentos) {
 
       for (const [key, r] of relacionamentos.entries()) {
         if (xpCasais.has(key)) continue; // já tem valor em memória: não sobrescreve
-        const xpA = xpPorJid.get(jidNormalizedUser(r.jidA)) || 0;
-        const xpB = xpPorJid.get(jidNormalizedUser(r.jidB)) || 0;
+        const xpA = xpPorJid.get(normalizarJidUsuario(r.jidA)) || 0;
+        const xpB = xpPorJid.get(normalizarJidUsuario(r.jidB)) || 0;
         xpCasais.set(key, Math.max(xpA, xpB));
         casaisRestaurados++;
       }
@@ -349,7 +347,7 @@ const CARINHOS_SEM_ITEM = new Set(['abraco', 'beijo']);
 const CARINHOS_SEM_RELACIONAMENTO = new Set(['abraco']);
 
 async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, cmd, emoji, verbo, xpValor = 5) {
-  const senderJidNormalizado = jidNormalizedUser(senderJid);
+  const senderJidNormalizado = normalizarJidUsuario(senderJid);
   const found = await findRelByJid(jid, senderJidNormalizado, relacionamentos, getAlternateSenderJids(msg));
   const P = prefixo(jid); // prefixo configurado no grupo
 
@@ -361,8 +359,8 @@ async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, 
 
   if (found) {
     ({ key, rel } = found);
-    jidANormalizado = rel.jidA ? jidNormalizedUser(rel.jidA) : null;
-    jidBNormalizado = rel.jidB ? jidNormalizedUser(rel.jidB) : null;
+    jidANormalizado = rel.jidA ? normalizarJidUsuario(rel.jidA) : null;
+    jidBNormalizado = rel.jidB ? normalizarJidUsuario(rel.jidB) : null;
     const remetenteEhA = await sameWhatsAppIdentity(jidANormalizado, senderJidNormalizado, sock, getAlternateSenderJids(msg));
     parcJid = remetenteEhA ? jidBNormalizado : jidANormalizado;
   } else {
@@ -385,7 +383,7 @@ async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, 
       return;
     }
 
-    parcJid = jidNormalizedUser(mentionedJid);
+    parcJid = normalizarJidUsuario(mentionedJid);
 
     if (await sameWhatsAppIdentity(parcJid, senderJidNormalizado, sock, getAlternateSenderJids(msg))) {
       await sock.sendMessage(jid, {
@@ -544,7 +542,7 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
     return;
   }
 
-  const senderJid    = jidNormalizedUser(msg.key.participant || msg.key.remoteJid);
+  const senderJid    = normalizarJidUsuario(msg.key.participant || msg.key.remoteJid);
   const contextInfo  = content.extendedTextMessage?.contextInfo;
   const mentionedJid = contextInfo?.mentionedJid || [];
 
@@ -558,7 +556,7 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
     return;
   }
 
-  const alvoJid = jidNormalizedUser(mentionedJid[0]);
+  const alvoJid = normalizarJidUsuario(mentionedJid[0]);
   if (!alvoJid || !alvoJid.includes('@')) {
     await sock.sendMessage(jid, { text: '⚠️ Não consegui identificar a pessoa marcada. Tente mencionar novamente.' }, { quoted: msg });
     return;
@@ -749,7 +747,7 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
 // ═══════════════════════════════════════════════════════════════
 
 async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedidosPendentes, contactNames) {
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
   const pendingEntry = await findPendingRequest(senderNorm, msg, pedidosPendentes);
   const pedido = pendingEntry?.pedido;
   if (!pedido) {
@@ -761,7 +759,7 @@ async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedido
     preferredName: msg.pushName,
   });
   const { jidPedinte, nomePedinte, jid: jidOrigem, tipo } = pedido;
-  const pedinteNorm = jidNormalizedUser(jidPedinte);
+  const pedinteNorm = normalizarJidUsuario(jidPedinte);
   const grupoOrigem = jidOrigem || jid;
   const key = relKey(grupoOrigem, senderNorm, pedinteNorm);
   const relacionamentoAnterior = relacionamentos.get(key) || null;
@@ -862,7 +860,7 @@ async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedido
 }
 
 async function handleEuRecuso(sock, msg, jid, senderJid, pedidosPendentes, contactNames) {
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
   const pendingEntry = await findPendingRequest(senderNorm, msg, pedidosPendentes);
   const pedido = pendingEntry?.pedido;
   if (!pedido) {
@@ -873,7 +871,7 @@ async function handleEuRecuso(sock, msg, jid, senderJid, pedidosPendentes, conta
   removePendingRequest(pedidosPendentes, pedido, pendingEntry?.key);
 
   const { jidPedinte, jid: jidOrigem } = pedido;
-  const pedinteNorm = jidNormalizedUser(jidPedinte);
+  const pedinteNorm = normalizarJidUsuario(jidPedinte);
 
   const [nomeRecusante, nomePedinte] = await Promise.all([
     resolveDisplayName(senderNorm, sock, contactNames, { preferredName: msg.pushName, fallback: 'Participante' }),
@@ -905,7 +903,7 @@ async function handleEuRecuso(sock, msg, jid, senderJid, pedidosPendentes, conta
 }
 
 async function handleCancelarCasamento(sock, msg, jid, senderJid, relacionamentos) {
-  const senderNorm = jidNormalizedUser(senderJid);
+  const senderNorm = normalizarJidUsuario(senderJid);
   const found = await findRelByJid(jid, senderNorm, relacionamentos, getAlternateSenderJids(msg));
   if (!found) {
     await sock.sendMessage(jid, {
@@ -916,7 +914,7 @@ async function handleCancelarCasamento(sock, msg, jid, senderJid, relacionamento
 
   const { key, rel } = found;
   const remetenteEhA = await sameWhatsAppIdentity(rel.jidA, senderNorm, sock, getAlternateSenderJids(msg));
-  const parcJid = jidNormalizedUser(remetenteEhA ? rel.jidB : rel.jidA);
+  const parcJid = normalizarJidUsuario(remetenteEhA ? rel.jidB : rel.jidA);
   const [nomeSelf, nomeParc] = await Promise.all([
     resolveDisplayName(senderNorm, sock, {}, { preferredName: msg.pushName, fallback: 'Participante' }),
     resolveDisplayName(parcJid, sock, {}, { fallback: 'Parceiro(a)' }),

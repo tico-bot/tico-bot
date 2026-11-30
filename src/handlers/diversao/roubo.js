@@ -14,7 +14,6 @@ const { formatarNumeroBR } = require('../../utils/numberFormat');
 
 const path = require('path');
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
-const LidMapping    = require(path.join(__dirname, '..', '..', 'models', 'LidMapping'));
 const {
   getCarteira,
   alterarGold,
@@ -22,8 +21,7 @@ const {
   formatarSaldo,
 } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { incrementMission } = require('./missoes');
-const { normalizarJid, normalizarJidComDominio } = require(path.join(__dirname, '..', '..', 'utils', 'jid'));
-const { resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
+const { normalizarJid, resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, resolveIdentityAliases } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { getWalletBalance } = require(path.join(__dirname, '..', '..', 'utils', 'carteira', 'wallet'));
 const { resolverChaveCatalogo, extrairArgumentosComando } = require(path.join(__dirname, '..', '..', 'utils', 'commandItem'));
 
@@ -1190,21 +1188,12 @@ function _tsOuZero(valor) {
  */
 async function resolverVariantesJid(jid) {
   if (!jid) return [];
-  const variantes = new Set([jid]);
   try {
-    if (jid.endsWith('@lid')) {
-      const map = await LidMapping.findOne({ lid: jid }).lean();
-      const pn = normalizarJidComDominio(map?.pn, 's.whatsapp.net');
-      if (pn) variantes.add(pn);
-    } else {
-      const map = await LidMapping.findOne({ pn: jid }).lean();
-      const lid = normalizarJidComDominio(map?.lid, 'lid');
-      if (lid) variantes.add(lid);
-    }
+    return await resolveIdentityAliases([jid]);
   } catch (e) {
     console.error('⚠️ Erro ao resolver variantes de JID (roubo):', e.message);
+    return [jid];
   }
-  return [...variantes];
 }
 
 function _buildTextoCaptura(nomeLadrao, debitavel = 0) {

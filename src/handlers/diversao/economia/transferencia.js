@@ -3,9 +3,8 @@
 const { formatarNumeroBR } = require('../../../utils/numberFormat');
 
 const path = require('path');
-const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const { getCarteira, transferirGold, formatarSaldo } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira'));
-const { resolveUserFromMsg, resolveGlobalId, extrairNumero, getAlternateSenderJids, getParticipantJids, sameWhatsAppIdentity } = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
+const { resolveUserFromMsg, resolveGlobalId, extrairNumero, getAlternateSenderJids, getParticipantJids, sameWhatsAppIdentity, normalizarJidUsuario } = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
 const Usuario = require(path.join(__dirname, '..', '..', '..', 'models', 'Usuario'));
 const { resolverItemKey } = require('./_shared');
 const { ITENS_LOJA } = require(path.join(__dirname, '..', '..', '..', 'config', 'economia'));
@@ -61,7 +60,7 @@ function parsearPix(msg, caption) {
 
   // 1. Caso haja menção explícita (@fulano)
   if (mentionedJid) {
-    const targetJid = jidNormalizedUser(mentionedJid);
+    const targetJid = normalizarJidUsuario(mentionedJid);
     const parts     = caption.trim().split(/\s+/).map(p => p.replace(/[^\d]/g, ''));
     const numbers   = parts.filter(p => p.length > 0 && !isNaN(parseInt(p, 10)));
 
@@ -85,7 +84,7 @@ function parsearPix(msg, caption) {
 
   // 2. Caso seja resposta a uma mensagem (reply)
   if (quotedParticipant) {
-    const targetJid = jidNormalizedUser(quotedParticipant);
+    const targetJid = normalizarJidUsuario(quotedParticipant);
     const parts     = caption.trim().split(/\s+/);
     let quantia     = 0;
     for (const p of parts) {
@@ -132,7 +131,7 @@ function parsearPix(msg, caption) {
 
 // !pix
 async function handlePix(sock, msg, jid, caption) {
-  const userId = jidNormalizedUser(resolveUserFromMsg(msg));
+  const userId = normalizarJidUsuario(resolveUserFromMsg(msg));
   const parsed = parsearPix(msg, caption);
 
   if (!parsed) {
@@ -202,7 +201,7 @@ async function handlePix(sock, msg, jid, caption) {
 
 // !pixmulti @alvo1 @alvo2 quantia
 async function handlePixMulti(sock, msg, jid, caption) {
-  const userId = jidNormalizedUser(resolveUserFromMsg(msg));
+  const userId = normalizarJidUsuario(resolveUserFromMsg(msg));
   const ctx    = msg.message?.extendedTextMessage?.contextInfo;
   const mentions = ctx?.mentionedJid || [];
 
@@ -225,7 +224,7 @@ async function handlePixMulti(sock, msg, jid, caption) {
   const targets = [];
   const senderAliases = getAlternateSenderJids(msg);
   for (const mention of mentions) {
-    const target = jidNormalizedUser(mention);
+    const target = normalizarJidUsuario(mention);
     if (!target) continue;
     if (await sameWhatsAppIdentity(target, userId, sock, [], senderAliases)) continue;
     let duplicado = false;
@@ -299,7 +298,7 @@ async function handlePixDoar(sock, msg, jid, caption) {
   let quantia = null;
 
   try {
-    const userId = jidNormalizedUser(resolveUserFromMsg(msg));
+    const userId = normalizarJidUsuario(resolveUserFromMsg(msg));
     const parts = String(caption || '').trim().split(/\s+/);
     const valorInformado = parts[1] || '';
     quantia = /^\d+$/.test(valorInformado) ? Number(valorInformado) : NaN;
@@ -415,12 +414,12 @@ async function handlePixDoar(sock, msg, jid, caption) {
 
 // !give [@pessoa | reply] [quantidade] <item>
 async function handleGive(sock, msg, jid, caption) {
-  const userId = jidNormalizedUser(resolveUserFromMsg(msg));
+  const userId = normalizarJidUsuario(resolveUserFromMsg(msg));
   const ctx    = msg.message?.extendedTextMessage?.contextInfo;
 
   let targetNorm = ctx?.mentionedJid?.[0]
-    ? jidNormalizedUser(ctx.mentionedJid[0])
-    : (ctx?.participant ? jidNormalizedUser(ctx.participant) : null);
+    ? normalizarJidUsuario(ctx.mentionedJid[0])
+    : (ctx?.participant ? normalizarJidUsuario(ctx.participant) : null);
 
   if (!targetNorm) {
     await sock.sendMessage(jid, {

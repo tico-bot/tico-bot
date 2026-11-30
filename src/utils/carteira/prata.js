@@ -1,9 +1,7 @@
 'use strict';
 
 const CarteiraGrupo = require('../../models/CarteiraGrupo');
-const LidMapping    = require('../../models/LidMapping');
-const { normalizarJid } = require('../identity');
-const { normalizarJidComDominio } = require('../jid');
+const { normalizarJid, resolveIdentityAliases } = require('../identity');
 
 const GOLD_HISTORY_LIMITE = 50;
 
@@ -13,17 +11,6 @@ function assertJid(jid, nome) {
   }
 }
 
-function gerarVariantesNumero(termo) {
-  const digitos = String(termo || '').replace(/\D/g, '');
-  const variantes = new Set([digitos]);
-  if (digitos.startsWith('55') && digitos.length >= 12) {
-    const ddd = digitos.slice(2, 4);
-    const resto = digitos.slice(4);
-    if (resto.length === 8) variantes.add(`55${ddd}9${resto}`);
-    else if (resto.length === 9 && resto.startsWith('9')) variantes.add(`55${ddd}${resto.slice(1)}`);
-  }
-  return [...variantes];
-}
 
 function mesclarQuantidades(carteiras, campo) {
   const mesclado = {};
@@ -72,32 +59,7 @@ function ultimoRouboRegistrado(carteiras) {
 async function resolverJidsEquivalentes(idWhatsApp) {
   const jidNorm = normalizarJid(idWhatsApp);
   if (!jidNorm) return [];
-
-  const ids = new Set([jidNorm]);
-  const variantesPn = jidNorm.endsWith('@s.whatsapp.net')
-    ? gerarVariantesNumero(jidNorm.split('@')[0]).map(d => `${d}@s.whatsapp.net`)
-    : [];
-  for (const pn of variantesPn) ids.add(pn);
-
-  const condicoes = [
-    ...(jidNorm.endsWith('@lid') ? [{ lid: jidNorm }] : []),
-    ...(variantesPn.length ? [{ pn: { $in: variantesPn } }] : []),
-  ];
-  if (condicoes.length) {
-    const mapas = await LidMapping.find({ $or: condicoes }).select('lid pn').lean();
-    for (const mapa of mapas) {
-      const lid = normalizarJidComDominio(mapa.lid, 'lid');
-      const pn = normalizarJidComDominio(mapa.pn, 's.whatsapp.net');
-      if (lid?.endsWith('@lid')) ids.add(lid);
-      if (pn?.endsWith('@s.whatsapp.net')) {
-        ids.add(pn);
-        for (const variante of gerarVariantesNumero(pn.split('@')[0])) {
-          ids.add(`${variante}@s.whatsapp.net`);
-        }
-      }
-    }
-  }
-  return [...ids];
+  return resolveIdentityAliases([jidNorm], { includeBrazilianVariants: true });
 }
 
 async function getCarteira(idWhatsApp, idGrupo) {

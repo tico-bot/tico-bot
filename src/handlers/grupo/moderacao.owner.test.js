@@ -11,9 +11,11 @@ const target = '5511999999999@s.whatsapp.net';
 
 test('ADM+ pode promover mesmo sem ser participante ou administrador do grupo', async () => {
   const originalFindOne = LidMapping.findOne;
+  const originalFind = LidMapping.find;
   const updates = [];
   const replies = [];
   LidMapping.findOne = () => ({ lean: async () => null });
+  LidMapping.find = () => ({ select() { return this; }, lean: async () => [] });
 
   const sock = {
     async groupMetadata() {
@@ -41,6 +43,7 @@ test('ADM+ pode promover mesmo sem ser participante ou administrador do grupo', 
     assert.match(replies.at(-1).text, /foi promovido\(a\) a admin/);
   } finally {
     LidMapping.findOne = originalFindOne;
+    LidMapping.find = originalFind;
   }
 });
 

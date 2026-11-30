@@ -56,6 +56,10 @@ test('todos os temas iniciam uma pergunta e substituem correctamente um quiz pen
   t.mock.method(LidMapping, 'findOne', () => ({
     lean: async () => null,
   }));
+  t.mock.method(LidMapping, 'find', () => ({
+    select() { return this; },
+    lean: async () => [],
+  }));
   t.mock.method(Usuario, 'findOne', () => ({
     lean: async () => null,
   }));

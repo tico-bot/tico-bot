@@ -1,7 +1,6 @@
 'use strict';
 
-const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio } = require('../../utils/jid');
-const LidMapping = require('../../models/LidMapping');
+const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, resolveIdentityAliases, resolvePhoneAndJid } = require('../../utils/identity');
 const { getAlternateSenderJids, getParticipantJids, sameWhatsAppIdentity } = require('../../utils/identity');
 const { isOwnerIdentity } = require('../extras/_shared');
 
@@ -97,22 +96,9 @@ async function isAdmin(sock, groupJid, userJid, alternateJids = []) {
     // Evita consultar Mongo quando a metadata já confirma o JID exato.
     let part = encontrarCorrespondente();
     if (!part) {
-      const userPns = [...userJids].filter(value => value.endsWith('@s.whatsapp.net'));
-      const userLids = [...userJids].filter(value => value.endsWith('@lid'));
-      const condicoesMapa = [
-        ...(userPns.length ? [{ pn: { $in: userPns } }] : []),
-        ...(userLids.length ? [{ lid: { $in: userLids } }] : []),
-      ];
-      if (condicoesMapa.length) {
-        const mapas = await LidMapping.find({ $or: condicoesMapa }).select('pn lid').lean();
-        for (const mapa of mapas) {
-          const pn = normalizarJidComDominio(mapa.pn, 's.whatsapp.net');
-          const lid = normalizarJidComDominio(mapa.lid, 'lid');
-          if (pn?.endsWith('@s.whatsapp.net')) userJids.add(pn);
-          if (lid?.endsWith('@lid')) userJids.add(lid);
-        }
-        part = encontrarCorrespondente();
-      }
+      const aliases = await resolveIdentityAliases([...userJids]);
+      for (const alias of aliases) userJids.add(alias);
+      part = encontrarCorrespondente();
     }
     if (part && await isOwnerIdentity(part.id, getParticipantJids(part))) return true;
     return part?.admin === 'admin' || part?.admin === 'superadmin';
@@ -191,9 +177,8 @@ async function resolveTargetJid(sock, msg, content, jid) {
       const pnMetadata = getParticipantJids(part).find(value => value.endsWith('@s.whatsapp.net'));
       if (pnMetadata?.endsWith('@s.whatsapp.net')) rawJid = pnMetadata;
       else {
-        const mapping = await LidMapping.findOne({ lid: rawJid }).select('pn').lean();
-        const pnMongo = normalizarJidComDominio(mapping?.pn, 's.whatsapp.net');
-        if (pnMongo?.endsWith('@s.whatsapp.net')) rawJid = pnMongo;
+        const resolved = await resolvePhoneAndJid(rawJid, sock);
+        if (resolved.pnJid?.endsWith('@s.whatsapp.net')) rawJid = resolved.pnJid;
       }
     } catch (err) {
       console.error('[resolveTargetJid] Erro ao resolver @lid:', err.message);

@@ -2,7 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getAlternateSenderJids, getParticipantJids, registrarLidEMapping } = require('./identity');
+const { getSenderJid, getAlternateSenderJids, getParticipantJids, registrarLidEMapping, resolveIdentityMappings } = require('./identity');
+const { normalizarJid, normalizarJidUsuario } = require('./jid');
 const { isAdmin } = require('../handlers/grupo/helpers');
 const grupoHandler = require('../handlers/grupo');
 const router = require('../router');
@@ -12,7 +13,7 @@ test('extrai e normaliza o JID telefônico alternativo em mensagens LID', () => 
     key: {
       participant: '123456789012345@lid',
       participantPn: '5565993354137:4@s.whatsapp.net',
-      remoteJidPn: '5565993354137@s.whatsapp.net',
+      senderPn: '5565993354137@s.whatsapp.net',
     },
   });
   assert.deepEqual(result, ['5565993354137@s.whatsapp.net']);
@@ -63,7 +64,7 @@ test('persiste o par PN/LID quando o Baileys v2 entrega o telefone em senderPn',
     }, 'ADM Supremo');
 
     assert.deepEqual(mappingUpdate, [
-      { lid: '123456789012345@lid' },
+      { lid: '123456789012345@lid', pn: '5565993354137@s.whatsapp.net' },
       { $set: { pn: '5565993354137@s.whatsapp.net' } },
       { upsert: true },
     ]);
@@ -139,4 +140,123 @@ test('normaliza PN sem domínio como telefone, sem confundi-lo com LID', () => {
   });
   assert.deepEqual(pn, ['5565993354137@s.whatsapp.net']);
   assert.deepEqual(lid, ['5565993354137@lid']);
+});
+test('normalização rejeita JIDs com separadores e sufixos malformados', () => {
+  assert.equal(normalizarJid('5511999999999:4@s.whatsapp.net'), '5511999999999@s.whatsapp.net');
+  assert.equal(normalizarJid('5511999999999@s.whatsapp.net@evil'), null);
+  assert.equal(normalizarJid('5511999999999:device@s.whatsapp.net'), null);
+  assert.equal(normalizarJidUsuario('5511999999999@dominio-invalido'), null);
+  assert.equal(normalizarJid('120363000000000000-123@g.us'), '120363000000000000-123@g.us');
+});
+
+test('não mistura aliases do chat com a identidade do remetente em grupos', () => {
+  const group = '120363000000000000@g.us';
+  const pn = '5565993354137@s.whatsapp.net';
+  const lid = '123456789012345@lid';
+  assert.deepEqual(getAlternateSenderJids({
+    key: { remoteJid: group, participant: lid, remoteJidPn: pn, remoteJidAlt: pn },
+  }), []);
+});
+
+test('descarta aliases PN conflitantes em vez de usar qualquer um para permissões', () => {
+  assert.deepEqual(getAlternateSenderJids({
+    key: {
+      remoteJid: '120363000000000000@g.us',
+      participant: '123456789012345@lid',
+      participantPn: '5565993354137@s.whatsapp.net',
+      senderPn: '5565991111222@s.whatsapp.net',
+    },
+  }), []);
+});
+
+test('não grava mapeamentos a partir de mensagens privadas enviadas pelo próprio bot', async () => {
+  const LidMapping = require('../models/LidMapping');
+  const originalMappingUpdate = LidMapping.updateOne;
+  let mappingUpdate = null;
+  LidMapping.updateOne = async (...args) => { mappingUpdate = args; return {}; };
+  try {
+    await registrarLidEMapping({
+      key: { remoteJid: '5565993354137@s.whatsapp.net', fromMe: true },
+    }, 'Tico Bot');
+    assert.equal(mappingUpdate, null);
+  } finally {
+    LidMapping.updateOne = originalMappingUpdate;
+  }
+});
+test('remoteJidAlt só é alias do remetente em conversa privada recebida', () => {
+  const pn = '5565993354137@s.whatsapp.net';
+  const lid = '123456789012345@lid';
+  assert.deepEqual(getAlternateSenderJids({
+    key: { remoteJid: pn, remoteJidAlt: lid, fromMe: false },
+  }), [lid]);
+  assert.deepEqual(getAlternateSenderJids({
+    key: { remoteJid: pn, remoteJidAlt: lid, fromMe: true },
+  }), []);
+});
+
+test('não trata o destinatário como remetente de mensagem privada enviada pelo bot', () => {
+  assert.equal(getSenderJid({ key: { remoteJid: '5565993354137@s.whatsapp.net', fromMe: true } }), null);
+  assert.equal(getSenderJid({ key: { remoteJid: '5565993354137@s.whatsapp.net', fromMe: false } }), '5565993354137@s.whatsapp.net');
+});
+
+test('não resolve vínculos PN/LID ambíguos que apontam para contas diferentes', async () => {
+  const LidMapping = require('../models/LidMapping');
+  const originalFind = LidMapping.find;
+  const pn = '5565993354137@s.whatsapp.net';
+  LidMapping.find = () => ({
+    select() { return this; },
+    async lean() {
+      return [
+        { lid: '111111111111111@lid', pn },
+        { lid: '222222222222222@lid', pn },
+      ];
+    },
+  });
+  try {
+    assert.deepEqual(await resolveIdentityMappings([pn]), []);
+  } finally {
+    LidMapping.find = originalFind;
+  }
+});
+
+test('confirma se o PN de um LID também está ligado a outro LID antes de aceitá-lo', async () => {
+  const LidMapping = require('../models/LidMapping');
+  const originalFind = LidMapping.find;
+  const pn = '5565993354137@s.whatsapp.net';
+  const lid = '123456789012345@lid';
+  const outroLid = '222222222222222@lid';
+  LidMapping.find = query => ({
+    select() { return this; },
+    async lean() {
+      if (query?.$or?.some(condition => condition?.lid?.$in?.includes(lid))) return [{ lid, pn }];
+      if (query?.pn?.$in?.includes(pn)) return [{ lid, pn }, { lid: outroLid, pn }];
+      return [];
+    },
+  });
+  try {
+    assert.deepEqual(await resolveIdentityMappings([lid]), []);
+  } finally {
+    LidMapping.find = originalFind;
+  }
+});
+
+test('não grava um vínculo PN/LID quando a mensagem contém PNs alternativos contraditórios', async () => {
+  const LidMapping = require('../models/LidMapping');
+  const originalMappingUpdate = LidMapping.updateOne;
+  let mappingUpdate = null;
+  LidMapping.updateOne = async (...args) => { mappingUpdate = args; return {}; };
+  try {
+    await registrarLidEMapping({
+      key: {
+        remoteJid: '120363000000000000@g.us',
+        participant: '123456789012345@lid',
+        participantPn: '5565993354137@s.whatsapp.net',
+        senderPn: '5565991111222@s.whatsapp.net',
+        participantLid: '123456789012345@lid',
+      },
+    });
+    assert.equal(mappingUpdate, null);
+  } finally {
+    LidMapping.updateOne = originalMappingUpdate;
+  }
 });

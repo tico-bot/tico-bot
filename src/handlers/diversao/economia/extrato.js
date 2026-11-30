@@ -1,10 +1,9 @@
 'use strict';
 
 const path = require('path');
-const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const { getCarteira } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira'));
 const identidade = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
-const { resolveUserFromMsg } = identidade;
+const { resolveUserFromMsg, normalizarJidUsuario } = identidade;
 const { formatWalletAmount } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira', 'wallet'));
 
 const EXTRATO_LIMITE = 10;
@@ -155,7 +154,7 @@ async function handleExtrato(sock, msg, jid, contactNames = {}) {
       return;
     }
 
-    const userId = jidNormalizedUser(resolvedUser);
+    const userId = normalizarJidUsuario(resolvedUser);
     const carteira = await getCarteira(userId, jid);
     const historico = Array.isArray(carteira?.goldHistory) ? carteira.goldHistory : [];
     const saldo = numeroSeguro(carteira?.gold);

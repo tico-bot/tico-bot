@@ -18,14 +18,15 @@ function relationMap() {
 }
 
 function mockIdentity(t, mapping) {
-  const originalFindOne = LidMapping.findOne;
+  const originalFind = LidMapping.find;
   const originalUsuarioFindOne = Usuario.findOne;
-  LidMapping.findOne = query => ({
-    lean: async () => query?.lid === lid ? mapping : null,
+  LidMapping.find = () => ({
+    select() { return this; },
+    lean: async () => mapping ? [mapping] : [],
   });
   Usuario.findOne = () => ({ lean: async () => null });
   t.after(() => {
-    LidMapping.findOne = originalFindOne;
+    LidMapping.find = originalFind;
     Usuario.findOne = originalUsuarioFindOne;
   });
 }

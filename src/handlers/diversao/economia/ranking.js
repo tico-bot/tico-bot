@@ -3,9 +3,7 @@
 const path = require('path');
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', '..', 'models', 'CarteiraGrupo'));
 const { formatWalletAmount } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira', 'wallet'));
-const { resolveDisplayName, getParticipantJids } = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
-const LidMapping = require(path.join(__dirname, '..', '..', '..', 'models', 'LidMapping'));
-const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio } = require(path.join(__dirname, '..', '..', '..', 'utils', 'jid'));
+const { resolveDisplayName, getParticipantJids, normalizarJid, normalizarJidUsuario, resolveIdentityAliases } = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
 
 const TOP_LIMIT = 10;
 const BAR_SIZE = 10;
@@ -59,19 +57,8 @@ async function handleRankGold(sock, msg, jid, contactNames = {}) {
       }
     }
 
-    const pnsMembros = [...membrosAtuais].filter(value => value.endsWith('@s.whatsapp.net'));
-    const lidsMembros = [...membrosAtuais].filter(value => value.endsWith('@lid'));
-    const condicoesMapa = [
-      ...(pnsMembros.length ? [{ pn: { $in: pnsMembros } }] : []),
-      ...(lidsMembros.length ? [{ lid: { $in: lidsMembros } }] : []),
-    ];
-    if (condicoesMapa.length) {
-      const mapas = await LidMapping.find({ $or: condicoesMapa }).select('pn lid').lean();
-      for (const mapa of mapas) {
-        adicionarIdentificadores(membrosAtuais, normalizarJidComDominio(mapa.pn, 's.whatsapp.net'));
-        adicionarIdentificadores(membrosAtuais, normalizarJidComDominio(mapa.lid, 'lid'));
-      }
-    }
+    const aliasesMembros = await resolveIdentityAliases([...membrosAtuais]);
+    for (const alias of aliasesMembros) adicionarIdentificadores(membrosAtuais, alias);
 
     if (!participantes.length) {
       await sock.sendMessage(jid, {

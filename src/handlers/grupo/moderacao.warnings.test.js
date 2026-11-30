@@ -33,6 +33,7 @@ function mockModels(t, {
     usuarioUpdateOne: Usuario.updateOne,
     usuarioUpdateMany: Usuario.updateMany,
     lidFindOne: LidMapping.findOne,
+    lidFind: LidMapping.find,
   };
 
   Usuario.findOne = () => queryResult(typeof findOne === 'function' ? findOne() : findOne);
@@ -40,6 +41,7 @@ function mockModels(t, {
   Usuario.updateOne = updateOne;
   Usuario.updateMany = updateMany;
   LidMapping.findOne = () => queryResult(null);
+  LidMapping.find = () => ({ select() { return this; }, lean: async () => [] });
 
   t.after(() => {
     Usuario.findOne = originals.usuarioFindOne;
@@ -47,6 +49,7 @@ function mockModels(t, {
     Usuario.updateOne = originals.usuarioUpdateOne;
     Usuario.updateMany = originals.usuarioUpdateMany;
     LidMapping.findOne = originals.lidFindOne;
+    LidMapping.find = originals.lidFind;
   });
 }
 

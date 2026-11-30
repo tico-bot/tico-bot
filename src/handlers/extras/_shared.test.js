@@ -34,16 +34,15 @@ test('ADM supremo é reconhecido quando o JID principal é LID e o PN alternativ
 });
 
 test('ADM supremo é reconhecido pelo mapeamento salvo quando só chega o LID', async () => {
-  const original = LidMapping.findOne;
-  LidMapping.findOne = filtro => ({
-    lean: async () => filtro.lid === '123456789012345@lid'
-      ? { lid: filtro.lid, pn: '5565993354137@s.whatsapp.net' }
-      : null,
+  const original = LidMapping.find;
+  LidMapping.find = () => ({
+    select() { return this; },
+    lean: async () => [{ lid: '123456789012345@lid', pn: '5565993354137@s.whatsapp.net' }],
   });
   try {
     assert.equal(await isOwnerIdentity('123456789012345@lid'), true);
   } finally {
-    LidMapping.findOne = original;
+    LidMapping.find = original;
   }
 });
 

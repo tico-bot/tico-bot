@@ -24,9 +24,9 @@ function criarRelMap() {
 }
 
 function mockIdentidade(t) {
-  const original = LidMapping.findOne;
-  LidMapping.findOne = () => ({ lean: async () => null });
-  t.after(() => { LidMapping.findOne = original; });
+  const original = LidMapping.find;
+  LidMapping.find = () => ({ select() { return this; }, lean: async () => [] });
+  t.after(() => { LidMapping.find = original; });
 }
 
 function guardarEstado(t) {
@@ -75,13 +75,14 @@ test('encerra namoro quando um parceiro sai do grupo, limpa XP/bônus e avisa', 
 });
 
 test('reconhece a saída pelo LID quando o relacionamento está registrado pelo PN', async t => {
-  const originalFindOne = LidMapping.findOne;
+  const originalFind = LidMapping.find;
   const lidA = '123456789012345@lid';
   const mapping = { lid: lidA, pn: jidA };
-  LidMapping.findOne = query => ({
-    lean: async () => query?.lid === lidA || query?.pn === jidA ? mapping : null,
+  LidMapping.find = () => ({
+    select() { return this; },
+    lean: async () => [mapping],
   });
-  t.after(() => { LidMapping.findOne = originalFindOne; });
+  t.after(() => { LidMapping.find = originalFind; });
   guardarEstado(t);
 
   const relacionamentos = criarRelMap();

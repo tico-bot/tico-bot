@@ -3,7 +3,7 @@
 const crypto        = require('crypto');
 const Usuario       = require('../models/Usuario');
 const AuthToken     = require('../models/AuthToken');
-const { normalizarJid, normalizarJidUsuario, extrairNumero } = require('../utils/jid');
+const { normalizarJid, normalizarJidUsuario, extrairNumero } = require('../utils/identity');
 const { getAlternateSenderJids, resolvePhoneAndJid, resolveDisplayName } = require('../utils/identity');
 const { getPublicApiUrl } = require('../utils/publicApiTunnel');
 

@@ -15,7 +15,7 @@ const {
   getAlternateSenderJids,
   resolvePhoneAndJid,
 } = require('../../utils/identity');
-const { normalizarJidUsuario } = require('../../utils/jid');
+const { normalizarJidUsuario } = require('../../utils/identity');
 
 // ─── CONFIG ──────────────────────────────────────────────────────────────────
 const CHANCE_FILHO       = 0.40;  // 40% de chance

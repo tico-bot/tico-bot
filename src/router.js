@@ -2,7 +2,6 @@
 
 const path = require('path');
 const { unwrapMessageContent } = require('./utils/message-content');
-const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 
 // ─── Estado persistido (data.json — cache local; Mongo é a fonte de verdade) ─
 const {
@@ -33,12 +32,10 @@ const {
 } = require('./utils/prefixos');
 
 // ─── Identidade / JID ─────────────────────────────────────────────────────
-const { normalizarJid, extrairNumero, registrarLidEMapping, getAlternateSenderJids, getParticipantJids, resolveDisplayName } = require('./utils/identity');
-const { normalizarJidComDominio } = require('./utils/jid');
+const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero, registrarLidEMapping, getAlternateSenderJids, getParticipantJids, resolveDisplayName, resolvePhoneAndJid } = require('./utils/identity');
 const { logError } = require('./utils/logging');
 
 // ─── Models ───────────────────────────────────────────────────────────────
-const LidMapping    = require(path.join(__dirname, 'models', 'LidMapping'));
 const CarteiraGrupo = require(path.join(__dirname, 'models', 'CarteiraGrupo'));
 
 // ─── Handlers ─────────────────────────────────────────────────────────────
@@ -568,10 +565,10 @@ async function handleMessage(sock, msg) {
   }
 
   // ── Pedido de casamento (sim/não) ────────────────────────────
-  // pedidosPendentes é indexado por JID normalizado (jidNormalizedUser),
+  // pedidosPendentes é indexado por JID normalizado pela camada central de identidade,
   // mas senderJid aqui vem cru (com sufixo de dispositivo em multi-device),
   // então precisa normalizar antes de consultar o Map.
-  if (senderJid && pedidosPendentes.has(jidNormalizedUser(senderJid))) {
+  if (senderJid && pedidosPendentes.has(normalizarJidUsuario(senderJid))) {
     const resp = raw.trim();
     if (resp === 'sim') {
       await relacionamentoHandler.handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedidosPendentes, contactNames);
@@ -670,15 +667,19 @@ async function handleMessage(sock, msg) {
     const Usuario = require('./models/Usuario');
     const OtpCadastro = require('./models/OtpCadastro');
     const { hashOtpCode } = require('./utils/otp');
-    const LidMapping = require('./models/LidMapping');
     const senderBase = normalizarJid(senderJid) || '';
     let pnInformado = getAlternateSenderJids(msg).find(value => value.endsWith('@s.whatsapp.net')) || '';
-    let mapaLid = null;
-    if (!pnInformado && senderBase.endsWith('@lid')) {
-      mapaLid = await LidMapping.findOne({ lid: senderBase }).lean();
-      const pnMapeado = normalizarJidComDominio(mapaLid?.pn, 's.whatsapp.net');
-      pnInformado = pnMapeado?.endsWith('@s.whatsapp.net') ? pnMapeado : '';
-    }
+
+    // A resolução PN/LID é feita exclusivamente pela camada central de identidade.
+    const identidadeRemetente = await resolvePhoneAndJid(senderBase, sock);
+    const identidadeTelefone = pnInformado
+      ? await resolvePhoneAndJid(pnInformado, sock)
+      : null;
+    pnInformado = pnInformado || identidadeRemetente.pnJid || '';
+    const lidRelacionado = senderBase.endsWith('@lid')
+      ? senderBase
+      : (identidadeRemetente.lidJid || identidadeTelefone?.lidJid || '');
+
     if (!pnInformado && !senderBase.endsWith('@s.whatsapp.net')) {
       await sock.sendMessage(jid, { text: '❌ Não consegui confirmar sua identidade do WhatsApp. Tente novamente após enviar uma mensagem ao bot.' }, { quoted: msg });
       return;
@@ -687,12 +688,11 @@ async function handleMessage(sock, msg) {
     const pnJid = pnInformado || senderBase;
     const rawNum = extrairNumero(pnJid);
     if (!rawNum || rawNum.length < 8 || rawNum.length > 15) return;
-    const mapaAtual = mapaLid || await LidMapping.findOne({ pn: pnJid }).lean();
     // Prefer the same canonical PN account selected by the website auth routes; only
     // fall back to a legacy LID document when no PN-backed account exists.
     const usuario = await Usuario.findOne({ idWhatsApp: pnJid }).select('idWhatsApp').lean()
-      || (mapaAtual?.lid
-        ? await Usuario.findOne({ idWhatsApp: String(mapaAtual.lid).toLowerCase() }).select('idWhatsApp').lean()
+      || (lidRelacionado
+        ? await Usuario.findOne({ idWhatsApp: lidRelacionado }).select('idWhatsApp').lean()
         : (senderBase !== pnJid
           ? await Usuario.findOne({ idWhatsApp: senderBase }).select('idWhatsApp').lean()
           : null));
@@ -719,7 +719,7 @@ async function handleMessage(sock, msg) {
     const codigo = String(require('crypto').randomInt(100000, 1000000));
     const codigoHash = hashOtpCode(codigo);
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-    const idsRelacionados = [...new Set([idCanonico, senderBase, pnJid, mapaAtual?.lid, mapaAtual?.pn].filter(Boolean).map(v => String(v).toLowerCase()))];
+    const idsRelacionados = [...new Set([idCanonico, senderBase, pnJid, lidRelacionado].filter(Boolean).map(v => String(v).toLowerCase()))];
 
     // Invalida códigos antigos guardados por identificadores PN/LID e mantém um único OTP canônico.
     await OtpCadastro.updateMany(

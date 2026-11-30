@@ -20,6 +20,7 @@ const originals = {
   usuarioFindOneAndUpdate: Usuario.findOneAndUpdate,
   carteiraFind: CarteiraGrupo.find,
   lidFindOne: LidMapping.findOne,
+  lidFind: LidMapping.find,
 };
 let server;
 let baseUrl;
@@ -58,6 +59,21 @@ LidMapping.findOne = query => ({
     return null;
   },
 });
+LidMapping.find = query => ({
+  select() { return this; },
+  async lean() {
+    lidLookups++;
+    if (!mappingToReturn) return [];
+    const conditions = Array.isArray(query?.$or) ? query.$or : [query];
+    const matches = conditions.some(condition => {
+      const pns = condition?.pn?.$in;
+      const lids = condition?.lid?.$in;
+      return (Array.isArray(pns) && pns.includes(mappingToReturn.pn))
+        || (Array.isArray(lids) && lids.includes(mappingToReturn.lid));
+    });
+    return matches ? [{ ...mappingToReturn }] : [];
+  },
+});
 Usuario.updateMany = async (filter, update) => { lastUpdateMany = { filter, update }; return { modifiedCount: 2 }; };
 
 test.before(async () => {
@@ -75,6 +91,7 @@ test.after(async () => {
   Usuario.findOneAndUpdate = originals.usuarioFindOneAndUpdate;
   CarteiraGrupo.find = originals.carteiraFind;
   LidMapping.findOne = originals.lidFindOne;
+  LidMapping.find = originals.lidFind;
   if (server) await new Promise(resolve => server.close(resolve));
 });
 function token(id = idWhatsApp) {

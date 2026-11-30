@@ -2,7 +2,7 @@
 
 const { getAggregateVotesInPollMessage } = require('@whiskeysockets/baileys');
 const { resolveDisplayName, getParticipantJids } = require('../../utils/identity');
-const { normalizarJidUsuario } = require('../../utils/jid');
+const { normalizarJidUsuario } = require('../../utils/identity');
 
 const {
   somenteGrupo,

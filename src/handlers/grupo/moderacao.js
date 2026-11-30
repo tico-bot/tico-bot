@@ -3,7 +3,7 @@
 const fs   = require('fs');
 const path = require('path');
 const Usuario = require('../../models/Usuario');
-const { normalizarJid, normalizarJidUsuario } = require('../../utils/jid');
+const { normalizarJid, normalizarJidUsuario } = require('../../utils/identity');
 const { resolveDisplayName, resolveUsuarioInfo, getParticipantJids } = require('../../utils/identity');
 
 const {

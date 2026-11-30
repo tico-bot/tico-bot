@@ -205,6 +205,37 @@ test('comandos administrativos funcionam no privado do número autorizado', asyn
   assert.match(sent[0][1].text, /não existem mensalidades/i);
 });
 
+test('/pagamentos reconhece o telefone administrativo no JID privado mesmo quando o remetente chega como LID', async () => {
+  const sent = [];
+  let queryCount = 0;
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const models = {
+    Payment: {
+      find: async (filter) => {
+        queryCount += 1;
+        assert.deepEqual(filter, { status: 'pending_review' });
+        return [];
+      },
+    },
+  };
+  const adminPhoneJid = '5565993354137@s.whatsapp.net';
+  const handled = await billing.handleBillingMessage(sock, {
+    key: { remoteJid: adminPhoneJid },
+  }, {
+    jid: adminPhoneJid,
+    caption: '/pagamentos',
+    senderJid: '10485760000123@lid',
+    alternateJids: [],
+    isPrivate: true,
+    prefixes: ['/'],
+    models,
+  });
+
+  assert.equal(handled, true);
+  assert.equal(queryCount, 1, 'a fila de pagamentos deve ser consultada');
+  assert.match(sent[0][1].text, /não há pagamentos aguardando conferência/i);
+});
+
 test('não consome convite quando o PIX do valor correto ainda não foi configurado', async () => {
   const original = process.env.TICO_PIX_BASIC;
   delete process.env.TICO_PIX_BASIC;

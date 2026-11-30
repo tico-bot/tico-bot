@@ -4,8 +4,7 @@ const path   = require('path');
 const crypto = require('crypto');
 
 const Usuario    = require('../../models/Usuario');
-const LidMapping = require('../../models/LidMapping');
-const { normalizarJid, normalizarJidComDominio } = require('../../utils/jid');
+const { normalizarJid, normalizarJidUsuario, extrairNumero, resolveCanonicalUserId, sameWhatsAppIdentity } = require('../../utils/identity');
 const { alterarGold, formatarSaldo }          = require('../../utils/carteira');
 
 /**
@@ -14,17 +13,8 @@ const { alterarGold, formatarSaldo }          = require('../../utils/carteira');
  * o @lid mapeado, usa o @lid.
  */
 async function getUserId(msg) {
-  const raw  = msg.key.participant || msg.key.remoteJid;
-  const norm = normalizarJid(raw) || raw;
-
-  if (!norm.endsWith('@lid')) {
-    try {
-      const lidMap = await LidMapping.findOne({ pn: norm }).lean();
-      const lid = normalizarJidComDominio(lidMap?.lid, 'lid');
-      if (lid && await Usuario.exists({ idWhatsApp: lid })) return lid;
-    } catch { /* segue com o JID normalizado */ }
-  }
-  return norm;
+  const raw = msg.key.participant || msg.key.remoteJid;
+  return await resolveCanonicalUserId(raw).catch(() => normalizarJid(raw) || raw);
 }
 
 /**
@@ -64,24 +54,21 @@ function isOwnerJid(jid, ...aliases) {
     const raw = candidate.trim().toLowerCase();
     if (!raw) return false;
 
-    // Nunca trate os dígitos de @lid ou de outro domínio como telefone.
-    let base;
+    // Só aceita telefone PN. A camada central normaliza o JID e extrai
+    // o número sem tratar dígitos de @lid ou de outros domínios como telefone.
+    let base = '';
     if (raw.includes('@')) {
-      const [userPart, domain] = raw.split('@');
-      if (domain !== 's.whatsapp.net') return false;
-      base = userPart.split(':')[0];
-      if (!/^\d{7,15}$/.test(base)) return false;
+      const normalized = normalizarJidUsuario(raw);
+      if (!normalized?.endsWith('@s.whatsapp.net')) return false;
+      base = extrairNumero(normalized);
     } else {
-      // Aceita telefone explicitamente informado em formato legível, mas
-      // nunca extrai dígitos de texto arbitrário ou de um domínio LID.
       if (!/^\+?[\d\s().-]+$/.test(raw)) return false;
-      base = raw.replace(/\D/g, '');
-      if (!/^\d{7,15}$/.test(base)) return false;
+      base = extrairNumero(normalizarJidUsuario(raw.replace(/\D/g, '')) || '');
     }
+    if (!/^\d{7,15}$/.test(base)) return false;
 
     return owners.some(owner =>
       base === owner ||
-      // Alguns payloads/contas brasileiras apresentam o telefone sem o DDI 55.
       (owner.startsWith('55') && owner.length === 13 && base === owner.slice(2))
     );
   });
@@ -96,12 +83,12 @@ async function isOwnerIdentity(jid, ...aliases) {
   if (isOwnerJid(candidates)) return true;
 
   for (const candidate of candidates) {
-    const normalized = normalizarJid(candidate) || String(candidate);
-    if (!normalized.endsWith('@lid')) continue;
-    try {
-      const mapping = await LidMapping.findOne({ lid: normalized }).lean();
-      if (mapping?.pn && isOwnerJid(mapping.pn)) return true;
-    } catch { /* sem mapeamento disponível: não concede permissão */ }
+    const normalized = normalizarJidUsuario(candidate);
+    if (!normalized?.endsWith('@lid')) continue;
+    for (const owner of getOwners()) {
+      const ownerJid = normalizarJidUsuario(owner);
+      if (ownerJid && await sameWhatsAppIdentity(ownerJid, normalized).catch(() => false)) return true;
+    }
   }
   return false;
 }

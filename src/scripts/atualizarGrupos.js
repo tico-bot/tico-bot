@@ -6,24 +6,11 @@ require('dotenv').config();
 // ─── MongoDB Models ───────────────────────────────────────────────────────────
 const CarteiraGrupoModel = require(path.join(__dirname, '..', 'models', 'CarteiraGrupo'));
 const GrupoConfigModel   = require(path.join(__dirname, '..', 'models', 'GrupoConfig'));
-const LidMappingModel    = require(path.join(__dirname, '..', 'models', 'LidMapping'));
-const { normalizarJid, normalizarJidComDominio } = require(path.join(__dirname, '..', 'utils', 'jid'));
-const { getParticipantJids } = require(path.join(__dirname, '..', 'utils', 'identity'));
+const { normalizarJid, getParticipantJids, resolveIdentityAliases } = require(path.join(__dirname, '..', 'utils', 'identity'));
 
 // ─── Utilitário ───────────────────────────────────────────────────────────────
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function gerarVariantesNumero(termo) {
-  const digitos = String(termo || '').replace(/\D/g, '');
-  const variantes = new Set([digitos]);
-  if (digitos.startsWith('55') && digitos.length >= 12) {
-    const ddd = digitos.slice(2, 4);
-    const resto = digitos.slice(4);
-    if (resto.length === 8) variantes.add(`55${ddd}9${resto}`);
-    else if (resto.length === 9 && resto.startsWith('9')) variantes.add(`55${ddd}${resto.slice(1)}`);
-  }
-  return [...variantes];
-}
 
 /**
  * Descobre os grupos ativos do bot, remove do banco grupos dos quais o bot saiu,
@@ -131,33 +118,9 @@ async function rodarAtualizacao(sock) {
           rawJids.push(...getParticipantJids(participante));
         }
 
-        const lidMaps = await LidMappingModel.find({
-          $or: [
-            { pn: { $in: rawJids } },
-            { lid: { $in: rawJids } }
-          ]
-        }).lean();
-
-        const jidsAtivosGrupo = new Set(rawJids);
-        for (const m of lidMaps) {
-          const pnMapeado = normalizarJidComDominio(m.pn, 's.whatsapp.net');
-          const lidMapeado = normalizarJidComDominio(m.lid, 'lid');
-          if (pnMapeado) jidsAtivosGrupo.add(pnMapeado);
-          if (lidMapeado) jidsAtivosGrupo.add(lidMapeado);
-          const pn = normalizarJidComDominio(m.pn, 's.whatsapp.net');
-          const digitos = pn?.endsWith('@s.whatsapp.net') ? pn.split('@')[0].replace(/\D/g, '') : '';
-          if (digitos && digitos.length >= 8 && digitos.length <= 15) {
-            gerarVariantesNumero(digitos).forEach(v => jidsAtivosGrupo.add(`${v}@s.whatsapp.net`));
-          }
-        }
-
-        for (const jidRaw of rawJids) {
-          if (!jidRaw.endsWith('@s.whatsapp.net')) continue;
-          const num = jidRaw.split('@')[0].replace(/\D/g, '');
-          if (num && num.length >= 10 && num.length <= 15) {
-            gerarVariantesNumero(num).forEach(v => jidsAtivosGrupo.add(`${v}@s.whatsapp.net`));
-          }
-        }
+        // Expande somente os aliases PN/LID confirmados e variantes de telefone
+        // brasileiros através do resolvedor central; nunca infere PN a partir de LID.
+        const jidsAtivosGrupo = new Set(await resolveIdentityAliases(rawJids, { includeBrazilianVariants: true }));
 
         const delFantasmas = await CarteiraGrupoModel.deleteMany({
           idGrupo: jid,

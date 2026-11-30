@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { normalizarJid, extrairNumero } = require('../utils/identity');
+const { normalizarJid, extrairNumero, sameWhatsAppIdentity } = require('../utils/identity');
 
 const ADMIN_PHONE = '5565993354137';
 const ADMIN_JID = ADMIN_PHONE + '@s.whatsapp.net';
@@ -1192,20 +1192,19 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
   }
 }
 
-async function resolveAdminPermission(senderJid, alternateJids, isPrivate) {
+async function resolveAdminPermission(senderJid, alternateJids, isPrivate, sock) {
   if (!isPrivate) return false;
-  if (isAuthorizedAdminSender({ isPrivate, senderJid, alternateJids })) return true;
-  const lids = [senderJid, ...alternateJids]
-    .filter(value => typeof value === 'string' && value.endsWith('@lid'))
-    .map(value => normalizarJid(value)).filter(Boolean);
-  if (!lids.length) return false;
+  const aliases = Array.isArray(alternateJids) ? alternateJids : [];
+  const knownIdentity = buildIdentity(senderJid, aliases);
+
+  // Se já existe um PN explícito, ele é a identidade autoritativa da conversa.
+  // Não tenta substituir um telefone conhecido por um LID divergente.
+  if (knownIdentity.phone) return knownIdentity.phone === ADMIN_PHONE;
+
+  // Para remetentes identificados apenas por LID, delega a resolução ao
+  // comparador central PN/LID, que consulta os vínculos oficiais persistidos.
   try {
-    const LidMapping = require('../models/LidMapping');
-    const maps = await LidMapping.find({ lid: { $in: lids } });
-    return (Array.isArray(maps) ? maps : []).some(item => {
-      const pn = normalizarJid(item.pn);
-      return pn?.endsWith('@s.whatsapp.net') && extrairNumero(pn) === ADMIN_PHONE;
-    });
+    return await sameWhatsAppIdentity(ADMIN_JID, senderJid, sock, [], aliases);
   } catch {
     return false;
   }
@@ -1216,7 +1215,14 @@ async function handleBillingMessage(sock, msg, options = {}) {
     jid, caption, senderJid, alternateJids = [], isPrivate, prefixes,
     models: modelOverrides,
   } = options;
-  const identity = buildIdentity(senderJid || jid, alternateJids);
+  // Em conversas privadas, o JID do chat também identifica o remetente.
+  // Isso importa quando o Baileys entrega senderJid como LID, mas mantém o PN
+  // no remoteJid da conversa. Em grupos, jid é o identificador do grupo e
+  // nunca deve ser usado como identidade do participante.
+  const identityAliases = isPrivate && jid && jid !== senderJid
+    ? [...alternateJids, jid]
+    : alternateJids;
+  const identity = buildIdentity(senderJid || jid, identityAliases);
   const models = getModelSet(modelOverrides);
   const prefixList = Array.isArray(prefixes) && prefixes.length ? prefixes : ['!', '.', '/', ',', '#'];
   const command = parseCommand(caption, prefixList);
@@ -1229,7 +1235,7 @@ async function handleBillingMessage(sock, msg, options = {}) {
   if (!command || (!ADMIN_COMMANDS.has(command.name) && !USER_COMMANDS.has(command.name))) return false;
 
   if (ADMIN_COMMANDS.has(command.name)) {
-    const authorized = await resolveAdminPermission(senderJid || jid, alternateJids, isPrivate);
+    const authorized = await resolveAdminPermission(senderJid || jid, identityAliases, isPrivate, sock);
     if (!authorized) {
       await sendBillingCard(sock, jid, 'ACESSO RESTRITO', [
         isPrivate

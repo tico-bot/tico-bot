@@ -100,7 +100,11 @@ function formatarTelefone(numero) {
  * @returns {string|null}
  */
 function getSenderJid(msg) {
-  return msg?.key?.participant || msg?.key?.remoteJid || null;
+  const key = msg?.key || {};
+  if (typeof key.participant === 'string' && key.participant.trim()) return key.participant;
+  // Em mensagens privadas enviadas por nós, remoteJid é o destinatário, não o remetente.
+  if (key.fromMe === true) return null;
+  return typeof key.remoteJid === 'string' && key.remoteJid.trim() ? key.remoteJid : null;
 }
 
 /**
@@ -115,25 +119,43 @@ function getAlternateSenderJids(msg) {
   const candidates = [
     { value: key.participantPn, domain: 's.whatsapp.net' },
     { value: key.senderPn, domain: 's.whatsapp.net' },
-    { value: key.remoteJidPn, domain: 's.whatsapp.net' },
     { value: key.senderLid, domain: 'lid' },
     { value: key.participantLid, domain: 'lid' },
     { value: msg?.participantPn, domain: 's.whatsapp.net' },
     { value: msg?.senderPn, domain: 's.whatsapp.net' },
     { value: msg?.senderLid, domain: 'lid' },
     { value: msg?.participantLid, domain: 'lid' },
-    // Campos Alt não especificam o domínio: só aceitamos quando já vêm como JID completo.
+    // participantAlt identifica o participante; remoteJidAlt identifica o chat.
     { value: key.participantAlt },
-    { value: key.remoteJidAlt },
     { value: msg?.participantAlt },
   ];
 
-  return [...new Set(candidates.map(({ value, domain }) => {
+  // remoteJidAlt/remoteJidPn só podem representar o remetente em conversa privada
+  // recebida. Em grupos identificam o chat e, em mensagens próprias, o destinatário.
+  const remotePeerIsSender = key.fromMe !== true && !!normalizarJidUsuario(key.remoteJid);
+  if (remotePeerIsSender) {
+    candidates.push(
+      { value: key.remoteJidPn, domain: 's.whatsapp.net' },
+      { value: key.remoteJidAlt },
+    );
+  }
+
+  const normalized = [...new Set(candidates.map(({ value, domain }) => {
     if (typeof value !== 'string' || !value.trim()) return null;
     const raw = value.trim();
     if (domain) return normalizarJidComDominio(raw, domain);
     return raw.includes('@') ? normalizarJidUsuario(raw) : null;
   }).filter(Boolean))];
+  const pns = normalized.filter(value => value.endsWith('@s.whatsapp.net'));
+  const lids = normalized.filter(value => value.endsWith('@lid'));
+
+  // Campos duplicados do Baileys são normais; campos contraditórios não são.
+  // Em caso de conflito, descartamos o domínio ambíguo em vez de adivinhar.
+  return normalized.filter(value => {
+    if (value.endsWith('@s.whatsapp.net')) return pns.length === 1;
+    if (value.endsWith('@lid')) return lids.length === 1;
+    return false;
+  });
 }
 
 /**
@@ -193,10 +215,9 @@ async function resolveJidComLid(idWhatsApp, idGrupo) {
   if (!idNorm) return null;
 
   if (!idNorm.endsWith('@lid')) {
-    const lidMap = await LidMapping.findOne({ pn: idNorm }).lean();
-    if (lidMap?.lid) {
-      const lidValidado = normalizarJidComDominio(lidMap.lid, 'lid');
-      if (!lidValidado?.endsWith('@lid')) return idNorm;
+    const mappings = await resolveIdentityMappings([idNorm]);
+    const lidValidado = mappings.find(mapping => mapping.pn === idNorm)?.lid || null;
+    if (lidValidado) {
       const carteiraLid = await CarteiraGrupo.findOne({ idWhatsApp: lidValidado, idGrupo }).lean();
       if (carteiraLid) return lidValidado;
     }
@@ -236,51 +257,21 @@ async function resolvePhoneAndJid(alvoJid, sock) {
   let lidJid      = normInput.endsWith('@lid') ? normInput : null;
   let number      = extrairNumero(normInput);
 
-  if (!normInput.includes('@') && number) {
-    pnJid = `${number}@s.whatsapp.net`;
-    resolvedJid = pnJid;
-  }
-
-  // 1. Se for @lid, tentar resolver PN via LidMapping ou Usuario
+  // PN ↔ LID só é resolvido por pares explícitos e não ambíguos do módulo central.
+  const mappings = await resolveIdentityMappings([normInput]);
   if (normInput.endsWith('@lid')) {
     lidJid = normInput;
-    try {
-      const lidMap = await LidMapping.findOne({ lid: normInput }).lean();
-      const pnNorm = normalizarJidComDominio(lidMap?.pn, 's.whatsapp.net');
-      if (pnNorm?.endsWith('@s.whatsapp.net') && extrairNumero(pnNorm)) {
-        pnJid = pnNorm;
-        resolvedJid = pnJid;
-        number = extrairNumero(pnJid);
-      }
-    } catch {}
-
-    if (!pnJid) {
-      try {
-        const user = await Usuario.findOne({
-          $or: [{ idWhatsApp: normInput }, { lid: normInput }]
-        }).lean();
-
-        const pnUsuario = normalizarJidComDominio(user?.idWhatsApp, 's.whatsapp.net');
-        if (pnUsuario?.endsWith('@s.whatsapp.net')) {
-          pnJid = pnUsuario;
-          resolvedJid = pnJid;
-          number = extrairNumero(pnJid);
-        }
-      } catch {}
-    }
-
-    if (resolvedJid.endsWith('@lid')) {
+    const mapping = mappings.find(item => item.lid === normInput);
+    if (mapping) {
+      pnJid = mapping.pn;
+      resolvedJid = mapping.pn;
+      number = extrairNumero(mapping.pn);
+    } else {
       number = 'N/D';
     }
-  }
-
-  // 2. Se for @s.whatsapp.net, buscar se há LID associado em LidMapping
-  if (pnJid && !lidJid) {
-    try {
-      const lidMap = await LidMapping.findOne({ pn: pnJid }).lean();
-      const lidValidado = normalizarJidComDominio(lidMap?.lid, 'lid');
-      if (lidValidado?.endsWith('@lid')) lidJid = lidValidado;
-    } catch {}
+  } else if (pnJid) {
+    const mapping = mappings.find(item => item.pn === pnJid);
+    if (mapping) lidJid = mapping.lid;
   }
 
   const formattedNumber = formatarTelefone(number);
@@ -377,6 +368,170 @@ async function sameWhatsAppIdentity(jidA, jidB, sock, aliasesA = [], aliasesB = 
   const idsA = new Set(normalizarIdentidade(jidA, aliasesA, infoA));
   const idsB = normalizarIdentidade(jidB, aliasesB, infoB);
   return idsB.some(id => idsA.has(id));
+}
+
+/**
+ * Gera variantes de um número brasileiro com e sem o nono dígito.
+ * A lógica fica aqui para que rotas, carteiras e handlers usem a mesma regra.
+ */
+function gerarVariantesTelefone(numero = '') {
+  const original = String(numero).replace(/\D/g, '');
+  if (!original) return [];
+
+  const variantes = new Set([original]);
+  const temCodigoPais = original.startsWith('55') && (original.length === 12 || original.length === 13);
+  const nacional = temCodigoPais ? original.slice(2) : original;
+  if (nacional.length !== 10 && nacional.length !== 11) return [...variantes];
+
+  const ddd = nacional.slice(0, 2);
+  const assinante = nacional.slice(2);
+  const prefixos = temCodigoPais ? ['55', ''] : ['', '55'];
+
+  for (const prefixo of prefixos) {
+    variantes.add(prefixo + nacional);
+    if (assinante.length === 8) {
+      variantes.add(prefixo + ddd + '9' + assinante);
+    } else if (assinante.length === 9 && assinante.startsWith('9')) {
+      variantes.add(prefixo + ddd + assinante.slice(1));
+    }
+  }
+
+  return [...variantes];
+}
+
+function gerarJidsTelefone(numero = '') {
+  return gerarVariantesTelefone(numero).map(valor => valor + '@s.whatsapp.net');
+}
+
+/**
+ * Retorna os vínculos PN ↔ LID oficiais dos identificadores recebidos.
+ * Não converte os dígitos de um LID em telefone e não consulta entradas
+ * sem domínio válido.
+ */
+function normalizeIdentityMappingRows(rows = []) {
+  const unique = new Map();
+  const lidsPorPn = new Map();
+  const pnsPorLid = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const lid = normalizarJidComDominio(row?.lid, 'lid');
+    const pn = normalizarJidComDominio(row?.pn, 's.whatsapp.net');
+    if (!lid?.endsWith('@lid') || !pn?.endsWith('@s.whatsapp.net')) continue;
+    unique.set(lid + '|' + pn, { lid, pn });
+    if (!lidsPorPn.has(pn)) lidsPorPn.set(pn, new Set());
+    if (!pnsPorLid.has(lid)) pnsPorLid.set(lid, new Set());
+    lidsPorPn.get(pn).add(lid);
+    pnsPorLid.get(lid).add(pn);
+  }
+
+  // Um PN ligado a vários LIDs ou um LID ligado a vários PNs é ambíguo.
+  // Não expandimos vínculos conflitantes para evitar unir contas diferentes.
+  return [...unique.values()].filter(({ lid, pn }) =>
+    lidsPorPn.get(pn)?.size === 1 && pnsPorLid.get(lid)?.size === 1
+  );
+}
+
+async function resolveIdentityMappings(rawJids = [], options = {}) {
+  const values = Array.isArray(rawJids) ? rawJids : [rawJids];
+  const normalized = [...new Set(values.map(normalizarJidUsuario).filter(Boolean))];
+  const includeBrazilianVariants = options?.includeBrazilianVariants === true;
+  const pns = new Set(normalized.filter(value => value.endsWith('@s.whatsapp.net')));
+  const lids = new Set(normalized.filter(value => value.endsWith('@lid')));
+
+  if (includeBrazilianVariants) {
+    for (const pn of [...pns]) {
+      for (const variant of gerarJidsTelefone(extrairNumero(pn))) pns.add(variant);
+    }
+  }
+
+  const conditions = [];
+  if (pns.size) conditions.push({ pn: { $in: [...pns] } });
+  if (lids.size) conditions.push({ lid: { $in: [...lids] } });
+  if (!conditions.length) return [];
+
+  try {
+    let rows = await LidMapping.find({ $or: conditions }).select('lid pn').lean();
+
+    // Ao procurar apenas por LID, a consulta inicial não revela se o PN
+    // encontrado também está associado a outro LID. Confirma o sentido inverso.
+    if (lids.size && !pns.size && Array.isArray(rows) && rows.length) {
+      const relatedPns = [...new Set(rows
+        .map(row => normalizarJidComDominio(row?.pn, 's.whatsapp.net'))
+        .filter(Boolean))];
+      if (relatedPns.length) {
+        const relatedRows = await LidMapping.find({ pn: { $in: relatedPns } }).select('lid pn').lean();
+        rows = [...rows, ...(Array.isArray(relatedRows) ? relatedRows : [])];
+      }
+    }
+
+    return normalizeIdentityMappingRows(rows);
+  } catch {
+    return [];
+  }
+}
+
+/** Lista os vínculos PN/LID válidos para rotinas administrativas de migração. */
+async function listIdentityMappings() {
+  try {
+    const rows = await LidMapping.find({}).select('lid pn').lean();
+    return normalizeIdentityMappingRows(rows);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Expande PN/LID para todos os aliases oficiais conhecidos.
+ * Pode incluir variantes brasileiras do telefone sem nunca inferir PN
+ * a partir de um LID.
+ */
+async function resolveIdentityAliases(rawJids = [], options = {}) {
+  const values = Array.isArray(rawJids) ? rawJids : [rawJids];
+  const ids = new Set(values.map(normalizarJidUsuario).filter(Boolean));
+  const includeBrazilianVariants = options?.includeBrazilianVariants === true;
+
+  if (includeBrazilianVariants) {
+    for (const id of [...ids]) {
+      if (id.endsWith('@s.whatsapp.net')) {
+        for (const variant of gerarJidsTelefone(extrairNumero(id))) ids.add(variant);
+      }
+    }
+  }
+
+  const mappings = await resolveIdentityMappings([...ids], options);
+  for (const mapping of mappings) {
+    ids.add(mapping.lid);
+    ids.add(mapping.pn);
+    if (includeBrazilianVariants) {
+      for (const variant of gerarJidsTelefone(extrairNumero(mapping.pn))) ids.add(variant);
+    }
+  }
+
+  return [...ids];
+}
+
+/**
+ * Escolhe o documento de usuário canônico para um JID, dando preferência
+ * ao LID quando o perfil antigo está armazenado sob ele e o WhatsApp já
+ * confirmou o vínculo com o telefone.
+ */
+async function resolveCanonicalUserId(rawJid) {
+  const input = normalizarJidUsuario(rawJid);
+  if (!input) return null;
+
+  const info = await resolvePhoneAndJid(input);
+  const candidates = input.endsWith('@lid')
+    ? [input, info.lidJid, info.pnJid, info.resolvedJid]
+    : [info.lidJid, info.pnJid, input, info.resolvedJid];
+
+  for (const candidate of [...new Set(candidates.map(normalizarJidUsuario).filter(Boolean))]) {
+    try {
+      if (await Usuario.exists({ idWhatsApp: candidate })) return candidate;
+    } catch {
+      break;
+    }
+  }
+
+  return input.endsWith('@lid') ? input : (info.resolvedJid || input);
 }
 
 /**
@@ -489,7 +644,7 @@ async function resolveDisplayName(alvoJid, sock, contactNames = {}, options = {}
 async function registrarLidEMapping(msg, pushName) {
   if (!msg || !msg.key) return;
 
-  const senderJid = msg.key.participant || msg.key.remoteJid;
+  const senderJid = getSenderJid(msg);
   if (!senderJid) return;
 
   const senderNorm = normalizarJidUsuario(senderJid);
@@ -498,17 +653,17 @@ async function registrarLidEMapping(msg, pushName) {
     .map(value => normalizarJidUsuario(value))
     .filter(Boolean);
 
-  let lid = senderNorm.endsWith('@lid')
-    ? senderNorm
-    : (alternateNorms.find(value => value.endsWith('@lid')) || null);
-  let pn = senderNorm.endsWith('@s.whatsapp.net')
-    ? senderNorm
-    : (alternateNorms.find(value => value.endsWith('@s.whatsapp.net')) || null);
+  const lidsConhecidos = new Set([senderNorm, ...alternateNorms].filter(value => value.endsWith('@lid')));
+  const pnsConhecidos = new Set([senderNorm, ...alternateNorms].filter(value => value.endsWith('@s.whatsapp.net')));
+  const lid = lidsConhecidos.size === 1 ? [...lidsConhecidos][0] : null;
+  const pn = pnsConhecidos.size === 1 ? [...pnsConhecidos][0] : null;
 
   if (lid && pn) {
     try {
+      // O filtro exige o par exacto: nunca sobrescreve um PN já associado a este LID.
+      // Se houver conflito, o índice único de lid impede um segundo vínculo concorrente.
       await LidMapping.updateOne(
-        { lid },
+        { lid, pn },
         { $set: { pn } },
         { upsert: true }
       );
@@ -552,9 +707,17 @@ module.exports = {
   resolveUsuarioInfo,
   resolveDisplayName,
   sameWhatsAppIdentity,
+  resolveIdentityMappings,
+  listIdentityMappings,
+  resolveIdentityAliases,
+  resolveCanonicalUserId,
+  gerarVariantesTelefone,
+  gerarJidsTelefone,
   validarNomeExibicao,
   registrarLidEMapping,
   formatarTelefone,
   normalizarJid,
+  normalizarJidUsuario,
+  normalizarJidComDominio,
   extrairNumero,
 };

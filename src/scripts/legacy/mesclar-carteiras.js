@@ -15,7 +15,8 @@ const dns = require('dns');
 dns.setServers(['8.8.8.8', '1.1.1.1']);
 const mongoose      = require('mongoose');
 const CarteiraGrupo = require('../models/CarteiraGrupo');
-const LidMapping    = require('../models/LidMapping');
+
+const { listIdentityMappings, gerarJidsTelefone } = require('../../utils/identity');
 
 // ─── HELPERS ─────────────────────────────────────────────────────────────────
 
@@ -36,21 +37,9 @@ function info(t) { console.log(`  ${CYAN}ℹ️  ${t}${RESET}`); }
 function warn(t) { console.log(`  ${AMARELO}⚠️  ${t}${RESET}`); }
 function erro(t) { console.log(`  ${VERMELHO}❌ ${t}${RESET}`); }
 
-// Gera variantes de pn brasileiro (com/sem o 9)
+// Usa as variantes telefónicas geradas pela camada central de identidade.
 function gerarVariantesPn(pn) {
-  const digitos = pn.replace('@s.whatsapp.net', '').replace(/\D/g, '');
-  const variantes = new Set([`${digitos}@s.whatsapp.net`]);
-
-  if (digitos.startsWith('55') && digitos.length >= 12) {
-    const ddd   = digitos.slice(2, 4);
-    const resto = digitos.slice(4);
-    if (resto.length === 8)
-      variantes.add(`55${ddd}9${resto}@s.whatsapp.net`);
-    else if (resto.length === 9 && resto.startsWith('9'))
-      variantes.add(`55${ddd}${resto.slice(1)}@s.whatsapp.net`);
-  }
-
-  return [...variantes];
+  return gerarJidsTelefone(pn);
 }
 
 // ─── MAIN ────────────────────────────────────────────────────────────────────
@@ -67,7 +56,7 @@ async function main() {
   ok('MongoDB conectado\n');
 
   // ── 1. Carrega todos os mapeamentos LID ↔ PN ─────────────────────────────
-  const mappings = await LidMapping.find({}).lean();
+  const mappings = await listIdentityMappings();
   info(`${mappings.length} mapeamento(s) LID↔PN encontrado(s)\n`);
 
   let totalMesclados  = 0;

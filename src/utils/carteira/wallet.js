@@ -1,39 +1,27 @@
 'use strict';
 
-const LidMapping = require('../../models/LidMapping');
+const { normalizarJid, gerarJidsTelefone, resolveIdentityMappings } = require('../identity');
 const { formatarNumeroBR } = require('../numberFormat');
 
 function normalizeJid(jid) {
-  const [user, server] = String(jid || '').trim().toLowerCase().split('@');
-  return user && server ? `${user.split(':')[0]}@${server}` : '';
+  return normalizarJid(jid) || '';
 }
 
 function phoneVariants(jid) {
   const normalized = normalizeJid(jid);
   if (!normalized.endsWith('@s.whatsapp.net')) return [];
-  const userPart = normalized.split('@')[0];
-  if (!/^\d+$/.test(userPart)) return [];
-  const digits = userPart;
-  const variants = new Set([digits]);
-  if (digits.startsWith('55') && digits.length >= 12) {
-    const ddd = digits.slice(2, 4);
-    const rest = digits.slice(4);
-    if (rest.length === 8) variants.add(`55${ddd}9${rest}`);
-    else if (rest.length === 9 && rest.startsWith('9')) variants.add(`55${ddd}${rest.slice(1)}`);
-  }
-  return [...variants].filter(Boolean).map(number => `${number}@s.whatsapp.net`);
+  return gerarJidsTelefone(normalized.split('@')[0]);
 }
 
 async function resolvePhoneJid(jid) {
   const normalized = normalizeJid(jid);
+  if (!normalized) return '';
+  const mappings = await resolveIdentityMappings([normalized], { includeBrazilianVariants: true });
   if (normalized.endsWith('@lid')) {
-    const mapping = await LidMapping.findOne({ lid: normalized }).select('pn').lean();
-    return normalizeJid(mapping?.pn);
+    return mappings.find(mapping => mapping.lid === normalized)?.pn || '';
   }
-  const variants = phoneVariants(normalized);
-  if (!variants.length) return normalized;
-  const mapping = await LidMapping.findOne({ pn: { $in: variants } }).select('pn').lean();
-  return normalizeJid(mapping?.pn || normalized);
+  const variants = new Set(phoneVariants(normalized));
+  return mappings.find(mapping => variants.has(mapping.pn))?.pn || normalized;
 }
 
 function formatWalletAmount(amount) {

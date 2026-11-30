@@ -5,8 +5,7 @@ const CarteiraGrupo         = require(path.join(__dirname, '..', '..', 'models',
 const GrupoConfig           = require(path.join(__dirname, '..', '..', 'models', 'GrupoConfig'));
 const { resolverJidCarteira } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { resolveDisplayName, getParticipantJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
-const { normalizarJidComDominio, normalizarJidUsuario } = require(path.join(__dirname, '..', '..', 'utils', 'jid'));
-const LidMapping = require(path.join(__dirname, '..', '..', 'models', 'LidMapping'));
+const { normalizarJidComDominio, normalizarJidUsuario } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 
 // ─────────────────────────────────────────────────────────────────────────
 // ⚠️ IMPORTANTE — Identidade do usuário (idWhatsApp)
@@ -200,21 +199,8 @@ async function handleRankLevel(sock, msg, jid, contactNames = {}) {
         for (const p of metadata.participants) {
           for (const id of getParticipantJids(p)) membrosSet.add(id);
         }
-        const pns = [...membrosSet].filter(id => id.endsWith('@s.whatsapp.net'));
-        const lids = [...membrosSet].filter(id => id.endsWith('@lid'));
-        const condicoesMapa = [
-          ...(pns.length ? [{ pn: { $in: pns } }] : []),
-          ...(lids.length ? [{ lid: { $in: lids } }] : []),
-        ];
-        if (condicoesMapa.length) {
-          const mapas = await LidMapping.find({ $or: condicoesMapa }).select('pn lid').lean();
-          for (const mapa of mapas) {
-            const pn = normalizarJidComDominio(mapa.pn, 's.whatsapp.net');
-            const lid = normalizarJidComDominio(mapa.lid, 'lid');
-            if (pn) membrosSet.add(pn);
-            if (lid) membrosSet.add(lid);
-          }
-        }
+        const aliasesMembros = await resolveIdentityAliases([...membrosSet]);
+        for (const alias of aliasesMembros) membrosSet.add(alias);
       }
     } catch (e) {
       console.warn('[handleRankLevel] Aviso: Não foi possível obter groupMetadata, exibindo candidatos da base:', e.message);

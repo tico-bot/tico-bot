@@ -10,21 +10,24 @@ const lid = '104535947214891@lid';
 const pn = '5561999999999@s.whatsapp.net';
 
 function mockIdentity({ profile = null, map = true } = {}) {
-  const originalLidFindOne = LidMapping.findOne;
+  const originalLidFind = LidMapping.find;
   const originalUsuarioFindOne = Usuario.findOne;
 
-  LidMapping.findOne = (query) => ({
-    lean: async () => {
-      if (!map) return null;
-      if (query?.lid === lid) return { lid, pn };
-      if (query?.pn === pn) return { lid, pn };
-      return null;
+  LidMapping.find = query => ({
+    select() { return this; },
+    async lean() {
+      if (!map) return [];
+      const conditions = Array.isArray(query?.$or) ? query.$or : [query];
+      const matches = conditions.some(condition =>
+        condition?.lid?.$in?.includes(lid) || condition?.pn?.$in?.includes(pn)
+      );
+      return matches ? [{ lid, pn }] : [];
     },
   });
   Usuario.findOne = () => ({ lean: async () => profile });
 
   return () => {
-    LidMapping.findOne = originalLidFindOne;
+    LidMapping.find = originalLidFind;
     Usuario.findOne = originalUsuarioFindOne;
   };
 }
