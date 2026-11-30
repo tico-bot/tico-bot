@@ -17,6 +17,7 @@ async function handleMenuUtil(sock, msg, jid, getPrefix) {
     '  ▸ ' + P + 'clima <cidade> — condições do tempo',
     '  ▸ ' + P + 'calcular <expressão> — calculadora',
     '  ▸ ' + P + 'moeda <valor> <origem> <destino> — conversão de moeda',
+    '  ▸ ' + P + 'moedas — cotações do dólar, euro e criptomoedas',
     '',
     '🌐 *TEXTO & IDIOMAS*',
     '  ▸ ' + P + 'traduzir <idioma> <texto> — traduzir texto',

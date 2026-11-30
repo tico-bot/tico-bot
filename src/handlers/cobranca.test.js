@@ -5,12 +5,8 @@ const assert = require('node:assert/strict');
 
 const billing = require('./cobranca');
 
-function tlv(tag, value) {
-  return tag + String(value.length).padStart(2, '0') + value;
-}
-
-function pixPayload(amount) {
-  return tlv('00', '01') + tlv('01', '11') + tlv('54', amount);
+function pixKey() {
+  return billing.PIX_PHONE_KEY;
 }
 
 test('identifica somente links do host oficial de convite de grupos WhatsApp', () => {
@@ -20,20 +16,18 @@ test('identifica somente links do host oficial de convite de grupos WhatsApp', (
   assert.equal(billing.extractGroupInviteCode('https://example.com/chat.whatsapp.com/AbCdEf_123456'), null);
 });
 
-test('valida o valor embutido no PIX e recusa o código antigo de R$ 5,00', () => {
-  const basic = pixPayload('4.99');
-  const support = pixPayload('6.99');
-  const transfer = pixPayload('1.99');
-  const oldFiveReais = pixPayload('5.00');
-
-  assert.equal(billing.extractPixAmount(basic), 499);
-  assert.equal(billing.isPixPayloadForAmount(basic, 499), true);
-  assert.equal(billing.isPixPayloadForAmount(support, 699), true);
-  assert.equal(billing.isPixPayloadForAmount(transfer, 199), true);
-  assert.equal(billing.isPixPayloadForAmount(oldFiveReais, 499), false);
-  assert.deepEqual(billing.getConfiguredPixCode('basic', { TICO_PIX_BASIC: oldFiveReais }), {
-    code: null,
-    reason: 'PIX_VALOR_INCORRETO',
+test('usa a mesma chave Pix telefônica nos três tipos de cobrança', () => {
+  assert.equal(billing.PIX_PHONE_KEY, '+5565993354137');
+  assert.equal(billing.PIX_PHONE_DISPLAY, '+55 65 99335-4137');
+  for (const plan of ['basic', 'support', 'transfer']) {
+    assert.deepEqual(billing.getConfiguredPixKey(plan), {
+      key: '+5565993354137',
+      reason: null,
+    });
+  }
+  assert.deepEqual(billing.getConfiguredPixKey('invalid'), {
+    key: null,
+    reason: 'PLANO_INVALIDO',
   });
 });
 
@@ -420,7 +414,7 @@ test('/pagamentos reconhece o telefone administrativo no JID privado mesmo quand
   assert.match(sent[0][1].text, /não há pagamentos aguardando conferência/i);
 });
 
-test('não consome convite quando o PIX do valor correto ainda não foi configurado', async () => {
+test('gera solicitação usando a chave Pix telefônica sem depender dos antigos códigos de ambiente', async () => {
   const original = process.env.TICO_PIX_BASIC;
   delete process.env.TICO_PIX_BASIC;
   let consumed = 0;
@@ -445,9 +439,11 @@ test('não consome convite quando o PIX do valor correto ainda não foi configur
       models,
     });
     assert.equal(handled, true);
-    assert.equal(created, 0);
-    assert.equal(consumed, 0);
-    assert.match(sent[0][1].text, /PIX.*ainda não foi configurado/i);
+    assert.equal(created, 1);
+    assert.equal(consumed, 1);
+    assert.match(sent[0][1].text, /CHAVE PIX.*TELEFONE/);
+    assert.match(sent[0][1].text, /\+55 65 99335-4137/);
+    assert.equal(sent[1][1].text, '+5565993354137');
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_BASIC;
     else process.env.TICO_PIX_BASIC = original;
@@ -488,9 +484,9 @@ test('vencimento marca a mensalidade como expirada e retira o bot do grupo', asy
 });
 
 
-test('cria solicitação com valor exato e código de referência após configurar PIX válido', async () => {
+test('cria solicitação com valor correto e envia a chave Pix telefônica', async () => {
   const original = process.env.TICO_PIX_BASIC;
-  process.env.TICO_PIX_BASIC = pixPayload('4.99');
+  process.env.TICO_PIX_BASIC = pixKey();
   let created = null;
   let consumed = 0;
   const sent = [];
@@ -527,11 +523,11 @@ test('cria solicitação com valor exato e código de referência após configur
     assert.equal(consumed, 1);
     assert.equal(sent.length, 2);
     assert.match(sent[0][1].text, /R\$\s*4,99/);
-    assert.ok(sent[0][1].text.includes(pixPayload('4.99')), 'a mensagem principal deve manter o PIX completo');
+    assert.ok(sent[0][1].text.includes(billing.PIX_PHONE_DISPLAY), 'a mensagem principal deve exibir a chave Pix telefônica formatada');
     assert.match(sent[0][1].text, new RegExp(created.requestId));
     assert.match(sent[0][1].text, /paguei/);
     assert.ok(sent[0][1].text.includes('/cancelarpagamento ' + created.requestId));
-    assert.equal(sent[1][1].text, pixPayload('4.99'), 'a segunda mensagem deve conter somente o PIX');
+    assert.equal(sent[1][1].text, pixKey(), 'a segunda mensagem deve conter somente a chave Pix em formato copiável');
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_BASIC;
     else process.env.TICO_PIX_BASIC = original;
@@ -540,7 +536,7 @@ test('cria solicitação com valor exato e código de referência após configur
 
 test('leva a data de expiração do convite nativo para a solicitação PIX', async () => {
   const original = process.env.TICO_PIX_BASIC;
-  process.env.TICO_PIX_BASIC = pixPayload('4.99');
+  process.env.TICO_PIX_BASIC = pixKey();
   const ownerJid = '5511999999999@s.whatsapp.net';
   const inviteExpiresAt = new Date(Date.now() - 60 * 1000);
   let created = null;
@@ -587,9 +583,9 @@ test('leva a data de expiração do convite nativo para a solicitação PIX', as
   }
 });
 
-test('plano com suporte também envia o PIX isolado sem removê-lo da mensagem principal', async () => {
+test('plano com suporte também envia a chave Pix isolada sem removê-la da mensagem principal', async () => {
   const original = process.env.TICO_PIX_SUPPORT;
-  const payload = pixPayload('6.99');
+  const payload = pixKey();
   process.env.TICO_PIX_SUPPORT = payload;
   const sent = [];
   const models = {
@@ -612,9 +608,9 @@ test('plano com suporte também envia o PIX isolado sem removê-lo da mensagem p
 
     assert.equal(handled, true);
     assert.equal(sent.length, 2);
-    assert.ok(sent[0][1].text.includes(payload), 'a mensagem principal deve manter o PIX completo');
+    assert.ok(sent[0][1].text.includes(billing.PIX_PHONE_DISPLAY), 'a mensagem principal deve exibir a chave Pix formatada');
     assert.ok(sent[0][1].text.includes('/cancelarpagamento ' + sent[0][1].text.match(/TK-[A-F0-9]{8}/)?.[0]));
-    assert.equal(sent[1][1].text, payload, 'a segunda mensagem deve conter somente o PIX');
+    assert.equal(sent[1][1].text, payload, 'a segunda mensagem deve conter somente a chave Pix copiável');
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_SUPPORT;
     else process.env.TICO_PIX_SUPPORT = original;
@@ -715,7 +711,7 @@ test('mensalidade vencida exige novo convite antes de emitir pagamento para reat
 
 test('convite para grupo já ativo do próprio responsável gera renovação, não nova admissão', async () => {
   const original = process.env.TICO_PIX_BASIC;
-  process.env.TICO_PIX_BASIC = pixPayload('4.99');
+  process.env.TICO_PIX_BASIC = pixKey();
   let paymentCreated = null;
   let intentConsumed = 0;
   let subscriptionQuery = null;
@@ -938,7 +934,7 @@ test('mantém o Tico no grupo enquanto uma renovação aguarda conferência manu
 
 test('permite solicitar plano básico sem enviar o link do grupo antes do pagamento', async () => {
   const original = process.env.TICO_PIX_BASIC;
-  process.env.TICO_PIX_BASIC = pixPayload('4.99');
+  process.env.TICO_PIX_BASIC = pixKey();
   let created = null;
   const sent = [];
   const identity = '5511999999999@s.whatsapp.net';

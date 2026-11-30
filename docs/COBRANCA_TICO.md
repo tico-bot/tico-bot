@@ -8,17 +8,13 @@
 
 As mensalidades renovam por mês-calendário. A transferência mantém o plano e o vencimento atual; o valor de R$ 1,99 é cobrado uma única vez.
 
-## Configuração dos PIX
+## Chave Pix
 
-Configure no ambiente do bot os seguintes códigos PIX copia e cola:
+Todas as cobranças utilizam a mesma chave Pix do tipo telefone: **+55 65 99335-4137**.
 
-- `TICO_PIX_BASIC`: código com valor fixo de R$ 4,99.
-- `TICO_PIX_SUPPORT`: código com valor fixo de R$ 6,99.
-- `TICO_PIX_TRANSFER`: código com valor fixo de R$ 1,99.
+O Tico informa o valor exato da solicitação, mostra a chave na mensagem principal e também a envia isoladamente para facilitar a cópia. No aplicativo do banco, escolha pagamento por chave Pix, selecione o tipo **Telefone**, cole `+5565993354137`, informe o valor indicado e confira os dados do destinatário antes de confirmar.
 
-O código PIX é validado antes de ser enviado ao cliente. Se o valor embutido não corresponder exatamente ao preço do serviço, o bot não cria uma solicitação de pagamento nem apresenta o código. O código antigo de R$ 5,00 não deve ser usado para o plano básico.
-
-No Render, cadastre as três variáveis no ambiente do serviço. No uso local, adicione-as ao arquivo `.env`. Não compartilhe o arquivo `.env` nem envie códigos PIX privados ao Git.
+As antigas variáveis `TICO_PIX_BASIC`, `TICO_PIX_SUPPORT` e `TICO_PIX_TRANSFER` deixaram de ser utilizadas.
 
 ## Fluxo de contratação
 

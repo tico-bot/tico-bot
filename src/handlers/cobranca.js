@@ -6,13 +6,16 @@ const { unwrapMessageContent } = require('../utils/message-content');
 
 const ADMIN_PHONE = '5565993354137';
 const ADMIN_JID = ADMIN_PHONE + '@s.whatsapp.net';
+// Chave Pix do tipo telefone, em formato internacional para copiar no banco.
+const PIX_PHONE_KEY = '+' + ADMIN_PHONE;
+const PIX_PHONE_DISPLAY = '+55 65 99335-4137';
 const INVITE_INTENT_TTL_MS = 48 * 60 * 60 * 1000;
 const REMINDER_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 
 const PLANS = Object.freeze({
-  basic: { label: 'Básico', amountCents: 499, monthly: true, envKey: 'TICO_PIX_BASIC' },
-  support: { label: 'Com suporte', amountCents: 699, monthly: true, envKey: 'TICO_PIX_SUPPORT' },
-  transfer: { label: 'Transferência de grupo', amountCents: 199, monthly: false, envKey: 'TICO_PIX_TRANSFER' },
+  basic: { label: 'Básico', amountCents: 499, monthly: true },
+  support: { label: 'Com suporte', amountCents: 699, monthly: true },
+  transfer: { label: 'Transferência de grupo', amountCents: 199, monthly: false },
 });
 const ADMIN_COMMANDS = new Set(['pagamentos', 'confirmarpagamento', 'recusarpagamento', 'mensalidades', 'consultarpagamento']);
 const USER_COMMANDS = new Set(['planos', 'pagamento', 'paguei', 'statuspagamento', 'minhamensalidade', 'transferirgrupo', 'cancelarpagamento']);
@@ -98,39 +101,9 @@ async function sendExpiredInviteNotice(sock, jid, requestId, msg) {
   ], msg, '⚠️');
 }
 
-function extractPixAmount(payloadInput) {
-  const payload = String(payloadInput || '').replace(/\s+/g, '');
-  let offset = 0;
-  while (offset + 4 <= payload.length) {
-    const tag = payload.slice(offset, offset + 2);
-    const lengthText = payload.slice(offset + 2, offset + 4);
-    if (!/^\d{2}$/.test(tag) || !/^\d{2}$/.test(lengthText)) return null;
-    const length = Number(lengthText);
-    const start = offset + 4;
-    const end = start + length;
-    if (end > payload.length) return null;
-    const value = payload.slice(start, end);
-    if (tag === '54') {
-      if (!/^\d+(?:\.\d{1,2})?$/.test(value)) return null;
-      return Math.round(Number(value) * 100);
-    }
-    offset = end;
-  }
-  return null;
-}
-
-function isPixPayloadForAmount(payload, amountCents) {
-  return typeof payload === 'string' && payload.trim().length > 0 &&
-    extractPixAmount(payload) === Number(amountCents);
-}
-
-function getConfiguredPixCode(plan, env = process.env) {
-  const config = PLANS[plan];
-  if (!config) return { code: null, reason: 'PLANO_INVALIDO' };
-  const code = String(env[config.envKey] || '').trim();
-  if (!code) return { code: null, reason: 'PIX_NAO_CONFIGURADO' };
-  if (!isPixPayloadForAmount(code, config.amountCents)) return { code: null, reason: 'PIX_VALOR_INCORRETO' };
-  return { code: code.replace(/\s+/g, ''), reason: null };
+function getConfiguredPixKey(plan) {
+  if (!PLANS[plan]) return { key: null, reason: 'PLANO_INVALIDO' };
+  return { key: PIX_PHONE_KEY, reason: null };
 }
 
 function addOneCalendarMonth(value) {
@@ -552,19 +525,12 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
 
 async function createPayment(sock, msg, jid, identity, models, values, prefix) {
   const config = PLANS[values.plan];
-  const pix = getConfiguredPixCode(values.plan);
-  if (!pix.code) {
-    const message = pix.reason === 'PIX_VALOR_INCORRETO'
-      ? [
-        'O PIX configurado para ' + config.label + ' não corresponde a ' + formatMoney(config.amountCents) + '.',
-        'Não faça o pagamento com um código de outro valor.',
-        'O responsável precisa atualizar o código PIX.',
-      ]
-      : [
-        'O PIX de ' + config.label + ' ainda não foi configurado.',
-        'Nenhum pagamento deve ser enviado até o responsável cadastrar um código PIX de ' + formatMoney(config.amountCents) + '.',
-      ];
-    await sendBillingCard(sock, jid, 'PIX INDISPONÍVEL', message, msg, '⚠️');
+  const pix = getConfiguredPixKey(values.plan);
+  if (!pix.key) {
+    await sendBillingCard(sock, jid, 'PIX INDISPONÍVEL', [
+      'Não foi possível identificar a chave Pix para esta solicitação.',
+      'Confira o plano escolhido e fale com o responsável.',
+    ], msg, '⚠️');
     return false;
   }
 
@@ -593,10 +559,11 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
     '💰 Valor: *' + formatMoney(config.amountCents) + '*' + (config.monthly ? ' por mês' : ' — pagamento único'),
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━',
-    '📲 *PIX COPIA E COLA*',
-    'Copie o código abaixo e pague exatamente o valor indicado:',
-    '',
-    pix.code,
+    '📲 *CHAVE PIX — TELEFONE*',
+    'Tipo de chave: *Telefone*',
+    'Número: *' + PIX_PHONE_DISPLAY + '*',
+    'Copie a chave enviada na mensagem seguinte e escolha pagamento por chave Pix no aplicativo do seu banco.',
+    'Informe exatamente o valor desta solicitação e confira os dados do destinatário antes de confirmar.',
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━',
     '✅ *DEPOIS DE PAGAR*',
@@ -618,13 +585,12 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
       '📎 Ainda não enviou o convite? Você pode mandar o link do grupo aqui no privado depois que o pagamento for confirmado.'
     );
   }
-  // Mantém o PIX na mensagem completa e envia uma cópia isolada em seguida,
-  // facilitando copiar o código inteiro no WhatsApp sem selecionar o restante.
+  // Envia a chave Pix isolada para facilitar a cópia no aplicativo do banco.
   await sendText(sock, jid, billingCard('SOLICITAÇÃO DE PAGAMENTO', paymentLines, '💳'), msg);
   try {
-    await sendText(sock, jid, pix.code, msg);
+    await sendText(sock, jid, pix.key, msg);
   } catch (error) {
-    console.warn('[cobranca] Não foi possível enviar a mensagem PIX separada:', error.message);
+    console.warn('[cobranca] Não foi possível enviar a chave Pix separada:', error.message);
   }
   return true;
 }
@@ -1543,10 +1509,9 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
 }
 
 module.exports = {
-  ADMIN_PHONE, ADMIN_JID, PLANS, ADMIN_COMMANDS, USER_COMMANDS,
+  ADMIN_PHONE, ADMIN_JID, PIX_PHONE_KEY, PIX_PHONE_DISPLAY, PLANS, ADMIN_COMMANDS, USER_COMMANDS,
   formatMoney, extractGroupInviteCode, extractGroupInviteDetails, parseGroupInviteExpiration,
-  extractPixAmount, isPixPayloadForAmount,
-  getConfiguredPixCode, addOneCalendarMonth, parseCommand, buildIdentity,
+  getConfiguredPixKey, addOneCalendarMonth, parseCommand, buildIdentity,
   isAuthorizedAdminSender, planFromInput, paymentStatusLabel,
   handleBillingMessage, processBillingMaintenance,
   _helpers: { inviteResponse, getOwnerQuery, newRequestId, handleInviteMessage },

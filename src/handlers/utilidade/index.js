@@ -21,6 +21,7 @@ const {
 const { handleMediafire, handleGoogleDrive } = require('./cloud-downloads');
 const { handleLetraMusica } = require('./letras-musica');
 const { handleGoogleImageSearch } = require('./google-images');
+const { handleCotacoes } = require('./cotacoes');
 
 const { handleCep, handleClima, handleMoeda, handleCalcular, handleTraduzir } = require('./consultas');
 const {
@@ -66,6 +67,7 @@ module.exports = {
   handleCep,
   handleClima,
   handleMoeda,
+  handleCotacoes,
   handleCalcular,
   handleTraduzir,
 

@@ -174,6 +174,7 @@ test('main and category menus include key working commands', async () => {
   assert.match(utility, /!level on — ativar XP e níveis \(admins\)/);
   assert.match(utility, /!level off — desativar XP e níveis \(admins\)/);
   assert.match(utility, /!bot — tempo ativo, comandos executados e versão/);
+  assert.match(utility, /!moedas — cotações do dólar, euro e criptomoedas/);
 
   const games = await renderMenu('jogos', () =>
     utilidade.handleMenuJogos(sock, msg, jid, getPrefix));
