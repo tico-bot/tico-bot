@@ -21,10 +21,10 @@ const grupoConfigSchema = new mongoose.Schema(
     admsPermissao:     { type: [String], default: [] },
     autoSticker:       { type: Boolean, default: false },
     slowModeAtivo:     { type: Boolean, default: false },
-    slowModeSegundos:  { type: Number,  default: 30,  min: 1  },
+    slowModeSegundos:  { type: Number,  default: 30,  min: 1, max: 3600 },
     antiFloodAtivo:    { type: Boolean, default: false },
-    antiFloodLimite:   { type: Number,  default: 5,   min: 2  },
-    antiFloodJanelaMs: { type: Number,  default: 10000, min: 2000 },
+    antiFloodLimite:   { type: Number,  default: 5,   min: 2, max: 50 },
+    antiFloodJanelaMs: { type: Number,  default: 10000, min: 2000, max: 86400000 },
 
     // ── Sistemas ─────────────────────────────────────────────────
     sistemaAniversario: { type: Boolean, default: false },

@@ -4,9 +4,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { mensagemQuizTempoEsgotado } = require('./quiz');
 
-test('ao esgotar o tempo, o quiz avisa sem revelar a resposta correta', () => {
-  const mensagem = mensagemQuizTempoEsgotado('Jogador');
+test('ao esgotar o tempo, o Tico revela a alternativa correta em um cartão', () => {
+  const mensagem = mensagemQuizTempoEsgotado('Jogador', {
+    respostaCorreta: 'C',
+    textoCorreto: 'Santos',
+  });
 
-  assert.equal(mensagem, '⏰ *Tempo esgotado*, *Jogador*! Você não conseguiu responder a tempo. 😬');
-  assert.doesNotMatch(mensagem, /resposta correta|gabarito/i);
+  assert.match(mensagem, /🔥 Tico 🔥/);
+  assert.match(mensagem, /TEMPO ESGOTADO/);
+  assert.match(mensagem, /Resposta correta: \*C\) Santos\*/);
 });

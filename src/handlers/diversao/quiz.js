@@ -23,6 +23,12 @@ const QUIZ_GOLD_MULTIPLIER = 30;
 const QUIZ_GOLD_REWARD = QUIZ_GOLD_BASE_REWARD * QUIZ_GOLD_MULTIPLIER;
 const perguntasQuizTikTok = require('./quiz.tiktok-questions');
 const perguntasQuizModa = require('./quiz.moda-questions');
+const {
+  NIVEIS_DIFICULDADE_QUIZ,
+  prepararBancoComDificuldade,
+  rotuloDificuldadeQuiz,
+} = require('./quiz.difficulty');
+const { LETRAS_QUIZ, gerarOpcoesQuiz } = require('./quiz.options');
 // ─── ESTADO ──────────────────────────────────────────────────────────────────
 
 const quizState      = new Map(); // senderJid → { r, resolvedJid, timeout }
@@ -60,6 +66,59 @@ function ehComandoQuiz(comando) {
 function normalizarComandoQuiz(caption) {
   const cmdRaw = String(caption || '').trim().toLowerCase().split(/\s+/)[0] || '';
   return cmdRaw.replace(/^[^a-z0-9]+/, '');
+}
+
+function montarCartaoQuiz(titulo, linhas, icone = '🧠') {
+  return [
+    '╔══════════════════════╗',
+    '       🔥 Tico 🔥',
+    '╚══════════════════════╝',
+    '',
+    icone + ' *' + titulo + '*',
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
+    '',
+    ...linhas,
+    '',
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join('\n');
+}
+
+function identificarOpcaoQuiz(texto) {
+  const correspondencia = String(texto || '').trim().match(/^(?:opcao\s*)?([a-d])(?:[).])?$/i);
+  const letra = correspondencia ? correspondencia[1].toUpperCase() : null;
+  return LETRAS_QUIZ.includes(letra) ? letra : null;
+}
+
+function normalizarRespostaExibidaQuiz(texto) {
+  const equivalencias = {
+    '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
+    '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
+    '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
+    '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9',
+  };
+
+  const textoNormalizado = String(texto ?? '').replace(/[₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹]/g, caractere => equivalencias[caractere]);
+  return normalize(textoNormalizado);
+}
+
+function respostaQuizCorreta(state, texto) {
+  const letra = identificarOpcaoQuiz(texto);
+  if (letra) return letra === state?.respostaCorreta;
+
+  const respostaInformada = normalizarRespostaExibidaQuiz(texto);
+  if (!respostaInformada) return false;
+
+  // Prioriza a alternativa visível: assim, escrever exatamente o texto de uma
+  // opção sempre produz o mesmo resultado que escolher sua letra.
+  const alternativaCorrespondente = state?.opcoes?.find(opcao =>
+    normalizarRespostaExibidaQuiz(opcao?.texto) === respostaInformada
+  );
+  if (alternativaCorrespondente) {
+    return alternativaCorrespondente.letra === state?.respostaCorreta;
+  }
+
+  // Mantém aliases e respostas equivalentes já aceitos pelo banco de perguntas.
+  return respostaCorresponde(texto, state?.r, state?.aliases || []);
 }
 
 // ─── UTILITÁRIOS ─────────────────────────────────────────────────────────────
@@ -937,12 +996,24 @@ const perguntasQuiz = [
 // Perguntas adicionais: 50 novas entradas para cada tema existente.
 perguntasQuiz.push(...require('./quiz.extra-questions.json'));
 
+// Cada banco recebe os três níveis, classificados dentro de cada subtema para
+// manter Fácil, Médio e Difícil disponíveis também nos comandos temáticos.
+prepararBancoComDificuldade(perguntasQuiz);
+prepararBancoComDificuldade(perguntasQuizTikTok);
+prepararBancoComDificuldade(perguntasQuizModa);
+
 // Registra abreviações explícitas de nomes consagrados em perguntas antigas.
 for (const pergunta of perguntasQuiz) {
   if (normalize(pergunta.r || '') === 'cristiano ronaldo') {
     pergunta.aliases = [...new Set([...(pergunta.aliases || []), 'CR7'])];
   }
 }
+
+const BANCO_COMPLETO_QUIZ = [
+  ...perguntasQuiz,
+  ...perguntasQuizTikTok,
+  ...perguntasQuizModa,
+];
 
 // handleQuiz
 async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
@@ -988,7 +1059,7 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
       // Usa o JID resolvido salvo no state (garante que veio do LidMapping correto)
       const effectiveJid = state.resolvedJid ?? resolvedJidNorm;
 
-      const acertou = respostaCorresponde(textoRaw, state.r, state.aliases || []);
+      const acertou = respostaQuizCorreta(state, textoRaw);
 
       if (acertou) {
         const pts = (pontosMap.get(effectiveJid) || 0) + 10;
@@ -1008,36 +1079,36 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
           return null;
         });
 
-        const linhaGold = `💵 *+${formatarNumeroBR(goldReward)} Pratas!* Saldo: *${formatarNumeroBR(novoSaldoGold)} Pratas*`;
-        const linhaIncentivo = !incentivoDiario ? '' : incentivoDiario.bonusConcedido
-          ? `\n🎁 *BÔNUS DIÁRIO!* Você completou ${QUIZ_DAILY_BONUS_TARGET} acertos e recebeu *+${QUIZ_DAILY_BONUS_PRATA} Pratas extras!*`
-          : `\n🎯 *Meta diária:* ${incentivoDiario.acertos}/${QUIZ_DAILY_BONUS_TARGET} acertos — complete a meta e ganhe *+${QUIZ_DAILY_BONUS_PRATA} Pratas!*`;
-
         await sock.sendMessage(jid, {
-          text:
-            `✅ *CORRETO!* Parabéns, *${author}*! 🎉\n\n` +
-            `💰 *+10 pontos!* Total: *${pts} pts*\n` +
-            linhaGold + linhaIncentivo,
+          text: mensagemQuizAcerto(author, state, {
+            pontos: pts,
+            recompensa: goldReward,
+            saldo: novoSaldoGold,
+            incentivoDiario,
+          }),
         }, { quoted: msg });
 
       } else {
         await sock.sendMessage(jid, {
-          text: `❌ *ERROU!* *${author}*! Tente novamente no próximo quiz. 😬`,
+          text: mensagemQuizErro(author, state),
         }, { quoted: msg });
       }
       return;
     }
   }
 
-  // ── Filtrar por categoria ─────────────────────────────────────────────────
+  // ── Selecionar tema e sortear a dificuldade automaticamente ───────────────
   const cmdClean = normalizarComandoQuiz(caption);
   const filtro = resolverFiltroQuiz(cmdClean);
   const bancoEspecial = resolverBancoQuiz(cmdClean);
-  const perguntasFiltradas = bancoEspecial || (filtro ? perguntasQuiz.filter(filtro) : perguntasQuiz);
+  const bancoTema = bancoEspecial || (filtro ? perguntasQuiz.filter(filtro) : perguntasQuiz);
+  const niveisDisponiveis = Object.values(NIVEIS_DIFICULDADE_QUIZ);
+  const dificuldadeSorteada = niveisDisponiveis[Math.floor(Math.random() * niveisDisponiveis.length)];
+  const perguntasFiltradas = bancoTema.filter(pergunta => pergunta.nivel === dificuldadeSorteada);
 
   if (perguntasFiltradas.length === 0) {
     await sock.sendMessage(jid, {
-      text: '⚠️ Nenhuma pergunta disponível para essa categoria no momento.',
+      text: '⚠️ Não encontrei perguntas para este tema agora. Tente novamente em instantes.',
     }, { quoted: msg });
     return;
   }
@@ -1060,6 +1131,12 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
   const naoRecentes = perguntasFiltradas.filter(p => !recentes.includes(p.p));
   const pool        = naoRecentes.length > 0 ? naoRecentes : perguntasFiltradas;
   const q           = pool[Math.floor(Math.random() * pool.length)];
+  const opcoesQuiz = gerarOpcoesQuiz(
+    q,
+    bancoTema,
+    BANCO_COMPLETO_QUIZ,
+    alternativa => respostaCorresponde(alternativa, q.r, q.aliases || [])
+  );
 
   recentes.push(q.p);
   const janelaRecentes = Math.min(5, Math.floor(perguntasFiltradas.length / 2));
@@ -1070,32 +1147,96 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
   const authorSnapshot = author;
 
   const timeout = setTimeout(() => {
-    if (quizState.has(senderJid)) {
+    const estadoAtivo = quizState.get(senderJid);
+    if (estadoAtivo?.timeout === timeout) {
       quizState.delete(senderJid);
       sock.sendMessage(jid, {
-        text: mensagemQuizTempoEsgotado(authorSnapshot),
+        text: mensagemQuizTempoEsgotado(authorSnapshot, estadoAtivo),
       }, { quoted: msg }).catch(() => {});
     }
   }, 30_000);
 
-  // Salva resolvedJidNorm para usar na correção da resposta
-  quizState.set(senderJid, { r: q.r, aliases: q.aliases || [], resolvedJid: resolvedJidNorm, timeout });
+  // Guarda a resposta e as alternativas para validar a letra escolhida.
+  quizState.set(senderJid, {
+    r: q.r,
+    aliases: q.aliases || [],
+    opcoes: opcoesQuiz.opcoes,
+    respostaCorreta: opcoesQuiz.respostaCorreta,
+    textoCorreto: opcoesQuiz.textoCorreto,
+    nivel: q.nivel,
+    resolvedJid: resolvedJidNorm,
+    timeout,
+  });
 
   const restantes = QUIZ_WINDOW_LIMIT - tentativaQuiz.count;
+  const linhasOpcoes = opcoesQuiz.opcoes.map(opcao => `  *${opcao.letra})* ${opcao.texto}`);
+  const textoPergunta = montarCartaoQuiz('DESAFIO DO QUIZ', [
+    `📚 *TEMA:* ${q.d}`,
+    `🎚️ *DIFICULDADE:* ${rotuloDificuldadeQuiz(q.nivel)}`,
+    '',
+    `❓ *${q.p}*`,
+    '',
+    '🔤 *ESCOLHA UMA ALTERNATIVA:*',
+    ...linhasOpcoes,
+    '',
+    '✍️ Responda com *A, B, C ou D* ou escreva o *texto da alternativa*.',
+    '⏳ Você tem *30 segundos* para responder.',
+    `📊 Rodada: *${tentativaQuiz.count}/${QUIZ_WINDOW_LIMIT}* · ${restantes} restante(s) nesta janela.`,
+    `🎁 Meta diária: *${QUIZ_DAILY_BONUS_TARGET} acertos* = +${QUIZ_DAILY_BONUS_PRATA.toLocaleString('pt-BR')} Pratas extras.`,
+  ], '🧠');
 
-  await sock.sendMessage(jid, {
-    text:
-      `🧠 *QUIZ — ${q.d.toUpperCase()}*\n\n` +
-      `❓ *${q.p}*\n\n` +
-      `⏱️ _Você tem 30 segundos!_\n` +
-      `📊 _Quiz ${tentativaQuiz.count}/${QUIZ_WINDOW_LIMIT} na janela de 30 min · ${restantes} restante(s)_\n` +
-      `🎁 _Acerte ${QUIZ_DAILY_BONUS_TARGET} perguntas no dia e ganhe +${QUIZ_DAILY_BONUS_PRATA.toLocaleString('pt-BR')} Pratas extras!_`,
-  }, { quoted: msg });
+  await sock.sendMessage(jid, { text: textoPergunta }, { quoted: msg });
 }
 
 
-function mensagemQuizTempoEsgotado(author) {
-  return `⏰ *Tempo esgotado*, *${author}*! Você não conseguiu responder a tempo. 😬`;
+function mensagemQuizAcerto(author, state = {}, resultado = {}) {
+  const pontos = Number(resultado.pontos) || 0;
+  const recompensa = Number(resultado.recompensa) || 0;
+  const saldo = Number(resultado.saldo) || 0;
+  const incentivoDiario = resultado.incentivoDiario;
+
+  const linhaIncentivo = !incentivoDiario ? '' : incentivoDiario.bonusConcedido
+    ? `🎁 *META CONCLUÍDA!* Você recebeu mais *+${formatarNumeroBR(QUIZ_DAILY_BONUS_PRATA)} Pratas* pelo terceiro acerto do dia!`
+    : incentivoDiario.acertos >= QUIZ_DAILY_BONUS_TARGET
+      ? `🎁 *Bônus diário:* meta de ${QUIZ_DAILY_BONUS_TARGET} acertos já concluída e recompensa resgatada hoje. Continue jogando para acumular pontos!`
+      : `🎯 *Meta diária:* ${incentivoDiario.acertos}/${QUIZ_DAILY_BONUS_TARGET} acertos. Faltam ${Math.max(0, QUIZ_DAILY_BONUS_TARGET - incentivoDiario.acertos)} para ganhar *+${formatarNumeroBR(QUIZ_DAILY_BONUS_PRATA)} Pratas extras*.`;
+
+  return montarCartaoQuiz('RESPOSTA CERTA!', [
+    `✅ Boa, *${author}*! Você acertou em cheio!`,
+    `📌 *Resposta:* ${state.respostaCorreta}) *${state.textoCorreto}*`,
+    '',
+    '🏅 *PONTUAÇÃO*',
+    `   +10 pontos nesta rodada`,
+    `   Total acumulado: *${pontos} pts*`,
+    '',
+    '💰 *RECOMPENSA*',
+    `   +${formatarNumeroBR(recompensa)} Pratas`,
+    `   Saldo atualizado: *${formatarNumeroBR(saldo)} Pratas*`,
+    ...(linhaIncentivo ? [linhaIncentivo] : []),
+    '',
+    '🚀 Continue assim! O próximo desafio já está à sua espera.',
+  ], '🏆');
+}
+
+function mensagemQuizErro(author) {
+  return montarCartaoQuiz('QUASE LÁ!', [
+    `❌ Dessa vez não foi, *${author}*!`,
+    'Essa pergunta fica para a próxima. Continue tentando para conquistar pontos e Pratas!',
+    '',
+    '💡 Leia as alternativas com atenção e não desanime.',
+    '🚀 O próximo desafio pode ser seu!',
+  ], '📝');
+}
+
+function mensagemQuizTempoEsgotado(author, state = {}) {
+  return montarCartaoQuiz('TEMPO ESGOTADO', [
+    `⏰ *${author}*, o tempo desta rodada terminou.`,
+    state.respostaCorreta && state.textoCorreto
+      ? `✅ Resposta correta: *${state.respostaCorreta}) ${state.textoCorreto}*`
+      : 'A resposta será revelada na próxima rodada.',
+    '',
+    'Fique atento à próxima pergunta para tentar pontuar!',
+  ], '⏰');
 }
 
 function resolverBancoQuiz(comando) {
@@ -1207,6 +1348,8 @@ module.exports = {
   changeGold,
   registrarAcertoDiarioQuiz,
   respostaCorresponde,
+  mensagemQuizAcerto,
+  mensagemQuizErro,
   mensagemQuizTempoEsgotado,
   registrarInicioQuiz,
   QUIZ_WINDOW_LIMIT,
@@ -1218,8 +1361,12 @@ module.exports = {
   resolverFiltroQuiz,
   ehComandoQuiz,
   normalizarComandoQuiz,
+  identificarOpcaoQuiz,
+  respostaQuizCorreta,
+  montarCartaoQuiz,
   quizState,
   perguntasQuiz,
   perguntasQuizTikTok,
   perguntasQuizModa,
+  BANCO_COMPLETO_QUIZ,
 };

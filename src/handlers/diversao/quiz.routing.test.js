@@ -114,7 +114,9 @@ test('todos os temas iniciam uma pergunta e substituem correctamente um quiz pen
     await handleQuiz(sock, msg, grupo, 'Jogador', jogador, caption);
 
     assert.equal(mensagens.length, mensagensAntes + 1, caption + ' deve enviar uma pergunta');
-    assert.match(mensagens.at(-1), /QUIZ — /, caption + ' deve identificar o tema');
+    assert.match(mensagens.at(-1), /DESAFIO DO QUIZ/, caption + ' deve identificar o tema');
+    assert.match(mensagens.at(-1), /A\)\*.*B\)\*.*C\)\*.*D\)\*/s, caption + ' deve exibir as quatro alternativas');
+    assert.ok(mensagens.at(-1).includes('ou escreva o *texto da alternativa*'), caption + ' deve aceitar resposta pela letra ou pelo texto da alternativa');
     assert.match(mensagens.at(-1), /30 segundos/, caption + ' deve mostrar o tempo de resposta');
 
     const estadoNovo = quizState.get(jogador);

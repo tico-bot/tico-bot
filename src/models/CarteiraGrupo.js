@@ -266,6 +266,20 @@ function levelFromXp(xp) {
 carteiraGrupoSchema.statics.xpParaLevel = xpParaLevel;
 carteiraGrupoSchema.statics.levelFromXp = levelFromXp;
 
+// Registra mensagens do grupo independentemente de a opção de XP estar ativa.
+carteiraGrupoSchema.statics.incrementarMensagem = async function (idWhatsApp, idGrupo, nome = null) {
+  if (!idWhatsApp || !idGrupo) return null;
+
+  const update = { $inc: { mensagens: 1 } };
+  if (nome) update.$set = { nome };
+
+  return this.findOneAndUpdate(
+    { idWhatsApp, idGrupo },
+    update,
+    { upsert: true, new: true },
+  );
+};
+
 // ─── incrementXp: forma RECOMENDADA de conceder XP ────────────────────────────
 carteiraGrupoSchema.statics.incrementXp = async function (idWhatsApp, idGrupo, amount) {
   if (!idWhatsApp || !idGrupo) return null;

@@ -315,8 +315,14 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     : 'N/D';
 
   const L = [
-    `🔎 *PERFIL DO USUÁRIO* 🔎`,
-    `┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄`,
+    '╔══════════════════════╗',
+    '       🔥 Tico 🔥',
+    '╚══════════════════════╝',
+    '',
+    '👤 *PERFIL DO USUÁRIO*',
+    'Confira os dados, a atividade e o progresso desta conta.',
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
+    '',
     `👤 *Nome:* ${nome}`,
     `📞 *Número:* ${displayPhone}`,
   ];
@@ -326,13 +332,13 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   if (bio)                   L.push(`📝 *Bio:* ${bio}`);
 
   L.push(
-    `┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
     `📊 *ATIVIDADE*`,
     `💬 Mensagens: *${msgsRec.toLocaleString('pt-BR')}*${rankText}`,
     `🤖 Comandos:  *${cmdsRec.toLocaleString('pt-BR')}*`,
     `😄 Figurinhas: *${sticks.toLocaleString('pt-BR')}*`,
     `🔁 Total: *${total.toLocaleString('pt-BR')}*  ${activity}`,
-    `┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
     `⭐ *PROGRESSO*`,
     `🏅 Level *${level}*  ·  XP ${xp.toLocaleString('pt-BR')}/${xpNext.toLocaleString('pt-BR')} (${Math.round(xpPct)}%)`,
     `[${xpBar}]`,
@@ -341,21 +347,21 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   if (missaoText) L.push(`🎯 Missões: ${missaoText}`);
 
   L.push(
-    `┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
     `💰 *ECONOMIA*`,
     `👛 Carteira: *${formatarSaldo(numeroSeguro(userGold), walletInfo)}*`,
     `🏦 Banco: ${bankText}`,
-    `┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
     `🐾 *PET ATIVO*`,
     petText,
   );
 
   if (birthdayText) {
-    L.push(`┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄`, `🎂 *ANIVERSÁRIO*`, birthdayText);
+    L.push(`━━━━━━━━━━━━━━━━━━━━━━━━`, `🎂 *ANIVERSÁRIO*`, birthdayText);
   }
 
   L.push(
-    `┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
     `💑 *RELACIONAMENTO*`,
     relStatus,
   );
@@ -363,8 +369,9 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   if (acessoriosText) L.push(`💎 *Acessórios:* ${acessoriosText}`);
 
   L.push(
-    `┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
     `🤖 _Tico Bot_`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
   );
 
   const texto = L.join('\n');

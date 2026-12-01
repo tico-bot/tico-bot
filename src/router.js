@@ -1,7 +1,8 @@
 'use strict';
 
 const path = require('path');
-const { unwrapMessageContent } = require('./utils/message-content');
+const { unwrapMessageContent, isCountableMessageContent } = require('./utils/message-content');
+const { avaliarResultadoRemocaoGrupo } = require('./utils/group-rate-limits');
 
 // ─── Estado persistido (data.json — cache local; Mongo é a fonte de verdade) ─
 const {
@@ -15,6 +16,7 @@ const {
   autoStickerGroups,
   getPrefix,
   contarMensagem,
+  registrarEventoMensagemUnico,
   contarCmd,
   contarSticker,
   relacionamentos,
@@ -114,7 +116,7 @@ const { handleEmprestimo, handlePayEmprestimo, handleDivida }        = require('
 const { registerActiveGroup }                                       = require('./handlers/diversao');
 
 const { prepareDailyMissionState, incrementMission } = require('./handlers/diversao/missoes');
-const { addUserXp, getBonusHorario, isXpEnabledForMessage } = require('./utils/xp');
+const { addUserXp, addUserMessageCount, getBonusHorario, isXpEnabledForMessage } = require('./utils/xp');
 const { extrairDominiosDeLinks, todosLinksPermitidos, isGroupMigrationSpam, isPaymentMessageContent } = require('./utils/links');
 const { identificarQuizDesconhecido } = require('./utils/quiz-commands');
 
@@ -339,10 +341,11 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
 // ═══════════════════════════════════════════════════════════════
 
 async function handleMessage(sock, msg) {
-  const jid = msg.key.remoteJid;
+  const jid = msg?.key?.remoteJid;
+  if (!jid || msg?.key?.fromMe === true || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
 
   const content = unwrapMessageContent(msg.message);
-  if (!content) return;
+  if (!isCountableMessageContent(content)) return;
 
   const documentContent = content.documentWithCaptionMessage?.message;
   const imageMsg  = content.imageMessage || documentContent?.imageMessage;
@@ -362,16 +365,32 @@ async function handleMessage(sock, msg) {
     ''
   ).trim();
   const caption = normalizeCommandCaption(captionOriginal);
-  const author    = await getSenderName(msg, sock, contactNames);
-  const senderJid = msg.key.participant || msg.key.remoteJid;
+  const isGroup = jid.endsWith('@g.us');
+  const isPrivate = !isGroup;
+  const senderJid = msg.key.participant || (isGroup ? null : jid);
+  const possuiIdMensagem = typeof msg.key.id === 'string' && msg.key.id.trim().length > 0;
+  const mensagemContavel = Boolean(
+    possuiIdMensagem &&
+    senderJid &&
+    (!isGroup || Boolean(msg.key.participant)) &&
+    isCountableMessageContent(content)
+  );
+
+  // Um ID do WhatsApp identifica o evento original. Reentregas do mesmo evento
+  // não podem repetir comandos, XP, missões ou estatísticas.
+  if (possuiIdMensagem && senderJid) {
+    // O ID é único no contexto do chat; não incluir o PN/LID evita
+    // duplicação caso a identificação do remetente seja apresentada em outro formato.
+    const chaveEvento = JSON.stringify([jid, msg.key.id]);
+    if (!registrarEventoMensagemUnico(chaveEvento)) return;
+  }
+
+  const author = await getSenderName(msg, sock, contactNames);
   const senderAlternateJids = getAlternateSenderJids(msg);
 
   const raw     = caption.toLowerCase();
   const cmdWord = raw.split(/\s+/)[0];
   const cmd     = raw;
-
-  const isPrivate = jid && !jid.endsWith('@g.us') && !jid.endsWith('@broadcast');
-  const isGroup   = jid && jid.endsWith('@g.us');
 
   if (isGroup) {
     registerActiveGroup(jid);
@@ -440,39 +459,137 @@ async function handleMessage(sock, msg) {
     }
   }
 
-  if (senderJid) {
+  if (senderJid && !temIdentidadeLid) {
+    registrarLidEMapping(msg, msg.pushName || author)
+      .catch(error => logError('router', error, 'Falha ao salvar vínculo PN/LID em segundo plano'));
+  }
+
+  // ── Slow Mode ────────────────────────────────────────────────
+  if (isGroup && !isAnyCmd(raw)) {
+    try {
+      const permitido = await grupoHandler.verificarSlowMode(
+        sock, jid, senderJid, botJid, senderAlternateJids
+      );
+      if (!permitido) return;
+    } catch (error) {
+      // Indisponibilidade temporária do banco não deve paralisar o grupo.
+      logError('SlowMode', error, 'Falha ao consultar o intervalo; mensagem liberada em modo seguro');
+    }
+  }
+
+  // ── Anti-Flood ───────────────────────────────────────────────
+  if (isGroup) {
+    try {
+      const flood = await grupoHandler.verificarAntiFlood(sock, jid, senderJid, botJid, senderAlternateJids);
+      if (flood) {
+        // Só uma instância tenta remover o mesmo participante durante o cooldown.
+        // Eventos adicionais continuam bloqueados, mas não repetem a ação no WhatsApp.
+        const podeRemover = await grupoHandler.reivindicarAcaoAntiFlood(
+          jid, senderJid, senderAlternateJids
+        );
+        if (!podeRemover) return;
+
+        try {
+          const resposta = await sock.groupParticipantsUpdate(jid, [senderJid], 'remove');
+          const resultadoRemocao = avaliarResultadoRemocaoGrupo(resposta, senderJid, normalizarJid);
+          const confirmado = resultadoRemocao.confirmado;
+
+          if (!confirmado) {
+            const status = resultadoRemocao.status == null
+              ? 'sem confirmação do WhatsApp'
+              : `status ${resultadoRemocao.status}`;
+            await sock.sendMessage(jid, {
+              text:
+                '╔══════════════════════╗\n' +
+                '       🔥 Tico 🔥\n' +
+                '╚══════════════════════╝\n\n' +
+                '⚠️ *ANTI-FLOOD: REMOÇÃO NÃO CONFIRMADA*\n' +
+                '━━━━━━━━━━━━━━━━━━━━━━━━\n\n' +
+                `Detectei excesso de mensagens de *${author}*, mas o WhatsApp não confirmou a remoção (${status}).\n\n` +
+                '🔧 Confira se o Tico é administrador e possui permissão para remover participantes.',
+            }).catch(() => {});
+            return;
+          }
+
+          await sock.sendMessage(jid, {
+            text:
+              '╔══════════════════════╗\n' +
+              '       🔥 Tico 🔥\n' +
+              '╚══════════════════════╝\n\n' +
+              '🚫 *PARTICIPANTE REMOVIDO*\n' +
+              '━━━━━━━━━━━━━━━━━━━━━━━━\n\n' +
+              `*${author}* ultrapassou o limite de mensagens do Anti-Flood.`,
+          }).catch(() => {});
+          return;
+        } catch (err) {
+          console.error('[AntiFlood] Não consegui remover participante:', err.message);
+          await sock.sendMessage(jid, {
+            text:
+              '⚠️ *Anti-Flood detectou excesso de mensagens*, mas não conseguiu concluir a remoção.\n' +
+              'Verifique se o Tico é administrador e possui permissão para remover participantes.',
+          }).catch(() => {});
+          return;
+        }
+      }
+    } catch (err) {
+      // Falha na consulta de configuração/permissões não deve derrubar o roteador.
+      console.error('[AntiFlood] Erro ao verificar:', err.message);
+    }
+  }
+
+  // ── Estatísticas e XP: somente após Slow Mode e Anti-Flood ──
+  // Mensagens barradas por essas proteções não geram contagem, XP ou missão.
+  if (senderJid && mensagemContavel) {
     contarMensagem(senderJid, author, isGroup ? jid : null);
 
-    // XP/níveis dos grupos ficam inativos por padrão e só avançam se um admin ativar a opção.
-    // O XP global de mensagens privadas permanece independente dessa configuração.
+    // XP/níveis dos grupos só avançam se um administrador ativar a opção.
+    // A contagem de mensagens permanece ativa mesmo quando o XP está desligado.
     if (isXpEnabledForMessage(isGroup, cfgGrupo)) {
       const bonusInfo = getBonusHorario();
-      const xpGanho   = bonusInfo.xp;
+      const xpGanho = bonusInfo.xp;
 
-      // ── Fire-and-forget: XP + LID tracking (não bloqueia o comando) ──
       addUserXp(senderJid, xpGanho, msg.pushName || author).catch(() => {});
 
       if (isGroup) {
-        const senderNorm = normalizarJid(senderJid);
-        CarteiraGrupo.incrementXp(senderNorm, jid, xpGanho)
+        CarteiraGrupo.incrementXp(normalizarJid(senderJid), jid, xpGanho)
           .then(resGroup => {
             if (resGroup?.levelUp) {
               sock.sendMessage(jid, {
-                text: `🎉 *${author}* subiu para o *Nível ${resGroup.level}*! 🏅\n` +
-                      `_${bonusInfo.emoji} ${bonusInfo.bonusName}: +${xpGanho} XP por mensagem!_`,
+                text: [
+                  '╔══════════════════════╗',
+                  '       🔥 Tico 🔥',
+                  '╚══════════════════════╝',
+                  '',
+                  '🎉 *VOCÊ SUBIU DE NÍVEL!*',
+                  '━━━━━━━━━━━━━━━━━━━━━━━━',
+                  '',
+                  `🏅 Parabéns, *${author}*!`,
+                  `Você alcançou o *Nível ${resGroup.level}*!`,
+                  '',
+                  '📈 *BÔNUS DE EXPERIÊNCIA*',
+                  `${bonusInfo.emoji} ${bonusInfo.bonusName}`,
+                  `+ ${xpGanho} XP por mensagem`,
+                  '',
+                  '🚀 Continue participando para avançar ainda mais!',
+                  '',
+                  '━━━━━━━━━━━━━━━━━━━━━━━━',
+                ].join('\n'),
               }).catch(() => {});
             }
           })
           .catch(() => {});
       }
+    } else {
+      // O XP pode estar desligado, mas os dois contadores persistentes continuam a avançar.
+      addUserMessageCount(senderJid, msg.pushName || author).catch(() => {});
+      if (isGroup) {
+        CarteiraGrupo.incrementarMensagem(normalizarJid(senderJid), jid, msg.pushName || author)
+          .catch(error => logError('router', error, 'Falha ao registrar mensagem na carteira do grupo'));
+      }
     }
-
-    if (!temIdentidadeLid) registrarLidEMapping(msg, msg.pushName || author).catch(error => logError('router', error, 'Falha ao salvar vínculo PN/LID em segundo plano'));
   }
 
-  // Cartões nativos de convite não possuem texto/caption. Trate-os antes dos
-  // demais fluxos privados, usando a mensagem original para preservar os
-  // envelopes que o Baileys pode entregar ao redor de groupInviteMessage.
+  // Convites nativos também são mensagens recebidas e entram nas estatísticas.
   if (isPrivate) {
     const billingHandler = require('./handlers/cobranca');
     if (billingHandler.extractGroupInviteDetails(caption, msg.message || content)) {
@@ -486,36 +603,6 @@ async function handleMessage(sock, msg) {
         messageContent: msg.message || content,
       });
       if (handledInvite) return;
-    }
-  }
-
-  // ── Slow Mode ────────────────────────────────────────────────
-  if (isGroup && !isAnyCmd(raw)) {
-    const permitido = await grupoHandler.verificarSlowMode(jid, senderJid);
-    if (!permitido) return;
-  }
-
-  // ── Anti-Flood ───────────────────────────────────────────────
-  if (isGroup) {
-    try {
-      const flood = await grupoHandler.verificarAntiFlood(sock, jid, senderJid, botJid, senderAlternateJids);
-      if (flood) {
-        try {
-          await sock.groupParticipantsUpdate(jid, [senderJid], 'remove');
-        } catch (err) {
-          console.error('[AntiFlood] Não consegui remover participante:', err.message);
-          await sock.sendMessage(jid, {
-            text: `⚠️ Detectei flood de *${author}*, mas não consegui removê-lo. O *Tico Bot precisa ser administrador do grupo* para remover participantes.`,
-          }).catch(() => {});
-          return;
-        }
-        await sock.sendMessage(jid, {
-          text: `🚫 *${author}* foi removido por flood!`,
-        });
-        return;
-      }
-    } catch (err) {
-      console.error('[AntiFlood] Erro ao verificar:', err.message);
     }
   }
 

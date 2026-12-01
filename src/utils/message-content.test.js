@@ -57,3 +57,42 @@ test('preserva mensagens comuns e entradas vazias', () => {
   assert.equal(unwrapMessageContent(null), null);
   assert.equal(unwrapMessageContent(undefined), undefined);
 });
+
+test('conta mensagens reais de texto, mídia, stickers e reações', () => {
+  const { isCountableMessageContent } = require('./message-content');
+  for (const content of [
+    { conversation: 'Olá' },
+    { extendedTextMessage: { text: 'Olá' } },
+    { imageMessage: { caption: 'foto' } },
+    { videoMessage: {} },
+    { audioMessage: {} },
+    { stickerMessage: {} },
+    { reactionMessage: {} },
+    { pollUpdateMessage: {} },
+  ]) {
+    assert.equal(isCountableMessageContent(content), true);
+  }
+});
+
+test('ignora eventos internos e mensagens sem conteúdo enviado pelo usuário', () => {
+  const { isCountableMessageContent } = require('./message-content');
+  for (const content of [
+    null,
+    {},
+    { conversation: '   ' },
+    { protocolMessage: { type: 0 } },
+    { senderKeyDistributionMessage: {} },
+    { messageContextInfo: {} },
+    { protocolMessage: {}, messageContextInfo: {} },
+  ]) {
+    assert.equal(isCountableMessageContent(content), false);
+  }
+});
+
+test('conta conteúdo quando metadados acompanham a mensagem', () => {
+  const { isCountableMessageContent } = require('./message-content');
+  assert.equal(isCountableMessageContent({
+    messageContextInfo: {},
+    extendedTextMessage: { text: 'mensagem real' },
+  }), true);
+});

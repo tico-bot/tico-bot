@@ -4,6 +4,7 @@ const path = require('path');
 const fs   = require('fs');
 const { getGroupPrefix } = require('./prefixos');
 const { incrementGroupCounter } = require('./group-activity');
+const { criarDeduplicadorMensagens } = require('./message-dedupe');
 
 // handlers/relacionamento expõe os Maps de estado (xpCasais, bloqueados,
 // diariosUsados, xpBonus) que este módulo restaura/persiste no data.json.
@@ -35,6 +36,7 @@ function loadData() {
     relacionamentoBloqueados: {},
     relacionamentoDiarios:    {},
     relacionamentoXpBonus:    {},
+    messageReceipts:            {},
   };
 }
 
@@ -45,6 +47,7 @@ const cmdCount     = new Map(Object.entries(_savedData.cmdCount     || {}));
 const groupMsgCount     = new Map(Object.entries(_savedData.groupMsgCount     || {}));
 const groupStickerCount = new Map(Object.entries(_savedData.groupStickerCount || {}));
 const groupCmdCount     = new Map(Object.entries(_savedData.groupCmdCount     || {}));
+const messageDeduper = criarDeduplicadorMensagens({ registros: _savedData.messageReceipts || {} });
 
 // Warnings: Map<groupJid, Map<userJid, count>>
 const warnings = new Map();
@@ -89,6 +92,7 @@ function saveData() {
       groupMsgCount:     Object.fromEntries([...groupMsgCount.entries()]),
       groupStickerCount: Object.fromEntries([...groupStickerCount.entries()]),
       groupCmdCount:     Object.fromEntries([...groupCmdCount.entries()]),
+      messageReceipts:    messageDeduper.exportar(),
       warnings:       warningsObj,
       groupConfig: {
         autoSticker: [...autoStickerGroups],
@@ -138,7 +142,12 @@ function contarCmd(jid, groupJid = null) {
   if (groupJid) incrementGroupCounter(groupCmdCount, groupJid, jid);
   if (cmdCount.get(jid) % 5 === 0) saveData();
 }
+function registrarEventoMensagemUnico(chaveEvento) {
+  return messageDeduper.registrar(chaveEvento);
+}
+
 function contarMensagem(jid, nome, groupJid = null) {
+  if (!jid) return;
   const cur = msgCount.get(jid) || { nome, count: 0 };
   cur.nome  = nome || cur.nome;
   cur.count++;
@@ -169,4 +178,5 @@ module.exports = {
   contarSticker,
   contarCmd,
   contarMensagem,
+  registrarEventoMensagemUnico,
 };

@@ -125,3 +125,47 @@ test('pet collection stores several characters and all evolution attributes', ()
   assert.equal(wallet.pets.length, 2);
   assert.equal(wallet.pets[1].petId, 'pet-2');
 });
+
+test('registra mensagens do grupo mesmo quando o XP está desativado', async () => {
+  let chamada;
+  const carteira = {
+    mensagens: 8,
+    nome: 'Nome antigo',
+  };
+  const modeloFalso = {
+    async findOneAndUpdate(filtro, atualizacao, opcoes) {
+      chamada = { filtro, atualizacao, opcoes };
+      carteira.mensagens += atualizacao.$inc.mensagens;
+      carteira.nome = atualizacao.$set?.nome || carteira.nome;
+      return carteira;
+    },
+  };
+
+  const resultado = await CarteiraGrupo.incrementarMensagem.call(
+    modeloFalso,
+    'usuario@lid',
+    'grupo@g.us',
+    'Nome atualizado',
+  );
+
+  assert.deepEqual(chamada.filtro, {
+    idWhatsApp: 'usuario@lid',
+    idGrupo: 'grupo@g.us',
+  });
+  assert.deepEqual(chamada.atualizacao, {
+    $inc: { mensagens: 1 },
+    $set: { nome: 'Nome atualizado' },
+  });
+  assert.deepEqual(chamada.opcoes, { upsert: true, new: true });
+  assert.equal(resultado.mensagens, 9);
+});
+
+test('não tenta contar mensagem de carteira sem identidade ou grupo', async () => {
+  const modeloFalso = {
+    async findOneAndUpdate() {
+      throw new Error('não deveria executar');
+    },
+  };
+  assert.equal(await CarteiraGrupo.incrementarMensagem.call(modeloFalso, null, 'grupo@g.us'), null);
+  assert.equal(await CarteiraGrupo.incrementarMensagem.call(modeloFalso, 'usuario@lid', null), null);
+});

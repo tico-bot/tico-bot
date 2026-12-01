@@ -5,15 +5,22 @@ const path = require('path');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const sharp = require('sharp');
 const GrupoConfig = require('../../models/GrupoConfig');
-const { resolveDisplayName, resolvePhoneAndJid } = require('../../utils/identity');
-const { normalizarJid, normalizarJidUsuario, extrairNumero } = require('../../utils/identity');
+const {
+  resolveDisplayName,
+  resolvePhoneAndJid,
+  getParticipantJids,
+  normalizarJidUsuario,
+  extrairNumero,
+} = require('../../utils/identity');
+const { isOwnerIdentity } = require('../extras/_shared');
+const { criarEstadoRateLimitGrupo, escolherChaveParticipante } = require('../../utils/group-rate-limits');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 
 const {
   somenteGrupo,
   checkAdmin,
-  isAdmin,
   isBotJid,
+  getGroupMetadataCached,
   bemVindoGroups,
 } = require('./helpers');
 
@@ -103,15 +110,156 @@ async function handleAutoSticker(sock, msg, content, jid, autoStickerGroups, sav
 // ─── !slowmode ────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-if (!global._slowModeLastMsg) global._slowModeLastMsg = new Map();
-if (!global._slowModeCache)   global._slowModeCache   = new Map();
+const CONFIG_RATE_LIMIT_TTL_MS = 15_000;
+const PERMISSION_RATE_LIMIT_TTL_MS = 15_000;
+const IDENTIDADE_RATE_LIMIT_TTL_MS = 5 * 60_000;
+
+if (!global._ticoGroupRateLimitState) {
+  global._ticoGroupRateLimitState = criarEstadoRateLimitGrupo();
+}
+const estadoRateLimit = global._ticoGroupRateLimitState;
+if (!global._slowModeCache) global._slowModeCache = new Map();
+if (!global._antiFloodCache) global._antiFloodCache = new Map();
+if (!global._rateLimitIdentityCache) global._rateLimitIdentityCache = new Map();
+if (!global._rateLimitPermissionCache) global._rateLimitPermissionCache = new Map();
+if (!global._rateLimitPermissionWarnings) global._rateLimitPermissionWarnings = new Map();
+
+// Compatibilidade com diagnósticos locais antigos; a lógica usa o estado central.
+global._slowModeLastMsg = estadoRateLimit.slowLast;
+global._antiFloodMsgs = estadoRateLimit.floodWindows;
+global._antiFloodActionLocks = estadoRateLimit.floodActions;
 
 function limparSlowModeDoGrupo(jid) {
-  const prefixo = `${jid}:`;
-  for (const chave of global._slowModeLastMsg.keys()) {
-    if (chave.startsWith(prefixo)) global._slowModeLastMsg.delete(chave);
-  }
+  estadoRateLimit.limparSlowModeGrupo(jid);
   global._slowModeCache.delete(jid);
+}
+
+function limparAntiFloodDoGrupo(jid) {
+  estadoRateLimit.limparAntiFloodGrupo(jid);
+  global._antiFloodCache.delete(jid);
+}
+
+function limitarInteiro(valor, fallback, minimo, maximo) {
+  const numero = Number(valor);
+  if (!Number.isSafeInteger(numero)) return fallback;
+  return Math.max(minimo, Math.min(maximo, numero));
+}
+
+async function obterConfigRateLimit(cache, jid, campos, construir) {
+  const agora = Date.now();
+  const atual = cache.get(jid);
+  if (atual?.promise) return atual.promise;
+  if (atual && Number.isFinite(atual.fetchedAt) &&
+      agora - atual.fetchedAt < CONFIG_RATE_LIMIT_TTL_MS) {
+    return atual;
+  }
+
+  const promise = GrupoConfig.findOne({ idGrupo: jid }, campos).lean()
+    .then(doc => construir(doc, Date.now()));
+  cache.set(jid, { promise, fetchedAt: agora });
+
+  try {
+    const config = await promise;
+    cache.set(jid, config);
+    return config;
+  } catch (error) {
+    if (cache.get(jid)?.promise === promise) cache.delete(jid);
+    throw error;
+  }
+}
+
+function resolverChaveRateLimit(userJid, alternateJids = []) {
+  const valores = [userJid, ...(Array.isArray(alternateJids) ? alternateJids : [alternateJids])]
+    .map(normalizarJidUsuario)
+    .filter(Boolean);
+  const direta = escolherChaveParticipante(userJid, alternateJids, normalizarJidUsuario);
+  if (!direta) return null;
+
+  // Só usa os pares PN/LID que o Baileys já entregou. Não consulta o Mongo
+  // no caminho de cada mensagem; aliases recebidos juntos ficam ligados no cache.
+  const cache = global._rateLimitIdentityCache;
+  const agora = Date.now();
+  const aliasesRecentes = valores
+    .map(alias => cache.get(alias))
+    .filter(registro => registro && agora - registro.fetchedAt < IDENTIDADE_RATE_LIMIT_TTL_MS);
+  // Quando PN e LID chegam juntos, mantém a chave já usada por qualquer um
+  // dos aliases para não criar uma segunda janela para a mesma pessoa.
+  const chaveEmCache = aliasesRecentes.find(registro => registro.id)?.id;
+  const id = chaveEmCache || direta;
+
+  for (const alias of new Set(valores)) {
+    cache.set(alias, { id, fetchedAt: agora });
+  }
+  if (cache.size > 5000) cache.delete(cache.keys().next().value);
+  return id;
+}
+
+function avisarFalhaPermissaoRateLimit(jid, error) {
+  const agora = Date.now();
+  const ultima = global._rateLimitPermissionWarnings.get(jid) || 0;
+  if (agora - ultima < 60_000) return;
+  global._rateLimitPermissionWarnings.set(jid, agora);
+  console.warn(`[GroupRateLimit] Não foi possível confirmar permissões em ${jid}; Slow Mode/Anti-Flood ficará temporariamente permissivo: ${error?.message || error}`);
+}
+
+async function deveIgnorarRateLimit(sock, jid, userJid, botJid, alternateJids = []) {
+  if (!userJid || isBotJid(userJid, botJid, alternateJids)) return true;
+
+  const identidadeDireta = escolherChaveParticipante(userJid, alternateJids, normalizarJidUsuario)
+    || normalizarJidUsuario(userJid);
+  if (!identidadeDireta) return true;
+
+  const permissionCache = global._rateLimitPermissionCache;
+  const chaveCache = JSON.stringify([jid, identidadeDireta]);
+  const agora = Date.now();
+  const emCache = permissionCache.get(chaveCache);
+  if (emCache && agora - emCache.fetchedAt < PERMISSION_RATE_LIMIT_TTL_MS) {
+    return emCache.ignorar;
+  }
+
+  let ignorar = false;
+  try {
+    if (await isOwnerIdentity(userJid, alternateJids)) {
+      ignorar = true;
+    } else {
+      const metadata = await getGroupMetadataCached(sock, jid);
+
+      // Sem uma lista confiável de participantes, não pune alguém que talvez seja ADM.
+      if (!Array.isArray(metadata?.participants)) {
+        ignorar = true;
+      } else {
+        const candidatos = new Set(
+          [userJid, ...(Array.isArray(alternateJids) ? alternateJids : [alternateJids])]
+            .map(normalizarJidUsuario)
+            .filter(Boolean)
+        );
+
+        let participante = metadata.participants.find(part =>
+          getParticipantJids(part).some(id => candidatos.has(id))
+        );
+
+        // Não consulta o Mongo para inferir identidade em tempo real.
+        // Se a metadata atual não confirma o participante, aplica fail-open.
+
+        // Identidade não confirmada: fail-open para não bloquear/remover a pessoa errada.
+        if (!participante) {
+          ignorar = true;
+        } else {
+          const identidadesParticipante = getParticipantJids(participante);
+          ignorar = participante.admin === 'admin' ||
+            participante.admin === 'superadmin' ||
+            await isOwnerIdentity(participante.id, identidadesParticipante);
+        }
+      }
+    }
+  } catch (error) {
+    avisarFalhaPermissaoRateLimit(jid, error);
+    ignorar = true;
+  }
+
+  permissionCache.set(chaveCache, { ignorar, fetchedAt: agora });
+  if (permissionCache.size > 20_000) permissionCache.delete(permissionCache.keys().next().value);
+  return ignorar;
 }
 
 async function handleSlowMode(sock, msg, jid, caption) {
@@ -121,10 +269,10 @@ async function handleSlowMode(sock, msg, jid, caption) {
   }
   if (!await checkAdmin(sock, msg, jid, 'slowmode')) return;
 
-  const arg = caption.replace(/^[!.,\/#]slowmode\s*/i, '').trim().toLowerCase();
+  const arg = String(caption || '').replace(/^[!.,\/#]slowmode\s*/i, '').trim().toLowerCase();
 
   if (arg === 'off' || arg === '0') {
-    const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+    const cfg = await GrupoConfig.findOne({ idGrupo: jid }, { slowModeAtivo: 1 }).lean();
     if (!cfg?.slowModeAtivo) {
       await sock.sendMessage(jid, { text: '⏱️ O Slow Mode já está desativado.' }, { quoted: msg });
       return;
@@ -140,19 +288,23 @@ async function handleSlowMode(sock, msg, jid, caption) {
   }
 
   if (arg === 'status') {
-    const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+    const cfg = await GrupoConfig.findOne(
+      { idGrupo: jid },
+      { slowModeAtivo: 1, slowModeSegundos: 1 }
+    ).lean();
     if (!cfg?.slowModeAtivo) {
       await sock.sendMessage(jid, { text: 'ℹ️ Slow Mode está *desativado* neste grupo.' }, { quoted: msg });
     } else {
+      const segundos = limitarInteiro(cfg.slowModeSegundos, 30, 1, 3600);
       await sock.sendMessage(jid, {
-        text: `ℹ️ Slow Mode está *ativo*!\n_Intervalo: 1 mensagem a cada *${cfg.slowModeSegundos}s* por usuário._`,
+        text: `ℹ️ Slow Mode está *ativo*!\n_Intervalo: 1 mensagem a cada *${segundos}s* por participante. Administradores e o Tico não entram no limite._`,
       }, { quoted: msg });
     }
     return;
   }
 
-  const seg = parseInt(arg, 10);
-  if (isNaN(seg) || seg < 1 || seg > 3600) {
+  const seg = /^\d+$/.test(arg) ? Number(arg) : NaN;
+  if (!Number.isSafeInteger(seg) || seg < 1 || seg > 3600) {
     await enviarAjudaTico(sock, msg, jid, {
       comando: 'slowmode',
       prefixo: prefixoDoComando(caption, 'slowmode'),
@@ -160,7 +312,7 @@ async function handleSlowMode(sock, msg, jid, caption) {
       descricao: 'Defina o intervalo mínimo entre mensagens enviadas por cada participante.',
       formato: '<segundos>',
       exemplos: ['30', 'status', 'off'],
-      observacoes: ['O intervalo aceita de 1 a 3.600 segundos.', 'Use status para consultar e off para desativar.'],
+      observacoes: ['O intervalo aceita de 1 a 3.600 segundos inteiros.', 'Tentativas bloqueadas não reiniciam o cronômetro.', 'Administradores e o Tico são isentos.', 'Use status para consultar e off para desativar.'],
     });
     return;
   }
@@ -172,42 +324,36 @@ async function handleSlowMode(sock, msg, jid, caption) {
   );
   limparSlowModeDoGrupo(jid);
   await sock.sendMessage(jid, {
-    text: `⏱️✅ *Slow Mode ativado!*\n_Intervalo: 1 mensagem a cada *${seg}s* por usuário._`,
+    text: `⏱️✅ *Slow Mode ativado!*\n_Intervalo: 1 mensagem a cada *${seg}s* por participante._\n\n_Administradores e o Tico são isentos. Mensagens bloqueadas não renovam o intervalo._`,
   }, { quoted: msg });
 }
 
-async function verificarSlowMode(jid, userJid) {
-  const agora = Date.now();
-  let cfgCache = global._slowModeCache.get(jid);
+async function verificarSlowMode(sock, jid, userJid, botJid, alternateJids = []) {
+  if (!jid || !jid.endsWith('@g.us') || !userJid) return true;
 
-  if (!cfgCache || agora - cfgCache.fetchedAt > 60_000) {
-    const doc = await GrupoConfig.findOne({ idGrupo: jid }, { slowModeAtivo: 1, slowModeSegundos: 1 }).lean();
-    cfgCache = {
-      ativo:     doc?.slowModeAtivo    ?? false,
-      segundos:  doc?.slowModeSegundos ?? 30,
-      fetchedAt: agora,
-    };
-    global._slowModeCache.set(jid, cfgCache);
-  }
+  const cfg = await obterConfigRateLimit(
+    global._slowModeCache,
+    jid,
+    { slowModeAtivo: 1, slowModeSegundos: 1 },
+    (doc, fetchedAt) => ({
+      ativo: doc?.slowModeAtivo === true,
+      segundos: limitarInteiro(doc?.slowModeSegundos, 30, 1, 3600),
+      fetchedAt,
+    }),
+  );
+  if (!cfg.ativo) return true;
 
-  if (!cfgCache.ativo) return true;
+  if (await deveIgnorarRateLimit(sock, jid, userJid, botJid, alternateJids)) return true;
 
-  if (!global._slowModeLastMsg) global._slowModeLastMsg = new Map();
-  const chave  = `${jid}:${normalizarJidUsuario(userJid) || String(userJid || '')}`;
-  const ultimo = global._slowModeLastMsg.get(chave) || 0;
-
-  if (agora - ultimo < cfgCache.segundos * 1000) return false;
-  global._slowModeLastMsg.set(chave, agora);
-  return true;
+  const userKey = await resolverChaveRateLimit(userJid, alternateJids);
+  if (!userKey) return true;
+  const resultado = estadoRateLimit.verificarSlowMode(jid, userKey, cfg.segundos * 1000);
+  return resultado.permitido;
 }
 
 // ═══════════════════════════════════════════════════════════════
 // ─── !antiflood ───────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
-
-if (!global._antiFloodMsgs)        global._antiFloodMsgs        = new Map();
-if (!global._antiFloodUltimaLimp)  global._antiFloodUltimaLimp  = new Map();
-if (!global._antiFloodCache)       global._antiFloodCache        = new Map();
 
 async function handleAntiFlood(sock, msg, jid, caption) {
   if (!jid.endsWith('@g.us')) {
@@ -216,10 +362,10 @@ async function handleAntiFlood(sock, msg, jid, caption) {
   }
   if (!await checkAdmin(sock, msg, jid, 'antiflood')) return;
 
-  const arg = caption.replace(/^[!.,\/#]antiflood\s*/i, '').trim().toLowerCase();
+  const arg = String(caption || '').replace(/^[!.,\/#]antiflood\s*/i, '').trim().toLowerCase();
 
   if (arg === 'off') {
-    const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+    const cfg = await GrupoConfig.findOne({ idGrupo: jid }, { antiFloodAtivo: 1 }).lean();
     if (!cfg?.antiFloodAtivo) {
       await sock.sendMessage(jid, { text: '🛡️ O Anti-Flood já está desativado.' }, { quoted: msg });
       return;
@@ -229,39 +375,52 @@ async function handleAntiFlood(sock, msg, jid, caption) {
       { $set: { antiFloodAtivo: false } },
       { upsert: true }
     );
-    global._antiFloodMsgs.delete(jid);
-    global._antiFloodCache.delete(jid);
+    limparAntiFloodDoGrupo(jid);
     await sock.sendMessage(jid, { text: '🛡️❌ *Anti-Flood desativado!*' }, { quoted: msg });
     return;
   }
 
   if (arg === 'status') {
-    const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+    const cfg = await GrupoConfig.findOne(
+      { idGrupo: jid },
+      { antiFloodAtivo: 1, antiFloodLimite: 1, antiFloodJanelaMs: 1 }
+    ).lean();
     if (!cfg?.antiFloodAtivo) {
       await sock.sendMessage(jid, { text: 'ℹ️ Anti-Flood está *desativado* neste grupo.' }, { quoted: msg });
     } else {
+      const limite = limitarInteiro(cfg.antiFloodLimite, 5, 2, 50);
+      const janelaMs = limitarInteiro(cfg.antiFloodJanelaMs, 10_000, 2000, 24 * 60 * 60 * 1000);
       await sock.sendMessage(jid, {
         text:
           `ℹ️ Anti-Flood está *ativo*!\n` +
-          `_Limite: *${cfg.antiFloodLimite} msgs* a cada *${cfg.antiFloodJanelaMs / 1000}s*._`,
+          `_Limite: *${limite} mensagens* em *${janelaMs / 1000}s* por participante._\n` +
+          `_Administradores e o Tico são isentos. O excesso confirmado gera uma única tentativa de remoção._`,
       }, { quoted: msg });
     }
     return;
   }
 
-  const match  = arg.match(/^(\d+)\/(\d+)$/);
-  const limite = match ? parseInt(match[1], 10) : NaN;
-  const janela = match ? parseInt(match[2], 10) * 1000 : NaN;
+  const match = arg.match(/^(\d+)\/(\d+)$/);
+  const limite = match ? Number(match[1]) : NaN;
+  const segundos = match ? Number(match[2]) : NaN;
+  const janela = segundos * 1000;
 
-  if (!Number.isSafeInteger(limite) || !Number.isSafeInteger(janela) || limite < 2 || limite > 50 || janela < 2000 || janela > 24 * 60 * 60 * 1000) {
+  if (!Number.isSafeInteger(limite) || !Number.isSafeInteger(segundos) ||
+      limite < 2 || limite > 50 || segundos < 2 || segundos > 24 * 60 * 60) {
     await enviarAjudaTico(sock, msg, jid, {
       comando: 'antiflood',
       prefixo: prefixoDoComando(caption, 'antiflood'),
       titulo: 'CONFIGURAR O ANTI-FLOOD',
-      descricao: 'Defina quantas mensagens um participante pode enviar dentro de um intervalo.',
+      descricao: 'Defina quantas mensagens um participante pode enviar dentro de uma janela deslizante.',
       formato: '<quantidade>/<segundos>',
       exemplos: ['5/10', 'status', 'off'],
-      observacoes: ['Quantidade permitida: 2 a 50 mensagens.', 'Intervalo: de 2 segundos a 24 horas.', 'Use status para consultar e off para desativar.'],
+      observacoes: [
+        'Quantidade permitida: 2 a 50 mensagens inteiras.',
+        'Intervalo: de 2 segundos a 24 horas.',
+        'A contagem usa uma janela deslizante, não blocos fixos.',
+        'Administradores e o Tico são isentos.',
+        'Use status para consultar e off para desativar.',
+      ],
     });
     return;
   }
@@ -271,62 +430,49 @@ async function handleAntiFlood(sock, msg, jid, caption) {
     { $set: { antiFloodAtivo: true, antiFloodLimite: limite, antiFloodJanelaMs: janela } },
     { upsert: true }
   );
-  global._antiFloodMsgs.delete(jid);
-  global._antiFloodCache.delete(jid);
+  limparAntiFloodDoGrupo(jid);
   await sock.sendMessage(jid, {
     text:
       `🛡️✅ *Anti-Flood ativado!*\n` +
-      `_Limite: *${limite} msgs* a cada *${janela / 1000}s*._\n` +
-      `_Quem ultrapassar será removido automaticamente!_`,
+      `_Limite: *${limite} mensagens* em *${segundos}s* por participante._\n\n` +
+      `_Administradores e o Tico são isentos. Ao ultrapassar o limite, o Tico tenta remover o participante uma única vez por intervalo._`,
   }, { quoted: msg });
 }
 
 async function verificarAntiFlood(sock, jid, userJid, botJid, alternateJids = []) {
-  if (isBotJid(userJid, botJid, alternateJids)) return false;
-  if (await isAdmin(sock, jid, userJid, alternateJids).catch(() => false)) return false;
+  if (!jid || !jid.endsWith('@g.us') || !userJid) return false;
 
-  const agora = Date.now();
-  let cfgCache = global._antiFloodCache.get(jid);
+  const cfg = await obterConfigRateLimit(
+    global._antiFloodCache,
+    jid,
+    { antiFloodAtivo: 1, antiFloodLimite: 1, antiFloodJanelaMs: 1 },
+    (doc, fetchedAt) => ({
+      ativo: doc?.antiFloodAtivo === true,
+      limite: limitarInteiro(doc?.antiFloodLimite, 5, 2, 50),
+      janelaMs: limitarInteiro(doc?.antiFloodJanelaMs, 10_000, 2000, 24 * 60 * 60 * 1000),
+      fetchedAt,
+    }),
+  );
+  // Não consulta metadata nem executa qualquer lógica de moderação quando desligado.
+  if (!cfg.ativo) return false;
 
-  if (!cfgCache || agora - cfgCache.fetchedAt > 60_000) {
-    const doc = await GrupoConfig.findOne(
-      { idGrupo: jid },
-      { antiFloodAtivo: 1, antiFloodLimite: 1, antiFloodJanelaMs: 1 }
-    ).lean();
-    cfgCache = {
-      ativo:     doc?.antiFloodAtivo    ?? false,
-      limite:    doc?.antiFloodLimite   ?? 5,
-      janelaMs:  doc?.antiFloodJanelaMs ?? 10000,
-      fetchedAt: agora,
-    };
-    global._antiFloodCache.set(jid, cfgCache);
-  }
+  if (await deveIgnorarRateLimit(sock, jid, userJid, botJid, alternateJids)) return false;
 
-  if (!cfgCache.ativo) return false;
+  const userKey = await resolverChaveRateLimit(userJid, alternateJids);
+  if (!userKey) return false;
+  const resultado = estadoRateLimit.verificarAntiFlood(
+    jid,
+    userKey,
+    cfg.limite,
+    cfg.janelaMs,
+  );
+  return resultado.excedido;
+}
 
-  const ultimaLimp = global._antiFloodUltimaLimp.get(jid) || 0;
-  if (agora - ultimaLimp > 5 * 60 * 1000) {
-    const msgsGrupo = global._antiFloodMsgs.get(jid);
-    if (msgsGrupo) {
-      for (const [uid, timestamps] of msgsGrupo.entries()) {
-        const filtrado = timestamps.filter(t => agora - t < cfgCache.janelaMs);
-        if (filtrado.length === 0) msgsGrupo.delete(uid);
-        else msgsGrupo.set(uid, filtrado);
-      }
-    }
-    global._antiFloodUltimaLimp.set(jid, agora);
-  }
-
-  if (!global._antiFloodMsgs.has(jid)) global._antiFloodMsgs.set(jid, new Map());
-  const msgsGrupo = global._antiFloodMsgs.get(jid);
-  // Usa a identidade base para que sufixos de dispositivo não permitam
-  // contornar o limite com outra representação do mesmo JID.
-  const userKey = normalizarJidUsuario(userJid) || String(userJid || '');
-  const lista = (msgsGrupo.get(userKey) || []).filter(t => agora - t < cfgCache.janelaMs);
-  lista.push(agora);
-  msgsGrupo.set(userKey, lista);
-
-  return lista.length > cfgCache.limite;
+async function reivindicarAcaoAntiFlood(jid, userJid, alternateJids = []) {
+  const userKey = await resolverChaveRateLimit(userJid, alternateJids);
+  if (!userKey) return false;
+  return estadoRateLimit.reivindicarAcaoAntiFlood(jid, userKey);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -780,6 +926,7 @@ module.exports = {
   verificarSlowMode,
   handleAntiFlood,
   verificarAntiFlood,
+  reivindicarAcaoAntiFlood,
   handleBoasVindasFoto,
   handleBoasVindasTexto,
   handleLegendaBoasVindasFoto,

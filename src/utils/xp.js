@@ -93,6 +93,35 @@ async function resolveIdAlvo(userIdNorm) {
   return idAlvo;
 }
 
+/** Registra uma mensagem sem conceder XP (por exemplo, em grupos com XP desativado). */
+async function addUserMessageCount(userId, pushName = null) {
+  if (!userId) return null;
+
+  const userIdNorm = normalizarJid(userId);
+  if (!userIdNorm) return null;
+
+  try {
+    const idAlvo = await resolveIdAlvo(userIdNorm);
+    const update = {
+      $inc: { mensagens: 1 },
+      $setOnInsert: { level: 1, idWhatsApp: idAlvo, createdAt: new Date() },
+    };
+    if (pushName) update.$set = { nome: pushName };
+
+    const updated = await Usuario.findOneAndUpdate(
+      { idWhatsApp: idAlvo },
+      update,
+      { new: true, upsert: true },
+    );
+
+    incrementMission(idAlvo, 'msg50', 1).catch(() => {});
+    return updated?.toObject ? updated.toObject() : updated;
+  } catch (e) {
+    console.error('⚠️ Erro ao atualizar a contagem de mensagens do usuário:', e.message);
+    return null;
+  }
+}
+
 async function addUserXp(userId, xpOverride = null, pushName = null) {
   if (!userId) return null;
 
@@ -159,6 +188,7 @@ async function addUserXp(userId, xpOverride = null, pushName = null) {
 
 module.exports = {
   addUserXp,
+  addUserMessageCount,
   isXpEnabledForMessage,
   getBonusHorario,
   getHorarioBrasilia,

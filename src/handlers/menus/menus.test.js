@@ -211,6 +211,10 @@ test('main and category menus include key working commands', async () => {
     assert.ok(games.includes(command), 'menujogos should include ' + command);
   }
   assert.match(games, /!garimpar \/ !minerar — obter minérios/);
+  assert.match(games, /quiz — quiz geral com dificuldade sorteada automaticamente/);
+  assert.match(games, /quatro alternativas: A, B, C e D/);
+  assert.match(games, /Responda com a letra da alternativa/);
+  assert.doesNotMatch(games, /quiz fácil|quizfut difícil|quizmat fácil/);
   assert.match(games, /Limite: 30 quizzes por jogador a cada 30 minutos/);
   assert.match(games, /quiztiktok — trends, memes e casos de famosos \(150 perguntas\)/);
   assert.match(games, /quizmoda — história, marcas, estilos e tecidos \(150 perguntas\)/);

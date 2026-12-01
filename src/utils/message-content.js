@@ -33,4 +33,27 @@ function unwrapMessageContent(message) {
   return current;
 }
 
-module.exports = { unwrapMessageContent };
+const NON_USER_MESSAGE_TYPES = new Set([
+  'protocolMessage',
+  'senderKeyDistributionMessage',
+  'messageContextInfo',
+  'keepInChatMessage',
+  'pinInChatMessage',
+  'callLogMessage',
+  'notificationMessage',
+  'ciphertextMessage',
+  'encReactionMessage',
+]);
+
+/** Identifica conteúdo enviado pelo usuário, excluindo eventos internos do protocolo. */
+function isCountableMessageContent(content) {
+  if (!content || typeof content !== 'object') return false;
+
+  return Object.entries(content).some(([type, value]) => {
+    if (value == null || NON_USER_MESSAGE_TYPES.has(type)) return false;
+    if (type === 'conversation') return typeof value === 'string' && value.trim().length > 0;
+    return type.endsWith('Message');
+  });
+}
+
+module.exports = { unwrapMessageContent, isCountableMessageContent };

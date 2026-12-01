@@ -6,8 +6,10 @@ async function handleQuizHelp(sock, msg, jid, prefix = '/') {
   const P = typeof prefix === 'string' && prefix ? prefix : '/';
   const numero = new Intl.NumberFormat('pt-BR');
   const totalBancos = perguntasQuiz.length + perguntasQuizTikTok.length + perguntasQuizModa.length;
-  const contar = temas => perguntasQuiz.filter(q => temas.includes(q.d)).length;
   const porTema = tema => perguntasQuiz.filter(q => q.d === tema).length;
+  const filtrar = temas => perguntasQuiz.filter(q => temas.includes(q.d));
+  const bancoMatematica = filtrar(['Matemática', 'Geometria', 'Cálculo', 'Estatística']);
+  const bancoCiencias = filtrar(['Ciência', 'Astronomia', 'Tecnologia', 'Biologia', 'Química', 'Física']);
 
   const linhas = [
     '╔════════════════════════════════╗',
@@ -16,6 +18,10 @@ async function handleQuizHelp(sock, msg, jid, prefix = '/') {
     '',
     '📚 BANCOS: ' + numero.format(totalBancos) + ' PERGUNTAS NO TOTAL',
     '  ▸ Quiz geral: ' + numero.format(perguntasQuiz.length) + ' perguntas',
+    '',
+    '🎚️ DIFICULDADE AUTOMÁTICA',
+    '  ▸ O Tico sorteia Fácil, Médio ou Difícil a cada rodada.',
+    '  ▸ A dificuldade não precisa ser escolhida pelo jogador.',
     '',
     '🎮 TEMAS E COMANDOS',
     '  ⚽ ' + P + 'quizfut / ' + P + 'quizfutebol — Futebol (' + porTema('Futebol') + ' perguntas)',
@@ -26,11 +32,11 @@ async function handleQuizHelp(sock, msg, jid, prefix = '/') {
     '  📱 ' + P + 'quiztiktok — trends, memes e casos de famosos (' + perguntasQuizTikTok.length + ' perguntas)',
     '  👗 ' + P + 'quizmoda — história, marcas, estilos e tecidos (' + perguntasQuizModa.length + ' perguntas)',
     '  🧮 ' + P + 'quizmat — Matemática, Geometria, Cálculo e Estatística (' +
-      contar(['Matemática', 'Geometria', 'Cálculo', 'Estatística']) + ' perguntas)',
+      bancoMatematica.length + ' perguntas)',
     '     └ Matemática ' + porTema('Matemática') + ' · Geometria ' + porTema('Geometria') +
       ' · Cálculo ' + porTema('Cálculo') + ' · Estatística ' + porTema('Estatística'),
     '  🔬 ' + P + 'quizctec — Ciências e tecnologia (' +
-      contar(['Ciência', 'Astronomia', 'Tecnologia', 'Biologia', 'Química', 'Física']) + ' perguntas)',
+      bancoCiencias.length + ' perguntas)',
     '     └ Ciência ' + porTema('Ciência') + ' · Astronomia ' + porTema('Astronomia') +
       ' · Tecnologia ' + porTema('Tecnologia'),
     '     └ Biologia ' + porTema('Biologia') + ' · Química ' + porTema('Química') +
@@ -40,10 +46,10 @@ async function handleQuizHelp(sock, msg, jid, prefix = '/') {
     '  ℹ️ Reabra esta ajuda com ' + P + 'quizhelp.',
     '',
     '📖 COMO JOGAR',
-    '  1. Envie um dos comandos acima.',
-    '  2. O Tico enviará uma pergunta aleatória do tema escolhido.',
-    '  3. Responda em uma mensagem de texto, sem precisar repetir o comando.',
-    '  4. Você tem 30 segundos para responder.',
+    '  1. Envie o comando geral ou o tema desejado.',
+    '  2. O Tico sorteia a dificuldade e apresenta quatro alternativas.',
+    '  3. Responda com a letra *A, B, C ou D* em até 30 segundos.',
+    '  4. Também é possível escrever a resposta por extenso.',
     '',
     '✅ RESPOSTAS FLEXÍVEIS',
     '  • Maiúsculas ou minúsculas não fazem diferença.',
