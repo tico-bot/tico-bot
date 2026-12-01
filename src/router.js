@@ -119,6 +119,7 @@ const { prepareDailyMissionState, incrementMission } = require('./handlers/diver
 const { addUserXp, addUserMessageCount, getBonusHorario, isXpEnabledForMessage } = require('./utils/xp');
 const { extrairDominiosDeLinks, todosLinksPermitidos, isGroupMigrationSpam, isPaymentMessageContent } = require('./utils/links');
 const { identificarQuizDesconhecido } = require('./utils/quiz-commands');
+const { envolverSocketTico } = require('./handlers/diversao/tico-ui');
 
 // Fix #1: unmuteUser agora é corretamente re-exportado por handlers/grupo/index.js!
 const { isMuted, unmuteUser } = require('./handlers/grupo');
@@ -391,6 +392,10 @@ async function handleMessage(sock, msg) {
   const raw     = caption.toLowerCase();
   const cmdWord = raw.split(/\s+/)[0];
   const cmd     = raw;
+
+  // Respostas de comandos usam o cartão visual do Tico. A camada apenas intercepta
+  // sendMessage e mantém os demais métodos do socket intactos.
+  if (isAnyCmd(caption)) sock = envolverSocketTico(sock);
 
   if (isGroup) {
     registerActiveGroup(jid);

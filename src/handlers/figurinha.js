@@ -30,6 +30,7 @@ const {
 const { fetchBuffer } = require(path.join(__dirname, '..', 'fetchurl'));
 const { contarSticker: registrarSticker } = require(path.join(__dirname, '..', 'utils', 'persistence'));
 const { logError } = require(path.join(__dirname, '..', 'utils', 'logging'));
+const { enviarMenu } = require('./menus/helpers');
 const {
   VIDEO_STICKER_MAX_SECONDS,
   VIDEO_INPUT_MAX_SECONDS,
@@ -1487,7 +1488,7 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
-  await sock.sendMessage(jid, { text: menu }, { quoted: msg });
+  await enviarMenu(sock, msg, jid, menu);
   console.log('🎭 Menu figurinhas enviado');
 }
 

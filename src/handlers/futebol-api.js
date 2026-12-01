@@ -4,6 +4,7 @@
 // Em desenvolvimento usa localhost; em produção configure FUTEBOL_API_URL.
 const DEFAULT_API_URL = 'https://brasileirao-api-dczc.onrender.com';
 const TIME_ZONE = 'America/Cuiaba';
+const { enviarMenu } = require('./menus/helpers');
 const API_TIMEOUT_MS = 10000;
 
 function getApiBaseUrl() {
@@ -365,7 +366,7 @@ function helpText(prefix = '!') {
 }
 
 async function handleFutebol(sock, msg, jid, prefix = '!') {
-  return send(sock, msg, jid, helpText(prefix || '!'));
+  return enviarMenu(sock, msg, jid, helpText(prefix || '!'));
 }
 
 async function handleCompetition(sock, msg, jid, args = []) {

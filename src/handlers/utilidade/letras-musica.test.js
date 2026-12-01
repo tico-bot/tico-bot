@@ -86,7 +86,7 @@ test('handleLetraMusica gives a friendly result when no song is found', async ()
   try {
     const result = await handleLetraMusica({ sendMessage: async (_jid, payload) => sent.push(payload) }, {}, 'test@g.us', '/letramsc música inexistente');
     assert.equal(result, false);
-    assert.match(sent[0].text, /Não encontrei uma letra/);
+    assert.match(sent[0].text, /NÃO ENCONTREI ESSA LETRA/);
     assert.match(sent[0].text, /genius\.com\/search/);
   } finally {
     globalThis.fetch = originalFetch;
@@ -128,7 +128,7 @@ test('handleLetraMusica includes the search link when both providers fail', asyn
   try {
     const result = await handleLetraMusica({ sendMessage: async (_jid, payload) => sent.push(payload) }, {}, 'test@g.us', '/letramúsica faixa ausente');
     assert.equal(result, false);
-    assert.match(sent[0].text, /Não consegui consultar a prévia/);
+    assert.match(sent[0].text, /NÃO CONSEGUI CONSULTAR A LETRA/);
     assert.match(sent[0].text, /genius\.com\/search/);
   } finally {
     globalThis.fetch = originalFetch;

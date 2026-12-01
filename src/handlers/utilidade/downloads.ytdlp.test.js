@@ -325,8 +325,8 @@ test('identifica pesquisas e URLs do YouTube sem classificar outros serviços', 
 
 
 test('diferencia limite de requisições HTTP 429 de acesso negado HTTP 403', () => {
-  assert.match(_getYtDlpUserError('HTTP Error 429: Too Many Requests', 'fallback'), /limite de requisições/);
-  assert.match(_getYtDlpUserError('ERROR: HTTP Error 403: Forbidden', 'fallback'), /recusou o acesso ao áudio/);
+  assert.match(_getYtDlpUserError('HTTP Error 429: Too Many Requests', 'fallback'), /LIMITE DE BUSCAS ATINGIDO/);
+  assert.match(_getYtDlpUserError('ERROR: HTTP Error 403: Forbidden', 'fallback'), /YOUTUBE BLOQUEOU O ACESSO AO ÁUDIO/);
 });
 
 test('diferencia cookie rejeitado de bloqueio persistente do YouTube no /play', () => {
@@ -334,18 +334,18 @@ test('diferencia cookie rejeitado de bloqueio persistente do YouTube no /play', 
 
   assert.match(
     _getYtDlpUserError(authError, 'fallback', { cookiesProvided: true }),
-    /não aceitou a sessão configurada em YOUTUBE_COOKIES/
+    /SESSÃO DO YOUTUBE RECUSADA/
   );
   const userMessage = _getYtDlpUserError(authError, 'fallback', {
     cookiesProvided: true,
     retriedWithoutCookies: true,
   });
-  assert.match(userMessage, /Não foi possível acessar o conteúdo do YouTube neste momento/);
-  assert.match(userMessage, /Tente novamente mais tarde ou envie outro link/);
+  assert.match(userMessage, /YOUTUBE TEMPORARIAMENTE INDISPONÍVEL/);
+  assert.match(userMessage, /Aguarde um pouco e tente novamente ou pesquise outra faixa/);
   assert.doesNotMatch(userMessage, /YOUTUBE_COOKIES|Render|cookies|conexão\/IP/i);
   assert.match(
     _getYtDlpUserError(authError, 'fallback', { cookiesProvided: false }),
-    /YOUTUBE_COOKIES não foi configurado/
+    /YOUTUBE_COOKIES não está configurado/
   );
 });
 
@@ -539,7 +539,7 @@ test('monta legenda completa para carrossel TikTok com os metadados disponíveis
   const link = 'https://www.tiktok.com/@criador_teste/photo/123456789';
   const caption = _buildTikTokPhotoCaption(metadata, 2 * 1024 * 1024, 3, link);
 
-  assert.ok(caption.includes('━━━ [ 🎵 *TikTok* 🎵 ] ━━━'));
+  assert.ok(caption.includes('📸 *ÁLBUM DO TIKTOK BAIXADO*'));
   assert.ok(caption.includes('📌 *Título:* Um exemplo de publicação'));
   assert.ok(caption.includes('👤 *Criador:* @criador_teste'));
   assert.ok(caption.includes('📸 *Tipo:* Publicação de fotos'));

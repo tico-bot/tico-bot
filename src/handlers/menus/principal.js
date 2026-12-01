@@ -65,7 +65,7 @@ async function handleMenu(sock, msg, jid, caption, getPrefix, author) {
     '━━━━━━━━━━━━━━━━━━━━━━━━'
   ].join('\n');
 
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenu(sock, msg, jid, menu, 'MENU PRINCIPAL');
 }
 
 module.exports = { handleMenu };

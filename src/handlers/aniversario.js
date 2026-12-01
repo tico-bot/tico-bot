@@ -7,6 +7,7 @@
 const Aniversario = require('../models/Aniversario');
 const GrupoConfig = require('../models/GrupoConfig');
 const { normalizarJid, normalizarJidUsuario, resolveDisplayName, getParticipantJids, resolveIdentityAliases } = require('../utils/identity');
+const { enviarMenu } = require('./menus/helpers');
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -273,7 +274,7 @@ async function handleMenuAniversario(sock, msg, jid, getPrefix) {
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
-  return reply(sock, chatJid, msg, menu);
+  return enviarMenu(sock, msg, chatJid, menu);
 }
 
 // ─── Exportar ─────────────────────────────────────────────────────────────────

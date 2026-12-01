@@ -972,18 +972,18 @@ function getYtDlpUserError(stderr, fallback, { cookiesProvided = false, retriedW
   const message = String(stderr || '');
   if (/sign in to confirm|login_required|confirm you.re not a bot/i.test(message)) {
     if (retriedWithoutCookies) {
-      return '❌ Não foi possível acessar o conteúdo do YouTube neste momento. Tente novamente mais tarde ou envie outro link.';
+      return '❌ *YOUTUBE TEMPORARIAMENTE INDISPONÍVEL*\nNão consegui acessar esta música agora. Aguarde um pouco e tente novamente ou pesquise outra faixa.';
     }
     if (cookiesProvided) {
-      return '❌ O YouTube não aceitou a sessão configurada em YOUTUBE_COOKIES. Exporte novamente os cookies de uma sessão recente do YouTube e atualize essa variável no Render.';
+      return '⚠️ *SESSÃO DO YOUTUBE RECUSADA*\nO servidor não validou YOUTUBE_COOKIES. Atualize com uma exportação recente de cookies no formato Netscape.';
     }
-    return '❌ O YouTube exige autenticação, mas YOUTUBE_COOKIES não foi configurado no Render. Configure uma exportação recente de cookies no formato Netscape.';
+    return '⚠️ *O YOUTUBE EXIGE AUTENTICAÇÃO*\nYOUTUBE_COOKIES não está configurado no ambiente do bot. Configure cookies recentes no formato Netscape.';
   }
   if (/HTTP Error 429|too many requests|this content isn.t available, try again later/i.test(message)) {
-    return '⏳ O YouTube atingiu o limite de requisições deste servidor. Aguarde cerca de 1 minuto antes de tentar novamente.';
+    return '⏳ *LIMITE DE BUSCAS ATINGIDO*\nO YouTube limitou temporariamente as solicitações do servidor. Aguarde cerca de 1 minuto antes de tentar novamente.';
   }
   if (/po.?token|bot.?guard|HTTP Error 403|forbidden/i.test(message)) {
-    return '❌ O YouTube recusou o acesso ao áudio (403/PO Token). Pode ser uma restrição temporária do YouTube ou da sessão usada pelo servidor.';
+    return '❌ *O YOUTUBE BLOQUEOU O ACESSO AO ÁUDIO*\nPode ser uma restrição temporária do serviço ou da sessão utilizada pelo Tico.';
   }
   return fallback;
 }
@@ -1075,14 +1075,17 @@ async function downloadPinterestImage(link, outputBase) {
   }
 }
 
-function formatMeta(meta) {
+function formatMeta(meta, sourceLink = '') {
   if (!meta) return '';
-  const parts = [];
+  const parts = [
+    '📥 *DOWNLOAD CONCLUÍDO*',
+    '📍 *Plataforma:* ' + detectarPlataforma(sourceLink),
+  ];
   if (meta.title)      parts.push(`📌 *Título:* ${meta.title}`);
   if (meta.uploader || meta.channel) parts.push(`👤 *Canal:* ${meta.uploader || meta.channel}`);
   if (meta.duration)   parts.push(`⏱️ *Duração:* ${Math.floor(meta.duration/60)}:${String(meta.duration%60).padStart(2,'0')}`);
-  if (meta.view_count) parts.push(`👁️ *Views:* ${Number(meta.view_count).toLocaleString('pt-BR')}`);
-  return parts.length ? parts.join('\n') + '\n\n' : '';
+  if (meta.view_count) parts.push(`👁️ *Visualizações:* ${Number(meta.view_count).toLocaleString('pt-BR')}`);
+  return parts.join('\n') + '\n\n';
 }
 
 const SIZE_LIMIT = 64 * 1024 * 1024;
@@ -1103,7 +1106,7 @@ function detectarPlataforma(sourceLink = '') {
   return '🌐 Web';
 }
 
-function buildCaption(meta, { fileSizeBytes, sourceLink, header, extraLines = [], fallbackTitulo } = {}) {
+function buildCaption(meta, { fileSizeBytes, sourceLink, header, title = 'DOWNLOAD CONCLUÍDO', extraLines = [], fallbackTitulo } = {}) {
   const titulo     = meta?.title || fallbackTitulo || meta?.description?.slice(0, 100) || '—';
   const autor      = meta?.uploader || meta?.channel || meta?.artist || meta?.creator || meta?.uploader_id || null;
   const album      = meta?.album || null;
@@ -1123,7 +1126,7 @@ function buildCaption(meta, { fileSizeBytes, sourceLink, header, extraLines = []
   const videoUrl = meta?.webpage_url || sourceLink || null;
   const platform = detectarPlataforma(sourceLink);
 
-  let txt = `━━━ [ ${header || platform} ] ━━━\n\n`;
+  let txt = `📥 *${title}*\n\n📍 *Plataforma:* ${String(header || platform).replace(/\*/g, '').trim()}\n`;
   for (const linha of extraLines) txt += `${linha}\n`;
   txt += `📌 *Título:* ${titulo}\n`;
   if (autor)      txt += `👤 *Canal/Autor:* ${autor}\n`;
@@ -1144,35 +1147,37 @@ function buildCaption(meta, { fileSizeBytes, sourceLink, header, extraLines = []
 }
 
 const buildVideoCaption  = (meta, fileSizeBytes, sourceLink) =>
-  buildCaption(meta, { fileSizeBytes, sourceLink });
+  buildCaption(meta, { fileSizeBytes, sourceLink, title: 'DOWNLOAD CONCLUÍDO' });
 
 const buildRecCaption    = (meta, fileSizeBytes, sourceLink) =>
-  buildCaption(meta, { fileSizeBytes, sourceLink, extraLines: ['✂️ *Recorte:* primeiros 10 segundos', ''] });
+  buildCaption(meta, { fileSizeBytes, sourceLink, title: 'RECORTE PRONTO', extraLines: ['✂️ *Trecho enviado:* primeiros 10 segundos', ''] });
 
 const buildTiktokCaption = (meta, fileSizeBytes, sourceLink) =>
-  buildCaption(meta, { fileSizeBytes, sourceLink, header: '🎵 *TikTok* 🎵' });
+  buildCaption(meta, { fileSizeBytes, sourceLink, header: '🎵 TikTok', title: 'PUBLICAÇÃO DO TIKTOK BAIXADA' });
 
 const buildAudioCaption  = (meta, fileSizeBytes, sourceLink) =>
-  buildCaption(meta, { fileSizeBytes, sourceLink, extraLines: ['🎚️ *Qualidade:* MP3 192kbps'] });
+  buildCaption(meta, { fileSizeBytes, sourceLink, title: 'ÁUDIO EXTRAÍDO', extraLines: ['🎚️ *Formato:* MP3', '🎧 *Qualidade:* 192 kbps'] });
 
 const buildMp4Caption    = (meta, pending, fileSizeBytes) =>
   buildCaption(meta, {
     fileSizeBytes,
     sourceLink: meta?.webpage_url,
-    header: '▶️ *YouTube*',
+    header: '▶️ YouTube',
+    title: 'VÍDEO DA MÚSICA PRONTO',
     fallbackTitulo: pending?.titulo || pending?.nome,
   });
 
 const buildPinterestCaption = (meta, fileSizeBytes, sourceLink) =>
-  buildCaption(meta, { fileSizeBytes, sourceLink, header: '📌 *Pinterest*' });
+  buildCaption(meta, { fileSizeBytes, sourceLink, header: '📌 Pinterest', title: 'PIN BAIXADO' });
 
 // ─── Handlers ─────────────────────────────────────────────────────────────────
 
 // !save
 async function handleSave(sock, msg, jid, caption) {
+  const comandoSave = String(caption || '').trim().split(/\s+/)[0] || '/save';
   let link = caption.replace(/^[!.,\/]*save\s*/i, '').trim();
   if (!link || !link.startsWith('http')) {
-    return sock.sendMessage(jid, { text: '⚠️ Envie um link válido. Exemplo: *!save https://...*' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '⚠️ *LINK NÃO INFORMADO*\nEnvie o endereço completo da publicação. Exemplo: *' + comandoSave + ' https://...*' }, { quoted: msg });
   }
 
   link = await aceitarLinkDownload(sock, msg, jid, link);
@@ -1244,27 +1249,27 @@ async function handleSave(sock, msg, jid, caption) {
   }
   if (!dlOk && !filePath) {
     const failureText = isPinterest
-      ? '❌ Não consegui baixar o conteúdo do Pinterest. Confirme se o Pin está público e tente novamente.'
+      ? '❌ *NÃO CONSEGUI BAIXAR O PIN*\nConfira se a publicação está pública e se o link continua válido.'
       : isX
         ? (/login|cookie|authentication|sign in|auth|age.?restrict|sensitive|401|403|guest token/i.test(dlStderr || '')
-          ? '❌ O X recusou o acesso a esta publicação. Para vídeos com restrição ou que exigem login, configure X_COOKIES (ou TWITTER_COOKIES) com cookies Netscape exportados de uma sessão logada.'
-          : '❌ Não consegui baixar esse vídeo do X. Confirme se a publicação está disponível e contém vídeo; publicações protegidas podem exigir X_COOKIES.')
+          ? '❌ *O X BLOQUEOU O ACESSO*\nEsta publicação pode exigir login. Para conteúdo da sua própria sessão, configure X_COOKIES (ou TWITTER_COOKIES) com cookies Netscape exportados.'
+          : '❌ *NÃO CONSEGUI BAIXAR DO X*\nConfira se a publicação está disponível e contém um vídeo. Conteúdos protegidos podem exigir X_COOKIES.')
         : isInstagram
           ? (/login|cookie|authentication|sign in|checkpoint/i.test(dlStderr || '')
-            ? '❌ O Instagram exige uma sessão válida. Configure INSTAGRAM_COOKIES ou o ficheiro instagram_cookies.txt e tente novamente.'
-            : '❌ Não consegui baixar essa publicação do Instagram. Confirme se o perfil/publicação está público ou se os cookies do Instagram estão actualizados.')
-          : '❌ Não consegui baixar o conteúdo. Verifique se o link é válido e se a publicação está disponível.';
+            ? '❌ *O INSTAGRAM EXIGE LOGIN*\nAtualize INSTAGRAM_COOKIES ou o arquivo instagram_cookies.txt com uma sessão válida e tente novamente.'
+            : '❌ *NÃO CONSEGUI BAIXAR DO INSTAGRAM*\nConfira se o perfil ou a publicação está público e se a sessão configurada continua válida.')
+          : '❌ *DOWNLOAD NÃO CONCLUÍDO*\nConfira o link e veja se a publicação continua disponível.';
     return sock.sendMessage(jid, { text: failureText }, { quoted: msg });
   }
 
   if (!filePath) {
-    return sock.sendMessage(jid, { text: '❌ Arquivo baixado não encontrado.' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '❌ *ARQUIVO NÃO LOCALIZADO*\nA plataforma não entregou o arquivo esperado. Tente novamente com outro link.' }, { quoted: msg });
   }
 
   let buffer = fs.readFileSync(filePath);
   if (buffer.length < 1000) {
     safeDel(filePath);
-    return sock.sendMessage(jid, { text: '❌ Conteúdo baixado está vazio.' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '❌ *ARQUIVO VAZIO*\nO conteúdo veio sem dados. Confira a publicação e tente novamente.' }, { quoted: msg });
   }
   safeDel(filePath);
 
@@ -1320,7 +1325,7 @@ async function handleSave(sock, msg, jid, caption) {
       /facebook|fb\.com/i.test(sourceLink)       ? '📘 Facebook'  :
       '🌐 Web';
 
-    let txt = `━━━ [ ${platform} ] ━━━\n\n`;
+    let txt = `📥 *DOWNLOAD CONCLUÍDO*\n\n📍 *Plataforma:* ${platform}\n`;
     if (titulo)     txt += `📌 *Título:* ${titulo}\n`;
     if (autor)      txt += `👤 *Canal/Autor:* ${autor}\n`;
     if (durStr)     txt += `⏱️ *Duração:* ${durStr}\n`;
@@ -1338,7 +1343,7 @@ async function handleSave(sock, msg, jid, caption) {
     return txt;
   };
 
-  const infoText = formatMeta(meta);
+  const infoText = formatMeta(meta, link);
   const isVideo = lower.match(/\.(mp4|mov|webm|mkv)$/);
   // Antes, quando isVideo era verdadeiro, o texto extra passado pra cap()
   // era sempre descartado — o usuário nunca via avisos como "enviado como
@@ -1353,12 +1358,12 @@ async function handleSave(sock, msg, jid, caption) {
   };
 
   if (buffer.length > SIZE_LIMIT) {
-    await sock.sendMessage(jid, { document: buffer, mimetype: 'application/octet-stream', fileName: name, caption: cap('📄 Arquivo muito grande — enviado como documento.') }, { quoted: msg });
+    await sock.sendMessage(jid, { document: buffer, mimetype: 'application/octet-stream', fileName: name, caption: cap('📄 Arquivo acima do limite de envio direto; enviado como documento.') }, { quoted: msg });
   } else if (lower.match(/\.(jpg|jpeg|png|webp|gif)$/)) {
-    await sock.sendMessage(jid, { image: buffer, caption: cap('🖼️ Aqui está a imagem') }, { quoted: msg });
+    await sock.sendMessage(jid, { image: buffer, caption: cap('🖼️ Imagem recebida pelo Tico.') }, { quoted: msg });
   } else if (lower.match(/\.(mp4|mov)$/)) {
     try {
-      await sock.sendMessage(jid, { video: buffer, mimetype: 'video/mp4', caption: cap('🎬 Aqui está o vídeo') }, { quoted: msg });
+      await sock.sendMessage(jid, { video: buffer, mimetype: 'video/mp4', caption: cap('🎬 Vídeo recebido pelo Tico.') }, { quoted: msg });
     } catch {
       await sock.sendMessage(jid, { document: buffer, mimetype: 'application/octet-stream', fileName: name, caption: cap('📄 Vídeo enviado como documento.') }, { quoted: msg });
     }
@@ -1368,7 +1373,7 @@ async function handleSave(sock, msg, jid, caption) {
     if (infoText) await sock.sendMessage(jid, { text: infoText }, { quoted: msg });
     await sock.sendMessage(jid, { audio: buffer, mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });
   } else {
-    await sock.sendMessage(jid, { document: buffer, mimetype: 'application/octet-stream', fileName: name, caption: cap('📄 Aqui está o arquivo') }, { quoted: msg });
+    await sock.sendMessage(jid, { document: buffer, mimetype: 'application/octet-stream', fileName: name, caption: cap('📄 Arquivo recebido pelo Tico.') }, { quoted: msg });
   }
 
   await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
@@ -1378,9 +1383,10 @@ async function handleSave(sock, msg, jid, caption) {
 
 // !pinterest
 async function handlePinterest(sock, msg, jid, caption) {
+  const comandoPinterest = String(caption || '').trim().split(/\s+/)[0] || '/pinterest';
   let link = caption.replace(/^[!.,\/]*pinterest2?\s*/i, '').trim();
   if (!link || !link.startsWith('http')) {
-    return sock.sendMessage(jid, { text: '⚠️ Envie um link válido do Pinterest. Exemplo: *!pinterest https://pin.it/...*' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '⚠️ *LINK DO PIN AUSENTE*\nEnvie o endereço completo do Pin. Exemplo: *' + comandoPinterest + ' https://pin.it/...*' }, { quoted: msg });
   }
 
   link = await aceitarLinkDownload(sock, msg, jid, link);
@@ -1405,7 +1411,7 @@ async function handlePinterest(sock, msg, jid, caption) {
 
   const { ok: dlOk } = await ytDlp(ytdlp, dlArgs, 120000, { groupId: jid });
   if (!dlOk) {
-    return sock.sendMessage(jid, { text: '❌ Não consegui baixar esse Pin. Verifique se o link é válido.' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '❌ *PIN NÃO DISPONÍVEL*\nNão consegui acessar essa publicação. Confira se o Pin está público e tente novamente.' }, { quoted: msg });
   }
 
   const base = outTemplate.replace('.%(ext)s', '');
@@ -1413,13 +1419,13 @@ async function handlePinterest(sock, msg, jid, caption) {
   const filePath = exts.map(e => base + e).find(p => fs.existsSync(p)) || null;
 
   if (!filePath) {
-    return sock.sendMessage(jid, { text: '❌ Arquivo do Pin não encontrado.' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '❌ *MÍDIA DO PIN NÃO LOCALIZADA*\nO Pinterest não entregou um arquivo que eu consiga enviar.' }, { quoted: msg });
   }
 
   let buffer = fs.readFileSync(filePath);
   if (buffer.length < 1000) {
     safeDel(filePath);
-    return sock.sendMessage(jid, { text: '❌ Conteúdo do Pin está vazio.' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '❌ *PIN SEM CONTEÚDO*\nO arquivo recebido veio vazio. Tente outro Pin.' }, { quoted: msg });
   }
   safeDel(filePath);
 
@@ -1472,9 +1478,10 @@ async function handlePinterest(sock, msg, jid, caption) {
 
 // !saverec
 async function handleSaveRec(sock, msg, jid, caption) {
+  const comandoSaveRec = String(caption || '').trim().split(/\s+/)[0] || '/saverec';
   let link = caption.replace(/^[!.,\/]*saverec\s*/i, '').trim();
   if (!link || !link.startsWith('http')) {
-    return sock.sendMessage(jid, { text: '⚠️ Envie um link válido. Exemplo: *!saverec https://...*' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '⚠️ *LINK AUSENTE*\nEnvie o link do vídeo que deseja recortar. Exemplo: *' + comandoSaveRec + ' https://...*' }, { quoted: msg });
   }
   link = await aceitarLinkDownload(sock, msg, jid, link);
   if (!link) return;
@@ -1496,11 +1503,11 @@ async function handleSaveRec(sock, msg, jid, caption) {
   }
 
   const { ok: dlOk } = await ytDlp(ytdlp, dlArgs, 120000, { groupId: jid });
-  if (!dlOk) return sock.sendMessage(jid, { text: '❌ Não consegui baixar o conteúdo.' }, { quoted: msg });
+  if (!dlOk) return sock.sendMessage(jid, { text: '❌ *VÍDEO NÃO DISPONÍVEL*\nNão consegui acessar essa publicação. Confira o link e tente novamente.' }, { quoted: msg });
 
   const base = outTemplate.replace('.%(ext)s', '');
   let filePath = ['.mp4','.mkv','.webm','.mov'].map(e => base + e).find(p => fs.existsSync(p)) || null;
-  if (!filePath) return sock.sendMessage(jid, { text: '❌ Arquivo de vídeo não encontrado.' }, { quoted: msg });
+  if (!filePath) return sock.sendMessage(jid, { text: '❌ *VÍDEO NÃO LOCALIZADO*\nA plataforma não entregou o arquivo esperado.' }, { quoted: msg });
 
   const recPath = tmpPath(id, '_rec.mp4');
   const ok = await ffmpeg(ffmpegBin, [
@@ -1512,7 +1519,7 @@ async function handleSaveRec(sock, msg, jid, caption) {
   safeDel(filePath);
 
   const usePath = (ok && fs.existsSync(recPath)) ? recPath : null;
-  if (!usePath) return sock.sendMessage(jid, { text: '❌ Falha ao processar o vídeo.' }, { quoted: msg });
+  if (!usePath) return sock.sendMessage(jid, { text: '❌ *NÃO CONSEGUI PREPARAR O RECORTE*\nO vídeo foi encontrado, mas não consegui converter os primeiros 10 segundos.' }, { quoted: msg });
 
   const buffer = fs.readFileSync(usePath);
   safeDel(usePath);
@@ -1545,8 +1552,8 @@ async function handleSaveRec(sock, msg, jid, caption) {
       /facebook|fb\.com/i.test(sourceLink)      ? '📘 Facebook'   :
       '🌐 Web';
 
-    let txt = `━━━ [ ${platform} ] ━━━\n\n`;
-    txt += `✂️ *Recorte:* primeiros 10 segundos\n\n`;
+    let txt = `✂️ *RECORTE PRONTO*\n\n📍 *Plataforma:* ${platform}\n\n`;
+    txt += `✂️ *Trecho enviado:* primeiros 10 segundos\n\n`;
     if (titulo)     txt += `📌 *Título:* ${titulo}\n`;
     if (autor)      txt += `👤 *Canal/Autor:* ${autor}\n`;
     if (durStr)     txt += `⏱️ *Duração original:* ${durStr}\n`;
@@ -1659,7 +1666,7 @@ function buildTikTokPhotoCaption(meta, totalBytes, imageCount, link) {
   const fileSize = totalBytes > 0 ? (totalBytes / 1024 / 1024).toFixed(1) + ' MB' : null;
   const photoCount = Number.isFinite(Number(imageCount)) ? Number(imageCount) : 0;
 
-  let txt = '━━━ [ 🎵 *TikTok* 🎵 ] ━━━\n\n';
+  let txt = '📸 *ÁLBUM DO TIKTOK BAIXADO*\n\n📍 *Plataforma:* TikTok\n';
   txt += '📌 *Título:* ' + title + '\n';
   if (creator) txt += '👤 *Criador:* @' + creator + '\n';
   txt += '📸 *Tipo:* Publicação de fotos\n';
@@ -1893,7 +1900,7 @@ async function handleTiktok(sock, msg, jid, caption, getPrefix) {
   const P = getPrefix(jid);
   let link = caption.replace(/^[!.,\/]*tiktok2?\s*/i, '').trim();
   if (!link || !link.startsWith('http')) {
-    return sock.sendMessage(jid, { text: `⚠️ Envie o link do vídeo.\nExemplo: *${P}tiktok https://vm.tiktok.com/xxx*` }, { quoted: msg });
+    return sock.sendMessage(jid, { text: `⚠️ *LINK DO TIKTOK AUSENTE*\nEnvie o link da publicação. Ex.: *` + P + `tiktok https://vm.tiktok.com/xxx*` }, { quoted: msg });
   }
 
   link = await aceitarLinkDownload(sock, msg, jid, link);
@@ -1964,19 +1971,19 @@ async function handleTiktok(sock, msg, jid, caption, getPrefix) {
         cleanupCookie();
         log.warn('TikTok: falha ao baixar publicação de fotos:', error.message);
         return sock.sendMessage(jid, {
-          text: '❌ Não consegui baixar as imagens desse post do TikTok. Confirme se a publicação ainda está disponível e se os cookies do TikTok estão actualizados.',
+          text: '❌ *NÃO CONSEGUI BAIXAR O ÁLBUM*\nConfira se a publicação do TikTok continua disponível e se sua sessão ainda está válida.',
         }, { quoted: msg });
       }
     }
     cleanupCookie();
     return sock.sendMessage(jid, {
-      text: '❌ Não consegui baixar o vídeo.\nVerifique se o link é válido.'
+      text: '❌ *VÍDEO DO TIKTOK INDISPONÍVEL*\nConfira se o link está correto e se a publicação ainda está ativa.'
     }, { quoted: msg });
   }
 
   if (!fs.existsSync(rawPath)) {
     cleanupCookie();
-    return sock.sendMessage(jid, { text: '❌ Não consegui baixar o vídeo.' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '❌ *ARQUIVO DO TIKTOK NÃO LOCALIZADO*\nNão consegui recuperar o vídeo desta publicação.' }, { quoted: msg });
   }
 
   const encOk = await ffmpeg(ffmpegBin, [
@@ -1993,7 +2000,7 @@ async function handleTiktok(sock, msg, jid, caption, getPrefix) {
 
   if (!encOk || !fs.existsSync(outPath)) {
     cleanupCookie();
-    return sock.sendMessage(jid, { text: '❌ Falha ao processar o vídeo.' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '❌ *NÃO CONSEGUI PREPARAR O VÍDEO*\nO download terminou, mas a conversão para MP4 falhou. Tente novamente.' }, { quoted: msg });
   }
 
   const videoBuffer = fs.readFileSync(outPath);
@@ -2001,7 +2008,7 @@ async function handleTiktok(sock, msg, jid, caption, getPrefix) {
 
   if (videoBuffer.length > SIZE_LIMIT) {
     cleanupCookie();
-    return sock.sendMessage(jid, { text: '❌ Vídeo muito grande (máx 64MB).' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '⚠️ *VÍDEO ACIMA DO LIMITE*\nO arquivo ultrapassa os 64 MB aceitos pelo WhatsApp.' }, { quoted: msg });
   }
 
   // O próprio download já devolve os metadados; evita uma segunda chamada ao TikTok.
@@ -2024,7 +2031,7 @@ async function handleTiktok(sock, msg, jid, caption, getPrefix) {
       ? `${meta.upload_date.slice(6,8)}/${meta.upload_date.slice(4,6)}/${meta.upload_date.slice(0,4)}`
       : null;
 
-    let txt = `━━━ [ 🎵 *TikTok* 🎵 ] ━━━\n\n`;
+    let txt = '📥 *VÍDEO DO TIKTOK BAIXADO*\n\n📍 *Plataforma:* TikTok\n';
     txt += `📌 *Título:* ${titulo}\n`;
     txt += `👤 *Criador:* @${autor}\n`;
     txt += `⏱️ *Duração:* ${durStr}\n`;
@@ -2123,7 +2130,7 @@ function getQuotedVideoContext(msg, jid) {
   return { key, message: quotedContent };
 }
 
-async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker) {
+async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker, comandoAudio = '/audio') {
   const { randomUUID } = require('crypto');
   const id = randomUUID();
   const inputPath = tmpPath(id, '_quoted_sticker_audio.bin');
@@ -2131,14 +2138,14 @@ async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker) {
 
   if (!quotedSticker.audioMessage) {
     await sock.sendMessage(jid, {
-      text: '⚠️ A figurinha citada não possui áudio incorporado. Responda a uma figurinha sonora com /audio.',
+      text: '⚠️ *ESTA FIGURINHA NÃO TEM ÁUDIO*\nResponda a uma figurinha sonora para extrair a faixa com ' + comandoAudio + '.',
     }, { quoted: msg });
     return;
   }
 
   if (!quotedSticker.key) {
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui identificar a figurinha citada. Responda a ela novamente com /audio.',
+      text: '❌ *NÃO CONSEGUI IDENTIFICAR A FIGURINHA*\nResponda à figurinha novamente com ' + comandoAudio + '.',
     }, { quoted: msg });
     return;
   }
@@ -2162,7 +2169,7 @@ async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker) {
     }
     if (sourceAudio.length > SIZE_LIMIT) {
       await sock.sendMessage(jid, {
-        text: '❌ O áudio incorporado ultrapassa o limite de 64 MB para extração.',
+        text: '⚠️ *ÁUDIO ACIMA DO LIMITE*\nO arquivo incorporado ultrapassa os 64 MB aceitos pelo WhatsApp.',
       }, { quoted: msg });
       await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
       return;
@@ -2189,12 +2196,15 @@ async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker) {
     if (!audioBuffer.length) throw new Error('O áudio convertido ficou vazio.');
     if (audioBuffer.length > SIZE_LIMIT) {
       await sock.sendMessage(jid, {
-        text: '❌ O áudio extraído ultrapassa o limite de 64 MB do WhatsApp.',
+        text: '⚠️ *ÁUDIO ACIMA DO LIMITE*\nO arquivo extraído ultrapassa os 64 MB aceitos pelo WhatsApp.',
       }, { quoted: msg });
       await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
       return;
     }
 
+    await sock.sendMessage(jid, {
+      text: '🎧 *ÁUDIO EXTRAÍDO*\nFormato: MP3 • 192 kbps',
+    }, { quoted: msg });
     await sock.sendMessage(jid, {
       audio: audioBuffer,
       mimetype: 'audio/mpeg',
@@ -2205,7 +2215,7 @@ async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker) {
   } catch (error) {
     log.error('[audio] Falha ao extrair áudio de figurinha sonora:', error.message);
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui extrair o áudio desta figurinha. Ela pode ter expirado ou estar danificada.',
+      text: '❌ *NÃO CONSEGUI EXTRAIR O ÁUDIO*\nA figurinha pode ter expirado, estar danificada ou não permitir a extração.',
     }, { quoted: msg }).catch(() => {});
     await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
   } finally {
@@ -2213,10 +2223,10 @@ async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker) {
   }
 }
 
-async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo) {
+async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo, comandoAudio = '/audio') {
   if (!quotedVideo.key) {
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui identificar o vídeo citado. Responda ao vídeo novamente com /audio.',
+      text: '❌ *NÃO CONSEGUI IDENTIFICAR O VÍDEO*\nResponda ao vídeo novamente com ' + comandoAudio + ' e tente outra vez.',
     }, { quoted: msg });
     return;
   }
@@ -2239,14 +2249,14 @@ async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo) {
 
     if (!videoBuffer.length) {
       await sock.sendMessage(jid, {
-        text: '❌ O vídeo citado está vazio ou indisponível. Envie-o novamente e tente outra vez.',
+        text: '❌ *VÍDEO INDISPONÍVEL*\nO arquivo citado veio vazio. Envie o vídeo novamente e tente outra vez.',
       }, { quoted: msg });
       await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
       return;
     }
     if (videoBuffer.length > SIZE_LIMIT) {
       await sock.sendMessage(jid, {
-        text: '❌ O vídeo ultrapassa o limite de 64 MB para extrair o áudio.',
+        text: '⚠️ *VÍDEO ACIMA DO LIMITE*\nO arquivo ultrapassa os 64 MB aceitos para extração de áudio.',
       }, { quoted: msg });
       await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
       return;
@@ -2267,7 +2277,7 @@ async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo) {
 
     if (!converted || !fs.existsSync(outputPath)) {
       await sock.sendMessage(jid, {
-        text: '⚠️ Não foi possível extrair o áudio. Verifique se o vídeo possui uma faixa de áudio e tente novamente.',
+        text: '⚠️ *NÃO ENCONTREI UMA FAIXA DE ÁUDIO*\nVerifique se o vídeo possui som e tente novamente.',
       }, { quoted: msg });
       await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
       return;
@@ -2276,19 +2286,22 @@ async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo) {
     const audioBuffer = fs.readFileSync(outputPath);
     if (!audioBuffer.length) {
       await sock.sendMessage(jid, {
-        text: '❌ O FFmpeg gerou um áudio vazio. Tente enviar o vídeo novamente.',
+        text: '❌ *ÁUDIO VAZIO*\nA conversão não gerou uma faixa utilizável. Envie o vídeo novamente.',
       }, { quoted: msg });
       await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
       return;
     }
     if (audioBuffer.length > SIZE_LIMIT) {
       await sock.sendMessage(jid, {
-        text: '❌ O áudio extraído ultrapassa o limite de 64 MB do WhatsApp.',
+        text: '⚠️ *ÁUDIO ACIMA DO LIMITE*\nO arquivo extraído ultrapassa os 64 MB aceitos pelo WhatsApp.',
       }, { quoted: msg });
       await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
       return;
     }
 
+    await sock.sendMessage(jid, {
+      text: '🎧 *ÁUDIO EXTRAÍDO*\nFormato: MP3 • 192 kbps',
+    }, { quoted: msg });
     await sock.sendMessage(jid, {
       audio: audioBuffer,
       mimetype: 'audio/mpeg',
@@ -2299,7 +2312,7 @@ async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo) {
   } catch (error) {
     log.error('[audio] Falha ao extrair áudio do vídeo citado:', error.message);
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui processar o vídeo citado. Ele pode ter expirado ou estar danificado.',
+      text: '❌ *NÃO CONSEGUI EXTRAIR O ÁUDIO*\nO vídeo pode ter expirado, estar danificado ou não conter som.',
     }, { quoted: msg }).catch(() => {});
     await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
   } finally {
@@ -2309,22 +2322,23 @@ async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo) {
 
 // !audio
 async function handleAudioDownload(sock, msg, jid, caption) {
+  const comandoAudio = String(caption || '').trim().split(/\s+/)[0] || '/audio';
   const quotedSticker = getQuotedStickerContext(msg, jid);
   if (quotedSticker) {
-    await handleQuotedStickerAudio(sock, msg, jid, quotedSticker);
+    await handleQuotedStickerAudio(sock, msg, jid, quotedSticker, comandoAudio);
     return;
   }
 
   const quotedVideo = getQuotedVideoContext(msg, jid);
   if (quotedVideo) {
-    await handleQuotedVideoAudio(sock, msg, jid, quotedVideo);
+    await handleQuotedVideoAudio(sock, msg, jid, quotedVideo, comandoAudio);
     return;
   }
 
   let link = caption.replace(/^[!.,\/]*audio\s*/i, '').trim();
   if (!link || !link.startsWith('http')) {
     return sock.sendMessage(jid, {
-      text: '⚠️ Envie um link de vídeo ou responda a um vídeo ou figurinha sonora com /audio.\nExemplo: */audio https://youtu.be/xxx*',
+      text: '⚠️ *COMO USAR O ÁUDIO*\nEnvie um link de vídeo ou responda a um vídeo ou figurinha sonora com ' + comandoAudio + '.\nEx.: *' + comandoAudio + ' https://youtu.be/xxx*',
     }, { quoted: msg });
   }
   link = await aceitarLinkDownload(sock, msg, jid, link);
@@ -2369,7 +2383,7 @@ async function handleAudioDownload(sock, msg, jid, caption) {
         try { const parts = new URL(link).pathname.split('/'); return parts[1]?.startsWith('@') ? parts[1].slice(1) : null; }
         catch { return null; }
       })();
-      let infoCaption = '━━━ [ 🎵 *TikTok* 🎵 ] ━━━\n\n';
+      let infoCaption = '🎧 *ÁUDIO EXTRAÍDO*\n\n📍 *Plataforma:* TikTok\n';
       infoCaption += '🎵 *Áudio:* Faixa da publicação de fotos\n';
       if (username) infoCaption += '👤 *Criador:* @' + username + '\n';
       infoCaption += '🎚️ *Qualidade:* MP3 192kbps\n';
@@ -2383,7 +2397,7 @@ async function handleAudioDownload(sock, msg, jid, caption) {
     } catch (error) {
       log.warn('[audio] Falha ao extrair áudio de publicação de fotos do TikTok:', error.message);
       await sock.sendMessage(jid, {
-        text: '❌ Não consegui extrair a faixa de áudio dessa publicação do TikTok. Verifique se ela possui som e se continua disponível.',
+        text: '❌ *NÃO CONSEGUI EXTRAIR O ÁUDIO*\nConfira se a publicação do TikTok possui som e continua disponível.',
       }, { quoted: msg }).catch(() => {});
       await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
     } finally {
@@ -2404,11 +2418,11 @@ async function handleAudioDownload(sock, msg, jid, caption) {
 
   const dlArgs = [...getYtDlpArgs(), '--no-playlist', '-x', '--audio-format', 'best', '--audio-quality', '0', '--max-filesize', '100m', '-o', rawTemplate, link];
   const { ok: dlOk } = await ytDlp(ytdlp, dlArgs, 90000, { groupId: jid });
-  if (!dlOk) return sock.sendMessage(jid, { text: '❌ Não consegui baixar o áudio.' }, { quoted: msg });
+  if (!dlOk) return sock.sendMessage(jid, { text: '❌ *ÁUDIO NÃO DISPONÍVEL*\nNão consegui extrair o som desse link. Confira se a publicação continua ativa.' }, { quoted: msg });
 
   const base = rawTemplate.replace('.%(ext)s', '');
   const rawPath = ['.mp3','.m4a','.opus','.ogg','.webm','.aac','.flac','.wav'].map(e => base + e).find(p => fs.existsSync(p)) || null;
-  if (!rawPath) return sock.sendMessage(jid, { text: '❌ Arquivo de áudio não encontrado.' }, { quoted: msg });
+  if (!rawPath) return sock.sendMessage(jid, { text: '❌ *ARQUIVO DE ÁUDIO NÃO LOCALIZADO*\nA plataforma não entregou a faixa esperada.' }, { quoted: msg });
 
   const encOk = await ffmpeg(ffmpegBin, [
     '-y', '-i', rawPath,
@@ -2416,12 +2430,12 @@ async function handleAudioDownload(sock, msg, jid, caption) {
   ]);
   safeDel(rawPath);
 
-  if (!encOk || !fs.existsSync(outPath)) return sock.sendMessage(jid, { text: '❌ Falha ao processar o áudio.' }, { quoted: msg });
+  if (!encOk || !fs.existsSync(outPath)) return sock.sendMessage(jid, { text: '❌ *NÃO CONSEGUI PREPARAR O ÁUDIO*\nO download foi concluído, mas a conversão para MP3 falhou.' }, { quoted: msg });
 
   const audioBuffer = fs.readFileSync(outPath);
   safeDel(outPath);
 
-  if (audioBuffer.length > SIZE_LIMIT) return sock.sendMessage(jid, { text: '❌ Áudio muito grande (máx 64MB).' }, { quoted: msg });
+  if (audioBuffer.length > SIZE_LIMIT) return sock.sendMessage(jid, { text: '⚠️ *ÁUDIO ACIMA DO LIMITE*\nO arquivo ultrapassa os 64 MB aceitos pelo WhatsApp.' }, { quoted: msg });
 
   const meta = await metaPromise;
 
@@ -2448,7 +2462,7 @@ async function handleAudioDownload(sock, msg, jid, caption) {
       /twitter\.com|x\.com/i.test(sourceLink)    ? '🐦 Twitter/X'  :
       '🌐 Web';
 
-    let txt = `━━━ [ ${platform} ] ━━━\n\n`;
+    let txt = `🎧 *ÁUDIO EXTRAÍDO*\n\n📍 *Plataforma:* ${platform}\n`;
     if (titulo)     txt += `🎵 *Título:* ${titulo}\n`;
     if (autor)      txt += `👤 *Artista/Canal:* ${autor}\n`;
     if (album)      txt += `💿 *Álbum:* ${album}\n`;
@@ -2483,7 +2497,7 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
   // e era isso que ia parar na busca do yt-dlp.
   const nome = caption.replace(/^[!.,\/]*(som|play)\s*/i, '').trim();
   if (!nome) {
-    return sock.sendMessage(jid, { text: `⚠️ Digite o nome da música.\nExemplo: *${P}som Ela Deixou um Bilhete* ou *${P}play Ela Deixou um Bilhete*` }, { quoted: msg });
+    return sock.sendMessage(jid, { text: `⚠️ *QUAL MÚSICA VOCÊ PROCURA?*\nEnvie o nome da faixa e, se souber, o artista.\nEx.: *${P}som Ela Deixou um Bilhete* ou *${P}play Ela Deixou um Bilhete*` }, { quoted: msg });
   }
 
   await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
@@ -2520,19 +2534,19 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
   const { ok, stdout, stderr } = downloadResult;
   if (!ok) {
     return sock.sendMessage(jid, {
-      text: getYtDlpUserError(stderr, '❌ Não encontrei a música *"' + nome + '"*.', { cookiesProvided, retriedWithoutCookies })
+      text: getYtDlpUserError(stderr, '🔎 *NÃO ENCONTREI ESSA MÚSICA*\nNão localizei uma faixa para *"' + nome + '"*. Tente acrescentar o nome do artista.', { cookiesProvided, retriedWithoutCookies })
     }, { quoted: msg });
   }
 
   const base = outTemplate.replace('.%(ext)s', '');
   const finalPath = ['.mp3','.m4a','.opus','.ogg','.webm'].map(e => base + e).find(p => fs.existsSync(p)) || null;
   if (!finalPath) {
-    return sock.sendMessage(jid, { text: `❌ Não encontrei a música *"${nome}"*.` }, { quoted: msg });
+    return sock.sendMessage(jid, { text: `🔎 *MÚSICA NÃO LOCALIZADA*\nNão encontrei um arquivo para *"${nome}"*. Tente informar também o artista.` }, { quoted: msg });
   }
 
   const audioBuffer = fs.readFileSync(finalPath);
   safeDel(finalPath);
-  if (audioBuffer.length > SIZE_LIMIT) return sock.sendMessage(jid, { text: '❌ Arquivo muito grande (máx 64MB).' }, { quoted: msg });
+  if (audioBuffer.length > SIZE_LIMIT) return sock.sendMessage(jid, { text: '⚠️ *ARQUIVO ACIMA DO LIMITE*\nO áudio ultrapassa o limite de 64 MB aceito pelo WhatsApp.' }, { quoted: msg });
 
   const meta = parseYtDlpJson(stdout);
 
@@ -2572,8 +2586,8 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
 
   storePendingMusicForMessage(pendingMusic, msg, { audioBuffer, titulo, meta, nome });
 
-  let texto = `━━━ [ 🎧 *Tico* 🎧 ] ━━━\n\n`;
-  texto += `🔎 *Pesquisa:* _${nome}_\n\n`;
+  let texto = `🎧 *MÚSICA ENCONTRADA*\n\n`;
+  texto += `🔎 *Busca:* _${nome}_\n\n`;
   texto += `🎵 *Título:* _${titulo}_\n`;
   if (autor)      texto += `👤 *Artista/Canal:* _${autor}_\n`;
   if (album)      texto += `💿 *Álbum:* _${album}_\n`;
@@ -2588,8 +2602,8 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
   if (tags)     texto += `\n🏷️ *Tags:* ${tags}\n`;
   if (videoUrl) texto += `\n🔗 ${videoUrl}\n`;
   texto += `\n━━━ [ 📱 *MAIS OPÇÕES* 📱 ] ━━━\n`;
-  texto += `🎬 *${P}playmp4* - _Baixa como vídeo_\n`;
-  texto += `📄 *${P}playdoc* - _Baixa como documento_`;
+  texto += `🎬 *${P}playmp4* — receber esta música em vídeo\n`;
+  texto += `📄 *${P}playdoc* — receber esta faixa como arquivo MP3\n\n⏳ Estas opções ficam disponíveis por 10 minutos.`;
 
   if (cardBuffer) {
     await sock.sendMessage(jid, { image: cardBuffer, caption: texto }, { quoted: msg });
@@ -2607,7 +2621,7 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
 async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic) {
   const pending = findPendingMusicForMessage(pendingMusic, msg);
   const P = getPrefix(jid);
-  if (!pending) return sock.sendMessage(jid, { text: `⚠️ Não encontrei uma música recente sua. Use *${P}play <música>* e, em seguida, *${P}playmp4* ou *${P}playdoc* em até 10 minutos.` }, { quoted: msg });
+  if (!pending) return sock.sendMessage(jid, { text: `⚠️ *NENHUMA MÚSICA RECENTE*\nPrimeiro pesquise com *${P}play <música>*. Depois use *${P}playmp4* ou *${P}playdoc* em até 10 minutos.` }, { quoted: msg });
 
   await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
 
@@ -2639,7 +2653,7 @@ async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic) {
 
   if (!dlOk || !fs.existsSync(rawPath)) {
     safeDel(rawPath, outPath);
-    return sock.sendMessage(jid, { text: '❌ Não consegui baixar o vídeo.' }, { quoted: msg });
+    return sock.sendMessage(jid, { text: '❌ *VÍDEO DA MÚSICA NÃO DISPONÍVEL*\nNão consegui recuperar o vídeo desta faixa. Tente pesquisar a música novamente.' }, { quoted: msg });
   }
 
   const encOk = await ffmpeg(ffmpegBin, [
@@ -2653,12 +2667,12 @@ async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic) {
   ]);
 
   safeDel(rawPath);
-  if (!encOk || !fs.existsSync(outPath)) return sock.sendMessage(jid, { text: '❌ Falha ao processar o vídeo.' }, { quoted: msg });
+  if (!encOk || !fs.existsSync(outPath)) return sock.sendMessage(jid, { text: '❌ *NÃO CONSEGUI PREPARAR O VÍDEO*\nA faixa foi localizada, mas a conversão para MP4 falhou.' }, { quoted: msg });
 
   const videoBuffer = fs.readFileSync(outPath);
   safeDel(outPath);
 
-  if (videoBuffer.length > SIZE_LIMIT) return sock.sendMessage(jid, { text: '❌ Vídeo muito grande (máx 64MB).' }, { quoted: msg });
+  if (videoBuffer.length > SIZE_LIMIT) return sock.sendMessage(jid, { text: '⚠️ *VÍDEO ACIMA DO LIMITE*\nO arquivo ultrapassa os 64 MB aceitos pelo WhatsApp.' }, { quoted: msg });
 
   const meta = pending.meta;
 
@@ -2679,7 +2693,7 @@ async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic) {
     : null;
   const videoUrl    = meta?.webpage_url || null;
 
-  let finalCaption = `━━━ [ ▶️ *YouTube* ] ━━━\n\n`;
+  let finalCaption = '🎬 *VÍDEO DA MÚSICA PRONTO*\n\n📍 *Plataforma:* YouTube\n';
   finalCaption += `🎵 *Título:* ${titulo}\n`;
   if (autor)      finalCaption += `👤 *Artista/Canal:* ${autor}\n`;
   if (album)      finalCaption += `💿 *Álbum:* ${album}\n`;
@@ -2705,7 +2719,7 @@ async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic) {
 async function handlePlayDoc(sock, msg, jid, getPrefix, pendingMusic) {
   const pending = findPendingMusicForMessage(pendingMusic, msg);
   const P = getPrefix(jid);
-  if (!pending) return sock.sendMessage(jid, { text: `⚠️ Não encontrei uma música recente sua. Use *${P}play <música>* e, em seguida, *${P}playmp4* ou *${P}playdoc* em até 10 minutos.` }, { quoted: msg });
+  if (!pending) return sock.sendMessage(jid, { text: `⚠️ *NENHUMA MÚSICA RECENTE*\nPrimeiro pesquise com *${P}play <música>*. Depois use *${P}playmp4* ou *${P}playdoc* em até 10 minutos.` }, { quoted: msg });
 
   await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
 
@@ -2726,7 +2740,7 @@ async function handlePlayDoc(sock, msg, jid, getPrefix, pendingMusic) {
     : null;
   const videoUrl    = meta?.webpage_url || null;
 
-  let docCaption = `━━━ [ 🎵 *Música* ] ━━━\n\n`;
+  let docCaption = '📄 *ARQUIVO MP3 PRONTO*\n\n📍 *Formato:* MP3\n';
   docCaption += `🎵 *Título:* ${titulo}\n`;
   if (autor)      docCaption += `👤 *Artista/Canal:* ${autor}\n`;
   if (album)      docCaption += `💿 *Álbum:* ${album}\n`;
@@ -2807,7 +2821,7 @@ function safeHandler(fn) {
         await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } });
         await sock.sendMessage(
           jid,
-          { text: '❌ Ocorreu um erro ao processar seu pedido. Tente novamente em instantes.' },
+          { text: '❌ *ERRO AO PROCESSAR O DOWNLOAD*\nNão consegui concluir esse pedido agora. Confira o link e tente novamente em instantes.' },
           { quoted: msg }
         );
       } catch (notifyErr) {

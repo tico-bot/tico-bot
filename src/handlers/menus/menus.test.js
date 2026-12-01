@@ -49,6 +49,7 @@ test('all active Tico menus render with a configured prefix and no missing value
     ['figurinhas', () => figurinha.handleMenuFig(sock, msg, jid, getPrefix)],
     ['efeitos', () => imagem.handleMenuEfeitos(sock, msg, jid, '!')],
     ['aniversários', () => aniversario.handleMenuAniversario(sock, msg, jid, getPrefix)],
+    ['futebol', () => futebol.handleFutebol(sock, msg, jid, getPrefix())],
     ['Prata', () => diversao.handleMenuPrata(sock, msg, jid, getPrefix)],
     ['ajuda Prata', () => diversao.handleSistemaPrata(sock, msg, jid, getPrefix)],
     ['personagens', () => diversao.handleMenuPet(sock, msg, jid, getPrefix)],
@@ -63,7 +64,10 @@ test('all active Tico menus render with a configured prefix and no missing value
   ];
 
   for (const [name, action] of cases) {
-    await renderMenu(name, action);
+    const menu = await renderMenu(name, action);
+    assert.match(menu, /^╔══════════════════════╗/u, name + ' is missing the Tico header');
+    assert.match(menu, /┏━━〔/u, name + ' is missing the decorated section frame');
+    assert.match(menu, /╰━━━━━━━━ ✦ 🔥 TICO BOT 🔥 ✦/u, name + ' is missing the Tico footer');
   }
 });
 
@@ -143,7 +147,7 @@ test('admin menu documents approval and rejection of group join requests', async
   assert.match(menu, /!recusar \[qtd\] — recusar pedidos \(sem qtd: todos\)/);
   assert.match(menu, /Tico Bot também precisa ser administrador/);
   assert.match(menu, /🔥 Tico 🔥/);
-  assert.match(menu, /🛡️ \*CENTRAL DE ADMINISTRAÇÃO\*/);
+  assert.match(menu, /CENTRAL DE ADMINISTRAÇÃO/);
   assert.match(menu, /DICAS DE USO/);
   assert.match(menu, /PERMISSÕES/);
   assert.match(menu, /menuvip — ver benefícios, requisitos e instruções do VIP/);
@@ -245,6 +249,14 @@ test('main and category menus include key working commands', async () => {
   assert.doesNotMatch(downloads, /mediafire/i);
   assert.doesNotMatch(downloads, /googledriver/i);
   assert.doesNotMatch(downloads, /DOCX\/XLSX\/PPTX/);
+  assert.match(downloads, /!som <música\/artista>/);
+  assert.match(downloads, /!audio <link>/);
+  assert.match(downloads, /!playmp4/);
+  assert.match(downloads, /!playdoc/);
+  assert.match(downloads, /até 10 minutos/);
+  assert.match(downloads, /primeiros 10 segundos/);
+  assert.match(downloads, /publicação de fotos do TikTok/);
+  assert.match(downloads, /!pinterest2/);
   assert.match(downloads, /!letram\u00fasica <m\u00fasica\/artista>/);
   assert.match(downloads, /!letramusica \/ !letramsc/);
 

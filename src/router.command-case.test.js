@@ -6,6 +6,7 @@ const router = require('./router');
 const utilidadeHandler = require('./handlers/utilidade');
 const downloadsHandler = require('./handlers/utilidade/downloads');
 const menusHandler = require('./handlers/menus');
+const { CABECALHO_TICO, RODAPE_TICO } = require('./handlers/diversao/tico-ui');
 
 test('normaliza maiúsculas e minúsculas no nome de qualquer comando', () => {
   const examples = [
@@ -156,4 +157,28 @@ test('/menuvip encaminha para o menu dedicado do Tico VIP', async () => {
   assert.equal(calls.length, 1);
   assert.equal(calls[0][2], sender);
   assert.equal(typeof calls[0][3], 'function');
+});
+
+test('roteador aplica o cartão visual às respostas dos comandos', async () => {
+  const original = menusHandler.handleMenuVip;
+  let enviada = null;
+  const sock = { async sendMessage(...args) { enviada = args; return true; } };
+  const sender = '5511999999999@s.whatsapp.net';
+
+  menusHandler.handleMenuVip = async (socket, _msg, jid) => {
+    await socket.sendMessage(jid, { text: '✅ *AÇÃO CONCLUÍDA*\nTudo certo!' });
+  };
+  try {
+    await router.handleMessage(sock, {
+      key: { remoteJid: sender, fromMe: false },
+      message: { conversation: '!menuvip' },
+      pushName: 'Teste',
+    });
+  } finally {
+    menusHandler.handleMenuVip = original;
+  }
+
+  assert.ok(enviada[1].text.startsWith(CABECALHO_TICO));
+  assert.match(enviada[1].text, /┏━━〔 AÇÃO CONCLUÍDA 〕━━┓/);
+  assert.ok(enviada[1].text.endsWith(RODAPE_TICO));
 });

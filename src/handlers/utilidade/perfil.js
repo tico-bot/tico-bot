@@ -315,64 +315,58 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     : 'N/D';
 
   const L = [
-    '╔══════════════════════╗',
-    '       🔥 Tico 🔥',
-    '╚══════════════════════╝',
+    '╭━━━〔 🔥 TICO BOT 🔥 〕━━━╮',
+    '╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯',
     '',
-    '👤 *PERFIL DO USUÁRIO*',
-    'Confira os dados, a atividade e o progresso desta conta.',
-    '━━━━━━━━━━━━━━━━━━━━━━━━',
-    '',
-    `👤 *Nome:* ${nome}`,
-    `📞 *Número:* ${displayPhone}`,
+    '┏━━〔 👤 PERFIL DO USUÁRIO 〕━━┓',
+    '┃ Confira os dados, a atividade e o progresso desta conta.',
+    '┗━━━━━━━━━━━━━━━━━━━━━━━━━━━┛',
   ];
 
-  if (groupName)             L.push(`🏠 *Grupo:* ${groupName}`);
-  if (jid.endsWith('@g.us')) L.push(`👑 *Admin:* ${isAdmin ? '✅ Sim' : '❌ Não'}`);
-  if (bio)                   L.push(`📝 *Bio:* ${bio}`);
+  const adicionarSecao = (titulo, linhas) => {
+    const conteudo = linhas.filter(linha => linha !== null && linha !== undefined && String(linha).trim() !== '');
+    if (!conteudo.length) return;
+    L.push('', '┏━━〔 ' + titulo + ' 〕━━┓');
+    for (const linha of conteudo) L.push('┃ ' + String(linha));
+    L.push('┗━━━━━━━━━━━━━━━━━━━━━━━┛');
+  };
 
-  L.push(
-    `━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `📊 *ATIVIDADE*`,
+  adicionarSecao('🪪 IDENTIFICAÇÃO', [
+    `👤 *Nome:* ${nome}`,
+    `📞 *Número:* ${displayPhone}`,
+    groupName ? `🏠 *Grupo:* ${groupName}` : null,
+    jid.endsWith('@g.us') ? `👑 *Admin:* ${isAdmin ? '✅ Sim' : '❌ Não'}` : null,
+    bio ? `📝 *Bio:* ${bio}` : null,
+  ]);
+
+  adicionarSecao('📊 ATIVIDADE', [
     `💬 Mensagens: *${msgsRec.toLocaleString('pt-BR')}*${rankText}`,
-    `🤖 Comandos:  *${cmdsRec.toLocaleString('pt-BR')}*`,
+    `🤖 Comandos: *${cmdsRec.toLocaleString('pt-BR')}*`,
     `😄 Figurinhas: *${sticks.toLocaleString('pt-BR')}*`,
     `🔁 Total: *${total.toLocaleString('pt-BR')}*  ${activity}`,
-    `━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `⭐ *PROGRESSO*`,
-    `🏅 Level *${level}*  ·  XP ${xp.toLocaleString('pt-BR')}/${xpNext.toLocaleString('pt-BR')} (${Math.round(xpPct)}%)`,
+  ]);
+
+  adicionarSecao('⚡ PROGRESSO', [
+    `🏅 Level: *${level}*`,
+    `✨ XP: ${xp.toLocaleString('pt-BR')} / ${xpNext.toLocaleString('pt-BR')} (${Math.round(xpPct)}%)`,
     `[${xpBar}]`,
-  );
+    missaoText ? `🎯 Missões: ${missaoText}` : null,
+  ]);
 
-  if (missaoText) L.push(`🎯 Missões: ${missaoText}`);
-
-  L.push(
-    `━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `💰 *ECONOMIA*`,
+  adicionarSecao('💰 ECONOMIA', [
     `👛 Carteira: *${formatarSaldo(numeroSeguro(userGold), walletInfo)}*`,
     `🏦 Banco: ${bankText}`,
-    `━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `🐾 *PET ATIVO*`,
-    petText,
-  );
+  ]);
 
-  if (birthdayText) {
-    L.push(`━━━━━━━━━━━━━━━━━━━━━━━━`, `🎂 *ANIVERSÁRIO*`, birthdayText);
-  }
+  adicionarSecao('🐾 PET ATIVO', [petText]);
 
-  L.push(
-    `━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `💑 *RELACIONAMENTO*`,
-    relStatus,
-  );
+  if (birthdayText) adicionarSecao('🎂 ANIVERSÁRIO', [birthdayText]);
 
-  if (acessoriosText) L.push(`💎 *Acessórios:* ${acessoriosText}`);
+  const relacionamento = [relStatus];
+  if (acessoriosText) relacionamento.push(`💎 Acessórios: ${acessoriosText}`);
+  adicionarSecao('💗 RELACIONAMENTO', relacionamento);
 
-  L.push(
-    `━━━━━━━━━━━━━━━━━━━━━━━━`,
-    `🤖 _Tico Bot_`,
-    `━━━━━━━━━━━━━━━━━━━━━━━━`,
-  );
+  L.push('', '╰━━━━━━━━ ✦ TICO BOT ✦ ━━━━━━━━╯');
 
   const texto = L.join('\n');
 

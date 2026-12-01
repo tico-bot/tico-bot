@@ -33,12 +33,12 @@ const stickerAudioMessage = {
   mediaKey: Buffer.from('test-media-key'),
 };
 
-function makeAudioCommand(stickerMessage) {
+function makeAudioCommand(stickerMessage, command = '/audio') {
   return {
     key: { remoteJid: jid, id: 'audio-command-1' },
     message: {
       extendedTextMessage: {
-        text: '/audio',
+        text: command,
         contextInfo: {
           stanzaId: 'quoted-sound-sticker-1',
           fromMe: true,
@@ -128,11 +128,13 @@ test('/audio informa quando a figurinha citada não tem áudio incorporado', asy
       return {};
     },
   };
-  const msg = makeAudioCommand({ isAnimated: true, mimetype: 'image/webp' });
+  const msg = makeAudioCommand({ isAnimated: true, mimetype: 'image/webp' }, '!audio');
 
-  await handleAudioDownload(sock, msg, jid, '/audio');
+  await handleAudioDownload(sock, msg, jid, '!audio');
 
   assert.equal(downloadedMessage, null, 'should not try to download absent embedded audio');
   assert.ok(sent.some(payload =>
-    typeof payload?.text === 'string' && /não possui áudio incorporado/i.test(payload.text)));
+    typeof payload?.text === 'string' && /figurinha não tem áudio/i.test(payload.text)));
+  assert.ok(sent.some(payload =>
+    typeof payload?.text === 'string' && payload.text.includes('!audio')));
 });

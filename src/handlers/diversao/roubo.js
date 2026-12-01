@@ -1,6 +1,7 @@
 'use strict';
 
 const { formatarNumeroBR } = require('../../utils/numberFormat');
+const { enviarMenu } = require('../menus/helpers');
 
 /**
  * Sistema de Roubo — Tico Bot
@@ -528,7 +529,7 @@ async function handleMenuRoubo(sock, msg, jid, getPrefix) {
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
-  await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+  await enviarMenu(sock, msg, jid, texto);
 }
 
 // ─── !menusec ─────────────────────────────────────────────────────────────────
@@ -563,7 +564,7 @@ async function handleMenuSec(sock, msg, jid, getPrefix) {
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
-  await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+  await enviarMenu(sock, msg, jid, texto);
 }
 
 // ─── !buyroubo ────────────────────────────────────────────────────────────────

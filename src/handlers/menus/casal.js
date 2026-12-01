@@ -1,20 +1,6 @@
 'use strict';
 
-function obterPrefixo(jid, getPrefix) {
-  try {
-    const prefixo = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
-    return typeof prefixo === 'string' && prefixo.trim() ? prefixo.trim() : '!';
-  } catch {
-    return '!';
-  }
-}
-
-async function enviarMenu(sock, msg, jid, texto) {
-  if (!sock || typeof sock.sendMessage !== 'function') {
-    throw new TypeError('[menu-casal] sock.sendMessage não está disponível.');
-  }
-  await sock.sendMessage(jid, { text: texto }, msg ? { quoted: msg } : {});
-}
+const { obterPrefixo, enviarMenu } = require('./helpers');
 
 async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
@@ -66,8 +52,6 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   await enviarMenu(sock, msg, jid, menu);
 }
 
-const { enviarMensagemTico } = require('../diversao/tico-ui');
-
 async function handleMenuFilho(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
   const menu =
@@ -107,7 +91,7 @@ async function handleMenuFilho(sock, msg, jid, getPrefix) {
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
-  await enviarMensagemTico(sock, jid, { text: menu }, msg ? { quoted: msg } : {});
+  await enviarMenu(sock, msg, jid, menu);
 }
 
 module.exports = { handleMenuRelacionamento, handleMenuFilho };

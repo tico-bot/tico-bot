@@ -16,6 +16,7 @@ const path   = require('path');
 const fs     = require('fs');
 const os     = require('os');
 const crypto = require('crypto');
+const { enviarMenu } = require('./menus/helpers');
 
 // ── Logger ──────────────────────────────────────────────────────────────────
 
@@ -919,7 +920,7 @@ _Responda uma foto ou vídeo com o comando_
 
 _⚠️ Apenas imagens suportam: ${semVideo}_`;
 
-  await sock.sendMessage(jid, { text: menu }, { quoted: msg });
+  await enviarMenu(sock, msg, jid, menu);
   console.log('🎨 Menu efeitos enviado');
 }
 

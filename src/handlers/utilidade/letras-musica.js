@@ -115,7 +115,7 @@ async function handleLetraMusica(sock, msg, jid, caption) {
 
   if (!query) {
     await sock.sendMessage(jid, {
-      text: `🎵 Informe o nome da música e, se souber, o artista.\nEx.: ${command} Evidências Chitãozinho e Xororó`,
+      text: `🎵 *QUAL LETRA VOCÊ PROCURA?*\nEnvie o nome da música e, se souber, o artista.\nEx.: ${command} Evidências Chitãozinho e Xororó`,
     }, { quoted: msg });
     return false;
   }
@@ -124,7 +124,7 @@ async function handleLetraMusica(sock, msg, jid, caption) {
     const result = await searchLyrics(query);
     if (!result) {
       await sock.sendMessage(jid, {
-        text: `🔎 Não encontrei uma letra para *${query}*.\n\nTente informar também o nome do artista.\n🔗 Pesquisar: ${lyricsSearchUrl(query)}`,
+        text: `🔎 *NÃO ENCONTREI ESSA LETRA*\nNão localizei uma prévia para *${query}*.\nTente informar também o nome do artista.\n🔗 Pesquisar: ${lyricsSearchUrl(query)}`,
       }, { quoted: msg });
       return false;
     }
@@ -135,7 +135,7 @@ async function handleLetraMusica(sock, msg, jid, caption) {
     const excerpt = makeShortExcerpt(result);
     const titleAndArtist = `${artistName} ${trackName}`;
     const lines = [
-      '🎵 *LETRA DE MÚSICA*',
+      '🎼 *PRÉVIA DA LETRA ENCONTRADA*',
       '',
       `🎶 *${trackName}*`,
       `👤 ${artistName}`,
@@ -155,8 +155,8 @@ async function handleLetraMusica(sock, msg, jid, caption) {
   } catch (error) {
     console.error('[letramúsica] Falha ao pesquisar letra:', error.message);
     const message = error.code === 'LYRICS_RATE_LIMITED'
-      ? '⚠️ O serviço está recebendo muitas consultas. Tente novamente em alguns minutos.'
-      : `⚠️ Não consegui consultar a prévia agora. Você pode pesquisar a letra aqui: ${lyricsSearchUrl(query)}`;
+      ? '⚠️ *MUITAS CONSULTAS NO MOMENTO*\nO serviço de letras está recebendo muitas buscas. Tente novamente em alguns minutos.'
+      : `⚠️ *NÃO CONSEGUI CONSULTAR A LETRA*\nVocê pode tentar novamente ou pesquisar a letra diretamente aqui: ${lyricsSearchUrl(query)}`;
     await sock.sendMessage(jid, { text: message }, { quoted: msg });
     return false;
   }

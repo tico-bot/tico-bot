@@ -5,6 +5,9 @@ const { buscarTabelaCBF } = require('./brasileirao-cbf');
 const { resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids } = require('../../utils/identity');
 const { logError } = require('../../utils/logging');
 const { CANTADAS_EXTRAS } = require('./cantadas');
+const { EU_NUNCA } = require('./brincadeiras-eununca');
+const { VERDADES } = require('./brincadeiras-verdades');
+const { DESAFIOS } = require('./brincadeiras-desafios');
 
 async function getAlvo(contextInfo, senderJid, contactNames, sock) {
   const mentionedJid = contextInfo?.mentionedJid?.[0] || null;
@@ -1303,93 +1306,7 @@ async function handleBaterFalta(sock, msg, content, jid, author, contactNames) {
 
 // ─── !eununca
 async function handleEuNunca(sock, msg, content, jid) {
-  const frases = [
-    // 😅 Cotidiano
-    'Eu nunca fiz xixi na piscina. 🏊',
-    'Eu nunca menti pro dentista dizendo que escovo 3x ao dia. 🦷',
-    'Eu nunca fingi que não vi a mensagem. 📵',
-    'Eu nunca ri de algo inapropriado no pior momento. 😬',
-    'Eu nunca comi comida caída no chão. 🍕',
-    'Eu nunca ignorei ligação e depois perguntei "oi, me ligou?". 📞',
-    'Eu nunca falei mal de alguém e essa pessoa apareceu do nada. 😱',
-    'Eu nunca fui dormir sem escovar os dentes. 😴',
-    'Eu nunca comprei algo por impulso e me arrependi. 🛍️',
-    'Eu nunca tirei a roupa da máquina depois de 3 dias. 👕',
-    'Eu nunca fingi estar ocupado pra não ir a algum lugar. 🙄',
-    'Eu nunca respondi "a caminho" estando ainda em casa. 🏠',
-    'Eu nunca fui ao banheiro só pra fugir de uma situação chata. 🚽',
-    'Eu nunca mandei áudio de mais de 5 minutos. 🎤',
-    'Eu nunca stalkeei o perfil de alguém por mais de 30 minutos. 👀',
-    'Eu nunca guardei comida no quarto escondido. 🍫',
-    'Eu nunca chorei assistindo a um filme animado. 🥺',
-    'Eu nunca fiz as unhas e estraguei logo em seguida. 💅',
-    'Eu nunca cantei errado uma música por anos sem perceber. 🎵',
-    'Eu nunca mandei mensagem pra pessoa errada. 😰',
-    'Eu nunca fiz uma lista de tarefas só pra riscar tudo sem fazer. ✅',
-    'Eu nunca coloquei o alarme 10 vezes e ignorei todos. ⏰',
-    'Eu nunca fingi que não estava em casa quando bateram na porta. 🚪',
-    'Eu nunca abri a geladeira sem fome só pra olhar. 🧊',
-    'Eu nunca perdi chave de casa e culpei outra pessoa. 🔑',
-    'Eu nunca prometei acordar cedo e dormiu até o meio-dia. 🌞',
-    'Eu nunca deixei louça pra lavar "depois" por mais de dois dias. 🍽️',
-    'Eu nunca inventei que o celular estava sem bateria. 🔋',
-    'Eu nunca fingiu ter lido um livro pra parecer culto. 📚',
-    'Eu nunca saí sem guarda-chuva achando que não ia chover. ☔',
-
-    // 😏 Relacionamentos
-    'Eu nunca fiquei com mais de uma pessoa no mesmo dia. 💘',
-    'Eu nunca inventei desculpa pra terminar com alguém. 💔',
-    'Eu nunca bisbilhotei o celular de alguém. 📱',
-    'Eu nunca fingi gostar de algo só pra impressionar alguém. 😏',
-    'Eu nunca mandei mensagem no zap pra alguém que estava do lado. 🤫',
-    'Eu nunca fiquei com o ex(a) depois de terminar. 🔁',
-    'Eu nunca dei like sem querer em foto antiga de alguém que eu stalkeava. 😱',
-    'Eu nunca inventei que tava doente pra não ver alguém. 🤒',
-    'Eu nunca mandei áudio apaixonado e me arrependi na hora que enviou. 💌',
-    'Eu nunca escrevi uma mensagem longa e apaguei tudo antes de mandar. 🗑️',
-    'Eu nunca fingi não me importar quando me importava demais. 💔',
-    'Eu nunca pesquisei o(a) ex nas redes sociais às 2 da manhã. 🌙',
-    'Eu nunca dei unfollow e follow de novo na mesma semana. 🔄',
-    'Eu nunca fiquei com alguém do grupo e não contou pra ninguém. 🤐',
-
-    // 🍻 Balada / Festa
-    'Eu nunca bebi e fiz algo que me arrependi no dia seguinte. 🍺',
-    'Eu nunca dancei em cima de mesa. 🕺',
-    'Eu nunca acordei sem lembrar como cheguei em casa. 😵',
-    'Eu nunca perdi um sapato na festa. 👟',
-    'Eu nunca chorei bêbado(a) sem motivo aparente. 😭',
-    'Eu nunca mandei mensagem comprometedora de madrugada. 🌙',
-    'Eu nunca jurei que não ia beber e bebeu assim mesmo. 🍻',
-    'Eu nunca saí pra "só tomar uma" e voltou de manhã. ☀️',
-    'Eu nunca dormi na casa de alguém sem planejar. 🛋️',
-    'Eu nunca liguei pra alguém bêbado(a) e fingiu que não lembrava no dia seguinte. 📞',
-    'Eu nunca vomitei no banheiro de uma festa e voltei a dançar logo depois. 🕺🤢',
-    'Eu nunca perdi o celular na balada e entrou em pânico. 😱',
-
-    // 💻 Tech / Redes sociais
-    'Eu nunca postei foto editada demais e disse que era natural. 📸',
-    'Eu nunca fingi não ter internet pra não responder alguém. 📶',
-    'Eu nunca passei mais de 3 horas no TikTok sem perceber. 📱',
-    'Eu nunca criei conta fake só pra ver o perfil de alguém. 🕵️',
-    'Eu nunca comprei seguidores. 📊',
-    'Eu nunca deletei foto por ter pouco like. 🗑️',
-    'Eu nunca postei story só pra uma pessoa específica ver. 👁️',
-    'Eu nunca pesquisei meu próprio nome no Google. 🔍',
-    'Eu nunca fiz print de conversa pra mostrar pros amigos. 📲',
-    'Eu nunca apaguei comentário meu depois de 2 minutos com vergonha. 😳',
-
-    // 🏫 Escola / Trabalho
-    'Eu nunca copiei tarefa de alguém na última hora. 📝',
-    'Eu nunca dormi na aula e acordei com a turma olhando. 😴',
-    'Eu nunca mandei mensagem pro chefe dizendo que tava doente estando saudável. 🤧',
-    'Eu nunca colei na prova. ✏️',
-    'Eu nunca fiz trabalho em grupo sozinho enquanto os outros sumiam. 😤',
-    'Eu nunca entrei em reunião com câmera desligada e fui fazer outra coisa. 💻',
-    'Eu nunca mandei e-mail errado pro chefe. 📧',
-    'Eu nunca adiou um prazo e inventou uma desculpa criativa. 📅',
-    'Eu nunca pesquisou resposta de prova no banheiro. 🚽📱',
-    'Eu nunca fingiu estar trabalhando quando o chefe passou perto. 🖥️',
-  ];
+  const frases = EU_NUNCA;
 
   const frase = frases[Math.floor(Math.random() * frases.length)];
 
@@ -1490,136 +1407,9 @@ async function handlePpt(sock, msg, jid, caption) {
 async function handleVerdadeOuDesafio(sock, msg, jid) {
   const tipo = Math.random() > 0.5 ? 'VERDADE' : 'DESAFIO';
 
-  const verdades = [
-    // Segredos, personalidade e situações embaraçosas
-    'Qual é seu maior medo e por que você quase nunca fala sobre ele?',
-    'Você já mentiu para alguém importante e nunca contou? O que aconteceu?',
-    'Qual é uma coisa sobre você que o grupo provavelmente não imagina?',
-    'Você teria coragem de admitir aqui uma atitude da qual se arrepende?',
-    'Qual foi a maior besteira que você já fez por alguém?',
-    'Você já fingiu gostar de alguém só para não criar uma situação chata?',
-    'Qual foi a última vez que você sentiu inveja de alguém? Por quê?',
-    'Qual é a mentira que você mais usa para escapar de situações?',
-    'Se pudesse apagar uma decisão da sua vida, qual seria?',
-    'Você já foi o vilão de uma história? Conta sua versão.',
-    'Qual é o pior pensamento que você já teve sobre alguém deste grupo?',
-    'Você já fingiu estar bem só para não precisar explicar o que estava acontecendo?',
-    'O que você faz quando está sozinho(a) e teria vergonha de admitir?',
-    'Qual é seu maior defeito em uma amizade?',
-    'Qual atitude sua você gostaria de pedir desculpas, mas ainda não teve coragem?',
-    'Você já julgou alguém por algo que também faz?',
-    'Qual foi a maior vergonha que você já passou tentando impressionar alguém?',
-    'Você já escondeu uma amizade ou conversa para evitar ciúmes?',
-    'Qual é uma opinião sua que você evita falar porque sabe que o grupo vai discordar?',
-    'Qual foi a coisa mais infantil que você fez recentemente?',
+  const verdades = VERDADES;
 
-    // Amizades, lealdade e tretas do grupo
-    'Quem do grupo você acha mais difícil de decifrar? Por quê?',
-    'De quem deste grupo você teria mais dificuldade em guardar um segredo?',
-    'Quem daqui você acha que tem o maior ego?',
-    'Com quem do grupo você teria menos vontade de dividir uma viagem longa?',
-    'Quem do grupo dá os melhores conselhos, mas menos segue o que diz?',
-    'Você já falou de alguém deste grupo pelas costas? O que te levou a isso?',
-    'Já ficou chateado(a) com alguém daqui e fingiu que não era nada?',
-    'Quem do grupo você gostaria de conhecer melhor, mas quase nunca conversa?',
-    'Se tivesse que escolher uma pessoa daqui para defender você numa discussão, quem seria?',
-    'Quem daqui você acha que se importa mais com a própria imagem do que admite?',
-    'Você já se sentiu excluído(a) por alguém deste grupo?',
-    'Qual hábito de alguém do grupo mais te irrita, mesmo que você goste da pessoa?',
-    'Se o grupo se dividisse em dois lados numa discussão, quem você acha que ficaria de cada lado?',
-    'Quem daqui você chamaria primeiro se estivesse com um problema sério?',
-    'Você já perdeu a confiança em alguém do grupo? O que aconteceu?',
-    'Qual é uma coisa que o grupo precisa melhorar, mas ninguém tem coragem de falar?',
-    'Quem daqui você acha que seria o pior colega de casa? Explique.',
-    'Você já deixou alguém no vácuo de propósito? Qual foi o motivo?',
-    'Qual pessoa daqui você acha que merece um pedido de desculpas seu?',
-    'Se precisasse se afastar de alguém do grupo por um tempo, o que levaria a essa decisão?',
-    'Quem do grupo você considera mais competitivo(a)?',
-    'Qual foi a maior decepção que você já teve com uma amizade?',
-    'Você já manteve uma amizade só por costume, mesmo sem vontade?',
-    'Quem daqui você acha que seria o melhor líder numa situação difícil?',
-    'Qual verdade sobre sua maneira de tratar os amigos você precisa admitir?',
-
-    // Crushes, ciúmes e relacionamentos — sem pressão para revelar intimidades
-    'Você já teve ou ainda tem um crush em alguém deste grupo?',
-    'Quem daqui você acha que teria mais chance de conquistar alguém de quem gosta?',
-    'Você já sentiu ciúmes de uma pessoa que nem era sua namorada ou namorado?',
-    'Você daria uma segunda chance para alguém que já te decepcionou? Em que condição?',
-    'Você já demonstrou desinteresse por alguém só para não parecer emocionado(a)?',
-    'Você namoraria alguém que um amigo seu já namorou?',
-    'Qual é a maior bandeira vermelha que você costuma ignorar?',
-    'Você já gostou de duas pessoas ao mesmo tempo?',
-    'O que pesa mais para você: confiança, aparência ou personalidade?',
-    'Você já teve medo de confessar que gostava de alguém e perder a amizade?',
-    'Quem do grupo você escolheria para organizar um encontro perfeito?',
-    'Você prefere receber uma verdade dolorosa ou uma mentira que te deixe tranquilo(a)?',
-    'Qual comportamento faz você perder o interesse por alguém na hora?',
-    'Você já voltou a falar com alguém sabendo que provavelmente daria errado?',
-    'O que você considera traição além de beijar outra pessoa?',
-  ];
-
-  const desafios = [
-    // Coragem e exposição pessoal leve
-    'Mande um áudio de 20 segundos cantando o refrão de uma música escolhida pelo grupo! 🎤',
-    'Faça uma declaração dramática de amor ao próprio grupo, como se fosse uma novela. 💌',
-    'Imite por áudio um personagem famoso até alguém adivinhar.',
-    'Conte três verdades sobre você que quase ninguém daqui sabe — sem revelar segredos de terceiros.',
-    'Mande uma selfie fazendo a expressão mais dramática possível. 😂',
-    'Faça um discurso de 30 segundos explicando por que você deveria ser o(a) administrador(a) do grupo.',
-    'Escreva uma autobiografia em apenas cinco palavras.',
-    'Descreva sua maior qualidade e seu pior defeito sem usar as palavras “legal” ou “chato”.',
-    'Grave um áudio pedindo desculpas dramaticamente por um hábito bobo seu.',
-    'Escolha uma música que represente sua vida amorosa e explique a escolha.',
-    'Deixe o grupo escolher um emoji para representar você durante as próximas dez mensagens.',
-    'Conte uma história constrangedora sua em até cinco linhas. Não vale envolver outra pessoa sem autorização.',
-    'Defenda por três mensagens uma opinião impopular, mas inofensiva, como se estivesse num debate.',
-    'Faça uma propaganda de 20 segundos tentando convencer o grupo de que você é uma pessoa confiável.',
-    'Escreva uma mensagem de término para um objeto que você usa todo dia, como se fosse um relacionamento.',
-    'Mande um áudio narrando o que está fazendo agora como se fosse uma final de campeonato.',
-    'Diga uma qualidade sincera de duas pessoas do grupo com quem você conversa pouco.',
-    'Escolha um apelido engraçado para si mesmo e use até o fim da rodada.',
-    'Responda às próximas três perguntas do grupo com sinceridade — você pode passar uma delas.',
-    'Faça uma previsão absurda e engraçada sobre o futuro deste grupo.',
-
-    // Provocações e relações do grupo — sem humilhar ou expor ninguém
-    'Marque alguém e conte qual foi sua primeira impressão sobre essa pessoa e o que mudou depois.',
-    'Marque alguém e diga uma qualidade que você reconhece nela, mesmo que vocês discutam.',
-    'Escolha alguém do grupo para ser seu parceiro numa viagem e explique o motivo.',
-    'Diga, sem ofender, qual hábito coletivo do grupo mais precisa acabar.',
-    'Escolha duas pessoas para defender lados opostos de uma discussão boba: pizza com abacaxi ou sem abacaxi.',
-    'Conte uma situação em que você ficou chateado(a) com o grupo, mas preferiu ficar quieto(a). Não precisa citar nomes.',
-    'Peça desculpas a alguém do grupo por uma brincadeira ou atitude sua, caso exista algo pendente.',
-    'Escolha quem seria o melhor juiz de uma discussão e explique por quê.',
-    'Diga quem do grupo você chamaria para resolver uma emergência e quem chamaria para organizar uma festa.',
-    'Faça um elogio sincero a alguém com quem você já teve uma discussão.',
-    'Crie uma enquete sobre um costume do grupo que sempre gera opiniões diferentes.',
-    'Conte uma primeira impressão errada que você já teve sobre alguém — sem expor algo íntimo.',
-    'Escolha uma pessoa para fazer uma pergunta a você. Você pode recusar se for invasiva.',
-    'Diga uma coisa que você gostaria que os integrantes do grupo fizessem mais vezes.',
-    'Faça uma lista de três características que um bom amigo precisa ter e diga qual delas você ainda precisa melhorar.',
-    'Escolha alguém para ser seu advogado numa discussão fictícia e explique por que confiaria nessa pessoa.',
-    'Defenda durante 30 segundos alguém do grupo que tenha uma opinião diferente da sua.',
-    'Conte uma vez em que seu orgulho atrapalhou uma amizade, sem precisar revelar nomes.',
-    'Escolha quem seria o pior parceiro para montar um móvel e justifique com humor, sem atacar características pessoais.',
-    'Diga uma coisa que você admira em alguém do grupo, mas nunca falou diretamente.',
-
-    // Desafios sociais seguros
-    'Mande uma mensagem engraçada no grupo como se estivesse anunciando uma coletiva de imprensa.',
-    'Crie um slogan oficial para este grupo e tente convencer todo mundo a adotá-lo.',
-    'Faça uma imitação por áudio de alguém famoso escolhida pelo grupo.',
-    'Escreva uma cantada ruim para um objeto aleatório da sua casa.',
-    'Mande um meme que represente seu humor hoje e explique em uma frase.',
-    'Fique cinco minutos sem usar emojis; o grupo pode fiscalizar. ⏱️',
-    'Escolha uma música para cada uma de três situações: vitória, vergonha e arrependimento.',
-    'Faça um ranking de três comidas que o grupo deveria experimentar junto.',
-    'Responda “sim” ou “não” a cinco perguntas rápidas do grupo; pode pular uma.',
-    'Escreva uma mensagem motivacional como se fosse um técnico antes de uma final.',
-    'Conte uma opinião boba sua que provavelmente vai dividir o grupo e defenda-a com argumentos.',
-    'Escolha uma pessoa para receber um elogio público e específico — nada de elogio genérico.',
-    'Faça um áudio de 15 segundos tentando vender um produto imaginário para o grupo.',
-    'Descreva cada integrante que estiver participando com um emoji respeitoso.',
-    'Proponha uma regra nova e engraçada para o grupo e deixe todos votarem.',
-  ];
+  const desafios = DESAFIOS;
 
   const lista = tipo === 'VERDADE' ? verdades : desafios;
   const pergunta = lista[Math.floor(Math.random() * lista.length)];
