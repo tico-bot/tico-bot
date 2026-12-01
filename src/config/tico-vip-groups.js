@@ -2,7 +2,7 @@
 
 const OWNER_JID = '5565993354137@s.whatsapp.net';
 
-// Grupos próprios do responsável pelo Tico, incluídos permanentemente no VIP.
+// Grupos com acesso permanente ao Tico VIP, sem mensalidade nem vencimento.
 const TICO_VIP_INCLUDED_GROUPS = Object.freeze([
   Object.freeze({
     groupId: '120363409568918044@g.us',
@@ -12,6 +12,11 @@ const TICO_VIP_INCLUDED_GROUPS = Object.freeze([
   Object.freeze({
     groupId: '120363431760137347@g.us',
     name: 'Resenha Obscura 2',
+    ownerJid: OWNER_JID,
+  }),
+  Object.freeze({
+    groupId: '120363431499204883@g.us',
+    name: 'Eitcha',
     ownerJid: OWNER_JID,
   }),
 ]);

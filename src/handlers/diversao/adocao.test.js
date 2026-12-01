@@ -52,6 +52,47 @@ test('o registo de uma criança identifica adoção sem alterar o padrão bioló
   assert.ok(Filho.schema.indexes().some(([keys, options]) =>
     keys.adocaoSolicitacaoId === 1 && options.unique === true
   ));
+  assert.ok(Filho.schema.path('adotadoUsuarioId'));
+  const indicePessoaAdotada = Filho.schema.indexes().find(([keys]) =>
+    keys.idGrupo === 1 && keys.adotadoUsuarioId === 1
+  );
+  assert.ok(indicePessoaAdotada);
+  assert.equal(indicePessoaAdotada[1].unique, true);
+  assert.deepEqual(indicePessoaAdotada[1].partialFilterExpression.adotadoUsuarioId, { $type: 'string' });
+});
+
+
+test('a adoção de uma pessoa do grupo aguarda o consentimento do adotado', () => {
+  const pedido = new AdocaoSolicitacao({
+    idGrupo: 'grupo@g.us', codigo: 'PESSOA01',
+    solicitanteId: 'a@s.whatsapp.net', parceiroId: 'b@s.whatsapp.net',
+    adotadoUsuarioId: 'c@s.whatsapp.net',
+    chaveCasal: 'a@s.whatsapp.net|b@s.whatsapp.net',
+    nome: 'Caio', sexo: 'pessoa', personalidade: 'integrante da família',
+    status: 'processando', aguardandoAdotado: true, expiresAt: new Date(Date.now() + 60000),
+  });
+  assert.equal(pedido.validateSync(), undefined);
+  assert.equal(pedido.adotadoUsuarioId, 'c@s.whatsapp.net');
+  assert.equal(pedido.aguardandoAdotado, true);
+});
+
+test('a pessoa adotada usa identidade própria e emoji neutro', () => {
+  const pessoa = new Filho({
+    jidA: 'a@s.whatsapp.net', jidB: 'b@s.whatsapp.net', idGrupo: 'grupo@g.us',
+    nome: 'Caio', sexo: 'pessoa', personalidade: 'integrante da família',
+    adotado: true, adotadoUsuarioId: 'c@s.whatsapp.net',
+  });
+  assert.equal(pessoa.validateSync(), undefined);
+  assert.equal(filhosHandler._obterEmojiSexo('pessoa'), '🧑');
+  assert.equal(filhosHandler._obterEmojiSexo('menino'), '👦');
+});
+
+test('as menções são extraídas também de mensagens temporárias', () => {
+  const pessoa = '5511999999999@s.whatsapp.net';
+  const msg = { message: { ephemeralMessage: { message: { extendedTextMessage: {
+    text: '!adotarfilho', contextInfo: { mentionedJid: [pessoa, pessoa] },
+  } } } } };
+  assert.deepEqual(filhosHandler._obterMencoesMensagem(msg), [pessoa]);
 });
 
 test('a licença parental aceita adoção e mantém exactamente 48 horas', () => {

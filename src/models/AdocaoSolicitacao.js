@@ -7,9 +7,13 @@ const adocaoSolicitacaoSchema = new mongoose.Schema({
   codigo: { type: String, required: true, unique: true, uppercase: true, trim: true },
   solicitanteId: { type: String, required: true, index: true },
   parceiroId: { type: String, required: true, index: true },
+  // Ausente em adoções de crianças fictícias; preenchido para adoção de membro do grupo.
+  adotadoUsuarioId: { type: String, default: null, trim: true, lowercase: true, index: true },
+  // Diferencia o processamento da etapa de consentimento da pessoa marcada.
+  aguardandoAdotado: { type: Boolean, default: false, index: true },
   chaveCasal: { type: String, required: true, index: true },
   nome: { type: String, required: true, trim: true, maxlength: 20 },
-  sexo: { type: String, enum: ['menino', 'menina'], required: true },
+  sexo: { type: String, enum: ['menino', 'menina', 'pessoa'], required: true },
   personalidade: { type: String, required: true, trim: true },
   status: {
     type: String,

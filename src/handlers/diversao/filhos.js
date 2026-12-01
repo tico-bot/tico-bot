@@ -16,6 +16,7 @@ const {
   resolvePhoneAndJid,
 } = require('../../utils/identity');
 const { normalizarJidUsuario } = require('../../utils/identity');
+const { enviarMensagemTico } = require('./tico-ui');
 
 // ─── CONFIG ──────────────────────────────────────────────────────────────────
 const CHANCE_FILHO       = 0.40;  // 40% de chance
@@ -313,8 +314,8 @@ async function handleTentarFilho(sock, msg, jid) {
   try {
     const info = await buscarUsuarioComParceiro(userId, sock, msg, jid);
     if (!info) {
-      return sock.sendMessage(jid, {
-        text: '❌ Você precisa estar em um relacionamento ativo neste grupo para ter filhos biológicos!',
+      return enviarMensagemTico(sock, jid, {
+        text: '❌ *RELACIONAMENTO NECESSÁRIO*\n\nPara ter um filho biológico, você e seu parceiro precisam ter um relacionamento ativo registrado neste grupo.',
       }, { quoted: msg });
     }
 
@@ -325,8 +326,8 @@ async function handleTentarFilho(sock, msg, jid) {
     if (usuario.ultimaTentativaFilho) {
       const restante = COOLDOWN_TENTAR - (Date.now() - new Date(usuario.ultimaTentativaFilho).getTime());
       if (restante > 0) {
-        return sock.sendMessage(jid, {
-          text: `⏳ Aguarde *${formatarTempo(restante)}* para tentar ter um filho novamente.`,
+        return enviarMensagemTico(sock, jid, {
+          text: `⏳ *AGUARDE UM POUCO*\n\nVocê poderá tentar novamente em *${formatarTempo(restante)}*.`,
         }, { quoted: msg });
       }
     }
@@ -334,8 +335,8 @@ async function handleTentarFilho(sock, msg, jid) {
     // ── Verifica limite de filhos (apenas com o parceiro atual) ──
     const totalFilhos = await Filho.countDocuments(filtroFilhos(jid, usuarioIds, parceiroIds));
     if (totalFilhos >= MAX_FILHOS) {
-      return sock.sendMessage(jid, {
-        text: `❌ Vocês já atingiram o limite de *${MAX_FILHOS} filhos por casal*!`,
+      return enviarMensagemTico(sock, jid, {
+        text: `⚠️ *LIMITE DA FAMÍLIA*\n\nVocês já possuem o máximo de *${MAX_FILHOS} filhos por casal*.`,
       }, { quoted: msg });
     }
 
@@ -361,8 +362,8 @@ async function handleTentarFilho(sock, msg, jid) {
       const ultimaTentativa = new Date(usuarioAtual?.ultimaTentativaFilho || 0).getTime();
       const restante = COOLDOWN_TENTAR - (Date.now() - ultimaTentativa);
       if (restante > 0) {
-        return sock.sendMessage(jid, {
-          text: `⏳ Aguarde *${formatarTempo(restante)}* para tentar ter um filho novamente.`,
+        return enviarMensagemTico(sock, jid, {
+          text: `⏳ *AGUARDE UM POUCO*\n\nVocê poderá tentar novamente em *${formatarTempo(restante)}*.`,
         }, { quoted: msg });
       }
       throw new Error('Não foi possível reservar o cooldown da tentativa.');
@@ -371,11 +372,11 @@ async function handleTentarFilho(sock, msg, jid) {
     // ── Sorteio ──
     if (Math.random() > CHANCE_FILHO) {
       const tentativas = [
-        '😔 Dessa vez não rolou... Tentem novamente em 20 minutos!',
-        '🍀 Quase! A sorte não sorriu dessa vez. Não desistam!',
-        '💔 Não foi dessa vez. Continuem tentando em 20 minutos!',
+        '😔 *DESSA VEZ NÃO DEU CERTO*\n\nA tentativa não resultou em um filho.\n\nVocês poderão tentar novamente em *20 minutos*.',
+        '🍀 *QUASE LÁ!*\n\nA sorte não sorriu desta vez.\n\nNão desistam: uma nova tentativa estará disponível em *20 minutos*!',
+        '💔 *NÃO FOI DESTA VEZ*\n\nA tentativa terminou sem sucesso.\n\nVocês poderão tentar novamente em *20 minutos*.',
       ];
-      return sock.sendMessage(jid, {
+      return enviarMensagemTico(sock, jid, {
         text: tentativas[Math.floor(Math.random() * tentativas.length)],
       }, { quoted: msg });
     }
@@ -410,7 +411,7 @@ async function handleTentarFilho(sock, msg, jid) {
       if (licencas.length) {
         avisoLicencas = `\n\n👶 *LICENÇAS PARENTAIS:* ${licencas.length} responsável(is) empregado(s) recebeu(ram) 2 dias de licença parental. Os pagamentos salariais são calculados pelo Fundo de Licença Parental.`;
         for (const licenca of licencas) {
-          await sock.sendMessage(licenca.usuarioId, {
+          await enviarMensagemTico(sock, licenca.usuarioId, {
             text: '👶 *LICENÇA ' + String(licenca.tipo || 'PARENTAL').toUpperCase() + ' ATIVADA*\n\n' +
               'Você recebeu 2 dias de licença parental no emprego do Tico.\n' +
               'Remuneração diária prevista: *' + Math.floor(licenca.salarioDiario || 0).toLocaleString('pt-BR') + ' Pratas*.\n' +
@@ -420,25 +421,27 @@ async function handleTentarFilho(sock, msg, jid) {
       }
     }
 
-    return sock.sendMessage(jid, {
+    return enviarMensagemTico(sock, jid, {
       text:
         `🎉 *PARABÉNS! NASCEU UM(A) FILHO(A)!* 🎉\n\n` +
         `${emoji} *${nome}*\n` +
         `🧬 Sexo: *${sexo}*\n` +
         `✨ Personalidade: *${personalidade}*\n` +
         `🎂 Idade: *recém-nascido(a)*\n\n` +
-        `😊 Felicidade : ${statusBar(100)}\n` +
-        `🍽️ Fome       : ${statusBar(100)}\n` +
-        `😴 Sono       : ${statusBar(100)}\n` +
-        `🎈 Alegria    : ${statusBar(100)}\n\n` +
-        `💡 Use *${comandoDoGrupo(msg, 'cuidarfilho')}* para cuidar dele(a). Cada filho pode receber cuidados novamente a cada 20 horas.` +
+        `📊 *ATRIBUTOS INICIAIS*\n` +
+        `😊 Felicidade: ${statusBar(100)}\n` +
+        `🍽️ Fome: ${statusBar(100)}\n` +
+        `😴 Sono: ${statusBar(100)}\n` +
+        `🎈 Alegria: ${statusBar(100)}\n\n` +
+        `💡 Para cuidar, use *${comandoDoGrupo(msg, 'cuidarfilho')}*.\n\n` +
+        `⏱️ Cada filho pode receber novos cuidados a cada *20 horas*.` +
         avisoLicencas,
       mentions: [usuarioId, parceiro],
     }, { quoted: msg });
 
   } catch (e) {
     console.error('[handleTentarFilho] Erro:', e.message);
-    return sock.sendMessage(jid, {
+    return enviarMensagemTico(sock, jid, {
       text: '⚠️ Erro ao tentar ter um filho. Tente novamente.',
     }, { quoted: msg }).catch(() => {});
   }
@@ -513,6 +516,77 @@ function gerarDadosAdocao(nome = '') {
   };
 }
 
+function obterMencoesMensagem(msg) {
+  let atual = msg?.message;
+  const mencoes = [];
+
+  for (let profundidade = 0; profundidade < 8 && atual && typeof atual === 'object'; profundidade++) {
+    const contextos = [
+      atual.extendedTextMessage?.contextInfo,
+      atual.imageMessage?.contextInfo,
+      atual.videoMessage?.contextInfo,
+      atual.documentMessage?.contextInfo,
+      atual.documentWithCaptionMessage?.message?.extendedTextMessage?.contextInfo,
+    ];
+
+    for (const contexto of contextos) {
+      for (const jid of Array.isArray(contexto?.mentionedJid) ? contexto.mentionedJid : []) {
+        const normalizado = normalizarJidUsuario(jid);
+        if (normalizado && !mencoes.includes(normalizado)) mencoes.push(normalizado);
+      }
+    }
+
+    const envelope = atual.ephemeralMessage ||
+      atual.viewOnceMessage ||
+      atual.viewOnceMessageV2 ||
+      atual.viewOnceMessageV2Extension ||
+      atual.documentWithCaptionMessage;
+    atual = envelope?.message;
+  }
+
+  return mencoes;
+}
+
+function obterEmojiSexo(sexo) {
+  if (sexo === 'menino') return '👦';
+  if (sexo === 'menina') return '👧';
+  return '🧑';
+}
+
+async function resolverUsuarioMarcado(sock, idGrupo, msg) {
+  const mencoes = obterMencoesMensagem(msg);
+  if (mencoes.length !== 1) {
+    throw new Error('Marque exatamente uma pessoa do grupo para iniciar uma adoção.');
+  }
+
+  const metadados = await sock.groupMetadata(idGrupo);
+  const participante = (metadados?.participants || []).find(item =>
+    identidadesSeSobrepoem(mencoes, getParticipantJids(item))
+  );
+  if (!participante) {
+    throw new Error('A pessoa marcada precisa fazer parte deste grupo.');
+  }
+
+  const identidades = await resolverIdentidadesJid(
+    [...mencoes, ...getParticipantJids(participante)],
+    sock
+  );
+  const { usuarios } = await buscarUsuariosPorIdentidades(identidades);
+  const usuario = usuarios[0] || null;
+  const nomeBase = usuario?.displayName || usuario?.nome ||
+    participante?.notify || participante?.name || 'Novo integrante';
+  const nome = String(nomeBase)
+    .replace(/[\u0000-\u001f@]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, RENOMEAR_MAX_LEN) || 'Novo integrante';
+  const idPrincipal = identidades.find(id => id.endsWith('@s.whatsapp.net')) || identidades[0];
+
+  if (!idPrincipal) throw new Error('Não consegui identificar a pessoa marcada. Tente novamente.');
+
+  return { id: idPrincipal, identidades, nome };
+}
+
 async function criarFilhoAdotivo(idGrupo, pedido) {
   let filho = await Filho.findOne({ adocaoSolicitacaoId: pedido._id });
   if (filho) return filho;
@@ -527,6 +601,7 @@ async function criarFilhoAdotivo(idGrupo, pedido) {
     adotado: true,
     adotadoEm: agora,
     adocaoSolicitacaoId: pedido._id,
+    ...(pedido.adotadoUsuarioId ? { adotadoUsuarioId: pedido.adotadoUsuarioId } : {}),
     felicidade: 100,
     fome: 100,
     sono: 100,
@@ -546,9 +621,197 @@ async function criarFilhoAdotivo(idGrupo, pedido) {
   return filho;
 }
 
+async function notificarLicencasAdocao(sock, idGrupo, pedido, filho) {
+  let licencas = [];
+  let falhaLicenca = false;
+
+  if (await republicaEconomia.modoAtivo(idGrupo)) {
+    try {
+      licencas = await republicaSocial.registrarLicencasAdocao(
+        idGrupo,
+        [pedido.solicitanteId, pedido.parceiroId],
+        filho
+      );
+
+      for (const licenca of licencas) {
+        await enviarMensagemTico(sock, licenca.usuarioId, {
+          text:
+            '👶 *LICENÇA PARENTAL POR ADOÇÃO ATIVADA*\n\n' +
+            'A adoção foi confirmada e você recebeu 48 horas de licença parental.\n\n' +
+            '💰 Remuneração diária prevista: *' +
+            Math.floor(licenca.salarioDiario || 0).toLocaleString('pt-BR') +
+            ' Pratas*.\n\n' +
+            'O Fundo de Licença Parental realizará até dois pagamentos diários, conforme o salário apurado. Seu emprego fica protegido durante as 48 horas.',
+        }).catch(() => {});
+      }
+    } catch (erroLicenca) {
+      falhaLicenca = true;
+      console.error(
+        '[handleAdotarFilho] Adoção concluída, mas a licença parental falhou:',
+        erroLicenca?.stack || erroLicenca?.message || erroLicenca
+      );
+    }
+  }
+
+  return { licencas, falhaLicenca };
+}
+
+async function handleRespostaAdotado(sock, msg, jid, pedido, acao, autorRaw, autorAliases) {
+  const autorIds = await resolverIdentidadesJid([autorRaw, ...autorAliases], sock);
+  const adotadoIds = await resolverIdentidadesJid([pedido.adotadoUsuarioId], sock);
+  if (!identidadesSeSobrepoem(autorIds, adotadoIds)) {
+    return enviarMensagemTico(sock, jid, {
+      text: '🔒 Somente a pessoa marcada no pedido pode aceitar ou recusar esta adoção.',
+    }, { quoted: msg });
+  }
+
+  const agora = new Date();
+  const filtroAguardando = {
+    _id: pedido._id,
+    idGrupo: jid,
+    status: 'processando',
+    aguardandoAdotado: true,
+  };
+
+  if (!pedido.expiresAt || new Date(pedido.expiresAt) <= agora) {
+    await AdocaoSolicitacao.updateOne(
+      filtroAguardando,
+      { $set: { status: 'expirada', aguardandoAdotado: false } }
+    );
+    return enviarMensagemTico(sock, jid, {
+      text: '⌛ O prazo para responder à adoção terminou. O casal poderá iniciar um novo pedido.',
+    }, { quoted: msg });
+  }
+
+  if (acao === 'recusar') {
+    const recusado = await AdocaoSolicitacao.findOneAndUpdate(
+      { ...filtroAguardando, expiresAt: { $gt: agora } },
+      { $set: { status: 'recusada', aguardandoAdotado: false } },
+      { new: true }
+    );
+    if (!recusado) {
+      return enviarMensagemTico(sock, jid, {
+        text: '⏳ Este pedido já foi respondido ou mudou de estado.',
+      }, { quoted: msg });
+    }
+    return enviarMensagemTico(sock, jid, {
+      text:
+        '📩 *ADOÇÃO RECUSADA*\n\n' +
+        'A pessoa marcada decidiu não participar da adoção.\n\n' +
+        'Nenhum vínculo familiar foi criado, e os dados do casal permaneceram inalterados.',
+      mentions: [pedido.solicitanteId, pedido.parceiroId, pedido.adotadoUsuarioId],
+    }, { quoted: msg });
+  }
+
+  const reservado = await AdocaoSolicitacao.findOneAndUpdate(
+    { ...filtroAguardando, expiresAt: { $gt: agora } },
+    { $set: { aguardandoAdotado: false, processamentoEm: agora } },
+    { new: true }
+  );
+  if (!reservado) {
+    const atual = await AdocaoSolicitacao.findById(pedido._id).lean();
+    if (atual?.status === 'processando' && atual.aguardandoAdotado &&
+        (!atual.expiresAt || new Date(atual.expiresAt) <= new Date())) {
+      await AdocaoSolicitacao.updateOne(
+        filtroAguardando,
+        { $set: { status: 'expirada', aguardandoAdotado: false } }
+      );
+      return enviarMensagemTico(sock, jid, {
+        text: '⌛ O prazo desta adoção terminou antes da confirmação.',
+      }, { quoted: msg });
+    }
+    return enviarMensagemTico(sock, jid, {
+      text: '⏳ Esta adoção já está sendo processada ou foi respondida.',
+    }, { quoted: msg });
+  }
+
+  const idsResponsavelA = await resolverIdentidadesJid([pedido.solicitanteId], sock);
+  const idsResponsavelB = await resolverIdentidadesJid([pedido.parceiroId], sock);
+  const totalFilhos = await Filho.countDocuments(
+    filtroFilhos(jid, idsResponsavelA, idsResponsavelB)
+  );
+  if (totalFilhos >= MAX_FILHOS) {
+    await AdocaoSolicitacao.updateOne(
+      { _id: pedido._id, status: 'processando', aguardandoAdotado: false },
+      { $set: { status: 'cancelada', aguardandoAdotado: false, processamentoEm: null } }
+    );
+    return enviarMensagemTico(sock, jid, {
+      text:
+        '⚠️ *LIMITE DA FAMÍLIA ATINGIDO*\n\n' +
+        'O casal já possui o máximo de *' + MAX_FILHOS + ' filhos*.\n\n' +
+        'A adoção não foi concluída.',
+    }, { quoted: msg });
+  }
+
+  const pessoaJaAdotada = await Filho.findOne({
+    idGrupo: jid,
+    adotadoUsuarioId: { $in: adotadoIds },
+    adocaoSolicitacaoId: { $ne: pedido._id },
+  }).lean();
+  if (pessoaJaAdotada) {
+    await AdocaoSolicitacao.updateOne(
+      { _id: pedido._id, status: 'processando', aguardandoAdotado: false },
+      { $set: { status: 'cancelada', aguardandoAdotado: false, processamentoEm: null } }
+    );
+    return enviarMensagemTico(sock, jid, {
+      text:
+        '⚠️ Esta pessoa já faz parte de outra família adotiva neste grupo.\n\n' +
+        'Por segurança, não foi criado um segundo vínculo.',
+    }, { quoted: msg });
+  }
+
+  let filho;
+  try {
+    filho = await criarFilhoAdotivo(jid, reservado);
+    await AdocaoSolicitacao.updateOne(
+      { _id: pedido._id, status: 'processando', aguardandoAdotado: false },
+      {
+        $set: {
+          status: 'aceita',
+          aguardandoAdotado: false,
+          aceitaEm: new Date(),
+          filhoId: filho._id,
+          processamentoEm: null,
+        },
+      }
+    );
+  } catch (erro) {
+    if (erro?.code === 11000) {
+      await AdocaoSolicitacao.updateOne(
+        { _id: pedido._id, status: 'processando', aguardandoAdotado: false },
+        { $set: { status: 'cancelada', aguardandoAdotado: false, processamentoEm: null } }
+      ).catch(() => {});
+      return enviarMensagemTico(sock, jid, {
+        text:
+          '⚠️ Esta pessoa já está vinculada a uma família adotiva neste grupo.\n\n' +
+          'Nenhum vínculo duplicado foi criado.',
+      }, { quoted: msg });
+    }
+    await AdocaoSolicitacao.updateOne(
+      { _id: pedido._id, status: 'processando', aguardandoAdotado: false },
+      { $set: { aguardandoAdotado: true, processamentoEm: null } }
+    ).catch(() => {});
+    throw erro;
+  }
+
+  const { licencas, falhaLicenca } = await notificarLicencasAdocao(sock, jid, pedido, filho);
+  return enviarMensagemTico(sock, jid, {
+    text:
+      '🏡 *ADOÇÃO CONCLUÍDA!*\n\n' +
+      '🧑 *' + filho.nome + '* agora faz parte da família.\n\n' +
+      '👨‍👩‍👧 Os dois responsáveis foram registrados como pais adotivos.\n\n' +
+      (licencas.length
+        ? '👶 *' + licencas.length + '* responsável(is) elegível(is) recebeu(ram) 48 horas de licença parental.'
+        : falhaLicenca
+          ? '⚠️ A família foi atualizada, mas houve uma falha ao registrar a licença parental.'
+          : 'ℹ️ Nenhuma licença parental foi emitida neste momento.'),
+    mentions: [pedido.solicitanteId, pedido.parceiroId, pedido.adotadoUsuarioId],
+  }, { quoted: msg });
+}
+
 async function handleAdotarFilho(sock, msg, jid, caption) {
   if (!String(jid || '').endsWith('@g.us')) {
-    return sock.sendMessage(jid, { text: '👨‍👩‍👧 O processo de adoção deve ser iniciado e confirmado no grupo do casal.' }, { quoted: msg });
+    return enviarMensagemTico(sock, jid, { text: '👨‍👩‍👧 O processo de adoção deve ser iniciado e confirmado no grupo do casal.' }, { quoted: msg });
   }
 
   const autorRaw = msg.key.participant || msg.key.remoteJid;
@@ -559,16 +822,28 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
   const argumento = (acao ? partes.slice(2) : partes.slice(1)).join(' ').trim();
 
   try {
+    if ((acao === 'aceitar' || acao === 'recusar') && argumento) {
+      const pedidoDireto = await AdocaoSolicitacao.findOne({
+        idGrupo: jid,
+        codigo: argumento.toUpperCase(),
+      });
+      if (pedidoDireto?.status === 'processando' && pedidoDireto.aguardandoAdotado && pedidoDireto.adotadoUsuarioId) {
+        return await handleRespostaAdotado(
+          sock, msg, jid, pedidoDireto, acao, autorRaw, autorAliases
+        );
+      }
+    }
+
     const casal = await obterCasalAdocao(sock, jid, autorRaw, autorAliases);
     if (!casal) {
-      return sock.sendMessage(jid, {
+      return enviarMensagemTico(sock, jid, {
         text: '❌ Para adotar, os dois responsáveis precisam estar em um relacionamento ativo registrado neste grupo e fazer parte dele.',
       }, { quoted: msg });
     }
     const { usuarioId, parceiroId, usuarioIds, parceiroIds } = casal;
 
     if (acao === 'cancelar' || acao === 'recusar') {
-      if (!argumento) return sock.sendMessage(jid, {
+      if (!argumento) return enviarMensagemTico(sock, jid, {
         text: '⚠️ Informe o código do pedido: *' + comandoDoGrupo(msg, 'adotarfilho', acao + ' <código>') + '*.',
       }, { quoted: msg });
 
@@ -576,7 +851,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
         idGrupo: jid,
         codigo: argumento.toUpperCase(),
       });
-      if (!pedido) return sock.sendMessage(jid, { text: '❌ Pedido de adoção não encontrado.' }, { quoted: msg });
+      if (!pedido) return enviarMensagemTico(sock, jid, { text: '❌ Pedido de adoção não encontrado.' }, { quoted: msg });
 
       const pedidoSolicitanteIds = await resolverIdentidadesJid([pedido.solicitanteId], sock);
       const pedidoParceiroIds = await resolverIdentidadesJid([pedido.parceiroId], sock);
@@ -586,21 +861,22 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
         usuarioIds,
         parceiroIds
       );
-      if (!participacao.pertenceAoCasal) return sock.sendMessage(jid, {
+      if (!participacao.pertenceAoCasal) return enviarMensagemTico(sock, jid, {
         text: '❌ Este pedido não pertence ao relacionamento atual e não pode ser alterado por este casal.',
       }, { quoted: msg });
 
       const podeAgir = acao === 'cancelar'
         ? participacao.usuarioEhSolicitante
         : participacao.usuarioEhConvidado;
-      if (!podeAgir) return sock.sendMessage(jid, {
+      if (!podeAgir) return enviarMensagemTico(sock, jid, {
         text: acao === 'cancelar'
           ? '❌ Apenas quem iniciou o pedido pode cancelá-lo.'
           : '❌ Apenas o parceiro convidado pode recusar a adoção.',
       }, { quoted: msg });
 
-      if (pedido.status !== 'pendente') {
-        return sock.sendMessage(jid, {
+      const podeCancelarAgora = acao === 'cancelar' && pedido.status === 'processando' && pedido.aguardandoAdotado;
+      if (pedido.status !== 'pendente' && !podeCancelarAgora) {
+        return enviarMensagemTico(sock, jid, {
           text: pedido.status === 'expirada'
             ? '⌛ Este pedido já expirou.'
             : '⏳ Este pedido já foi processado ou está sendo confirmado.',
@@ -610,10 +886,10 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
       const agora = new Date();
       if (!pedido.expiresAt || new Date(pedido.expiresAt) <= agora) {
         await AdocaoSolicitacao.updateOne(
-          { _id: pedido._id, status: 'pendente' },
+          { _id: pedido._id, status: pedido.status },
           { $set: { status: 'expirada' } }
         );
-        return sock.sendMessage(jid, { text: '⌛ Este pedido expirou.' }, { quoted: msg });
+        return enviarMensagemTico(sock, jid, { text: '⌛ Este pedido expirou.' }, { quoted: msg });
       }
 
       const novoStatus = acao === 'cancelar' ? 'cancelada' : 'recusada';
@@ -621,21 +897,22 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
         {
           _id: pedido._id,
           idGrupo: jid,
-          status: 'pendente',
+          status: pedido.status,
           expiresAt: { $gt: agora },
           solicitanteId: pedido.solicitanteId,
           parceiroId: pedido.parceiroId,
+          ...(pedido.aguardandoAdotado ? { aguardandoAdotado: true } : {}),
         },
-        { $set: { status: novoStatus } },
+        { $set: { status: novoStatus, aguardandoAdotado: false } },
         { new: true }
       );
       if (!atualizado) {
-        return sock.sendMessage(jid, {
+        return enviarMensagemTico(sock, jid, {
           text: '⏳ O pedido mudou de estado antes da operação. Consulte o código novamente.',
         }, { quoted: msg });
       }
 
-      return sock.sendMessage(jid, {
+      return enviarMensagemTico(sock, jid, {
         text: acao === 'cancelar'
           ? '🛑 Pedido de adoção cancelado.'
           : '📩 O parceiro recusou o pedido de adoção. Nenhuma criança foi registrada.',
@@ -643,14 +920,14 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
     }
 
     if (acao === 'aceitar') {
-      if (!argumento) return sock.sendMessage(jid, {
+      if (!argumento) return enviarMensagemTico(sock, jid, {
         text: '⚠️ Informe o código enviado no grupo: *' + comandoDoGrupo(msg, 'adotarfilho', 'aceitar <código>') + '*.',
       }, { quoted: msg });
       let pedido = await AdocaoSolicitacao.findOne({
         idGrupo: jid,
         codigo: argumento.toUpperCase(),
       });
-      if (!pedido) return sock.sendMessage(jid, { text: '❌ Pedido de adoção não encontrado.' }, { quoted: msg });
+      if (!pedido) return enviarMensagemTico(sock, jid, { text: '❌ Pedido de adoção não encontrado.' }, { quoted: msg });
       const pedidoSolicitanteIds = await resolverIdentidadesJid([pedido.solicitanteId], sock);
       const pedidoParceiroIds = await resolverIdentidadesJid([pedido.parceiroId], sock);
       const participacao = avaliarParticipacaoPedidoAdocao(
@@ -660,30 +937,40 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
         parceiroIds
       );
       if (!participacao.pertenceAoCasal) {
-        return sock.sendMessage(jid, {
+        return enviarMensagemTico(sock, jid, {
           text: '❌ Este pedido não pertence ao relacionamento atual e não pode ser confirmado por este casal.',
         }, { quoted: msg });
       }
       if (!participacao.usuarioEhConvidado) {
-        return sock.sendMessage(jid, {
+        return enviarMensagemTico(sock, jid, {
           text: '❌ Apenas o responsável convidado pode aceitar este pedido.',
         }, { quoted: msg });
       }
       if (pedido.status === 'aceita') {
-        return sock.sendMessage(jid, { text: '✅ Esta adoção já foi confirmada e a criança já está registrada.' }, { quoted: msg });
+        return enviarMensagemTico(sock, jid, { text: '✅ Esta adoção já foi confirmada e a criança já está registrada.' }, { quoted: msg });
       }
       if (pedido.status === 'pendente' && (!pedido.expiresAt || new Date(pedido.expiresAt) <= new Date())) {
         await AdocaoSolicitacao.updateOne(
           { _id: pedido._id, status: 'pendente' },
           { $set: { status: 'expirada' } }
         );
-        return sock.sendMessage(jid, { text: '⌛ O pedido expirou. O parceiro precisa iniciar uma nova solicitação.' }, { quoted: msg });
+        return enviarMensagemTico(sock, jid, { text: '⌛ O pedido expirou. O parceiro precisa iniciar uma nova solicitação.' }, { quoted: msg });
+      }
+      if (pedido.status === 'processando' && pedido.aguardandoAdotado) {
+        return enviarMensagemTico(sock, jid, {
+          text:
+            '⏳ *AGUARDANDO A PESSOA MARCADA*\\n\\n' +
+            'O casal já aprovou esta adoção.\\n\\n' +
+            'Agora @' + pedido.adotadoUsuarioId.split('@')[0] +
+            ' precisa aceitar ou recusar com o código *' + pedido.codigo + '*.',
+          mentions: [pedido.adotadoUsuarioId],
+        }, { quoted: msg });
       }
       if (!['pendente', 'processando'].includes(pedido.status)) {
-        return sock.sendMessage(jid, { text: '❌ Este pedido já foi recusado, cancelado ou expirou.' }, { quoted: msg });
+        return enviarMensagemTico(sock, jid, { text: '❌ Este pedido já foi recusado, cancelado ou expirou.' }, { quoted: msg });
       }
 
-      if (pedido.status === 'processando') {
+      if (pedido.status === 'processando' && !pedido.aguardandoAdotado) {
         const timestampProcessamento = pedido.processamentoEm
           ? new Date(pedido.processamentoEm).getTime()
           : NaN;
@@ -699,16 +986,17 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
               {
                 _id: pedido._id,
                 status: 'processando',
+                aguardandoAdotado: { $ne: true },
                 processamentoEm: pedido.processamentoEm || null,
               },
               { $set: { status: 'expirada' } }
             );
             if (expirado.modifiedCount) {
-              return sock.sendMessage(jid, {
+              return enviarMensagemTico(sock, jid, {
                 text: '⌛ O pedido expirou durante uma tentativa interrompida. Inicie uma nova solicitação.',
               }, { quoted: msg });
             }
-            return sock.sendMessage(jid, {
+            return enviarMensagemTico(sock, jid, {
               text: '⏳ O estado do pedido mudou durante a confirmação. Consulte o código novamente.',
             }, { quoted: msg });
           }
@@ -733,14 +1021,14 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
             { _id: pedido._id, status: 'pendente' },
             { $set: { status: 'expirada' } }
           );
-          return sock.sendMessage(jid, { text: '⌛ O pedido expirou antes da confirmação. Inicie uma nova solicitação.' }, { quoted: msg });
+          return enviarMensagemTico(sock, jid, { text: '⌛ O pedido expirou antes da confirmação. Inicie uma nova solicitação.' }, { quoted: msg });
         }
-        return sock.sendMessage(jid, { text: '⏳ Este pedido já foi aceito, recusado ou está sendo processado.' }, { quoted: msg });
+        return enviarMensagemTico(sock, jid, { text: '⏳ Este pedido já foi aceito, recusado ou está sendo processado.' }, { quoted: msg });
       } else if (pedido.status === 'processando' &&
         pedido.processamentoEm &&
         Date.now() - new Date(pedido.processamentoEm).getTime() < 2 * 60 * 1000) {
-        return sock.sendMessage(jid, { text: '⏳ Esta adoção já está sendo processada. Aguarde a confirmação.' }, { quoted: msg });
-      } else if (pedido.status === 'processando') {
+        return enviarMensagemTico(sock, jid, { text: '⏳ Esta adoção já está sendo processada. Aguarde a confirmação.' }, { quoted: msg });
+      } else if (pedido.status === 'processando' && !pedido.aguardandoAdotado) {
         const agoraRetomada = new Date();
         const retomado = await AdocaoSolicitacao.findOneAndUpdate(
           {
@@ -754,7 +1042,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
           { $set: { processamentoEm: agoraRetomada } },
           { new: true }
         );
-        if (!retomado) return sock.sendMessage(jid, { text: '⏳ Esta adoção já está sendo processada. Aguarde a confirmação.' }, { quoted: msg });
+        if (!retomado) return enviarMensagemTico(sock, jid, { text: '⏳ Esta adoção já está sendo processada. Aguarde a confirmação.' }, { quoted: msg });
         pedido = retomado;
       }
 
@@ -765,11 +1053,53 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
       ));
       if (totalFilhos >= MAX_FILHOS) {
         await AdocaoSolicitacao.updateOne(
-          { _id: pedido._id, status: 'processando' },
-          { $set: { status: 'cancelada' } }
+          { _id: pedido._id, status: 'processando', aguardandoAdotado: { $ne: true } },
+          { $set: { status: 'cancelada', aguardandoAdotado: false } }
         );
-        return sock.sendMessage(jid, {
+        return enviarMensagemTico(sock, jid, {
           text: '❌ O casal já atingiu o limite de ' + MAX_FILHOS + ' filhos. O pedido foi cancelado.',
+        }, { quoted: msg });
+      }
+
+      if (pedido.adotadoUsuarioId) {
+        const adotadoIds = await resolverIdentidadesJid([pedido.adotadoUsuarioId], sock);
+        const jaAdotado = await Filho.findOne({
+          idGrupo: jid,
+          adotadoUsuarioId: { $in: adotadoIds },
+        }).lean();
+
+        if (jaAdotado) {
+          await AdocaoSolicitacao.updateOne(
+            { _id: pedido._id, status: 'processando', aguardandoAdotado: { $ne: true } },
+            { $set: { status: 'cancelada', aguardandoAdotado: false, processamentoEm: null } }
+          );
+          return enviarMensagemTico(sock, jid, {
+            text:
+              '⚠️ A pessoa marcada já pertence a uma família adotiva neste grupo.\n\n' +
+              'O pedido foi cancelado para impedir vínculos duplicados.',
+          }, { quoted: msg });
+        }
+
+        const aguardando = await AdocaoSolicitacao.findOneAndUpdate(
+          { _id: pedido._id, status: 'processando', aguardandoAdotado: { $ne: true } },
+          { $set: { status: 'processando', aguardandoAdotado: true, processamentoEm: null } },
+          { new: true }
+        );
+
+        if (!aguardando) {
+          return enviarMensagemTico(sock, jid, {
+            text: '⏳ O pedido mudou de estado antes de seguir para a confirmação da pessoa adotada.',
+          }, { quoted: msg });
+        }
+
+        return enviarMensagemTico(sock, jid, {
+          text:
+            '🤝 *O CASAL APROVOU A ADOÇÃO*\n\n' +
+            'Agora falta apenas a confirmação de @' + pedido.adotadoUsuarioId.split('@')[0] + '.\n\n' +
+            '🟢 Para aceitar: *' + comandoDoGrupo(msg, 'adotarfilho', 'aceitar ' + pedido.codigo) + '*\n\n' +
+            '🔴 Para recusar: *' + comandoDoGrupo(msg, 'adotarfilho', 'recusar ' + pedido.codigo) + '*\n\n' +
+            '⌛ O prazo restante é de até 15 minutos contados desde o início do pedido.',
+          mentions: [pedido.solicitanteId, pedido.parceiroId, pedido.adotadoUsuarioId],
         }, { quoted: msg });
       }
 
@@ -777,13 +1107,13 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
       try {
         filho = await criarFilhoAdotivo(jid, pedido);
         await AdocaoSolicitacao.updateOne(
-          { _id: pedido._id, status: 'processando' },
-          { $set: { status: 'aceita', aceitaEm: new Date(), filhoId: filho._id } }
+          { _id: pedido._id, status: 'processando', aguardandoAdotado: { $ne: true } },
+          { $set: { status: 'aceita', aguardandoAdotado: false, aceitaEm: new Date(), filhoId: filho._id } }
         );
       } catch (erro) {
         await AdocaoSolicitacao.updateOne(
-          { _id: pedido._id, status: 'processando' },
-          { $set: { status: 'pendente', processamentoEm: null } }
+          { _id: pedido._id, status: 'processando', aguardandoAdotado: { $ne: true } },
+          { $set: { status: 'pendente', aguardandoAdotado: false, processamentoEm: null } }
         ).catch(() => {});
         throw erro;
       }
@@ -796,7 +1126,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
             jid, [pedido.solicitanteId, pedido.parceiroId], filho
           );
           for (const licenca of licencas) {
-            await sock.sendMessage(licenca.usuarioId, {
+            await enviarMensagemTico(sock, licenca.usuarioId, {
               text: '👶 *LICENÇA PARENTAL POR ADOÇÃO ATIVADA*\n\n' +
                 'A adoção foi confirmada e você recebeu 48 horas de licença parental.\n' +
                 'Remuneração diária prevista: *' + Math.floor(licenca.salarioDiario || 0).toLocaleString('pt-BR') + ' Pratas*.\n' +
@@ -809,8 +1139,8 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
         }
       }
 
-      const emoji = filho.sexo === 'menino' ? '👦' : '👧';
-      return sock.sendMessage(jid, {
+      const emoji = obterEmojiSexo(filho.sexo);
+      return enviarMensagemTico(sock, jid, {
         text: '🏡 *ADOÇÃO CONFIRMADA!*\n\n' +
           emoji + ' *' + filho.nome + '* passou a fazer parte da família.\n' +
           '✨ Personalidade: *' + filho.personalidade + '*\n' +
@@ -826,7 +1156,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
 
     const totalFilhos = await Filho.countDocuments(filtroFilhos(jid, usuarioIds, parceiroIds));
     if (totalFilhos >= MAX_FILHOS) {
-      return sock.sendMessage(jid, {
+      return enviarMensagemTico(sock, jid, {
         text: '❌ Vocês já atingiram o limite de ' + MAX_FILHOS + ' filhos por casal.',
       }, { quoted: msg });
     }
@@ -834,14 +1164,15 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
     const chaveCasal = [usuarioId, parceiroId].sort().join('|');
     const agora = new Date();
     await AdocaoSolicitacao.updateMany(
-      { idGrupo: jid, chaveCasal, status: 'pendente', expiresAt: { $lte: agora } },
-      { $set: { status: 'expirada' } }
+      { idGrupo: jid, chaveCasal, status: { $in: ['pendente', 'processando'] }, expiresAt: { $lte: agora } },
+      { $set: { status: 'expirada', aguardandoAdotado: false } }
     );
 
     const processosParados = await AdocaoSolicitacao.find({
       idGrupo: jid,
       chaveCasal,
       status: 'processando',
+      aguardandoAdotado: { $ne: true },
       $or: [
         { processamentoEm: { $lte: new Date(agora.getTime() - 2 * 60 * 1000) } },
         { processamentoEm: null },
@@ -872,11 +1203,30 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
       status: { $in: ['pendente', 'processando'] },
       chaveCasal,
     });
-    if (existente) return sock.sendMessage(jid, {
+    if (existente) return enviarMensagemTico(sock, jid, {
       text: '⏳ Já existe um pedido de adoção em andamento para este casal. Código: *' + existente.codigo + '*.',
     }, { quoted: msg });
 
-    const dados = gerarDadosAdocao(argumento);
+    const mencoes = obterMencoesMensagem(msg);
+    let usuarioMarcado = null;
+    if (mencoes.length) {
+      usuarioMarcado = await resolverUsuarioMarcado(sock, jid, msg);
+      if (identidadesSeSobrepoem(usuarioMarcado.identidades, [...usuarioIds, ...parceiroIds])) {
+        throw new Error('Você não pode pedir ao próprio casal para adotar um de seus responsáveis. Marque outra pessoa do grupo.');
+      }
+
+      const familiaExistente = await Filho.findOne({
+        idGrupo: jid,
+        adotadoUsuarioId: { $in: usuarioMarcado.identidades },
+      }).lean();
+      if (familiaExistente) {
+        throw new Error('Esta pessoa já faz parte de uma família adotiva neste grupo.');
+      }
+    }
+
+    const dados = usuarioMarcado
+      ? { nome: usuarioMarcado.nome, sexo: 'pessoa', personalidade: 'integrante da família' }
+      : gerarDadosAdocao(argumento);
     let pedido;
     try {
       pedido = await AdocaoSolicitacao.create({
@@ -884,6 +1234,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
         codigo: require('node:crypto').randomBytes(4).toString('hex').toUpperCase(),
         solicitanteId: usuarioId,
         parceiroId,
+        ...(usuarioMarcado ? { adotadoUsuarioId: usuarioMarcado.id } : {}),
         chaveCasal: [usuarioId, parceiroId].sort().join('|'),
         ...dados,
         status: 'pendente',
@@ -894,28 +1245,40 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
       const pedidoExistente = await AdocaoSolicitacao.findOne({
         idGrupo: jid,
         chaveCasal: [usuarioId, parceiroId].sort().join('|'),
-        status: { $in: ['pendente', 'processando'] },
+        status: { $in: ['pendente', 'processando', 'processando'] },
       });
       if (!pedidoExistente) throw erroCriacao;
-      return sock.sendMessage(jid, {
+      return enviarMensagemTico(sock, jid, {
         text: '⏳ Já existe um pedido de adoção em andamento para este casal. Código: *' + pedidoExistente.codigo + '*.',
       }, { quoted: msg });
     }
-    return sock.sendMessage(jid, {
-      text: '🏡 *PEDIDO DE ADOÇÃO ENVIADO*\n\n' +
-        '👶 Criança: *' + pedido.nome + '* (' + pedido.sexo + ')\n' +
-        '📋 Código: *' + pedido.codigo + '*\n' +
-        '⌛ Prazo de confirmação: *15 minutos*.\n\n' +
-        '@' + parceiroId.split('@')[0] + ', confirme com *' + comandoDoGrupo(msg, 'adotarfilho', 'aceitar ' + pedido.codigo) + '* ou recuse com *' + comandoDoGrupo(msg, 'adotarfilho', 'recusar ' + pedido.codigo) + '*.\n' +
-        'Quem iniciou o pedido pode cancelá-lo com *' + comandoDoGrupo(msg, 'adotarfilho', 'cancelar ' + pedido.codigo) + '*.',
-      mentions: [parceiroId, usuarioId],
+    return enviarMensagemTico(sock, jid, {
+      text:
+        '🏡 *PEDIDO DE ADOÇÃO ENVIADO*\n\n' +
+        (usuarioMarcado
+          ? '🧑 Pessoa marcada: @' + usuarioMarcado.id.split('@')[0] + '\n'
+          : '👶 Criança: *' + pedido.nome + '* (' + pedido.sexo + ')\n') +
+        '\n📋 Código: *' + pedido.codigo + '*\n\n' +
+        '⌛ Prazo para concluir: *15 minutos*.\n\n' +
+        '@' + parceiroId.split('@')[0] + ', confirme com *' +
+        comandoDoGrupo(msg, 'adotarfilho', 'aceitar ' + pedido.codigo) +
+        '* ou recuse com *' +
+        comandoDoGrupo(msg, 'adotarfilho', 'recusar ' + pedido.codigo) + '*.' +
+        (usuarioMarcado
+          ? '\n\nDepois da aprovação do casal, a pessoa marcada poderá aceitar ou recusar o vínculo.'
+          : '') +
+        '\n\nQuem iniciou o pedido pode cancelá-lo com *' +
+        comandoDoGrupo(msg, 'adotarfilho', 'cancelar ' + pedido.codigo) + '*.',
+      mentions: [parceiroId, usuarioId, ...(usuarioMarcado ? [usuarioMarcado.id] : [])],
     }, { quoted: msg });
   } catch (erro) {
     console.error('[handleAdotarFilho] Erro:', erro?.stack || erro?.message || erro);
-    const mensagem = /no máximo\s+\d+\s+caracteres/i.test(String(erro?.message || ''))
-      ? '⚠️ ' + erro.message
+    const erroUsuario = String(erro?.message || '');
+    const mensagemConhecida = /no máximo\s+\d+\s+caracteres|Marque exatamente uma pessoa|A pessoa marcada precisa|Você não pode pedir ao próprio casal|Esta pessoa já faz parte|Não consegui identificar a pessoa marcada/i.test(erroUsuario);
+    const mensagem = mensagemConhecida
+      ? '⚠️ ' + erroUsuario
       : '⚠️ Ocorreu uma falha ao processar a adoção. Tente novamente; se o problema persistir, avise um administrador.';
-    return sock.sendMessage(jid, { text: mensagem }, { quoted: msg }).catch(() => {});
+    return enviarMensagemTico(sock, jid, { text: mensagem }, { quoted: msg }).catch(() => {});
   }
 }
 
@@ -925,52 +1288,93 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
 async function handleVerFilho(sock, msg, jid) {
   try {
     const userIds = await resolverIdentidadesRemetente(msg, sock);
-    // .sort() mantém a numeração igual à usada por /renomearfilho.
     const filhos = await Filho.find(filtroFilhosPorPai(jid, userIds)).sort({ nascidoEm: 1 });
+    const familiaAdotiva = await Filho.find({
+      idGrupo: jid,
+      adotadoUsuarioId: { $in: userIds },
+    }).sort({ adotadoEm: 1 });
 
-    if (filhos.length === 0) {
-      return sock.sendMessage(jid, {
-        text: '👶 Você ainda não tem filhos! Use *' + comandoDoGrupo(msg, 'tentarfilho') + '* para tentar (é necessário ter um relacionamento ativo neste grupo).',
+    if (!filhos.length && !familiaAdotiva.length) {
+      return enviarMensagemTico(sock, jid, {
+        text:
+          '👶 Você ainda não tem filhos registrados.\n\n' +
+          'Use *' + comandoDoGrupo(msg, 'tentarfilho') +
+          '* para tentar ter um filho biológico ou *' +
+          comandoDoGrupo(msg, 'adotarfilho', '@pessoa') +
+          '* para iniciar uma adoção em casal.',
       }, { quoted: msg });
     }
 
-    let texto = `👨‍👩‍👧‍👦 *SEUS FILHOS* (${filhos.length} no grupo)\n\n`;
+    const mencoes = [];
+    let texto = filhos.length
+      ? '👨‍👩‍👧‍👦 *SEUS FILHOS* (' + filhos.length + ')\n\n'
+      : '';
 
     for (let i = 0; i < filhos.length; i++) {
-      const filho   = filhos[i];
-      const idade   = formatarIdade(filho.nascidoEm);
-      const emoji   = filho.sexo === 'menino' ? '👦' : '👧';
-      const guarda  = await atualizarGuarda(filho, sock);
+      const filho = filhos[i];
+      const emoji = obterEmojiSexo(filho.sexo);
+      const idade = filho.adotadoUsuarioId ? 'integrante do grupo' : formatarIdade(filho.nascidoEm);
+      const guarda = await atualizarGuarda(filho, sock);
+
+      if (filho.adotadoUsuarioId) mencoes.push(filho.adotadoUsuarioId);
 
       let guardaStr;
       if (guarda === null) {
-        guardaStr = 'compartilhada (vocês estão juntos)';
+        guardaStr = 'compartilhada (casal junto)';
       } else if (identidadesSeSobrepoem(userIds, [guarda])) {
         guardaStr = 'com você hoje';
       } else {
         guardaStr = 'com o outro responsável hoje';
       }
 
-      const doente = filho.doente ? '\n⚠️ *DOENTE!* Use *' + comandoDoGrupo(msg, 'remediofil') + '* para tratar.' : '';
+      const doente = filho.doente
+        ? '\n\n⚠️ *ESTÁ DOENTE*\nUse *' + comandoDoGrupo(msg, 'remediofil') + '* para tratar.'
+        : '';
 
       texto +=
-        `*${i + 1}.* ${emoji} *${filho.nome}* — ${idade}\n` +
-        `✨ ${filho.personalidade}\n` +
-        `😊 Felicidade : ${statusBar(filho.felicidade)}\n` +
-        `🍽️ Fome       : ${statusBar(filho.fome)}\n` +
-        `😴 Sono       : ${statusBar(filho.sono)}\n` +
-        `🎈 Alegria    : ${statusBar(filho.alegria)}\n` +
-        `🏠 Guarda     : *${guardaStr}*` +
+        '*' + (i + 1) + '. ' + emoji + ' ' + filho.nome + ' — ' + idade + '*\n\n' +
+        '✨ Personalidade: ' + filho.personalidade + '\n\n' +
+        '📊 *ATRIBUTOS*\n' +
+        '😊 Felicidade: ' + statusBar(filho.felicidade) + '\n' +
+        '🍽️ Fome: ' + statusBar(filho.fome) + '\n' +
+        '😴 Sono: ' + statusBar(filho.sono) + '\n' +
+        '🎈 Alegria: ' + statusBar(filho.alegria) + '\n\n' +
+        '🏠 Guarda: *' + guardaStr + '*' +
+        (filho.adotadoUsuarioId
+          ? '\n👤 Pessoa adotada: @' + filho.adotadoUsuarioId.split('@')[0]
+          : '') +
         doente +
-        `\n\n`;
+        '\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n\n';
     }
 
-    texto += `_Use *${comandoDoGrupo(msg, 'renomearfilho')}* para dar um novo nome a um deles._`;
+    if (familiaAdotiva.length) {
+      if (texto) texto += '\n\n';
+      texto += '🏡 *SUA FAMÍLIA ADOTIVA*\n\n';
 
-    return sock.sendMessage(jid, { text: texto.trim() }, { quoted: msg });
+      for (const familia of familiaAdotiva) {
+        mencoes.push(familia.jidA, familia.jidB);
+        texto +=
+          '🧑 Você faz parte da família de *' + familia.nome + '*.\n\n' +
+          '👨‍👩‍👧 *Seus pais adotivos*\n' +
+          '• @' + familia.jidA.split('@')[0] + '\n' +
+          '• @' + familia.jidB.split('@')[0] + '\n\n';
+      }
+    }
+
+    if (filhos.length) {
+      texto += '_Use *' + comandoDoGrupo(msg, 'renomearfilho') +
+        '* para ajustar o nome de exibição de um filho._';
+    }
+
+    return enviarMensagemTico(sock, jid, {
+      text: texto.trim(),
+      mentions: [...new Set(mencoes.filter(Boolean))],
+    }, { quoted: msg });
   } catch (e) {
     console.error('[handleVerFilho] Erro:', e.message);
-    return sock.sendMessage(jid, { text: '⚠️ Erro ao buscar seus filhos. Tente novamente.' }, { quoted: msg }).catch(() => {});
+    return enviarMensagemTico(sock, jid, {
+      text: '⚠️ Não foi possível consultar a família agora. Tente novamente.',
+    }, { quoted: msg }).catch(() => {});
   }
 }
 
@@ -984,7 +1388,7 @@ async function handleCuidarFilho(sock, msg, jid) {
     const filhos = await Filho.find(filtroFilhosPorPai(jid, userIds)).sort({ nascidoEm: 1 });
 
     if (filhos.length === 0) {
-      return sock.sendMessage(jid, { text: '👶 Você não tem filhos ainda!' }, { quoted: msg });
+      return enviarMensagemTico(sock, jid, { text: '👶 *NENHUM FILHO REGISTRADO*\n\nVocê ainda não tem filhos para renomear.' }, { quoted: msg });
     }
 
     const agora = Date.now();
@@ -998,7 +1402,7 @@ async function handleCuidarFilho(sock, msg, jid) {
       // guarda === null → casal junto, guarda livre, qualquer um cuida.
       // guarda !== null → separados, só quem está com a guarda cuida.
       if (guarda !== null && !identidadesSeSobrepoem(userIds, [guarda])) {
-        texto += `👶 *${filho.nome}* está sob os cuidados do outro responsável hoje.\n\n`;
+        texto += `👶 *${filho.nome}* está com o outro responsável hoje.\n\n` + `🏠 A guarda será alternada conforme a regra diária do casal.\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
         algumIndisponivel = true;
         continue;
       }
@@ -1006,7 +1410,7 @@ async function handleCuidarFilho(sock, msg, jid) {
       // Cooldown
       if (filho.ultimoCuidado && agora - new Date(filho.ultimoCuidado).getTime() < COOLDOWN_CUIDAR) {
         const restante = COOLDOWN_CUIDAR - (agora - new Date(filho.ultimoCuidado).getTime());
-        texto += `👶 *${filho.nome}* já recebeu cuidados. Você poderá cuidar novamente em *${formatarTempo(restante)}*.\n\n`;
+        texto += `⏳ *${filho.nome}* já recebeu os cuidados de hoje.\n\n` + `Você poderá cuidar novamente em *${formatarTempo(restante)}*.\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
         algumIndisponivel = true;
         continue;
       }
@@ -1020,24 +1424,26 @@ async function handleCuidarFilho(sock, msg, jid) {
       await filho.save();
 
       algumCuidado = true;
-      const emoji = filho.sexo === 'menino' ? '👦' : '👧';
+      const emoji = obterEmojiSexo(filho.sexo);
 
       texto +=
-        `${emoji} *${filho.nome}* foi cuidado(a)!\n` +
-        `😊 Felicidade : ${statusBar(filho.felicidade)}\n` +
-        `🍽️ Fome       : ${statusBar(filho.fome)}\n` +
-        `😴 Sono       : ${statusBar(filho.sono)}\n` +
-        `🎈 Alegria    : ${statusBar(filho.alegria)}\n\n`;
+        `${emoji} *${filho.nome}* recebeu seus cuidados!\n\n` +
+        `📊 *ATRIBUTOS ATUAIS*\n` +
+        `😊 Felicidade: ${statusBar(filho.felicidade)}\n` +
+        `🍽️ Fome: ${statusBar(filho.fome)}\n` +
+        `😴 Sono: ${statusBar(filho.sono)}\n` +
+        `🎈 Alegria: ${statusBar(filho.alegria)}\n\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
     }
 
     if (!algumCuidado && !algumIndisponivel) {
-      texto += 'Nenhum filho disponível para cuidar agora.';
+      texto += 'ℹ️ *NENHUM CUIDADO DISPONÍVEL*\n\nTodos os filhos já receberam cuidados ou estão sob a guarda do outro responsável.';
     }
 
-    return sock.sendMessage(jid, { text: texto.trim() }, { quoted: msg });
+    return enviarMensagemTico(sock, jid, { text: texto.trim() }, { quoted: msg });
   } catch (e) {
     console.error('[handleCuidarFilho] Erro:', e.message);
-    return sock.sendMessage(jid, { text: '⚠️ Erro ao cuidar dos filhos. Tente novamente.' }, { quoted: msg }).catch(() => {});
+    return enviarMensagemTico(sock, jid, { text: '⚠️ Erro ao cuidar dos filhos. Tente novamente.' }, { quoted: msg }).catch(() => {});
   }
 }
 
@@ -1054,7 +1460,7 @@ async function handleRemedioFilho(sock, msg, jid) {
     });
 
     if (!filhoDoente) {
-      return sock.sendMessage(jid, { text: '✅ Nenhum filho doente no momento!' }, { quoted: msg });
+      return enviarMensagemTico(sock, jid, { text: '✅ *TUDO CERTO!*\n\nNenhum dos seus filhos está doente no momento.' }, { quoted: msg });
     }
 
     // Conta vinculada ao app: a Prata do grupo não vale mais (o saldo vive no app).
@@ -1068,8 +1474,8 @@ async function handleRemedioFilho(sock, msg, jid) {
 
     if (!carteiraAtualizada) {
       const carteira = await CarteiraGrupo.findOne({ idWhatsApp: userIdCarteira, idGrupo: jid }).lean();
-      return sock.sendMessage(jid, {
-        text: `❌ Você precisa de *${formatarSaldo(CUSTO_REMEDIO, carteira)}* para comprar o remédio! Seu saldo é *${formatarSaldo(carteira?.gold ?? 0, carteira)}*.`,
+      return enviarMensagemTico(sock, jid, {
+        text: `💰 *SALDO INSUFICIENTE*\n\nValor do remédio: *${formatarSaldo(CUSTO_REMEDIO, carteira)}*\n\nSeu saldo atual: *${formatarSaldo(carteira?.gold ?? 0, carteira)}*.`,
       }, { quoted: msg });
     }
 
@@ -1087,21 +1493,24 @@ async function handleRemedioFilho(sock, msg, jid) {
       throw e;
     }
 
-    const emoji = filhoDoente.sexo === 'menino' ? '👦' : '👧';
+    const emoji = obterEmojiSexo(filhoDoente.sexo);
 
-    return sock.sendMessage(jid, {
+    return enviarMensagemTico(sock, jid, {
       text:
         `💊 *${filhoDoente.nome}* foi curado(a)!\n\n` +
-        `${emoji} Já está se sentindo melhor.\n` +
-        `💰 Gasto: *${formatarSaldo(CUSTO_REMEDIO, carteiraAtualizada)}*\n\n` +
-        `😊 Felicidade : ${statusBar(60)}\n` +
-        `🍽️ Fome       : ${statusBar(60)}\n` +
-        `😴 Sono       : ${statusBar(60)}\n` +
-        `🎈 Alegria    : ${statusBar(60)}`,
+        `${emoji} Ele(a) já está se sentindo melhor.\n\n` +
+        `💰 *RESUMO DA COMPRA*\n` +
+        `Valor pago: *${formatarSaldo(CUSTO_REMEDIO, carteiraAtualizada)}*\n\n` +
+        `📊 *ATRIBUTOS RECUPERADOS*\n` +
+        `😊 Felicidade: ${statusBar(60)}\n` +
+        `🍽️ Fome: ${statusBar(60)}\n` +
+        `😴 Sono: ${statusBar(60)}\n` +
+        `🎈 Alegria: ${statusBar(60)}`,
     }, { quoted: msg });
+
   } catch (e) {
     console.error('[handleRemedioFilho] Erro:', e.message);
-    return sock.sendMessage(jid, { text: '⚠️ Erro ao curar o filho. Tente novamente.' }, { quoted: msg }).catch(() => {});
+    return enviarMensagemTico(sock, jid, { text: '⚠️ *NÃO FOI POSSÍVEL COMPRAR O REMÉDIO*\n\nNenhuma alteração foi concluída. Tente novamente.' }, { quoted: msg }).catch(() => {});
   }
 }
 
@@ -1113,16 +1522,16 @@ async function _aplicarRenome(sock, msg, jid, filho, novoNomeRaw) {
   const novoNome = novoNomeRaw.trim();
 
   if (!novoNome) {
-    return sock.sendMessage(jid, { text: '⚠️ O novo nome não pode ser vazio.' }, { quoted: msg });
+    return enviarMensagemTico(sock, jid, { text: '⚠️ *NOME INVÁLIDO*\n\nDigite um nome para continuar.' }, { quoted: msg });
   }
   if (novoNome.length > RENOMEAR_MAX_LEN) {
-    return sock.sendMessage(jid, {
-      text: `⚠️ O nome deve ter no máximo *${RENOMEAR_MAX_LEN} caracteres*.`,
+    return enviarMensagemTico(sock, jid, {
+      text: `⚠️ *NOME MUITO LONGO*\n\nO nome pode ter até *${RENOMEAR_MAX_LEN} caracteres*.`,
     }, { quoted: msg });
   }
   if (/[\n@]/.test(novoNome)) {
-    return sock.sendMessage(jid, {
-      text: '⚠️ O nome não pode conter quebra de linha nem "@".',
+    return enviarMensagemTico(sock, jid, {
+      text: '⚠️ *NOME INVÁLIDO*\n\nNão use quebras de linha nem o símbolo "@" no nome.',
     }, { quoted: msg });
   }
 
@@ -1130,9 +1539,9 @@ async function _aplicarRenome(sock, msg, jid, filho, novoNomeRaw) {
   filho.nome = novoNome;
   await filho.save();
 
-  const emoji = filho.sexo === 'menino' ? '👦' : '👧';
-  return sock.sendMessage(jid, {
-    text: `✅ ${emoji} *${nomeAntigo}* agora se chama *${novoNome}*!`,
+  const emoji = obterEmojiSexo(filho.sexo);
+  return enviarMensagemTico(sock, jid, {
+    text: `✅ *NOME ATUALIZADO*\n\n${emoji} *${nomeAntigo}* agora se chama *${novoNome}*!`,
   }, { quoted: msg });
 }
 
@@ -1142,7 +1551,7 @@ async function handleRenomearFilho(sock, msg, jid, args) {
     const filhos = await Filho.find(filtroFilhosPorPai(jid, userIds)).sort({ nascidoEm: 1 });
 
     if (filhos.length === 0) {
-      return sock.sendMessage(jid, { text: '👶 Você não tem filhos ainda!' }, { quoted: msg });
+      return enviarMensagemTico(sock, jid, { text: '👶 *NENHUM FILHO REGISTRADO*\n\nVocê ainda não tem filhos para renomear.' }, { quoted: msg });
     }
 
     const texto = (args || '').trim();
@@ -1150,8 +1559,8 @@ async function handleRenomearFilho(sock, msg, jid, args) {
     // ── Um único filho: !renomearfilho <novo nome> ────────────────────────────
     if (filhos.length === 1) {
       if (!texto) {
-        return sock.sendMessage(jid, {
-          text: `✏️ Use: *${comandoDoGrupo(msg, 'renomearfilho', '<novo nome>')}*\nExemplo: *${comandoDoGrupo(msg, 'renomearfilho', 'Enzo')}*`,
+        return enviarMensagemTico(sock, jid, {
+          text: `✏️ *COMO RENOMEAR*\n\nUse: *${comandoDoGrupo(msg, 'renomearfilho', '<novo nome>')}*\n\nExemplo: *${comandoDoGrupo(msg, 'renomearfilho', 'Enzo')}*`,
         }, { quoted: msg });
       }
       return _aplicarRenome(sock, msg, jid, filhos[0], texto);
@@ -1161,10 +1570,11 @@ async function handleRenomearFilho(sock, msg, jid, args) {
     const match = texto.match(/^(\d+)\s+(.+)$/);
     if (!match) {
       const lista = filhos.map((f, i) => `  *${i + 1}.* ${f.nome}`).join('\n');
-      return sock.sendMessage(jid, {
+      return enviarMensagemTico(sock, jid, {
         text:
-          `✏️ Você tem mais de um filho! Use:\n*${comandoDoGrupo(msg, 'renomearfilho', '<número> <novo nome>')}*\n\n` +
-          `Seus filhos:\n${lista}`,
+          `✏️ *ESCOLHA QUAL FILHO RENOMEAR*\n\n` +
+          `Use: *${comandoDoGrupo(msg, 'renomearfilho', '<número> <novo nome>')}*\n\n` +
+          `👨‍👩‍👧‍👦 *SEUS FILHOS*\n\n${lista}`,
       }, { quoted: msg });
     }
 
@@ -1172,8 +1582,8 @@ async function handleRenomearFilho(sock, msg, jid, args) {
     const filhoAlvo = filhos[indice];
 
     if (!filhoAlvo) {
-      return sock.sendMessage(jid, {
-        text: `❌ Número inválido! Use *${comandoDoGrupo(msg, 'filho')}* para ver a lista numerada novamente.`,
+      return enviarMensagemTico(sock, jid, {
+        text: `❌ *NÚMERO INVÁLIDO*\n\nUse *${comandoDoGrupo(msg, 'filho')}* para consultar novamente a lista numerada.`,
       }, { quoted: msg });
     }
 
@@ -1181,7 +1591,7 @@ async function handleRenomearFilho(sock, msg, jid, args) {
 
   } catch (e) {
     console.error('[handleRenomearFilho] Erro:', e.message);
-    return sock.sendMessage(jid, { text: '⚠️ Erro ao renomear o filho. Tente novamente.' }, { quoted: msg }).catch(() => {});
+    return enviarMensagemTico(sock, jid, { text: '⚠️ *NÃO FOI POSSÍVEL RENOMEAR*\n\nO nome permaneceu o mesmo. Tente novamente.' }, { quoted: msg }).catch(() => {});
   }
 }
 
@@ -1227,6 +1637,8 @@ module.exports = {
   handleRenomearFilho,
   initFilhosScheduler,
   _normalizarListaJids: normalizarListaJids,
+  _obterMencoesMensagem: obterMencoesMensagem,
+  _obterEmojiSexo: obterEmojiSexo,
   _identidadesSeSobrepoem: identidadesSeSobrepoem,
   _avaliarParticipacaoPedidoAdocao: avaliarParticipacaoPedidoAdocao,
   _obterPrefixoComando: obterPrefixoComando,

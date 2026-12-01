@@ -87,12 +87,13 @@ A autorização usa o JID telefônico confirmado e também aceita o alias PN for
 
 ## Grupos com VIP incluído permanentemente
 
-Os grupos próprios configurados pelo responsável do Tico recebem acesso VIP permanente sem mensalidade. Eles não geram cobrança, não têm vencimento, não são removidos pelo processo de expiração de mensalidades e aparecem como acesso permanente em `/minhamensalidade`.
+Os grupos cadastrados na configuração de inclusão recebem acesso VIP permanente sem mensalidade. Eles não geram cobrança, não têm vencimento, não são removidos pelo processo de expiração de mensalidades e aparecem como acesso permanente em `/minhamensalidade`.
 
 No momento, a inclusão permanente está configurada para:
 
 - Resenha Obscura — `120363409568918044@g.us`.
 - Resenha Obscura 2 — `120363431760137347@g.us`.
+- Eitcha — `120363431499204883@g.us`.
 
 Essa inclusão é definida por identificador de grupo numa configuração central; não depende do nome exibido no WhatsApp.
 

@@ -1386,7 +1386,7 @@ test('/suportevip é encaminhado pelo fluxo de cobrança e exige assinatura VIP 
 });
 
 
-test('convite de um grupo VIP incluído não cria cobrança nem intenção de contratação', async () => {
+test('convite do Eitcha não cria cobrança nem intenção de contratação', async () => {
   const sent = [];
   let inviteWrites = 0;
   const ownerJid = '5565993354137@s.whatsapp.net';
@@ -1402,9 +1402,9 @@ test('convite de um grupo VIP incluído não cria cobrança nem intenção de co
     key: { remoteJid: ownerJid },
     message: {
       groupInviteMessage: {
-        groupJid: '120363409568918044@g.us',
-        inviteCode: 'IncludedGroup_12345',
-        groupName: 'Resenha Obscura',
+        groupJid: '120363431499204883@g.us',
+        inviteCode: 'Eitcha_12345',
+        groupName: 'Eitcha',
       },
     },
   }, {
@@ -1424,7 +1424,7 @@ test('convite de um grupo VIP incluído não cria cobrança nem intenção de co
   assert.match(sent[0][1].text, /!menuvip/);
 });
 
-test('convite VIP incluído cancela somente solicitação que ainda aguardava pagamento', async () => {
+test('convite do Eitcha cancela somente solicitação que ainda aguardava pagamento', async () => {
   const sent = [];
   let update = null;
   const ownerJid = '5565993354137@s.whatsapp.net';
@@ -1439,9 +1439,9 @@ test('convite VIP incluído cancela somente solicitação que ainda aguardava pa
   await billing.handleBillingMessage(sock, {
     key: { remoteJid: ownerJid },
     message: { groupInviteMessage: {
-      groupJid: '120363431760137347@g.us',
-      inviteCode: 'IncludedGroup_67890',
-      groupName: 'Resenha Obscura 2',
+      groupJid: '120363431499204883@g.us',
+      inviteCode: 'Eitcha_67890',
+      groupName: 'Eitcha',
     } },
   }, {
     jid: ownerJid, caption: '', senderJid: ownerJid, alternateJids: [],
@@ -1460,7 +1460,7 @@ test('pagamento direcionado a grupo VIP incluído não gera PIX', async () => {
   const sock = { sendMessage: async (...args) => sent.push(args) };
   const handled = await billing.handleBillingMessage(sock, { key: { remoteJid: ownerJid } }, {
     jid: ownerJid,
-    caption: '!pagamento vip 120363409568918044@g.us',
+    caption: '!pagamento vip 120363431499204883@g.us',
     senderJid: ownerJid,
     alternateJids: [],
     isPrivate: true,
@@ -1474,7 +1474,7 @@ test('pagamento direcionado a grupo VIP incluído não gera PIX', async () => {
   assert.doesNotMatch(sent[0][1].text, /chave Pix|R\$ 6,99/);
 });
 
-test('minhamensalidade apresenta os dois grupos incluídos como VIP permanente e sem vencimento', async () => {
+test('minhamensalidade apresenta os três grupos incluídos como VIP permanente e sem vencimento', async () => {
   const sent = [];
   const ownerJid = '5565993354137@s.whatsapp.net';
   const sock = { sendMessage: async (...args) => sent.push(args) };
@@ -1492,7 +1492,8 @@ test('minhamensalidade apresenta os dois grupos incluídos como VIP permanente e
   const message = sent[0][1].text;
   assert.match(message, /Resenha Obscura/);
   assert.match(message, /Resenha Obscura 2/);
-  assert.equal((message.match(/Não vence/g) || []).length, 2);
+  assert.match(message, /Eitcha/);
+  assert.equal((message.match(/Não vence/g) || []).length, 3);
   assert.match(message, /sem mensalidade/);
   assert.match(message, /!menuvip/);
 });
@@ -1501,19 +1502,23 @@ test('a manutenção de cobrança nunca expira nem remove os grupos VIP incluíd
   let updates = 0;
   let leaves = 0;
   let messages = 0;
-  const groupId = '120363409568918044@g.us';
+  const includedGroupIds = [
+    '120363409568918044@g.us',
+    '120363431760137347@g.us',
+    '120363431499204883@g.us',
+  ];
   await billing.processBillingMaintenance({
     sendMessage: async () => { messages += 1; },
     groupLeave: async () => { leaves += 1; },
   }, {
     Subscription: {
-      find: async () => [{
-        _id: 'included-sub',
+      find: async () => includedGroupIds.map((groupId, index) => ({
+        _id: 'included-sub-' + index,
         groupId,
         ownerJid: '5565993354137@s.whatsapp.net',
         status: 'active',
         expiresAt: new Date('2026-01-01T00:00:00.000Z'),
-      }],
+      })),
       findOneAndUpdate: async () => { updates += 1; },
     },
     Payment: { findOne: async () => null },

@@ -66,6 +66,8 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   await enviarMenu(sock, msg, jid, menu);
 }
 
+const { enviarMensagemTico } = require('../diversao/tico-ui');
+
 async function handleMenuFilho(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
   const menu =
@@ -75,11 +77,12 @@ async function handleMenuFilho(sock, msg, jid, getPrefix) {
 
 👨‍👩‍👧 *FAMÍLIA*
   ▸ ${P}tentarfilho — tentar ter um filho biológico
-  ▸ ${P}adotarfilho [nome] — pedir adoção ao parceiro (nome opcional)
-  ▸ ${P}adotarfilho aceitar <código> — confirmar adoção (responsável convidado)
-  ▸ ${P}adotarfilho recusar <código> — recusar pedido (responsável convidado)
-  ▸ ${P}adotarfilho cancelar <código> — cancelar o próprio pedido
-  ▸ ${P}filho — ver filhos e situação atual
+  ▸ ${P}adotarfilho [nome] — adotar uma criança fictícia
+  ▸ ${P}adotarfilho @pessoa — propor a adoção de alguém do grupo
+  ▸ ${P}adotarfilho aceitar <código> — aprovar o pedido do parceiro ou aceitar como pessoa marcada
+  ▸ ${P}adotarfilho recusar <código> — recusar a proposta ou o vínculo
+  ▸ ${P}adotarfilho cancelar <código> — cancelar um pedido iniciado por você
+  ▸ ${P}filho — ver filhos e pais adotivos
   ▸ ${P}cuidarfilho — cuidar dos filhos
 
 💊 *SAÚDE E CUIDADOS*
@@ -89,7 +92,9 @@ async function handleMenuFilho(sock, msg, jid, getPrefix) {
 
 📋 *COMO FUNCIONA*
   • Limite de até *3 filhos por casal*, incluindo adoções.
-  • Um responsável solicita a adoção; o outro precisa aceitá-la em até 15 minutos.
+  • Na adoção de uma pessoa do grupo, o casal precisa aprovar o pedido.
+  • A pessoa marcada também precisa aceitar; ela pode recusar sem criar vínculo.
+  • O pedido inteiro expira em até *15 minutos*.
   • Com o Modo República ativo, responsáveis com emprego elegível podem receber 48 horas de licença parental; a remuneração segue o salário apurado.
   • Cada *7 dias* no sistema equivalem a 1 ano de idade.
   • Os atributos diminuem a cada *6 horas*; se a felicidade chegar a zero, o filho pode adoecer.
@@ -102,7 +107,7 @@ async function handleMenuFilho(sock, msg, jid, getPrefix) {
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMensagemTico(sock, jid, { text: menu }, msg ? { quoted: msg } : {});
 }
 
 module.exports = { handleMenuRelacionamento, handleMenuFilho };

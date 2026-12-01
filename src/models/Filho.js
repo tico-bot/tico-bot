@@ -10,7 +10,7 @@ const FilhoSchema = new mongoose.Schema({
 
   // Identidade
   nome:          { type: String, required: true, trim: true },
-  sexo:          { type: String, enum: ['menino', 'menina'], required: true },
+  sexo:          { type: String, enum: ['menino', 'menina', 'pessoa'], required: true },
   personalidade: { type: String, required: true, trim: true },
 
   // Idade
@@ -26,6 +26,8 @@ const FilhoSchema = new mongoose.Schema({
   adotado: { type: Boolean, default: false, index: true },
   adotadoEm: { type: Date, default: null },
   adocaoSolicitacaoId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  // Quando a adoção envolve uma pessoa real do grupo, guarda sua identidade própria.
+  adotadoUsuarioId: { type: String, default: null, trim: true, lowercase: true, index: true },
 
   // Estado
   doente: { type: Boolean, default: false },
@@ -43,6 +45,11 @@ FilhoSchema.index({ idGrupo: 1, jidA: 1, jidB: 1 });
 FilhoSchema.index(
   { adocaoSolicitacaoId: 1 },
   { unique: true, partialFilterExpression: { adocaoSolicitacaoId: { $type: 'objectId' } } }
+);
+// Uma pessoa pode pertencer a apenas uma família adotiva por grupo.
+FilhoSchema.index(
+  { idGrupo: 1, adotadoUsuarioId: 1 },
+  { unique: true, partialFilterExpression: { adotadoUsuarioId: { $type: 'string' } } }
 );
 
 // ── Idade calculada em "anos" (1 ano = 7 dias reais) com fallback seguro ──
