@@ -30,6 +30,11 @@ const {
 const { fetchBuffer } = require(path.join(__dirname, '..', 'fetchurl'));
 const { contarSticker: registrarSticker } = require(path.join(__dirname, '..', 'utils', 'persistence'));
 const { logError } = require(path.join(__dirname, '..', 'utils', 'logging'));
+const {
+  VIDEO_STICKER_MAX_SECONDS,
+  VIDEO_INPUT_MAX_SECONDS,
+  getVideoPlaybackSpeed,
+} = require(path.join(__dirname, '..', 'utils', 'video-sticker-speed'));
 
 // ═══════════════════════════════════════════════════════════════
 // ─── CONSTANTS ────────────────────────────────────────────────
@@ -39,8 +44,6 @@ const VIDEO_FPS      = 12;
 const VIDEO_SIZE     = 384;
 const VIDEO_QUALITY  = 25;
 const VIDEO_MAX_FRAMES = 108;
-const VIDEO_STICKER_MAX_SECONDS = 9;
-const VIDEO_INPUT_MAX_SECONDS = 20;
 const ANIMATED_WEBP_MAX_FRAMES = 300;
 const ANIMATED_WEBP_MAX_FRAME_PIXELS = 16_000_000;
 const ANIMATED_WEBP_MAX_TOTAL_PIXELS = 80_000_000;
@@ -201,9 +204,8 @@ async function videoToStickerBuffer(inputBuffer, inputExt = 'mp4', durationHint 
     // Acelera apenas quando necessário para caber no limite da figurinha,
     // mantendo todo o vídeo e permitindo sincronizar o áudio em sound stickers.
     const targetDuration = Math.max(1, Math.min(VIDEO_STICKER_MAX_SECONDS, Number(maxStickerSeconds) || VIDEO_STICKER_MAX_SECONDS));
-    const playbackFactor = duration > targetDuration
-      ? targetDuration / duration
-      : 1;
+    const playbackSpeed = getVideoPlaybackSpeed(duration, targetDuration);
+    const playbackFactor = 1 / playbackSpeed;
     const videoFilter = [
       ...(playbackFactor < 1 ? [`setpts=${playbackFactor.toFixed(8)}*PTS`] : []),
       `fps=${VIDEO_FPS}`,
@@ -362,7 +364,9 @@ function getVideoAccelerationNotice(durationSeconds) {
   const duration = Number(durationSeconds);
   if (!Number.isFinite(duration) || duration <= VIDEO_STICKER_MAX_SECONDS) return null;
   const durationLabel = Number.isInteger(duration) ? String(duration) : duration.toFixed(1);
-  return `🎬 O vídeo tem *${durationLabel} segundos*, acima do limite de *${VIDEO_STICKER_MAX_SECONDS} segundos* para figurinhas. Vou acelerá-lo para caber no limite, mantendo o vídeo inteiro.\n\nSe não quiser a figurinha acelerada, envie um vídeo de até *${VIDEO_STICKER_MAX_SECONDS} segundos*.`;
+  const speed = getVideoPlaybackSpeed(duration, VIDEO_STICKER_MAX_SECONDS);
+  const speedLabel = Number.isInteger(speed) ? String(speed) : speed.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  return `🎬 O vídeo tem *${durationLabel} segundos*, acima do limite de *${VIDEO_STICKER_MAX_SECONDS} segundos* para figurinhas. Vou acelerá-lo em *${speedLabel}x* para caber no limite, mantendo o vídeo inteiro.\n\nSe não quiser a figurinha acelerada, envie um vídeo de até *${VIDEO_STICKER_MAX_SECONDS} segundos*.`;
 }
 
 async function processMedia(sock, msg, content, jid, author, stickerCount) {
@@ -439,7 +443,7 @@ async function processMedia(sock, msg, content, jid, author, stickerCount) {
           return;
         }
         await sock.sendMessage(jid, {
-          text: '❌ Não consegui converter o vídeo para figurinha. Tente outro vídeo com até 20 segundos.',
+          text: `❌ Não consegui converter o vídeo para figurinha. Tente outro vídeo com até ${VIDEO_INPUT_MAX_SECONDS} segundos.`,
         }, { quoted: msg });
         return;
       }

@@ -23,6 +23,13 @@ test('/sa avisa antes de acelerar vídeos acima de 9 segundos', () => {
   assert.match(notice, /envie um vídeo de até \*9 segundos\*/i);
 });
 
+test('/sa mostra aceleração de 3x e 4x nas durações maiores', () => {
+  assert.match(getVideoSoundAccelerationNotice(21), /3x/);
+  assert.match(getVideoSoundAccelerationNotice(35), /4x/);
+  assert.match(getVideoOnlyAccelerationNotice(21), /3x/);
+  assert.match(getVideoOnlyAccelerationNotice(35), /4x/);
+});
+
 test('/sa e /saudio usam a duração real do arquivo em vez de confiar no valor arredondado do WhatsApp', async () => {
   const ffmpeg = require('ffmpeg-static');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-sound-duration-'));

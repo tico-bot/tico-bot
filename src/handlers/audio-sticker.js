@@ -9,12 +9,17 @@ const sharp = require('sharp');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 
 const { convertImageToSticker } = require('../sticker');
+const {
+  VIDEO_INPUT_MAX_SECONDS,
+  VIDEO_STICKER_MAX_SECONDS,
+  getVideoPlaybackSpeed,
+} = require('../utils/video-sticker-speed');
 const { videoToStickerBuffer, isViewOnceMessage } = require('./figurinha');
 const { unwrapMessageContent } = require('../utils/message-content');
 const { contarSticker: registrarSticker } = require('../utils/persistence');
 
 const MAX_SOUND_SECONDS = 10;
-const VIDEO_SOUND_SECONDS = 9;
+const VIDEO_SOUND_SECONDS = VIDEO_STICKER_MAX_SECONDS;
 const PENDING_TTL_MS = 2 * 60 * 1000;
 const pendingSoundStickers = new Map();
 
@@ -184,20 +189,24 @@ function getVideoSoundAccelerationNotice(durationSeconds) {
   if (!Number.isFinite(duration) || duration <= VIDEO_SOUND_SECONDS) return null;
 
   const durationLabel = Number.isInteger(duration) ? String(duration) : duration.toFixed(1);
+  const speed = getVideoPlaybackSpeed(duration, VIDEO_SOUND_SECONDS);
+  const speedLabel = Number.isInteger(speed) ? String(speed) : speed.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
   return '🎬 O vídeo tem *' + durationLabel + ' segundos*, acima do limite de *' +
     VIDEO_SOUND_SECONDS + ' segundos* da figurinha sonora. Vou acelerar o vídeo e o áudio ' +
-    'proporcionalmente para caber nesse tempo, mantendo o conteúdo inteiro.\n\n' +
+    'proporcionalmente em *' + speedLabel + 'x* para caber nesse tempo, mantendo o conteúdo inteiro.\n\n' +
     'Se não quiser a figurinha acelerada, envie um vídeo de até *' +
     VIDEO_SOUND_SECONDS + ' segundos*.';
 }
 
 function getVideoOnlyAccelerationNotice(durationSeconds) {
   const duration = Number(durationSeconds);
-  if (!Number.isFinite(duration) || duration <= 9) return null;
+  if (!Number.isFinite(duration) || duration <= VIDEO_STICKER_MAX_SECONDS) return null;
 
   const durationLabel = Number.isInteger(duration) ? String(duration) : duration.toFixed(1);
+  const speed = getVideoPlaybackSpeed(duration, VIDEO_STICKER_MAX_SECONDS);
+  const speedLabel = Number.isInteger(speed) ? String(speed) : speed.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
   return '🎬 O vídeo tem *' + durationLabel + ' segundos*. Vou acelerar apenas a animação ' +
-    'para caber no limite de *9 segundos*. O áudio original não será acelerado.';
+    'em *' + speedLabel + 'x* para caber no limite de *' + VIDEO_STICKER_MAX_SECONDS + ' segundos*. O áudio original não será acelerado.';
 }
 
 async function toOpusAudio(buffer, ext, outputSeconds, speed = 1) {
@@ -304,7 +313,7 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
 
   if (!video) {
     await sock.sendMessage(jid, {
-      text: 'Responda a um *vídeo com áudio* usando */sa*.\nO vídeo pode ter até 20 segundos; a figurinha leva até 9 segundos de imagem e som.',
+      text: `Responda a um *vídeo com áudio* usando */sa*.\nO vídeo pode ter até ${VIDEO_INPUT_MAX_SECONDS} segundos; a figurinha leva até ${VIDEO_SOUND_SECONDS} segundos de imagem e som.`,
     }, { quoted: msg });
     return;
   }
@@ -317,14 +326,14 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
     );
     const ext = detectExt(buffer, video.mimetype || '');
     const duration = await getDuration(buffer, ext, video.seconds);
-    if (duration > 20.25) {
-      await sock.sendMessage(jid, { text: 'O vídeo tem *' + Math.ceil(duration) + 's*. O limite do */sa* é *20 segundos*.' }, { quoted: msg });
+    if (duration > VIDEO_INPUT_MAX_SECONDS + 0.25) {
+      await sock.sendMessage(jid, { text: 'O vídeo tem *' + Math.ceil(duration) + 's*. O limite do */sa* é *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*.' }, { quoted: msg });
       await sendReaction(sock, msg, '❌');
       return;
     }
 
     const visualSeconds = Math.min(VIDEO_SOUND_SECONDS, duration);
-    const speed = duration > VIDEO_SOUND_SECONDS ? duration / VIDEO_SOUND_SECONDS : 1;
+    const speed = getVideoPlaybackSpeed(duration, VIDEO_SOUND_SECONDS);
     const sticker = await videoToStickerBuffer(
       buffer,
       ext,
@@ -345,7 +354,7 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
     const detail = /matches no streams|does not contain any stream|Stream map/i.test(error.stderr || error.message)
       ? 'O vídeo não contém uma faixa de áudio.'
       : error.code === 'VIDEO_TOO_LONG'
-        ? 'O vídeo excede o limite de 20 segundos.'
+        ? `O vídeo excede o limite de ${VIDEO_INPUT_MAX_SECONDS} segundos.`
         : 'Não consegui processar o vídeo. Confirme se ele tem áudio e tente outro arquivo.';
     await sock.sendMessage(jid, { text: '❌ ' + detail }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
@@ -392,11 +401,11 @@ async function handleAudioFirst(sock, msg, jid, sourceMsg, audioMessage, author)
       jid,
       key,
       pending,
-      '⌛ O áudio preparado expirou após *2 minutos*. Responda novamente ao áudio com */saudio* e depois envie uma imagem ou vídeo de até *20 segundos*.'
+      `⌛ O áudio preparado expirou após *2 minutos*. Responda novamente ao áudio com */saudio* e depois envie uma imagem ou vídeo de até *${VIDEO_INPUT_MAX_SECONDS} segundos*.`
     );
 
     await sock.sendMessage(jid, {
-      text: '🔊 Áudio preparado! Agora envie, nesta conversa, uma *imagem ou vídeo* (vídeo de até *20 segundos*; a animação final terá até *9 segundos*). Vou juntar as mídias numa única figurinha sonora. O áudio não será acelerado e você tem *2 minutos* para enviar a imagem ou o vídeo.',
+      text: `🔊 Áudio preparado! Agora envie, nesta conversa, uma *imagem ou vídeo* (vídeo de até *${VIDEO_INPUT_MAX_SECONDS} segundos*; a animação final terá até *${VIDEO_STICKER_MAX_SECONDS} segundos*). Vou juntar as mídias numa única figurinha sonora. O áudio não será acelerado e você tem *2 minutos* para enviar a imagem ou o vídeo.`,
     }, { quoted: msg });
     await sendReaction(sock, msg, '✅');
   } catch (error) {
@@ -455,7 +464,7 @@ async function handleSoundStickerImage(sock, msg, content, jid, author) {
     await sock.sendMessage(jid, {
       text: '🎵 *Duas maneiras de criar uma figurinha sonora:*\n\n' +
         '1️⃣ Responda a uma *imagem ou vídeo* com */saudio* e depois envie um *áudio ou nota de voz* de até *10 segundos*.\n\n' +
-        '2️⃣ Responda a um *áudio ou nota de voz* com */saudio* e depois envie uma *imagem ou vídeo* (vídeo de até *20 segundos*).\n\n' +
+        '2️⃣ Responda a um *áudio ou nota de voz* com */saudio* e depois envie uma *imagem ou vídeo* (vídeo de até *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*).\n\n' +
         'A animação final terá até *9 segundos*; se o vídeo passar disso, somente a animação do vídeo será acelerada. O áudio não será acelerado em nenhuma das opções. Você tem *2 minutos* para enviar a segunda mídia.',
     }, { quoted: msg });
     return;
@@ -472,9 +481,9 @@ async function handleSoundStickerImage(sock, msg, content, jid, author) {
     if (video) {
       const ext = detectExt(buffer, video.mimetype || '');
       const duration = await getDuration(buffer, ext, video.seconds);
-      if (duration > 20.25) {
+      if (duration > VIDEO_INPUT_MAX_SECONDS + 0.25) {
         await sock.sendMessage(jid, {
-          text: '❌ O vídeo tem *' + Math.ceil(duration) + ' segundos*. O limite de entrada do */saudio* é *20 segundos*. Envie um vídeo mais curto.',
+          text: '❌ O vídeo tem *' + Math.ceil(duration) + ' segundos*. O limite de entrada do */saudio* é *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*. Envie um vídeo mais curto.',
         }, { quoted: msg });
         await sendReaction(sock, msg, '❌');
         return;
@@ -524,7 +533,7 @@ async function handleSoundStickerImage(sock, msg, content, jid, author) {
     await sendReaction(sock, msg, '✅');
   } catch (error) {
     console.error('[saudio] Falha ao preparar imagem/vídeo:', error.message);
-    await sock.sendMessage(jid, { text: '❌ Não consegui preparar essa imagem ou vídeo. Tente outra mídia de até 20 segundos.' }, { quoted: msg }).catch(() => {});
+    await sock.sendMessage(jid, { text: `❌ Não consegui preparar essa imagem ou vídeo. Tente outra mídia de até ${VIDEO_INPUT_MAX_SECONDS} segundos.` }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
   }
 }
@@ -604,10 +613,10 @@ async function handlePendingVisual(sock, msg, content, jid, author, senderJid, s
     if (media.video) {
       const ext = detectExt(buffer, media.video.mimetype || '');
       const duration = await getDuration(buffer, ext, media.video.seconds);
-      if (duration > 20.25) {
+      if (duration > VIDEO_INPUT_MAX_SECONDS + 0.25) {
         clearPending(key);
         await sock.sendMessage(jid, {
-          text: '❌ O vídeo tem *' + Math.ceil(duration) + ' segundos*. O limite de entrada do */saudio* é *20 segundos*. Envie uma imagem ou vídeo mais curto.',
+          text: '❌ O vídeo tem *' + Math.ceil(duration) + ' segundos*. O limite de entrada do */saudio* é *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*. Envie uma imagem ou vídeo mais curto.',
         }, { quoted: msg });
         await sendReaction(sock, msg, '❌');
         return true;
@@ -648,7 +657,7 @@ async function handlePendingVisual(sock, msg, content, jid, author, senderJid, s
     console.error('[saudio] Falha ao preparar mídia após selecionar áudio:', error.message);
     clearPending(key);
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui processar essa imagem ou vídeo. Comece novamente respondendo ao áudio com */saudio* e depois envie outra mídia de até 20 segundos.',
+      text: `❌ Não consegui processar essa imagem ou vídeo. Comece novamente respondendo ao áudio com */saudio* e depois envie outra mídia de até ${VIDEO_INPUT_MAX_SECONDS} segundos.`,
     }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
   }

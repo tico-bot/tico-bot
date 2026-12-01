@@ -17,7 +17,7 @@ test('só avisa sobre aceleração quando o vídeo ultrapassa 9 segundos', () =>
   assert.equal(getVideoAccelerationNotice(8.5), null);
 
   const notice = getVideoAccelerationNotice(10);
-  assert.match(notice, /Vou acelerá-lo para caber no limite/);
+  assert.match(notice, /Vou acelerá-lo em \*1\.11x\* para caber no limite/);
   assert.match(notice, /envie um vídeo de até \*9 segundos\*/i);
 });
 

@@ -6,6 +6,10 @@ const fs             = require('fs');
 const { execFile }   = require('child_process');
 const { randomUUID } = require('crypto');
 const os             = require('os');
+const {
+  VIDEO_INPUT_MAX_SECONDS,
+  getVideoPlaybackSpeed,
+} = require('./utils/video-sticker-speed');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── CONSTANTS ────────────────────────────────────────────────
@@ -16,8 +20,6 @@ const VIDEO_SIZE     = 384;
 const VIDEO_FPS      = 12;
 const VIDEO_QUALITY  = 25;
 const VIDEO_MAX_FRAMES = 108;
-const VIDEO_STICKER_MAX_SECONDS = 9;
-const VIDEO_INPUT_MAX_SECONDS = 20;
 
 // Usa o binário empacotado quando existe; em Linux, pode usar o ffmpeg do sistema.
 function resolveFfmpegBin() {
@@ -293,9 +295,8 @@ async function _convertVideoViaFrames(buffer, durationHint = 0) {
       error.code = 'VIDEO_TOO_LONG';
       throw error;
     }
-    const playbackFactor = duration > VIDEO_STICKER_MAX_SECONDS
-      ? VIDEO_STICKER_MAX_SECONDS / duration
-      : 1;
+    const playbackSpeed = getVideoPlaybackSpeed(duration);
+    const playbackFactor = 1 / playbackSpeed;
     const videoFilter = [
       ...(playbackFactor < 1 ? [`setpts=${playbackFactor.toFixed(8)}*PTS`] : []),
       `fps=${VIDEO_FPS}`,
