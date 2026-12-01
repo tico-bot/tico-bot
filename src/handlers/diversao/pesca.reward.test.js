@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { CONFIG_PESCA, valorBaseRecompensaPesca, calcularPrecoVendaPesca, CATALOGO_PESCA, NOVOS_ACHADOS_PESCA } = require('./pesca');
+const { CONFIG_PESCA, valorBaseRecompensaPesca, calcularPrecoVendaPesca, calcularTempoRestantePesca, CATALOGO_PESCA, NOVOS_ACHADOS_PESCA } = require('./pesca');
 
 test('as recompensas dos itens pescados são multiplicadas por 20', () => {
   assert.equal(CONFIG_PESCA.MULTIPLICADOR_RECOMPENSA, 20);
@@ -60,4 +60,13 @@ test('os valores multiplicados alimentam também o preço de venda dos achados',
   assert.equal(calcularPrecoVendaPesca(pequeno), 252);
   assert.equal(calcularPrecoVendaPesca(dourado), 10500);
   assert.equal(calcularPrecoVendaPesca(101, 0.50), 50);
+});
+
+test('o cooldown informa somente o tempo realmente restante', () => {
+  const agora = 1_700_000_000_000;
+  assert.equal(calcularTempoRestantePesca(new Date(agora - 5 * 60 * 1000), agora), 10 * 60 * 1000);
+  assert.equal(calcularTempoRestantePesca(new Date(agora - 14 * 60 * 1000 - 30 * 1000), agora), 30 * 1000);
+  assert.equal(calcularTempoRestantePesca(new Date(agora - 20 * 60 * 1000), agora), 0);
+  assert.equal(calcularTempoRestantePesca(null, agora), 0);
+  assert.equal(calcularTempoRestantePesca('data-inválida', agora), 0);
 });

@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('path');
+const { enviarMensagemTico } = require('./tico-ui');
 const { createHash } = require('crypto');
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
@@ -87,7 +88,7 @@ async function handleBanco(sock, msg, jid, caption) {
   const userId  = await resolverUserId(sock, msg);
   const idGrupo = msg.key.remoteJid?.endsWith('@g.us') ? msg.key.remoteJid : null;
   if (!userId) {
-    await sock.sendMessage(jid, { text: '❌ Não consegui identificar sua conta do WhatsApp. Envie uma mensagem novamente e tente.' }, { quoted: msg });
+    await enviarMensagemTico(sock, jid, { text: '❌ Não consegui identificar sua conta do WhatsApp. Envie uma mensagem novamente e tente.' }, { quoted: msg });
     return;
   }
   const match   = caption.match(/banco\s+(\d+)/i);
@@ -95,7 +96,7 @@ async function handleBanco(sock, msg, jid, caption) {
   
   // ── Banco obrigatoriamente por grupo ────────────────────────────────────────
   if (!idGrupo) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text: '⚠️ O banco só funciona dentro de grupos!',
     }, { quoted: msg });
     return;
@@ -103,7 +104,7 @@ async function handleBanco(sock, msg, jid, caption) {
 
   const linkedWallet = await getWalletBalance(userId);
   if (linkedWallet.linked) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text: '🏦 Seu dinheiro da conta vinculada é compartilhado entre os grupos e fica disponível em !prata. Novos investimentos do banco do bot não estão disponíveis para contas vinculadas.',
     }, { quoted: msg });
     return;
@@ -148,7 +149,7 @@ async function handleBanco(sock, msg, jid, caption) {
     const hasInvestment = (banco.amount ?? 0) > 0;
 
     if (!hasInvestment) {
-      await sock.sendMessage(jid, {
+      await enviarMensagemTico(sock, jid, {
         text:
           `💼 ═══ BANCO Tico ═══ 💼\n\n` +
           `💰 *Nenhum investimento ativo no momento!*\n\n` +
@@ -177,7 +178,7 @@ async function handleBanco(sock, msg, jid, caption) {
       ? `⏳ Tempo restante: *${formatTimeLeft(msLeft)}*`
       : `✅ *PRONTO PARA RESGATAR!*`;
 
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `💼 ═══ SEU INVESTIMENTO ═══ 💼\n\n` +
         `${msLeft > 0 ? '⌛' : '🎯'} ${status}\n\n` +
@@ -203,14 +204,14 @@ async function handleBanco(sock, msg, jid, caption) {
   const amount = parseInt(match[1], 10);
 
   if (!amount || amount <= 0 || !Number.isSafeInteger(amount)) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text: `⚠️ *QUANTIDADE INVÁLIDA*\n\nA quantia deve ser um número positivo válido!\n\n*EXEMPLO:*\n  *!banco 500*`,
     }, { quoted: msg });
     return;
   }
 
   if (remainingLimit <= 0) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `⚠️ *LIMITE DIÁRIO ATINGIDO*\n\nVocê já depositou *${carteiraService.formatarSaldo(depositedToday, carteira)}* hoje!\n\n` +
         `━━━━━━━━━━━━━━━━\n` +
@@ -222,7 +223,7 @@ async function handleBanco(sock, msg, jid, caption) {
   }
 
   if (amount > remainingLimit) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `⚠️ *LIMITE DIÁRIO EXCEDIDO*\n\n` +
         `  📊 Limite (Lvl ${userLevel}): *${carteiraService.formatarSaldo(limiteDiario, carteira)}*\n` +
@@ -243,7 +244,7 @@ async function handleBanco(sock, msg, jid, caption) {
     saldoAposDebito = carteiraAtualizada.gold;
   } catch (err) {
     if (err instanceof RangeError) {
-      await sock.sendMessage(jid, {
+      await enviarMensagemTico(sock, jid, {
         text:
           `⚠️ *SALDO INSUFICIENTE*\n\nVocê não tem *${carteiraService.formatarSaldo(amount, carteira)}* neste grupo!\n\n` +
           `━━━━━━━━━━━━━━━━\n` +
@@ -273,7 +274,7 @@ async function handleBanco(sock, msg, jid, caption) {
     const ganho        = futureAmount - newTotal;
     const msLeft       = getMsLeft(banco.startDate);
 
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `✅ ═══ DEPÓSITO ADICIONADO! ═══ ✅\n\n` +
         `💼 *Investimento atualizado com sucesso!*\n\n` +
@@ -310,7 +311,7 @@ async function handleBanco(sock, msg, jid, caption) {
     const futureAmount = calcularResgate(amount, interest);
     const ganho        = futureAmount - amount;
 
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `✅ ═══ INVESTIMENTO REALIZADO! ═══ ✅\n\n` +
         `💼 *Seu dinheiro está trabalhando!*\n\n` +
@@ -339,13 +340,13 @@ async function handleResgatar(sock, msg, jid) {
   const userId  = await resolverUserId(sock, msg);
   const idGrupo = msg.key.remoteJid?.endsWith('@g.us') ? msg.key.remoteJid : null;
   if (!userId) {
-    await sock.sendMessage(jid, { text: '❌ Não consegui identificar sua conta do WhatsApp. Envie uma mensagem novamente e tente.' }, { quoted: msg });
+    await enviarMensagemTico(sock, jid, { text: '❌ Não consegui identificar sua conta do WhatsApp. Envie uma mensagem novamente e tente.' }, { quoted: msg });
     return;
   }
   console.log('[resgatar] userId:', userId, '| idGrupo:', idGrupo);
   
   if (!idGrupo) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text: '⚠️ O banco só funciona dentro de grupos!',
     }, { quoted: msg });
     return;
@@ -353,7 +354,7 @@ async function handleResgatar(sock, msg, jid) {
 
   const linkedWallet = await getWalletBalance(userId);
   if (linkedWallet.linked) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text: '🏦 Seu dinheiro da conta vinculada é compartilhado entre os grupos e fica disponível em !prata. Investimentos do banco do bot não estão disponíveis para contas vinculadas.',
     }, { quoted: msg });
     return;
@@ -363,7 +364,7 @@ async function handleResgatar(sock, msg, jid) {
   const banco    = carteira.banco ?? {};
 
   if (!banco.amount || banco.amount <= 0) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text: `⚠️ *SEM INVESTIMENTOS ATIVOS*\n\nVocê não possui nenhum investimento ativo neste grupo!\n\n_Use *!banco <quantia>* para investir!_`,
     }, { quoted: msg });
     return;
@@ -374,7 +375,7 @@ async function handleResgatar(sock, msg, jid) {
   if (msLeft > 0) {
     const futureAmount = calcularResgate(banco.amount, banco.interest);
     const ganho        = futureAmount - banco.amount;
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `⏳ ═══ INVESTIMENTO EM ANDAMENTO ═══ ⏳\n\n` +
         `⌛ *Seu investimento vence em ${formatTimeLeft(msLeft)}!*\n\n` +
@@ -500,7 +501,7 @@ async function handleResgatar(sock, msg, jid) {
     await incrementMission(userId, 'gold500', ganho).catch(() => {});
   }
 
-  await sock.sendMessage(jid, {
+  await enviarMensagemTico(sock, jid, {
     text:
       `🎉 ═══ RESGATE BEM-SUCEDIDO! ═══ 🎉\n\n` +
       `💎 *Parabéns! Seu investimento rendeu!*\n\n` +
@@ -524,12 +525,12 @@ async function handleHistoricoBanco(sock, msg, jid) {
   const userId  = await resolverUserId(sock, msg);
   const idGrupo = msg.key.remoteJid?.endsWith('@g.us') ? msg.key.remoteJid : null;
   if (!userId) {
-    await sock.sendMessage(jid, { text: '❌ Não consegui identificar sua conta do WhatsApp. Envie uma mensagem novamente e tente.' }, { quoted: msg });
+    await enviarMensagemTico(sock, jid, { text: '❌ Não consegui identificar sua conta do WhatsApp. Envie uma mensagem novamente e tente.' }, { quoted: msg });
     return;
   }
 
   if (!idGrupo) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text: '⚠️ O banco só funciona dentro de grupos!',
     }, { quoted: msg });
     return;
@@ -539,7 +540,7 @@ async function handleHistoricoBanco(sock, msg, jid) {
   const historico = carteira.banco?.historico ?? [];
 
   if (historico.length === 0) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text: `📋 *HISTÓRICO DO BANCO*\n\nVocê ainda não realizou nenhum resgate neste grupo!\n\n_Use *!banco <quantia>* para começar a investir._`,
     }, { quoted: msg });
     return;
@@ -557,7 +558,7 @@ async function handleHistoricoBanco(sock, msg, jid) {
     })
     .join('\n\n');
 
-  await sock.sendMessage(jid, {
+  await enviarMensagemTico(sock, jid, {
     text:
       `📋 ═══ HISTÓRICO DO BANCO ═══ 📋\n\n` +
       `_Últimos ${historico.length} resgates neste grupo:_\n\n` +

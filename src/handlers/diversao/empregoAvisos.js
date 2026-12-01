@@ -4,6 +4,7 @@ const CarteiraGrupo = require('../../models/CarteiraGrupo');
 const GrupoConfig = require('../../models/GrupoConfig');
 const RepublicaLicenca = require('../../models/RepublicaLicenca');
 const { TEMPO, calcularTempoForaHorario, dentroDoHorario } = require('./emprego');
+const { enviarMensagemTico } = require('./tico-ui');
 
 const MINUTO_MS = 60_000;
 const AVISO_TURNO_MS = 10 * MINUTO_MS;
@@ -135,7 +136,7 @@ async function processarAvisosTrabalho(sock, agora = Date.now()) {
       if (!reservado) continue;
 
       try {
-        await sock.sendMessage(grupoJid, {
+        await enviarMensagemTico(sock, grupoJid, {
           text: montarMensagem(aviso, usuarioJid, carteira.empregoAtual, configPorGrupo.get(grupoJid)?.prefixo || '!'),
           mentions: [usuarioJid],
         });

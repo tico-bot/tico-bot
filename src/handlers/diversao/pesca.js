@@ -20,6 +20,7 @@ const { bloqueadoPorVinculo } = require(path.join(__dirname, '..', '..', 'utils'
 const { resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids, resolveIdentityAliases } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { normalizarNomeComando, resolverChaveCatalogo, extrairArgumentosComando } = require(path.join(__dirname, '..', '..', 'utils', 'commandItem'));
 const republicaEconomia = require('../republica/economia');
+const { montarCartaoPesca } = require('./pesca.ui');
 
 // ─── CONFIGURAÇÃO ─────────────────────────────────────────────────────────────
 
@@ -326,7 +327,7 @@ const RARIDADE_LABEL = {
 // ─── UTILITÁRIOS ──────────────────────────────────────────────────────────────
 
 function reply(sock, jid, msg, texto) {
-  return sock.sendMessage(jid, { text: texto }, { quoted: msg });
+  return sock.sendMessage(jid, { text: montarCartaoPesca(texto) }, { quoted: msg });
 }
 
 /**
@@ -449,6 +450,13 @@ function formatarTempo(ms) {
   return `${s}s`;
 }
 
+function calcularTempoRestantePesca(ultimaPesca, agora = Date.now()) {
+  if (!ultimaPesca) return 0;
+  const timestamp = new Date(ultimaPesca).getTime();
+  if (!Number.isFinite(timestamp)) return 0;
+  return Math.max(0, CONFIG_PESCA.COOLDOWN_MS - (agora - timestamp));
+}
+
 // ─── !pescar ──────────────────────────────────────────────────────────────────
 
 async function handlePescar(sock, msg, jid) {
@@ -468,12 +476,10 @@ async function handlePescar(sock, msg, jid) {
     const cooldownLimite = CONFIG_PESCA.COOLDOWN_MS;
 
     // ── Cooldown ──────────────────────────────────────────────────────────
-    const agora       = Date.now();
-    const ultimaPesca = carteira.ultimaPesca ? new Date(carteira.ultimaPesca).getTime() : 0;
-    const msPassado   = agora - ultimaPesca;
+    const agora = Date.now();
+    const restante = calcularTempoRestantePesca(carteira.ultimaPesca, agora);
 
-    if (msPassado < cooldownLimite) {
-      const restante = cooldownLimite - msPassado;
+    if (restante > 0) {
       return reply(sock, jid, msg,
         `⏳ *AGUARDE PARA PESCAR!*\n\n` +
         `🎣 Você pescou recentemente neste grupo.\n` +
@@ -539,10 +545,14 @@ async function handlePescar(sock, msg, jid) {
       );
 
       if (!tentouSemIsca) {
+        // Outra tentativa pode ter registrado o cooldown enquanto esta execução
+        // aguardava o Mongo. Lê o horário real para não mostrar 15 min fixos.
+        const carteiraAtualizada = await getCarteira(userId, groupId);
+        const restanteReal = calcularTempoRestantePesca(carteiraAtualizada?.ultimaPesca) || cooldownLimite;
         return reply(sock, jid, msg,
-          `⏳ *AGUARDE PARA PESCAR!*\n\n` +
-          `🎣 Você pescou recentemente neste grupo.\n` +
-          `⏰ Próxima pesca em: *${formatarTempo(cooldownLimite)}*`
+          `⏳ *CALMA, PESCADOR!*\n\n` +
+          `🎣 Sua pescaria já foi registrada neste grupo.\n` +
+          `⏰ Próxima tentativa em: *${formatarTempo(restanteReal)}*`
         );
       }
     }
@@ -945,9 +955,7 @@ const precoVenda = calcularPrecoVendaPesca(info.preco); // 0.70
     }
 
     // ── Cooldown ──────────────────────────────────────────────────────────────
-    const agora       = Date.now();
-    const ultimaPesca = carteira.ultimaPesca ? new Date(carteira.ultimaPesca).getTime() : 0;
-    const msRestante  = Math.max(0, CONFIG_PESCA.COOLDOWN_MS - (agora - ultimaPesca));
+    const msRestante = calcularTempoRestantePesca(carteira.ultimaPesca);
 
     const cooldownStr = msRestante > 0
       ? `⏳ Próxima pesca em *${formatarTempo(msRestante)}*`
@@ -1221,7 +1229,7 @@ async function handleRankingPesca(sock, msg, jid, contactNames) {
       `🎣 Use *!pescar* para subir no ranking!`;
 
     await sock.sendMessage(jid, {
-      text: texto,
+      text: montarCartaoPesca(texto),
     }, { quoted: msg });
 
   } catch (err) {
@@ -1268,10 +1276,7 @@ async function handleStatsPesca(sock, msg, jid) {
     const chanceAcerto  = Math.max(0, 100 - chanceFalha);
 
     // ── Cooldown restante ────────────────────────────────────────────────
-    const agora       = Date.now();
-    const ultimaPesca = carteira.ultimaPesca ? new Date(carteira.ultimaPesca).getTime() : 0;
-    const cooldownMs  = CONFIG_PESCA.COOLDOWN_MS;
-    const msRestante  = Math.max(0, cooldownMs - (agora - ultimaPesca));
+    const msRestante = calcularTempoRestantePesca(carteira.ultimaPesca);
 
     const cooldownStr = msRestante > 0
       ? `⏳ *${formatarTempo(msRestante)}* restantes`
@@ -1481,13 +1486,14 @@ async function handleGivePesca(sock, msg, jid, caption) {
     const restante      = disponivelAnt - qtd;
 
     return sock.sendMessage(jid, {
-      text:
+      text: montarCartaoPesca(
         `🎁 *ITEM TRANSFERIDO!* 🎁\n\n` +
         `📦 Item: *${info.nome}*${qtdLabel}\n` +
         `➡️ Para: *@${numeroAlvo}*\n\n` +
         `━━━━━━━━━━━━━━━━\n` +
         `📊 Restante no seu inventário: *${restante}×*\n` +
-        `_Use !inventariopesca para conferir seus itens._`,
+        `_Use !inventariopesca para conferir seus itens._`
+      ),
       mentions: [mentionedJid],
     }, { quoted: msg });
 
@@ -1514,6 +1520,7 @@ module.exports = {
   CONFIG_PESCA,
   valorBaseRecompensaPesca,
   calcularPrecoVendaPesca,
+  calcularTempoRestantePesca,
 
   // Catálogos (usados pelo marketplace.js)
   VARAS_PESCA,

@@ -8,6 +8,7 @@
 'use strict';
 
 const path = require('path');
+const { enviarMensagemTico } = require('./tico-ui');
 const { normalizarNomeComando, extrairArgumentosComando } = require('../../utils/commandItem');
 const { randomUUID } = require('node:crypto');
 let CarteiraGrupo;
@@ -419,7 +420,7 @@ function getGroupId(msg) {
 }
 
 async function reply(sock, jid, msg, texto) {
-  return sock.sendMessage(jid, { text: texto }, { quoted: msg });
+  return enviarMensagemTico(sock, jid, { text: texto }, { quoted: msg });
 }
 
 function randInt(min, max) {

@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('path');
+const { enviarMensagemTico } = require('../tico-ui');
 const { getCarteira, alterarGold } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira'));
 const {
   formatWalletAmount,
@@ -144,7 +145,7 @@ async function handleSlots(sock, msg, jid, senderJid, caption) {
   const senderNorm = normalizarJidUsuario(senderJid);
 
   if (aposta === null) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `🎰 *CASSINO Tico* 🎰\n\n` +
         `⚠️ Uso correto: *!slots [valor]*\n` +
@@ -161,14 +162,14 @@ async function handleSlots(sock, msg, jid, senderJid, caption) {
   if (carteira?.walletLinked) {
     aposta = localMinorUnitsToBrlCents(aposta, { rate: carteira.walletRate });
     if (aposta <= 0) {
-      await sock.sendMessage(jid, { text: '⚠️ A aposta é menor que o valor mínimo aceito após a conversão da moeda.' }, { quoted: msg });
+      await enviarMensagemTico(sock, jid, { text: '⚠️ A aposta é menor que o valor mínimo aceito após a conversão da moeda.' }, { quoted: msg });
       return;
     }
   }
   const saldo    = Number.isSafeInteger(carteira?.gold) && carteira.gold >= 0 ? carteira.gold : 0;
 
   if (saldo < aposta) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `🎰 *CASSINO Tico* 🎰\n\n` +
         `❌ *Saldo insuficiente!*\n` +
@@ -182,7 +183,7 @@ async function handleSlots(sock, msg, jid, senderJid, caption) {
 
   await alterarGold(senderNorm, jid, -aposta, 'Slots (aposta)', { allowLinked: true });
 
-  const msgInicial = await sock.sendMessage(
+  const msgInicial = await enviarMensagemTico(sock,
     jid,
     { text: buildFrame('🎲', '🎲', '🎲', true) },
     { quoted: msg }
@@ -192,7 +193,7 @@ async function handleSlots(sock, msg, jid, senderJid, caption) {
   for (const [s1, s2, s3] of SLOTS_FRAMES_ANIM) {
     await new Promise(r => setTimeout(r, SLOTS_FRAME_DELAY));
     try {
-      await sock.sendMessage(jid, { text: buildFrame(s1, s2, s3, true), edit: msgInicial.key });
+      await enviarMensagemTico(sock, jid, { text: buildFrame(s1, s2, s3, true), edit: msgInicial.key });
     } catch (error) {
       // O giro ainda pode ser concluído e o resultado publicado; registra só a primeira falha.
       if (!falhaAnimacaoRegistrada) {
@@ -216,7 +217,7 @@ async function handleSlots(sock, msg, jid, senderJid, caption) {
       saldoFinal = carteiraAtualizada.gold;
     } catch (e) {
       logError('slots', e, `PRÊMIO NÃO CREDITADO jid=${senderNorm} premio=${premio}`);
-      await sock.sendMessage(jid, {
+      await enviarMensagemTico(sock, jid, {
         text: '⚠️ Não consegui creditar seu prêmio agora. Fale com um admin; a rodada foi registrada.',
       }, { quoted: msg });
       return;
@@ -225,8 +226,8 @@ async function handleSlots(sock, msg, jid, senderJid, caption) {
 
   const textoFinal = buildResultado(r1, r2, r3, aposta, mult, label, lucroLiq, saldoFinal, carteira);
 
-  try { await sock.sendMessage(jid, { text: textoFinal, edit: msgInicial.key }); }
-  catch { await sock.sendMessage(jid, { text: textoFinal }, { quoted: msg }); }
+  try { await enviarMensagemTico(sock, jid, { text: textoFinal, edit: msgInicial.key }); }
+  catch { await enviarMensagemTico(sock, jid, { text: textoFinal }, { quoted: msg }); }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -262,7 +263,7 @@ async function handleCorrida(sock, msg, jid, senderJid, caption) {
   const escolhaValida = escolha >= 1 && escolha <= CORRIDA_BICHOS.length;
 
   if (!Number.isSafeInteger(escolha) || !escolhaValida || aposta === null) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `🏁 *CORRIDA DE BICHOS* 🏁\n\n` +
         `⚠️ Uso: *!corrida [bicho] [valor]*\n\n` +
@@ -278,14 +279,14 @@ async function handleCorrida(sock, msg, jid, senderJid, caption) {
   if (carteira?.walletLinked) {
     aposta = localMinorUnitsToBrlCents(aposta, { rate: carteira.walletRate });
     if (aposta <= 0) {
-      await sock.sendMessage(jid, { text: '⚠️ A aposta é menor que o valor mínimo aceito após a conversão da moeda.' }, { quoted: msg });
+      await enviarMensagemTico(sock, jid, { text: '⚠️ A aposta é menor que o valor mínimo aceito após a conversão da moeda.' }, { quoted: msg });
       return;
     }
   }
   const saldo    = Number.isSafeInteger(carteira?.gold) && carteira.gold >= 0 ? carteira.gold : 0;
 
   if (saldo < aposta) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `🏁 *CORRIDA DE BICHOS* 🏁\n\n` +
         `❌ *Saldo insuficiente!*\n` +
@@ -313,7 +314,7 @@ async function handleCorrida(sock, msg, jid, senderJid, caption) {
       saldoFinal = carteiraAtualizada.gold;
     } catch (e) {
       logError('corrida', e, `PRÊMIO NÃO CREDITADO jid=${senderNorm} premio=${premio}`);
-      await sock.sendMessage(jid, {
+      await enviarMensagemTico(sock, jid, {
         text: '⚠️ Não consegui creditar seu prêmio agora. Fale com um admin; a rodada foi registrada.',
       }, { quoted: msg });
       return;
@@ -344,7 +345,7 @@ async function handleCorrida(sock, msg, jid, senderJid, caption) {
     ? `📈 Ganho líquido: *+${formatWalletAmount(lucroLiq, carteira)}* _(prêmio de ${formatWalletAmount(premio, carteira)} pelas odds ${bichoEscolha.odds}x)_`
     : `📉 Perda: *-${formatWalletAmount(aposta, carteira)}*`;
 
-  await sock.sendMessage(jid, {
+  await enviarMensagemTico(sock, jid, {
     text:
       `🏁 *CORRIDA DE BICHOS* 🏁\n\n` +
       `🎯 Sua aposta: *${bichoEscolha.nome}* (odds ${bichoEscolha.odds}x)\n` +
@@ -368,7 +369,7 @@ async function handleApostar(sock, msg, jid, senderJid, caption) {
   const senderNorm = normalizarJidUsuario(senderJid);
 
   if (aposta === null) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text: '🎲 Uso: *!apostar <valor>*\nExemplo: *!apostar 50*',
     }, { quoted: msg });
     return;
@@ -378,14 +379,14 @@ async function handleApostar(sock, msg, jid, senderJid, caption) {
   if (carteira?.walletLinked) {
     aposta = localMinorUnitsToBrlCents(aposta, { rate: carteira.walletRate });
     if (aposta <= 0) {
-      await sock.sendMessage(jid, { text: '⚠️ A aposta é menor que o valor mínimo aceito após a conversão da moeda.' }, { quoted: msg });
+      await enviarMensagemTico(sock, jid, { text: '⚠️ A aposta é menor que o valor mínimo aceito após a conversão da moeda.' }, { quoted: msg });
       return;
     }
   }
   const saldo    = Number.isSafeInteger(carteira?.gold) && carteira.gold >= 0 ? carteira.gold : 0;
 
   if (saldo < aposta) {
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text: `❌ *Saldo insuficiente!* Você possui *${formatWalletAmount(saldo, carteira)}*.`,
     }, { quoted: msg });
     return;
@@ -414,7 +415,7 @@ async function handleApostar(sock, msg, jid, senderJid, caption) {
     const carteiraAtualizada = await alterarGold(senderNorm, jid, aposta, 'Aposta (Vitória)', { allowLinked: true });
     const novoSaldo = carteiraAtualizada?.gold ?? (saldo + aposta);
 
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `🎉 *APOSTA GANHA!* 🎉\n\n` +
         `🪙 ${frase}\n\n` +
@@ -428,7 +429,7 @@ async function handleApostar(sock, msg, jid, senderJid, caption) {
     const carteiraAtualizada = await alterarGold(senderNorm, jid, -aposta, 'Aposta (Derrota)', { allowLinked: true });
     const novoSaldo = carteiraAtualizada?.gold ?? (saldo - aposta);
 
-    await sock.sendMessage(jid, {
+    await enviarMensagemTico(sock, jid, {
       text:
         `💔 *APOSTA PERDIDA!* 💔\n\n` +
         `🪙 ${frase}\n\n` +

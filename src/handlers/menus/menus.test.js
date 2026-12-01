@@ -67,6 +67,19 @@ test('all active Tico menus render with a configured prefix and no missing value
   }
 });
 
+test('/menuwork usa o cartão oficial do Tico, respeita o prefixo e explica as regras', async () => {
+  const menu = await renderMenu('empregos', () =>
+    diversao.handleMenuWork(sock, msg, jid, () => '#'));
+
+  assert.ok(menu.startsWith('╔══════════════════════╗\n       🔥 Tico 🔥\n╚══════════════════════╝'));
+  assert.match(menu, /#procuraremprego/);
+  assert.match(menu, /#trabalhar/);
+  assert.match(menu, /08h às 23h/);
+  assert.match(menu, /40 minutos/);
+  assert.match(menu, /30 minutos/);
+  assert.match(menu, /AVISOS DO TICO/);
+});
+
 test('/menucasal nao exibe aviso de prefixo fixo', async () => {
   const menu = await renderMenu('casal', () =>
     utilidade.handleMenuRelacionamento(sock, msg, jid, () => '.'));
