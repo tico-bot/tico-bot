@@ -39,3 +39,41 @@ test('continua tentando após erro temporário ao consultar o lock', async () =>
   assert.equal(attempts, 2);
   assert.equal(errors, 1);
 });
+
+test('identifica a instância e o heartbeat que mantêm o lock ocupado', async () => {
+  let attempts = 0;
+  const messages = [];
+
+  const acquired = await acquireLockWithRetry({
+    acquireLock: async () => ++attempts >= 2,
+    getLockInfo: async () => ({
+      hostname: 'render-instance-test',
+      heartbeatAt: new Date(Date.now() - 12_000),
+    }),
+    wait: async () => {},
+    log: message => messages.push(message),
+    logError: () => {},
+  });
+
+  assert.equal(acquired, true);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /render-instance-test/);
+  assert.match(messages[0], /último heartbeat há 12s/);
+});
+
+test('continua aguardando mesmo quando a consulta de diagnóstico falha', async () => {
+  let attempts = 0;
+  let errors = 0;
+
+  const acquired = await acquireLockWithRetry({
+    acquireLock: async () => ++attempts >= 2,
+    getLockInfo: async () => { throw new Error('Mongo diagnóstico indisponível'); },
+    wait: async () => {},
+    log: () => {},
+    logError: () => { errors++; },
+  });
+
+  assert.equal(acquired, true);
+  assert.equal(attempts, 2);
+  assert.equal(errors, 1);
+});

@@ -470,6 +470,25 @@ async function handleMessage(sock, msg) {
     if (!temIdentidadeLid) registrarLidEMapping(msg, msg.pushName || author).catch(error => logError('router', error, 'Falha ao salvar vínculo PN/LID em segundo plano'));
   }
 
+  // Cartões nativos de convite não possuem texto/caption. Trate-os antes dos
+  // demais fluxos privados, usando a mensagem original para preservar os
+  // envelopes que o Baileys pode entregar ao redor de groupInviteMessage.
+  if (isPrivate) {
+    const billingHandler = require('./handlers/cobranca');
+    if (billingHandler.extractGroupInviteDetails(caption, msg.message || content)) {
+      const handledInvite = await billingHandler.handleBillingMessage(sock, msg, {
+        jid,
+        caption,
+        senderJid,
+        alternateJids: senderAlternateJids,
+        isPrivate,
+        prefixes: VALID_PREFIXES,
+        messageContent: msg.message || content,
+      });
+      if (handledInvite) return;
+    }
+  }
+
   // ── Slow Mode ────────────────────────────────────────────────
   if (isGroup && !isAnyCmd(raw)) {
     const permitido = await grupoHandler.verificarSlowMode(jid, senderJid);

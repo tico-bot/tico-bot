@@ -7,6 +7,7 @@
  */
 async function acquireLockWithRetry({
   acquireLock,
+  getLockInfo,
   delayMs = 5000,
   wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
   log = console.log,
@@ -23,7 +24,23 @@ async function acquireLockWithRetry({
       logError('⚠️ Erro ao tentar adquirir o lock do WhatsApp:', err?.message || err);
     }
 
-    log('⏳ Outra instância ainda controla o WhatsApp; nova tentativa em 5s.');
+    let ownerDescription = '';
+    if (typeof getLockInfo === 'function') {
+      try {
+        const info = await getLockInfo();
+        if (info?.hostname) {
+          const heartbeatAt = info.heartbeatAt ? new Date(info.heartbeatAt).getTime() : NaN;
+          const heartbeatAge = Number.isFinite(heartbeatAt)
+            ? `; último heartbeat há ${Math.max(0, Math.floor((Date.now() - heartbeatAt) / 1000))}s`
+            : '';
+          ownerDescription = ` (instância responsável: ${info.hostname}${heartbeatAge})`;
+        }
+      } catch (err) {
+        logError('⚠️ Não foi possível identificar a instância que mantém o lock:', err?.message || err);
+      }
+    }
+
+    log(`⏳ Outra instância ainda controla o WhatsApp${ownerDescription}; nova tentativa em ${Math.ceil(delayMs / 1000)}s.`);
     await wait(delayMs);
   }
 }

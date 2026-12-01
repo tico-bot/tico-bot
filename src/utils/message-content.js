@@ -5,6 +5,10 @@ const MESSAGE_WRAPPERS = [
   'viewOnceMessage',
   'viewOnceMessageV2',
   'viewOnceMessageV2Extension',
+  // Outros envelopes de conteúdo previstos pelo Baileys.
+  'documentWithCaptionMessage',
+  'editedMessage',
+  'deviceSentMessage',
 ];
 
 /**

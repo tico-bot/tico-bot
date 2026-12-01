@@ -26,6 +26,31 @@ test('desembrulha envelopes temporários e de visualização única aninhados', 
   assert.equal(unwrapMessageContent(message), image);
 });
 
+test('desembrulha envelopes adicionais usados pelo Baileys', () => {
+  const nativeInvite = { groupInviteMessage: { inviteCode: 'NativeInvite_123456' } };
+
+  for (const field of ['documentWithCaptionMessage', 'editedMessage', 'deviceSentMessage']) {
+    assert.equal(
+      unwrapMessageContent({ [field]: { message: nativeInvite } }),
+      nativeInvite,
+      field
+    );
+  }
+
+  const nestedInvite = {
+    deviceSentMessage: {
+      message: {
+        ephemeralMessage: {
+          message: {
+            editedMessage: { message: nativeInvite },
+          },
+        },
+      },
+    },
+  };
+  assert.equal(unwrapMessageContent(nestedInvite), nativeInvite);
+});
+
 test('preserva mensagens comuns e entradas vazias', () => {
   const regular = { imageMessage: { caption: '!s' } };
   assert.equal(unwrapMessageContent(regular), regular);

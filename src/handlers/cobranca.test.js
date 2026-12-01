@@ -186,6 +186,61 @@ test('cartão nativo de convite recebe a resposta completa de planos no prefixo 
   assert.match(sent[0][1].text, /!minhamensalidade/);
 });
 
+test('convite nativo em envelopes aninhados recebe exatamente a mensagem de /planos', async () => {
+  const ownerJid = '5511999999999@s.whatsapp.net';
+  const sent = [];
+  let saved = null;
+  const wrappedContent = {
+    deviceSentMessage: {
+      message: {
+        ephemeralMessage: {
+          message: {
+            editedMessage: {
+              message: {
+                groupInviteMessage: {
+                  groupJid: '120363000000000000@g.us',
+                  inviteCode: 'WrappedNative_123456',
+                  inviteExpiration: Math.floor(Date.now() / 1000) + 3600,
+                  groupName: 'Grupo Nativo',
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const models = {
+    InviteIntent: {
+      findOneAndUpdate: async (filter, update, options) => {
+        saved = { filter, update, options };
+        return { _id: 'native-wrapped-invite' };
+      },
+    },
+  };
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const msg = { pushName: 'Cliente', key: { remoteJid: ownerJid } };
+
+  const handled = await billing.handleBillingMessage(sock, msg, {
+    jid: ownerJid,
+    caption: '',
+    senderJid: ownerJid,
+    alternateJids: [],
+    isPrivate: true,
+    prefixes: ['!'],
+    messageContent: wrappedContent,
+    models,
+  });
+
+  assert.equal(handled, true);
+  assert.equal(saved.update.$set.inviteCode, 'WrappedNative_123456');
+  assert.equal(saved.update.$set.groupId, '120363000000000000@g.us');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][1].text, billing._helpers.plansResponse('!'));
+  assert.match(sent[0][1].text, /PLANOS E VALORES/);
+  assert.match(sent[0][1].text, /NÃO HÁ ESTORNO OU DEVOLUÇÃO/);
+});
+
 test('guarda convite nativo expirado sem avisar antes da aprovação manual do pagamento', async () => {
   let saved = null;
   const sent = [];
@@ -228,7 +283,7 @@ test('guarda convite nativo expirado sem avisar antes da aprovação manual do p
   assert.equal(saved.update.$set.inviteCode, 'ExpiredCode_123456');
   assert.equal(saved.update.$set.inviteExpiresAt.getTime(), expiredAt.getTime());
   assert.equal(sent.length, 1);
-  assert.match(sent[0][1].text, /CONVITE RECEBIDO/);
+  assert.match(sent[0][1].text, /PLANOS E VALORES/);
   assert.match(sent[0][1].text, /!pagamento basico/);
   assert.doesNotMatch(sent[0][1].text, /CONVITE EXPIRADO|O convite nativo do grupo expirou/i);
 });

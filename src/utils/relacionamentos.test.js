@@ -187,6 +187,12 @@ test('permite converter o mesmo namoro em casamento somente após três dias', (
   }), false);
 
   assert.equal(podeConverterNamoroEmCasamento({
+    tipoPedido: 'casamento', chave, relacionamento: rel, relA, relB,
+    agora: desdeMs + 60 * 1000,
+    ignorarPrazo: true,
+  }), true);
+
+  assert.equal(podeConverterNamoroEmCasamento({
     tipoPedido: 'casamento', chave, relacionamento: rel, relA,
     relB: { key: chaveRelacionamento(grupoA, jidA, '33333333333@s.whatsapp.net') },
     agora: desdeMs + 4 * 24 * 60 * 60 * 1000,

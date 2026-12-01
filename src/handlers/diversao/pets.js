@@ -240,6 +240,27 @@ function mesmaIdentidadePet(a, b) {
   return a.type === b.type && a.name === b.name && String(a.capturedAt || '') === String(b.capturedAt || '');
 }
 
+/**
+ * Persiste os campos de pets sem depender de a carteira ser um documento Mongoose.
+ * getCarteira() pode devolver um objeto lean quando existe apenas um registo PN/LID.
+ */
+async function persistirCarteiraPets(carteira) {
+  if (!carteira?._id) {
+    throw new Error('Não foi possível salvar os pets: carteira sem identificador.');
+  }
+
+  const resultado = await CarteiraGrupo.updateOne(
+    { _id: carteira._id },
+    { $set: { pet: carteira.pet ?? null, pets: Array.from(carteira.pets || []) } }
+  );
+
+  if (resultado?.matchedCount === 0) {
+    throw new Error('Não foi possível salvar os pets: carteira não encontrada.');
+  }
+
+  return carteira;
+}
+
 async function obterCarteiraComColecao(userId, idGrupo) {
   const carteira = await getCarteira(userId, idGrupo);
   if (!carteira) return null;
@@ -284,7 +305,7 @@ async function obterCarteiraComColecao(userId, idGrupo) {
   if (alterada) {
     carteira.pets = colecao;
     carteira.pet = ativo || null;
-    await carteira.save();
+    await persistirCarteiraPets(carteira);
   }
   return carteira;
 }
@@ -317,7 +338,7 @@ async function savePet(userId, idGrupo, pet) {
 
   carteira.pets = colecao;
   carteira.pet = petSalvo;
-  await carteira.save();
+  await persistirCarteiraPets(carteira);
   petCache.set(cacheKey, petSalvo);
   return petSalvo;
 }
@@ -333,7 +354,7 @@ async function addPetToCollection(userId, idGrupo, pet, { activateIfEmpty = true
   else colecao.push(petSalvo);
   carteira.pets = colecao;
   if (activateIfEmpty && !carteira.pet?.name) carteira.pet = petSalvo;
-  await carteira.save();
+  await persistirCarteiraPets(carteira);
   if (carteira.pet?.petId === petSalvo.petId) petCache.set(`${userId}:${idGrupo}`, petSalvo);
   return petSalvo;
 }
@@ -346,7 +367,7 @@ async function removerPetDaColecao(userId, idGrupo, pet) {
   const ativo = petParaObjeto(carteira.pet);
   carteira.pets = colecao;
   if (ativo && mesmaIdentidadePet(ativo, pet)) carteira.pet = colecao[0] || null;
-  await carteira.save();
+  await persistirCarteiraPets(carteira);
   petCache.delete(`${userId}:${idGrupo}`);
   return carteira.pet;
 }
@@ -361,7 +382,7 @@ async function clearPet(userId, idGrupo) {
   const carteira = await getCarteira(userId, idGrupo);
   if (!carteira) return;
   carteira.pet = null;
-  await carteira.save();
+  await persistirCarteiraPets(carteira);
 }
 
 
@@ -2275,4 +2296,5 @@ module.exports = {
   grupoPodeReceberSpawn,
   PET_SYSTEM,
   getSpawnAtivo,
+  persistirCarteiraPets,
 };

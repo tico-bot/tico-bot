@@ -208,35 +208,51 @@ function sendBillingCard(sock, jid, title, lines, msg, icon = '💳') {
   return sendText(sock, jid, billingCard(title, lines, icon), msg);
 }
 
-function inviteResponse(prefix) {
-  return billingCard('CONVITE RECEBIDO', [
-    'Recebi o link! Para adicionar o Tico ao seu grupo, escolha um dos planos:',
+function plansResponse(prefix) {
+  return billingCard('PLANOS E VALORES', [
+    'Escolha a modalidade que combina com o seu grupo:',
     '',
-    '🟦 *PLANO BÁSICO* — R$ 4,99 por mês',
+    '🚀 *MAIS DE 500 COMANDOS!*',
+    '   🎮 Jogos, figurinhas, downloads, relacionamentos, ferramentas para grupos e muito mais!',
+    '',
+    '🟦 *PLANO BÁSICO*',
+    '   *R$ 4,99 por mês*',
     '   ▸ Acesso ao Tico no grupo.',
+    '   ▸ Contratar: *' + prefix + 'pagamento basico*',
     '',
-    '🟪 *PLANO COM SUPORTE* — R$ 6,99 por mês',
+    '🟪 *PLANO COM SUPORTE*',
+    '   *R$ 6,99 por mês*',
     '   ▸ Acesso ao Tico e atendimento de suporte 24 horas.',
+    '   ▸ Contratar: *' + prefix + 'pagamento suporte*',
     '',
     '🔁 *TRANSFERÊNCIA DE GRUPO*',
-    '   ▸ R$ 1,99 por transferência — pagamento único.',
+    '   *R$ 1,99 por transferência*',
+    '   ▸ Cobrança única, não mensal.',
+    '   ▸ Solicitar: *' + prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*',
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━',
-    '📌 *COMO CONTRATAR*',
-    '1. Escolha o plano desejado.',
-    '2. Envie *' + prefix + 'pagamento basico* ou *' + prefix + 'pagamento suporte*.',
-    '3. Copie o PIX e guarde o código da solicitação.',
-    '4. Após pagar, envie *' + prefix + 'paguei CODIGO*.',
-    '5. Aguarde a conferência manual do pagamento.',
+    '📌 *COMO FUNCIONA*',
+    '1. Escolha um dos planos mensais.',
+    '2. O Tico enviará o PIX e um código de solicitação.',
+    '3. Após pagar, envie *' + prefix + 'paguei CODIGO*.',
+    '4. Aguarde a conferência manual do responsável.',
     '',
-    '📎 *SOBRE O CONVITE*',
-    'Você pode enviar o convite antes de pagar ou depois que o pagamento for aprovado. O Tico tentará usar o link após a aprovação. Se ele estiver expirado, o Tico avisará você para enviar um novo convite, sem precisar pagar novamente.',
+    '📎 *ENVIO DO CONVITE*',
+    'Você pode enviar o link do grupo antes de pagar ou depois que o pagamento for confirmado. Se enviar antes, ele ficará associado à solicitação.',
     '',
-    '📅 As mensalidades são renovadas a cada mês. Consulte com *' + prefix + 'minhamensalidade*.',
-    '🔁 A transferência é cobrada uma única vez.',
+    '📅 *RENOVAÇÃO*',
+    'Os planos Básico e Com Suporte são renovados a cada mês. Consulte seu vencimento com *' + prefix + 'minhamensalidade*.',
     '',
-    '⚠️ O pagamento não é aprovado automaticamente. O Tico só será liberado após a confirmação do responsável.',
-  ], '👋');
+    '⚠️ A ativação só acontece após a confirmação manual do pagamento.',
+    '',
+    '🚫 *NÃO HÁ ESTORNO OU DEVOLUÇÃO!*',
+    'Após a realização do pagamento, não fazemos estornos nem devoluções de valores.',
+  ], '💳');
+}
+
+function inviteResponse(prefix) {
+  // O recebimento de convite apresenta exatamente o mesmo menu do comando /planos.
+  return plansResponse(prefix);
 }
 
 async function handleInviteMessage(sock, msg, jid, caption, identity, models, prefix, messageContent) {
@@ -1366,45 +1382,7 @@ async function handleBillingMessage(sock, msg, options = {}) {
 
   if (command.name === 'planos') {
     const prefix = command.prefix || '/';
-    await sendBillingCard(sock, jid, 'PLANOS E VALORES', [
-      'Escolha a modalidade que combina com o seu grupo:',
-      '',
-      '🚀 *MAIS DE 500 COMANDOS!*',
-      '   🎮 Jogos, figurinhas, downloads, relacionamentos, ferramentas para grupos e muito mais!',
-      '',
-      '🟦 *PLANO BÁSICO*',
-      '   *R$ 4,99 por mês*',
-      '   ▸ Acesso ao Tico no grupo.',
-      '   ▸ Contratar: *' + prefix + 'pagamento basico*',
-      '',
-      '🟪 *PLANO COM SUPORTE*',
-      '   *R$ 6,99 por mês*',
-      '   ▸ Acesso ao Tico e atendimento de suporte 24 horas.',
-      '   ▸ Contratar: *' + prefix + 'pagamento suporte*',
-      '',
-      '🔁 *TRANSFERÊNCIA DE GRUPO*',
-      '   *R$ 1,99 por transferência*',
-      '   ▸ Cobrança única, não mensal.',
-      '   ▸ Solicitar: *' + prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*',
-      '',
-      '━━━━━━━━━━━━━━━━━━━━━━━━',
-      '📌 *COMO FUNCIONA*',
-      '1. Escolha um dos planos mensais.',
-      '2. O Tico enviará o PIX e um código de solicitação.',
-      '3. Após pagar, envie *' + prefix + 'paguei CODIGO*.',
-      '4. Aguarde a conferência manual do responsável.',
-      '',
-      '📎 *ENVIO DO CONVITE*',
-      'Você pode enviar o link do grupo antes de pagar ou depois que o pagamento for confirmado. Se enviar antes, ele ficará associado à solicitação.',
-      '',
-      '📅 *RENOVAÇÃO*',
-      'Os planos Básico e Com Suporte são renovados a cada mês. Consulte seu vencimento com *' + prefix + 'minhamensalidade*.',
-      '',
-      '⚠️ A ativação só acontece após a confirmação manual do pagamento.',
-      '',
-      '🚫 *NÃO HÁ ESTORNO OU DEVOLUÇÃO!*',
-      'Após a realização do pagamento, não fazemos estornos nem devoluções de valores.',
-    ], msg, '💳');
+    await sendText(sock, jid, plansResponse(prefix), msg);
     return true;
   }
   if (command.name === 'pagamento') {
@@ -1520,5 +1498,5 @@ module.exports = {
   getConfiguredPixKey, addOneCalendarMonth, parseCommand, buildIdentity,
   isAuthorizedAdminSender, planFromInput, paymentStatusLabel,
   handleBillingMessage, processBillingMaintenance,
-  _helpers: { inviteResponse, getOwnerQuery, newRequestId, handleInviteMessage },
+  _helpers: { plansResponse, inviteResponse, getOwnerQuery, newRequestId, handleInviteMessage },
 };

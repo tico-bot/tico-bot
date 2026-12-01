@@ -90,7 +90,24 @@ async function parceiroDe(r, senderNorm, sock, msg) {
 /** Busca o relacionamento; se não existir, avisa o usuário e devolve null. */
 async function exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos, textoSemRelacionamento) {
   const found = await findRelByJid(jid, senderNorm, relacionamentos, getAlternateSenderJids(msg));
-  if (!found) await responder(sock, msg, jid, textoSemRelacionamento);
+  if (!found) {
+    await responder(sock, msg, jid, textoSemRelacionamento);
+    return null;
+  }
+
+  const aliasesRemetente = getAlternateSenderJids(msg);
+  const [remetenteEhA, remetenteEhB] = await Promise.all([
+    sameWhatsAppIdentity(found.rel?.jidA, senderNorm, sock, aliasesRemetente),
+    sameWhatsAppIdentity(found.rel?.jidB, senderNorm, sock, aliasesRemetente),
+  ]);
+
+  if (remetenteEhA === remetenteEhB) {
+    await responder(sock, msg, jid, remetenteEhA
+      ? '🤔 Este relacionamento está registado com você nos dois lados. Não vou executar comandos de casal até o vínculo ser corrigido.'
+      : '⚠️ Não consegui identificar com segurança o seu par. O comando foi cancelado para evitar uma ação na pessoa errada.');
+    return null;
+  }
+
   return found;
 }
 

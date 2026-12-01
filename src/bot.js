@@ -23,6 +23,7 @@ const {
   fetchLatestBaileysVersion,
 } = require('@whiskeysockets/baileys');
 
+const { resolveWhatsAppVersion } = require('./utils/whatsappVersion');
 const { useMongoAuthState, clearMongoAuthState, removeSessionsForUser } = require('./mongoAuthState');
 const { Boom }  = require('@hapi/boom');
 const pino      = require('pino');
@@ -34,7 +35,7 @@ const CarteiraGrupo = require('./models/CarteiraGrupo');
 
 // ─── Scripts & Utils ──────────────────────────────────────────────────────────
 const { rodarAtualizacao } = require('./scripts/atualizarGrupos.js');
-const { acquireLock, startHeartbeat, releaseLock } = require('./utils/instanceLock');
+const { acquireLock, startHeartbeat, releaseLock, getLockInfo } = require('./utils/instanceLock');
 const { acquireLockWithRetry } = require('./utils/acquireLockWithRetry');
 const { installTicoStickerMetadata } = require('./utils/sticker-metadata');
 const { saveData, relacionamentos } = require('./utils/persistence');
@@ -93,6 +94,8 @@ if (!fs.existsSync(SESSION_DIR)) fs.mkdirSync(SESSION_DIR, { recursive: true });
 
 let _botSock = null;
 let billingSchedulerTimer = null;
+let _activeWaVersion = null;
+const _rejectedWaVersions = new Set();
 
 const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, getParticipantJids, resolveIdentityAliases } = require('./utils/identity');
 
@@ -177,9 +180,14 @@ async function startBot() {
   }
 
   const { state, saveCreds } = await useMongoAuthState();
-  const { version }          = await fetchLatestBaileysVersion();
+  const resolvedVersion = await resolveWhatsAppVersion({
+    fetchBaileysVersion: fetchLatestBaileysVersion,
+    excludeVersions: [..._rejectedWaVersions],
+  });
+  const { version, source } = resolvedVersion;
+  _activeWaVersion = version;
 
-  console.log(`\n🤖 Iniciando bot com Baileys v${version.join('.')}\n`);
+  console.log(`\n🤖 Iniciando bot com Baileys v${version.join('.')} (fonte: ${source})\n`);
 
   const sock = makeWASocket({
     version,
@@ -337,6 +345,12 @@ async function startBot() {
       const motivo = lastDisconnect?.error?.message ?? 'desconhecido';
       const logado = code !== DisconnectReason.loggedOut;
 
+      if (code === 405 && _activeWaVersion) {
+        const rejectedVersion = _activeWaVersion.join('.');
+        _rejectedWaVersions.add(rejectedVersion);
+        console.error(`[Baileys] O WhatsApp recusou a versão ${rejectedVersion} (405). Ela não será reutilizada nesta execução.`);
+      }
+
       console.warn(`🔌 Desconectado. Código: ${code} | Motivo: ${motivo}`);
 
       if (code === DisconnectReason.connectionReplaced) {
@@ -366,6 +380,7 @@ async function startBot() {
     if (connection === 'open') {
       const botIdentidades = getParticipantJids(sock.user);
       const bJid = botIdentidades[0] || null;
+      _rejectedWaVersions.clear();
       setBotJid(botIdentidades);
       console.log(`✅ Bot conectado! JID: ${bJid || 'indisponível'}\n`);
 
@@ -471,7 +486,7 @@ async function main() {
 
   // A nova instância aguarda a antiga liberar o lock. Não desistir após 30s:
   // o Render pode encerrar a versão antiga só 60s depois da troca.
-  const acquired = await acquireLockWithRetry({ acquireLock });
+  const acquired = await acquireLockWithRetry({ acquireLock, getLockInfo });
   startHeartbeat();
 
   // O MongoDB é a fonte de verdade dos relacionamentos. Recuperá-los antes de

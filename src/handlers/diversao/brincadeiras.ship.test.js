@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const LidMapping = require('../../models/LidMapping');
 const { handleShip } = require('./brincadeiras');
 
 function criarContextoShip(mentionedJid) {
@@ -74,6 +75,30 @@ test('handleShip rejeita quando a mesma pessoa é marcada duas vezes', async () 
   const jid = '5511888888888@s.whatsapp.net';
   const { sock, msg, content, nomes, enviados } = criarContextoShip([jid, jid]);
 
+  await handleShip(sock, msg, content, msg.key.remoteJid, nomes);
+
+  assert.equal(enviados.length, 1);
+  assert.match(enviados[0][1].text, /duas pessoas diferentes/i);
+});
+
+test('handleShip rejeita a mesma conta quando uma menção vem como LID e a outra como PN', async t => {
+  const lid = '104535947214891@lid';
+  const pn = '5514997282318@s.whatsapp.net';
+  const originalFind = LidMapping.find;
+  LidMapping.find = query => {
+    const conditions = query?.$or || [query || {}];
+    const rows = [{ lid, pn }].filter(mapping => conditions.some(condition =>
+      condition?.lid?.$in?.includes(mapping.lid) ||
+      condition?.pn?.$in?.includes(mapping.pn)
+    ));
+    return {
+      select() { return this; },
+      lean: async () => rows,
+    };
+  };
+  t.after(() => { LidMapping.find = originalFind; });
+
+  const { sock, msg, content, nomes, enviados } = criarContextoShip([lid, pn]);
   await handleShip(sock, msg, content, msg.key.remoteJid, nomes);
 
   assert.equal(enviados.length, 1);

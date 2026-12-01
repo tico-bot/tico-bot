@@ -418,7 +418,11 @@ async function handleShip(sock, msg, content, jid, contactNames) {
   }
 
   const [jid1, jid2] = mencionados;
-  if (jid1 === jid2) {
+  const mesmaIdentidade = jid1 === jid2 || (
+    (String(jid1).endsWith('@lid') || String(jid2).endsWith('@lid')) &&
+    await sameWhatsAppIdentity(jid1, jid2, sock)
+  );
+  if (mesmaIdentidade) {
     await sock.sendMessage(jid, {
       text: '😂 O Cupido precisa de duas pessoas diferentes! Marque dois participantes para criar o ship.',
     }, { quoted: msg });

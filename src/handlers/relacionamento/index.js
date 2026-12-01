@@ -18,9 +18,18 @@ const {
   normalizarRegistro,
   podeConverterNamoroEmCasamento,
 } = require(path.join(__dirname, '..', '..', 'utils', 'relacionamentos'));
-const { normalizarJid, normalizarJidUsuario, resolveDisplayName, resolvePhoneAndJid, sameWhatsAppIdentity, getAlternateSenderJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
+const {
+  normalizarJid,
+  normalizarJidUsuario,
+  resolveDisplayName,
+  resolvePhoneAndJid,
+  sameWhatsAppIdentity,
+  getAlternateSenderJids,
+  getParticipantJids,
+  resolveIdentityAliases,
+} = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { getGroupPrefix } = require(path.join(__dirname, '..', '..', 'utils', 'prefixos'));
-const { sameGroupParticipant } = require('../grupo/helpers');
+const { sameGroupParticipant, getGroupMetadataCached } = require('../grupo/helpers');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── ESTADO GLOBAL ────────────────────────────────────────────
@@ -37,6 +46,42 @@ async function resolverIdentidadesRel(jid, aliases = []) {
     info?.pnJid,
     info?.lidJid,
   ].map(valor => normalizarJidUsuario(valor)).filter(Boolean));
+}
+
+const IDENTIDADE_CASAMENTO_IMEDIATO = Object.freeze({
+  principal: '5565993354137@s.whatsapp.net',
+  mavi: '5514997282318@s.whatsapp.net',
+});
+
+async function resolverIdentidadesParticipanteGrupo(sock, grupoJid, participanteJid, aliases = []) {
+  const identidades = [participanteJid, ...(Array.isArray(aliases) ? aliases : [aliases])]
+    .map(normalizarJidUsuario)
+    .filter(Boolean);
+
+  try {
+    const metadata = await getGroupMetadataCached(sock, grupoJid);
+    const conhecidas = new Set(identidades);
+    const participante = metadata?.participants?.find(item =>
+      getParticipantJids(item).some(id => conhecidas.has(id))
+    );
+    if (participante) identidades.push(...getParticipantJids(participante));
+  } catch {}
+
+  return new Set(await resolveIdentityAliases(identidades, { includeBrazilianVariants: true }));
+}
+
+async function isCasalComCasamentoImediato(sock, grupoJid, jidA, jidB, aliasesA = [], aliasesB = []) {
+  const [identidadesA, identidadesB] = await Promise.all([
+    resolverIdentidadesParticipanteGrupo(sock, grupoJid, jidA, aliasesA),
+    resolverIdentidadesParticipanteGrupo(sock, grupoJid, jidB, aliasesB),
+  ]);
+
+  const aEhPrincipal = identidadesA.has(IDENTIDADE_CASAMENTO_IMEDIATO.principal);
+  const aEhMavi = identidadesA.has(IDENTIDADE_CASAMENTO_IMEDIATO.mavi);
+  const bEhPrincipal = identidadesB.has(IDENTIDADE_CASAMENTO_IMEDIATO.principal);
+  const bEhMavi = identidadesB.has(IDENTIDADE_CASAMENTO_IMEDIATO.mavi);
+
+  return (aEhPrincipal && bEhMavi) || (aEhMavi && bEhPrincipal);
 }
 
 async function findPendingRequest(jid, msg, pedidosPendentes) {
@@ -361,7 +406,24 @@ async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, 
     ({ key, rel } = found);
     jidANormalizado = rel.jidA ? normalizarJidUsuario(rel.jidA) : null;
     jidBNormalizado = rel.jidB ? normalizarJidUsuario(rel.jidB) : null;
-    const remetenteEhA = await sameWhatsAppIdentity(jidANormalizado, senderJidNormalizado, sock, getAlternateSenderJids(msg));
+    const aliasesRemetente = getAlternateSenderJids(msg);
+    const [remetenteEhA, remetenteEhB] = await Promise.all([
+      sameWhatsAppIdentity(jidANormalizado, senderJidNormalizado, sock, aliasesRemetente),
+      sameWhatsAppIdentity(jidBNormalizado, senderJidNormalizado, sock, aliasesRemetente),
+    ]);
+
+    // O relacionamento precisa apontar para exatamente duas identidades distintas.
+    // Se ambas forem verdadeiras, o registro representa a própria pessoa nos dois lados.
+    // Se ambas forem falsas, não é seguro adivinhar qual participante é o remetente.
+    if (remetenteEhA === remetenteEhB) {
+      await sock.sendMessage(jid, {
+        text: remetenteEhA
+          ? `🤔 Você não pode fazer esse carinho em si mesmo(a)!`
+          : `⚠️ Não consegui identificar com segurança o seu par. O comando foi cancelado para evitar uma ação na pessoa errada.`,
+      }, { quoted: msg });
+      return;
+    }
+
     parcJid = remetenteEhA ? jidBNormalizado : jidANormalizado;
   } else {
     if (!CARINHOS_SEM_RELACIONAMENTO.has(cmd)) {
@@ -385,16 +447,23 @@ async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, 
 
     parcJid = normalizarJidUsuario(mentionedJid);
 
-    if (await sameWhatsAppIdentity(parcJid, senderJidNormalizado, sock, getAlternateSenderJids(msg))) {
-      await sock.sendMessage(jid, {
-        text: `🤔 Você não pode dar *${P}${cmd}* em você mesmo(a)!`,
-      }, { quoted: msg });
-      return;
-    }
-
     jidANormalizado = senderJidNormalizado;
     jidBNormalizado = parcJid;
     key = relKey(jid, senderJidNormalizado, parcJid);
+  }
+
+  // Abraço também aceita destinatário marcado sem relacionamento; protege esse caminho
+  // contra menções à própria conta, inclusive quando ela chega como alias PN/LID.
+  if (!found && parcJid && await sameWhatsAppIdentity(
+    parcJid,
+    senderJidNormalizado,
+    sock,
+    getAlternateSenderJids(msg),
+  )) {
+    await sock.sendMessage(jid, {
+      text: '🤔 Você não pode fazer esse carinho em si mesmo(a)!',
+    }, { quoted: msg });
+    return;
   }
 
   // ── 1. Verifica Cooldown Diário PRIMEIRO (Evita consumo/consultas desnecessárias) ──
@@ -562,6 +631,13 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
     return;
   }
   const nomeAlvo = await resolveDisplayName(alvoJid, sock, contactNames);
+  const casamentoImediatoAutorizado = tipo === 'casamento' && await isCasalComCasamentoImediato(
+    sock,
+    jid,
+    senderJid,
+    alvoJid,
+    getAlternateSenderJids(msg),
+  );
 
   if (await sameGroupParticipant(sock, jid, senderJid, alvoJid, getAlternateSenderJids(msg))) {
     const frases = [
@@ -608,14 +684,16 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
     if (!relacionamentoAtual || relacionamentoAtual.tipo !== 'namoro') {
       const mensagem = relacionamentoAtual?.tipo === 'casamento'
         ? '💍 Vocês já estão casados! Renovação de votos fica para outra ocasião. ❤️'
-        : `💍 Calma lá! Antes de casar, vocês precisam estar namorando há pelo menos *3 dias*. Use *${prefixo(jid)}namorar* com *${nomeAlvo}* primeiro.`;
+        : casamentoImediatoAutorizado
+          ? `💍 Antes de casar, vocês precisam iniciar o namoro. Use *${prefixo(jid)}namorar* com *${nomeAlvo}* primeiro.`
+          : `💍 Calma lá! Antes de casar, vocês precisam estar namorando há pelo menos *3 dias*. Use *${prefixo(jid)}namorar* com *${nomeAlvo}* primeiro.`;
       await sock.sendMessage(jid, { text: mensagem, mentions: [alvoJid] }, { quoted: msg });
       return;
     }
 
     const inicioNamoro = Number(relacionamentoAtual.desde) || new Date(relacionamentoAtual.desde).getTime();
     const tempoNamoro = Date.now() - inicioNamoro;
-    if (!Number.isFinite(inicioNamoro) || tempoNamoro < tresDiasMs) {
+    if (!casamentoImediatoAutorizado && (!Number.isFinite(inicioNamoro) || tempoNamoro < tresDiasMs)) {
       const restanteMs = tresDiasMs - Math.max(0, tempoNamoro);
       const horasRestantes = Math.ceil(restanteMs / (60 * 60 * 1000));
       await sock.sendMessage(jid, {
@@ -647,6 +725,7 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
     relacionamento: relacionamentoAtual,
     relA: jaSender,
     relB: jaAlvoAtual,
+    ignorarPrazo: casamentoImediatoAutorizado,
   });
 
   if (jaSender && !mesmoCasal) {
@@ -701,7 +780,14 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
     ? 'a pessoa marcada'
     : nomeAlvo;
 
-  const pedido = { tipo, jidPedinte: senderJid, jidPedinteAliases: getAlternateSenderJids(msg), nomePedinte, jid };
+  const pedido = {
+    tipo,
+    jidPedinte: senderJid,
+    jidPedinteAliases: getAlternateSenderJids(msg),
+    nomePedinte,
+    jid,
+    casamentoImediatoAutorizado,
+  };
   pedidosPendentes.set(alvoJid, pedido);
 
   // O timer fica guardado no próprio pedido (pedido.timer): aceitar, recusar e cancelar
@@ -772,6 +858,7 @@ async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedido
     relacionamento: relacionamentoAnterior,
     relA: relSender,
     relB: relPedinte,
+    ignorarPrazo: pedido.casamentoImediatoAutorizado === true,
   });
 
   // O pedido de casamento é a única transição permitida sobre um relacionamento

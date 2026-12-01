@@ -222,9 +222,11 @@ function podeConverterNamoroEmCasamento({
   relA,
   relB,
   agora = Date.now(),
+  ignorarPrazo = false,
 }) {
   if (tipoPedido !== 'casamento' || relacionamento?.tipo !== 'namoro') return false;
   if (!chave || relA?.key !== chave || relB?.key !== chave) return false;
+  if (ignorarPrazo === true) return true;
 
   const desde = Number(relacionamento.desde) || new Date(relacionamento.desde).getTime();
   const tresDiasMs = 3 * 24 * 60 * 60 * 1000;
