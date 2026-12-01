@@ -10,6 +10,7 @@ const {
 const { getAlternateSenderJids, getParticipantJids } = require('../../utils/identity');
 const { normalizarJidUsuario, resolveIdentityAliases } = require('../../utils/identity');
 const { isOwnerIdentity } = require('../extras/_shared');
+const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_IMAGE_PIXELS = 40_000_000;
@@ -104,9 +105,17 @@ async function handleFotoGrupo(sock, msg, content, jid) {
 
   const source = getImageSource(msg, content, jid);
   if (!source) {
-    await sock.sendMessage(jid, {
-      text: '🖼️ Para mudar a foto do grupo, envie uma imagem e responda a ela com *!fotogp* ou *!setfotogp*. Também posso receber uma imagem com o comando na legenda.',
-    }, { quoted: msg });
+    const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
+    const comandoUsado = /^([!.,/#])setfotogp\b/i.test(textoComando) ? 'setfotogp' : 'fotogp';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: comandoUsado,
+      prefixo: prefixoDoComando(textoComando, comandoUsado),
+      titulo: 'ALTERAR A FOTO DO GRUPO',
+      descricao: 'Atualize a imagem que representa este grupo no WhatsApp.',
+      formato: '(responder a uma imagem)',
+      exemplos: ['envie uma imagem e responda a ela com o comando'],
+      observacoes: ['Também pode enviar uma imagem com o próprio comando na legenda.', 'O Tico precisa ser administrador do grupo para concluir a alteração.'],
+    });
     return;
   }
 

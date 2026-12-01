@@ -6,6 +6,7 @@ const { resolverJidCarteira, getCarteira } = require(path.join(__dirname, '..', 
 const { isAdmin } = require('../grupo/helpers');
 const { getAlternateSenderJids, resolveDisplayName } = require('../../utils/identity');
 const { logError } = require('../../utils/logging');
+const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 const { normalizarNomeComando, resolverChaveCatalogo, extrairArgumentosComando } = require('../../utils/commandItem');
 const { ABRIGO_TEMPO_MAXIMO_MS, filtroAbrigoDoGrupo, limparPetsExpiradosDoAbrigo } = require('../../utils/petShelter');
 const { atualizarNecessidades, obterEstagioPet, calcularHumorPet, gerarPetId } = require('../../utils/petNeeds');
@@ -834,7 +835,18 @@ async function handleSelecionarPet(sock, msg, jid, caption = '') {
   const userId = await getUserId(msg, jid);
   if (!userId) return;
   const nomeBusca = caption.replace(/^[!.,/]\s*petselecionar\s*/i, '').trim().replace(/^['"]|['"]$/g, '');
-  if (!nomeBusca) return reply(sock, jid, msg, '⚠️ Informe o nome do personagem. Exemplo: *!petselecionar Lula*');
+  if (!nomeBusca) {
+    return enviarAjudaTico(sock, msg, jid, {
+      comando: 'petselecionar',
+      prefixo: prefixoDoComando(caption, 'petselecionar'),
+      titulo: 'ESCOLHER SEU PERSONAGEM',
+      descricao: 'Selecione como personagem ativo um pet que já esteja na sua coleção deste grupo.',
+      formato: '<nome do personagem>',
+      exemplos: ['Lula', 'Bolsonaro', 'Manoel Gomes Judeo'],
+      observacoes: ['Consulte sua coleção com pets e use o nome exibido nela.', 'O nome pode ser informado completo ou por um trecho que identifique apenas um personagem.'],
+      relacionados: [prefixoDoComando(caption, 'petselecionar') + 'pets', prefixoDoComando(caption, 'petselecionar') + 'statuspet'],
+    });
+  }
   try {
     const colecao = await getPetCollection(userId, jid);
     const normalizar = normalizarNomeComando;
@@ -1059,9 +1071,17 @@ async function handleRenomearPet(sock, msg, jid, caption) {
     .trim();
 
   if (!novoNome) {
-    return reply(sock, jid, msg,
-      '⚠️ Informe o novo nome!\n\n*Exemplo:* !nomearpet Farofa'
-    );
+    const comandoUsado = /^([!.,/])nomearpet\b/i.test(String(caption || '')) ? 'nomearpet' : 'renomearpet';
+    return enviarAjudaTico(sock, msg, jid, {
+      comando: comandoUsado,
+      prefixo: prefixoDoComando(caption, comandoUsado),
+      titulo: 'RENOMEAR SEU PERSONAGEM',
+      descricao: 'Escolha um novo nome para o pet ativo neste grupo.',
+      formato: '<novo nome>',
+      exemplos: ['Farofa', 'Tico Jr.'],
+      observacoes: ['O nome deve ter entre 2 e 24 caracteres.', 'Você precisa ter um personagem ativo neste grupo.'],
+      relacionados: [prefixoDoComando(caption, comandoUsado) + 'statuspet'],
+    });
   }
 
   if (novoNome.length < 2 || novoNome.length > 24) {

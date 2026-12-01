@@ -7,6 +7,7 @@ const sharp = require('sharp');
 const GrupoConfig = require('../../models/GrupoConfig');
 const { resolveDisplayName, resolvePhoneAndJid } = require('../../utils/identity');
 const { normalizarJid, normalizarJidUsuario, extrairNumero } = require('../../utils/identity');
+const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 
 const {
   somenteGrupo,
@@ -152,14 +153,15 @@ async function handleSlowMode(sock, msg, jid, caption) {
 
   const seg = parseInt(arg, 10);
   if (isNaN(seg) || seg < 1 || seg > 3600) {
-    await sock.sendMessage(jid, {
-      text:
-        '⚠️ Informe o intervalo em segundos (1–3600).\n\n' +
-        '📌 Exemplos:\n' +
-        '• *!slowmode 30* → 1 mensagem a cada 30s\n' +
-        '• *!slowmode status* → ver status atual\n' +
-        '• *!slowmode off* → desativar',
-    }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'slowmode',
+      prefixo: prefixoDoComando(caption, 'slowmode'),
+      titulo: 'CONFIGURAR O SLOW MODE',
+      descricao: 'Defina o intervalo mínimo entre mensagens enviadas por cada participante.',
+      formato: '<segundos>',
+      exemplos: ['30', 'status', 'off'],
+      observacoes: ['O intervalo aceita de 1 a 3.600 segundos.', 'Use status para consultar e off para desativar.'],
+    });
     return;
   }
 
@@ -252,15 +254,15 @@ async function handleAntiFlood(sock, msg, jid, caption) {
   const janela = match ? parseInt(match[2], 10) * 1000 : NaN;
 
   if (!Number.isSafeInteger(limite) || !Number.isSafeInteger(janela) || limite < 2 || limite > 50 || janela < 2000 || janela > 24 * 60 * 60 * 1000) {
-    await sock.sendMessage(jid, {
-      text:
-        '⚠️ Formato: *!antiflood [msgs]/[segundos]*\n\n' +
-        '📌 Exemplos:\n' +
-        '• *!antiflood 5/10* → max 5 msgs em 10s\n' +
-        '• *!antiflood status* → ver status atual\n' +
-        '• *!antiflood off* → desativar\n\n' +
-        '_Limite: 2–50 msgs | Janela: 2s a 24h_',
-    }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'antiflood',
+      prefixo: prefixoDoComando(caption, 'antiflood'),
+      titulo: 'CONFIGURAR O ANTI-FLOOD',
+      descricao: 'Defina quantas mensagens um participante pode enviar dentro de um intervalo.',
+      formato: '<quantidade>/<segundos>',
+      exemplos: ['5/10', 'status', 'off'],
+      observacoes: ['Quantidade permitida: 2 a 50 mensagens.', 'Intervalo: de 2 segundos a 24 horas.', 'Use status para consultar e off para desativar.'],
+    });
     return;
   }
 
@@ -412,10 +414,17 @@ async function handleToggleBoasVindas(sock, msg, jid, caption, tipo) {
   } else if (!args) {
     novoEstado = !estadoAtual;
   } else {
-    await sock.sendMessage(jid, {
-      text: 'Uso: *' + (tipo === 'foto' ? '!boasvindas' : '!boasvindastexto') +
-        '* (alternar) ou acrescente *on*, *off* ou *status*.',
-    }, { quoted: msg });
+    const comandoUsado = tipo === 'foto' ? 'boasvindas' : 'boasvindastexto';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: comandoUsado,
+      prefixo: prefixoDoComando(caption, comandoUsado),
+      titulo: 'CONFIGURAR BOAS-VINDAS',
+      descricao: 'Controle o envio automático de boas-vindas neste grupo.',
+      formato: 'on | off | status',
+      exemplos: ['on', 'off', 'status'],
+      observacoes: ['Use o comando sem argumentos para alternar a configuração.', 'Com o modo ativado, personalize o texto com o comando de legenda correspondente.'],
+      relacionados: [prefixoDoComando(caption, comandoUsado) + (tipo === 'foto' ? 'legendaboasvindas <mensagem>' : 'legendaboasvindastexto <mensagem>')],
+    });
     return;
   }
 
@@ -468,10 +477,16 @@ async function handleLegendaBoasVindas(sock, msg, jid, caption, tipo) {
 
   const mensagem = extrairArgumentosBoasVindas(caption, comando);
   if (!mensagem) {
-    await sock.sendMessage(jid, {
-      text: 'Envie *!' + comando + ' [sua mensagem]* para personalizar as boas-vindas.\n\n' +
-        'Marcadores disponíveis: *#numerodele#*, *#nomedogp#* e *#descrição#*.',
-    }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando,
+      prefixo: prefixoDoComando(caption, comando),
+      titulo: tipo === 'foto' ? 'PERSONALIZAR BOAS-VINDAS COM FOTO' : 'PERSONALIZAR BOAS-VINDAS EM TEXTO',
+      descricao: 'Escreva a mensagem que o Tico enviará quando alguém entrar no grupo.',
+      formato: '<sua mensagem>',
+      exemplos: ['Olá, #numerodele#! Seja bem-vindo(a) ao #nomedogp#!'],
+      observacoes: ['Marcadores: #numerodele# menciona quem entrou; #nomedogp# mostra o nome do grupo; #descrição# insere a descrição.', 'O limite é de 5.000 caracteres.'],
+      relacionados: [prefixoDoComando(caption, comando) + 'fundoboasvindas (responda a uma foto)'],
+    });
     return;
   }
   if (mensagem.length > LIMITE_MSG_BOAS_VINDAS) {
@@ -528,9 +543,17 @@ async function handleFundoBoasVindas(sock, msg, jid) {
     citado.viewOnceMessageV2?.message?.imageMessage;
 
   if (!imagem) {
-    await sock.sendMessage(jid, {
-      text: '🖼️ Envie uma foto e responda a ela com *!fundoboasvindas*.',
-    }, { quoted: msg });
+    const textoComando = msg?.message?.conversation || msg?.message?.extendedTextMessage?.text || '';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'fundoboasvindas',
+      prefixo: prefixoDoComando(textoComando, 'fundoboasvindas'),
+      titulo: 'DEFINIR A FOTO DE BOAS-VINDAS',
+      descricao: 'Escolha a imagem de fundo que acompanhará as mensagens de boas-vindas.',
+      formato: '(responder a uma foto)',
+      exemplos: ['envie uma foto ao grupo e responda a ela com o comando'],
+      observacoes: ['O Tico precisa conseguir baixar a imagem enviada.', 'A alteração afeta apenas o modo de boas-vindas com foto.'],
+      relacionados: [prefixoDoComando(textoComando, 'fundoboasvindas') + 'boasvindas on'],
+    });
     return;
   }
 

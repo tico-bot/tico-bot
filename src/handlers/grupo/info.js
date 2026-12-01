@@ -4,6 +4,7 @@ const Usuario      = require('../../models/Usuario');
 const GrupoConfig  = require('../../models/GrupoConfig');
 const { normalizarJid, normalizarJidUsuario, extrairNumero, resolvePhoneAndJid } = require('../../utils/identity');
 const { resolveDisplayName, getParticipantJids } = require('../../utils/identity');
+const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 
 const {
   somenteGrupo,
@@ -472,13 +473,16 @@ async function handleSetRegras(sock, msg, jid, caption) {
   const novoTexto = caption.replace(/^[!.,\/#]setregras\s*/i, '').trim();
 
   if (!novoTexto) {
-    await sock.sendMessage(jid, {
-      text:
-        `⚠️ *Digite as regras do grupo!*\n\n` +
-        `📌 Exemplos:\n` +
-        `• *!setregras 1. Proibido travar\n2. Respeite todos os membros*\n` +
-        `• *!setregras reset* → voltar para a descrição do grupo`,
-    }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'setregras',
+      prefixo: prefixoDoComando(caption, 'setregras'),
+      titulo: 'CONFIGURAR AS REGRAS DO GRUPO',
+      descricao: 'Defina as regras que serão exibidas quando alguém consultar o comando de regras.',
+      formato: '<texto das regras>',
+      exemplos: ['1. Respeite todos os membros. 2. Proibido spam.', 'reset'],
+      observacoes: ['Use reset para voltar a exibir a descrição original do grupo.', 'Separe as regras por linhas para facilitar a leitura.'],
+      relacionados: [prefixoDoComando(caption, 'setregras') + 'regras'],
+    });
     return;
   }
 

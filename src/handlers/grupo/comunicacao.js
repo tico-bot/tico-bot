@@ -3,6 +3,7 @@
 const { getAggregateVotesInPollMessage } = require('@whiskeysockets/baileys');
 const { resolveDisplayName, getParticipantJids } = require('../../utils/identity');
 const { normalizarJidUsuario } = require('../../utils/identity');
+const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 
 const {
   somenteGrupo,
@@ -111,9 +112,15 @@ async function handleEnquete(sock, msg, jid, caption) {
 
   const texto = String(caption || '').replace(/^[!.,\/#]enquete\s*/i, '').trim();
   if (!texto) {
-    await sock.sendMessage(jid, {
-      text: '⚠️ Digite a pergunta!\nExemplo: *!enquete Pizza ou hambúrguer?*',
-    }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'enquete',
+      prefixo: prefixoDoComando(caption, 'enquete'),
+      titulo: 'CRIAR UMA ENQUETE',
+      descricao: 'Faça uma pergunta para o grupo e receba votos dos participantes.',
+      formato: '<pergunta> | <opção 1> | <opção 2>',
+      exemplos: ['Pizza ou hambúrguer?', 'Pizza ou hambúrguer? | Pizza | Hambúrguer', 'Cinema hoje? | Sim | Não | multi'],
+      observacoes: ['Sem opções, o Tico cria automaticamente: Sim, Não e Talvez.', 'Adicione multi ao final para permitir múltiplas escolhas.', 'O WhatsApp aceita até 12 opções.'],
+    });
     return;
   }
 
@@ -273,11 +280,16 @@ async function handleAvisar(sock, msg, jid, caption) {
 
   const aviso = caption.replace(/^[!.,\/#]*avisar\s*/i, '').trim();
   if (!aviso) {
-    await sock.sendMessage(jid, {
-      text:
-        `⚠️ *Digite o aviso!*\n\n` +
-        `Exemplo: *!avisar Reunião hoje às 20h!*`,
-    }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'avisar',
+      prefixo: prefixoDoComando(caption, 'avisar'),
+      titulo: 'PUBLICAR UM AVISO',
+      descricao: 'Envie um comunicado ao grupo. O Tico menciona os participantes sem exibir os @números no texto.',
+      formato: '<mensagem>',
+      exemplos: ['Reunião hoje às 20h!', 'A manutenção começará às 22h.'],
+      observacoes: ['A mensagem inclui data e número do aviso.', 'Apenas administradores podem publicar avisos.'],
+      relacionados: [prefixoDoComando(caption, 'avisar') + 'fixargrupo'],
+    });
     return;
   }
 
@@ -301,16 +313,14 @@ async function handleAvisar(sock, msg, jid, caption) {
   const horaStr  = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const numAviso = lista.length;
 
-  const mencoes = members.map(m => `@${normalizeJidBase(m)}`).join(' ');
-
   await sock.sendMessage(jid, {
     text:
       `📢 ═══ *AVISO DO GRUPO* ═══ 📢\n\n` +
       `${aviso}\n\n` +
       `━━━━━━━━━━━━━━━━\n` +
       `📅 ${dataStr} às ${horaStr}\n` +
-      `📋 Aviso nº ${numAviso}\n\n` +
-      `${mencoes}`,
+      `📋 Aviso nº ${numAviso}`,
+    // Menções ficam nos metadados do WhatsApp, sem poluir o texto com @números.
     mentions: members,
   }, { quoted: msg });
 }
@@ -342,11 +352,17 @@ async function handleFixarGrupo(sock, msg, content, jid, caption) {
 
   const quotedMsg = content?.extendedTextMessage?.contextInfo?.quotedMessage;
   if (!quotedMsg) {
-    await sock.sendMessage(jid, {
-      text:
-        '⚠️ Responda uma mensagem com *!fixargrupo* para fixá-la.\n' +
-        'Ou use *!fixargrupo ver* para ver o último aviso.',
-    }, { quoted: msg }); return;
+    const textoComando = caption || content?.conversation || content?.extendedTextMessage?.text || '';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'fixargrupo',
+      prefixo: prefixoDoComando(textoComando, 'fixargrupo'),
+      titulo: 'FIXAR UM AVISO',
+      descricao: 'Registre uma mensagem para que o grupo possa consultá-la novamente.',
+      formato: '(responder à mensagem)',
+      exemplos: ['responda a uma mensagem e envie o comando', 'ver'],
+      observacoes: ['Use ver para consultar o último aviso registrado.', 'O comando precisa ser usado como resposta à mensagem que deseja fixar.'],
+    });
+    return;
   }
 
   const texto =

@@ -25,6 +25,7 @@ const Usuario  = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const { bloqueadoPorVinculo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira', 'vinculo'));
 const { formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { resolverChaveCatalogo, extrairArgumentosComando } = require(path.join(__dirname, '..', '..', 'utils', 'commandItem'));
+const { prefixoDoComando, enviarAjudaTico } = require(path.join(__dirname, '..', '..', 'utils', 'tico-help'));
 
 // ─── CATÁLOGO ─────────────────────────────────────────────────────────────────
 
@@ -1172,6 +1173,19 @@ async function handleAvenda(sock, msg, jid, caption = '') {
 async function handleBuscarOferta(sock, msg, jid, caption) {
   // Aceita tanto "!buscaroferta" quanto o alias "!buscaoferta" registrado no bot.js
   const itemDigitado = String(caption || '').replace(/^[!.,/#]?busca(?:r)?oferta\s*/i, '').trim();
+  if (!itemDigitado) {
+    const comandoUsado = /^([!.,/#])buscaoferta\b/i.test(String(caption || '')) ? 'buscaoferta' : 'buscaroferta';
+    return enviarAjudaTico(sock, msg, jid, {
+      comando: comandoUsado,
+      prefixo: prefixoDoComando(caption, comandoUsado),
+      titulo: 'BUSCAR UMA OFERTA',
+      descricao: 'Procure itens que outros participantes colocaram à venda no marketplace.',
+      formato: '<nome do item>',
+      exemplos: ['Vara Amaldiçoada', 'Shampoo Especial', 'Isca Premium'],
+      observacoes: ['O nome pode conter espaços e acentos.', 'O marketplace mostra os preços e a quantidade disponível.'],
+      relacionados: [prefixoDoComando(caption, comandoUsado) + 'avenda', prefixoDoComando(caption, comandoUsado) + 'ofertar <item> <preço> <quantidade>'],
+    });
+  }
   const itemKey = resolverItemMarketplace(itemDigitado);
   if (!itemKey) {
     return reply(sock, jid, msg,
@@ -1274,12 +1288,16 @@ async function handleOfertar(sock, msg, jid, caption) {
   const preco = /^\d+$/.test(precoRaw || '') ? Number(precoRaw) : NaN;
   const quantidade = /^\d+$/.test(quantidadeRaw || '') ? Number(quantidadeRaw) : NaN;
   if (!itemKey || !Number.isSafeInteger(preco) || !Number.isSafeInteger(quantidade)) {
-    return reply(sock, jid, msg,
-      '⚠️ *Uso correto:* `!ofertar <nome do item> <preço> <quantidade>`\n' +
-      '📌 *Exemplo:* `!ofertar Vara Amaldiçoada 200 3`\n' +
-      'Espaços, underscores e acentos são aceitos.\n\n' +
-      '🛒 Ver marketplace: *!avenda*'
-    );
+    return enviarAjudaTico(sock, msg, jid, {
+      comando: 'ofertar',
+      prefixo: prefixoDoComando(caption, 'ofertar'),
+      titulo: 'PUBLICAR UM ITEM À VENDA',
+      descricao: 'Coloque um item do seu inventário à venda no marketplace.',
+      formato: '<nome do item> <preço> <quantidade>',
+      exemplos: ['Vara Amaldiçoada 200 3', 'Shampoo Especial 50 2'],
+      observacoes: ['Informe o preço por unidade e a quantidade que deseja vender.', 'Espaços, underscores e acentos no nome do item são aceitos.', 'Preço: de ' + CONFIG.PRECO_MINIMO + ' a ' + CONFIG.PRECO_MAXIMO + '; quantidade: de ' + CONFIG.QTD_MINIMA + ' a ' + CONFIG.QTD_MAXIMA + '.'],
+      relacionados: [prefixoDoComando(caption, 'ofertar') + 'avenda', prefixoDoComando(caption, 'ofertar') + 'buscaroferta <item>'],
+    });
   }
 
   // ── 3. Validações de negócio (síncronas, sem I/O) ────────────────────────
@@ -1486,11 +1504,16 @@ async function handleBuy(sock, msg, jid, caption) {
 
   const args = parseBuyArgs(caption);
   if (!args) {
-    return reply(sock, jid, msg,
-      '⚠️ *Uso correto:* `!buyoferta <vendedor> <item> <quantidade>`\n' +
-      '📌 *Exemplo:* `!buyoferta 5511999999999 Dinamite 2`\n\n' +
-      '🛒 Ver vendedores disponíveis: *!avenda*'
-    );
+    return enviarAjudaTico(sock, msg, jid, {
+      comando: 'buyoferta',
+      prefixo: prefixoDoComando(caption, 'buyoferta'),
+      titulo: 'COMPRAR UMA OFERTA',
+      descricao: 'Compre um item anunciado por outro participante no marketplace.',
+      formato: '<número do vendedor> <item> <quantidade>',
+      exemplos: ['5511999999999 Dinamite 2', '5565999990000 Vara Amaldiçoada 1'],
+      observacoes: ['Use o número do vendedor com DDD, como aparece em /avenda.', 'Informe o nome do item e quantas unidades deseja comprar.', 'A quantidade máxima por compra é ' + CONFIG.MAX_QTD_COMPRA + ' unidade(s).'],
+      relacionados: [prefixoDoComando(caption, 'buyoferta') + 'avenda', prefixoDoComando(caption, 'buyoferta') + 'buscaroferta <item>'],
+    });
   }
 
   const { vendedorRaw, itemKey, quantidade } = args;
@@ -1759,6 +1782,19 @@ async function handleCancelarOferta(sock, msg, jid, caption) {
 
   // Aceita tanto "!cancelaroferta" quanto o alias "!canceloferta" registrado no bot.js
   const itemDigitado = String(caption || '').replace(/^[!.,/#]?(?:cancelaroferta|canceloferta)\s*/i, '').trim();
+  if (!itemDigitado) {
+    const comandoUsado = /^([!.,/#])canceloferta\b/i.test(String(caption || '')) ? 'canceloferta' : 'cancelaroferta';
+    return enviarAjudaTico(sock, msg, jid, {
+      comando: comandoUsado,
+      prefixo: prefixoDoComando(caption, comandoUsado),
+      titulo: 'CANCELAR UMA OFERTA',
+      descricao: 'Retire um item que você colocou à venda e devolva as unidades ao seu inventário.',
+      formato: '<nome do item>',
+      exemplos: ['Vara Amaldiçoada', 'Shampoo Especial'],
+      observacoes: ['Informe o nome do item como aparece na oferta.', 'O cancelamento devolve a quantidade anunciada ao inventário.'],
+      relacionados: [prefixoDoComando(caption, comandoUsado) + 'minhasofertas', prefixoDoComando(caption, comandoUsado) + 'avenda'],
+    });
+  }
   const itemKey = resolverItemMarketplace(itemDigitado);
   if (!itemKey) {
     return reply(sock, jid, msg,

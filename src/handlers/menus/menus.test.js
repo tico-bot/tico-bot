@@ -122,6 +122,10 @@ test('admin menu documents approval and rejection of group join requests', async
   assert.match(menu, /!aceitar \[qtd\] — aceitar pedidos \(sem qtd: todos\)/);
   assert.match(menu, /!recusar \[qtd\] — recusar pedidos \(sem qtd: todos\)/);
   assert.match(menu, /Tico Bot também precisa ser administrador/);
+  assert.match(menu, /🔥 Tico 🔥/);
+  assert.match(menu, /🛡️ \*CENTRAL DE ADMINISTRAÇÃO\*/);
+  assert.match(menu, /DICAS DE USO/);
+  assert.match(menu, /PERMISSÕES/);
 
   const routerPath = path.resolve(__dirname, '../../router.js');
   const routerSource = fs.readFileSync(routerPath, 'utf8');

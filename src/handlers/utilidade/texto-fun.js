@@ -3,6 +3,7 @@
 const path = require('path');
 const { resolveDisplayName } = require('../../utils/identity');
 const { logError } = require('../../utils/logging');
+const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 
 async function safeReact(sock, jid, msgKey, emoji) {
   try {
@@ -25,7 +26,15 @@ async function handleQrcode(sock, msg, jid, caption) {
   }
 
   if (!texto) {
-    await sock.sendMessage(jid, { text: '⚠️ Digite o texto/link ou responda a uma mensagem.\nExemplo: *!qrcode https://google.com*' }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'qrcode',
+      prefixo: prefixoDoComando(caption, 'qrcode'),
+      titulo: 'GERAR UM QR CODE',
+      descricao: 'Transforme um texto ou link em uma imagem de QR Code.',
+      formato: '<texto ou link>',
+      exemplos: ['https://google.com', 'Meu convite especial'],
+      observacoes: ['Também pode responder a uma mensagem para usar o texto dela.', 'O QR Code será enviado como imagem PNG.'],
+    });
     return;
   }
 
@@ -45,7 +54,15 @@ async function handleQrcode(sock, msg, jid, caption) {
 async function handleEncurtar(sock, msg, jid, caption) {
   const link = caption.replace(/^[!.,\/#]encurtar\s*/i, '').trim();
   if (!link || !/^https?:\/\//i.test(link)) {
-    await sock.sendMessage(jid, { text: '⚠️ Envie um link válido com http:// ou https://.\nExemplo: *!encurtar https://google.com*' }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'encurtar',
+      prefixo: prefixoDoComando(caption, 'encurtar'),
+      titulo: 'ENCURTAR UM LINK',
+      descricao: 'Gere uma versão curta de um endereço da internet.',
+      formato: '<link completo>',
+      exemplos: ['https://google.com', 'https://www.wikipedia.org'],
+      observacoes: ['Inclua http:// ou https:// no início do link.'],
+    });
     return;
   }
   await safeReact(sock, jid, msg.key, '⏳');
@@ -125,7 +142,16 @@ async function handleCodigoMorse(sock, msg, jid, caption) {
   }
 
   if (!texto) {
-    await sock.sendMessage(jid, { text: '⚠️ Digite o texto ou responda a uma mensagem para converter para Morse.' }, { quoted: msg });
+    const comandoUsado = /codigomorse/i.test(caption) ? 'codigomorse' : 'morse';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: comandoUsado,
+      prefixo: prefixoDoComando(caption, comandoUsado),
+      titulo: 'CODIFICAR EM CÓDIGO MORSE',
+      descricao: 'Converta um texto em pontos e traços do alfabeto Morse.',
+      formato: '<texto>',
+      exemplos: ['SOS', 'Olá, mundo!'],
+      observacoes: ['Também pode responder a uma mensagem para converter o texto dela.'],
+    });
     return;
   }
 
@@ -157,7 +183,16 @@ async function handleDecodificarMorse(sock, msg, jid, caption) {
   }
 
   if (!codigo) {
-    await sock.sendMessage(jid, { text: '⚠️ Digite o código Morse para decodificar.' }, { quoted: msg });
+    const comandoUsado = /decodificarmorse/i.test(caption) ? 'decodificarmorse' : 'demorse';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: comandoUsado,
+      prefixo: prefixoDoComando(caption, comandoUsado),
+      titulo: 'DECODIFICAR CÓDIGO MORSE',
+      descricao: 'Converta pontos e traços de Morse novamente em texto.',
+      formato: '<código Morse>',
+      exemplos: ['... --- ...', '.. / .- -- / .... . .-. .'],
+      observacoes: ['Separe as letras por espaços e as palavras usando /.', 'Também pode responder a uma mensagem com o código Morse.'],
+    });
     return;
   }
 
@@ -180,7 +215,15 @@ async function handleReverseText(sock, msg, jid, caption) {
   }
 
   if (!texto) {
-    await sock.sendMessage(jid, { text: '⚠️ Digite o texto ou responda a uma mensagem para inverter.\nExemplo: *!inverter Olá Mundo*' }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'inverter',
+      prefixo: prefixoDoComando(caption, 'inverter'),
+      titulo: 'INVERTER UM TEXTO',
+      descricao: 'Mostre o texto na ordem inversa, caractere por caractere.',
+      formato: '<texto>',
+      exemplos: ['Olá Mundo', 'Tico Bot'],
+      observacoes: ['Também pode responder a uma mensagem para inverter o texto dela.'],
+    });
     return;
   }
 

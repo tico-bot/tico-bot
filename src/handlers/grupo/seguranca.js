@@ -14,6 +14,7 @@ const {
 const { normalizarDominio } = require('../../utils/links');
 const { getAlternateSenderJids, getParticipantJids, resolveDisplayName } = require('../../utils/identity');
 const { isOwnerIdentity } = require('../extras/_shared');
+const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 
 function obterTexto(msg, content) {
   return content?.conversation || content?.extendedTextMessage?.text ||
@@ -93,10 +94,57 @@ async function handlePermLink(sock, msg, content, jid) {
   if (!await checkAdmin(sock, msg, jid, 'permlink')) return;
 
   const texto = obterTexto(msg, content);
-  const dominio = normalizarDominio(argumentosDoComando(texto, 'permlink'));
+  const argumento = argumentosDoComando(texto, 'permlink');
+  const prefixoInformado = texto.match(/^([!.,/#])permlink\s*/i)?.[1] || '!';
+  if (!argumento) {
+    const ajuda = [
+      '╔══════════════════════╗',
+      '       🔥 Tico 🔥',
+      '╚══════════════════════╝',
+      '',
+      '🔗 *PERMITIR UM DOMÍNIO*',
+      'Adicione um site à lista branca do anti-link deste grupo.',
+      '━━━━━━━━━━━━━━━━━━━━━━━━',
+      '',
+      '📌 *COMO USAR*',
+      '▸ ' + prefixoInformado + 'permlink <domínio>',
+      '',
+      '💡 *EXEMPLOS*',
+      '▸ ' + prefixoInformado + 'permlink youtube.com',
+      '▸ ' + prefixoInformado + 'permlink instagram.com',
+      '▸ ' + prefixoInformado + 'permlink discord.com',
+      '',
+      '✅ O domínio e seus subdomínios serão permitidos.',
+      '⚠️ Os demais domínios continuarão sujeitos ao anti-link quando ele estiver ativado.',
+      '',
+      '🧹 *PARA REMOVER UM DOMÍNIO*',
+      '▸ ' + prefixoInformado + 'rmpermlink <domínio>',
+      '',
+      '📋 Para consultar os domínios liberados, use:',
+      '▸ ' + prefixoInformado + 'listlinkbranco',
+      '━━━━━━━━━━━━━━━━━━━━━━━━',
+    ].join('\n');
+    await sock.sendMessage(jid, { text: ajuda }, { quoted: msg });
+    return;
+  }
+
+  const dominio = normalizarDominio(argumento);
   if (!dominio) {
     await sock.sendMessage(jid, {
-      text: '⚠️ Informe um domínio válido. Exemplo: *!permlink youtube.com*',
+      text: [
+        '╔══════════════════════╗',
+        '       🔥 Tico 🔥',
+        '╚══════════════════════╝',
+        '',
+        '⚠️ *DOMÍNIO INVÁLIDO*',
+        'Não consegui reconhecer esse endereço.',
+        '',
+        'Use o formato:',
+        '▸ ' + prefixoInformado + 'permlink exemplo.com',
+        '',
+        'Exemplo: ' + prefixoInformado + 'permlink youtube.com',
+        '━━━━━━━━━━━━━━━━━━━━━━━━',
+      ].join('\n'),
     }, { quoted: msg });
     return;
   }
@@ -127,11 +175,20 @@ async function handleRemovePermLink(sock, msg, content, jid) {
   if (!await checkAdmin(sock, msg, jid, 'rmpermlink')) return;
 
   const texto = obterTexto(msg, content);
-  const dominio = normalizarDominio(argumentosDoComando(texto, 'rmpermlink'));
+  const argumento = argumentosDoComando(texto, 'rmpermlink');
+  const prefixo = prefixoDoComando(texto, 'rmpermlink');
+  const dominio = normalizarDominio(argumento);
   if (!dominio) {
-    await sock.sendMessage(jid, {
-      text: '⚠️ Informe um domínio válido. Exemplo: *!rmpermlink youtube.com*',
-    }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'rmpermlink',
+      prefixo,
+      titulo: 'REMOVER UM DOMÍNIO PERMITIDO',
+      descricao: 'Retire um site da lista branca do anti-link deste grupo.',
+      formato: '<domínio>',
+      exemplos: ['youtube.com', 'instagram.com'],
+      observacoes: ['Depois da remoção, links desse domínio voltam a ser bloqueados quando o anti-link estiver ativado.'],
+      relacionados: [prefixo + 'permlink <domínio>', prefixo + 'listlinkbranco'],
+    });
     return;
   }
 

@@ -2,6 +2,7 @@
 
 const path = require('path');
 const { logError } = require('../../utils/logging');
+const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 
 async function safeReact(sock, jid, msgKey, emoji) {
   try {
@@ -12,7 +13,15 @@ async function safeReact(sock, jid, msgKey, emoji) {
 async function handleCep(sock, msg, jid, caption) {
   const cep = caption.replace(/^[!.,\/#]cep\s*/i, '').trim().replace(/\D/g, '');
   if (!cep || cep.length !== 8) {
-    await sock.sendMessage(jid, { text: '⚠️ Digite um CEP válido (8 dígitos).' }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'cep',
+      prefixo: prefixoDoComando(caption, 'cep'),
+      titulo: 'CONSULTAR UM CEP',
+      descricao: 'Pesquise o endereço correspondente a um CEP brasileiro.',
+      formato: '<CEP>',
+      exemplos: ['01001-000', '78005-000'],
+      observacoes: ['Informe os oito dígitos do CEP. Pontos e hífens são opcionais.'],
+    });
     return;
   }
   await safeReact(sock, jid, msg.key, '⏳');
@@ -46,7 +55,15 @@ async function handleCep(sock, msg, jid, caption) {
 async function handleClima(sock, msg, jid, caption) {
   const cidade = caption.replace(/^[!.,\/#]clima\s*/i, '').trim();
   if (!cidade) {
-    await sock.sendMessage(jid, { text: '⚠️ Digite a cidade.\nExemplo: *!clima São Paulo*' }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'clima',
+      prefixo: prefixoDoComando(caption, 'clima'),
+      titulo: 'CONSULTAR O CLIMA',
+      descricao: 'Veja as condições meteorológicas atuais de uma cidade.',
+      formato: '<cidade>',
+      exemplos: ['São Paulo', 'Cuiabá, MT', 'Lisboa, Portugal'],
+      observacoes: ['Informe a cidade e, se necessário, o estado ou país para evitar resultados ambíguos.'],
+    });
     return;
   }
   await safeReact(sock, jid, msg.key, '⏳');
@@ -106,7 +123,15 @@ async function handleMoeda(sock, msg, jid, caption) {
   const input = caption.replace(/^[!.,\/#]moeda\s*/i, '').trim();
   const parts = input.split(/\s+/);
   if (parts.length < 3) {
-    await sock.sendMessage(jid, { text: '⚠️ Uso: *!moeda [valor] [de] [para]*\nExemplo: *!moeda 100 USD BRL*' }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'moeda',
+      prefixo: prefixoDoComando(caption, 'moeda'),
+      titulo: 'CONVERTER MOEDAS',
+      descricao: 'Converta um valor entre duas moedas usando seus códigos de três letras.',
+      formato: '<valor> <origem> <destino>',
+      exemplos: ['100 USD BRL', '50 EUR GBP', '250 BRL USD'],
+      observacoes: ['Use códigos como BRL, USD, EUR e GBP.', 'O valor deve ser maior que zero.'],
+    });
     return;
   }
   const valor = parseFloat(parts[0].replace(',', '.'));
@@ -114,7 +139,15 @@ async function handleMoeda(sock, msg, jid, caption) {
   const para  = parts[2].toUpperCase();
 
   if (isNaN(valor) || valor <= 0 || de.length !== 3 || para.length !== 3) {
-    await sock.sendMessage(jid, { text: '⚠️ Valor ou código de moeda inválido. Ex: *!moeda 100 USD BRL*' }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'moeda',
+      prefixo: prefixoDoComando(caption, 'moeda'),
+      titulo: 'DADOS DA CONVERSÃO INVÁLIDOS',
+      descricao: 'Confira o valor e os códigos das moedas informadas.',
+      formato: '<valor> <origem> <destino>',
+      exemplos: ['100 USD BRL'],
+      observacoes: ['O valor deve ser positivo.', 'Os códigos de moeda devem ter três letras, por exemplo, USD, BRL ou EUR.'],
+    });
     return;
   }
 
@@ -157,7 +190,15 @@ async function handleMoeda(sock, msg, jid, caption) {
 async function handleCalcular(sock, msg, jid, caption) {
   const expr = caption.replace(/^[!.,\/#]calcular\s*/i, '').trim();
   if (!expr || !/^[\d\s+\-*/().%^,]+$/.test(expr)) {
-    await sock.sendMessage(jid, { text: '⚠️ Digite uma expressão válida. Ex: *!calcular 15 * 3 + 2*' }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'calcular',
+      prefixo: prefixoDoComando(caption, 'calcular'),
+      titulo: 'USAR A CALCULADORA',
+      descricao: 'Envie uma expressão matemática para o Tico calcular.',
+      formato: '<expressão>',
+      exemplos: ['15 * 3 + 2', '(100 / 4) + 8', '2^8'],
+      observacoes: ['Operações aceitas: +, -, *, /, %, ^ e parênteses.'],
+    });
     return;
   }
   try {
@@ -262,14 +303,15 @@ async function handleTraduzir(sock, msg, jid, caption) {
   }
 
   if (!texto) {
-    await sock.sendMessage(jid, {
-      text: '⚠️ Use: *!traduzir [idioma-do-texto] [texto]* ou responda a uma mensagem com *!traduzir [idioma-do-texto]*.\n' +
-            'O idioma informado é o idioma ORIGINAL do texto — o destino é escolhido automaticamente (português ↔ outro idioma).\n' +
-            'Exemplo: *!traduzir en dog* → traduz do inglês para o português\n' +
-            'Sem idioma, assume que o texto está em português: *!traduzir Bom dia* → traduz para o inglês\n' +
-            'Também aceita nomes em português: *!traduzir espanhol hola*\n' +
-            'Para escolher os dois lados manualmente: *!traduzir en-es Good morning*',
-    }, { quoted: msg });
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'traduzir',
+      prefixo: prefixoDoComando(caption, 'traduzir'),
+      titulo: 'TRADUZIR UM TEXTO',
+      descricao: 'Traduza um texto ou responda a uma mensagem para usar seu conteúdo.',
+      formato: '[idioma-origem] <texto>',
+      exemplos: ['Bom dia', 'en dog', 'es hola', 'en-es Good morning'],
+      observacoes: ['Sem idioma, o Tico considera o texto em português e traduz para inglês.', 'Ao informar um idioma, ele é a origem: idiomas diferentes de português são traduzidos para português.', 'Para escolher origem e destino, use o formato origem-destino, como en-es.'],
+    });
     return;
   }
 

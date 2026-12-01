@@ -29,6 +29,7 @@ const {
   resolveIdentityAliases,
 } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { getGroupPrefix } = require(path.join(__dirname, '..', '..', 'utils', 'prefixos'));
+const { enviarAjudaTico } = require(path.join(__dirname, '..', '..', 'utils', 'tico-help'));
 const { sameGroupParticipant, getGroupMetadataCached } = require('../grupo/helpers');
 
 // ═══════════════════════════════════════════════════════════════
@@ -439,9 +440,15 @@ async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, 
       null;
 
     if (!mentionedJid) {
-      await sock.sendMessage(jid, {
-        text: `🤗 Marque a pessoa que vai receber o abraço!\n_Ex: *${P}abraco @alguem*_`,
-      }, { quoted: msg });
+      await enviarAjudaTico(sock, msg, jid, {
+        comando: cmd,
+        prefixo: P,
+        titulo: 'ENVIAR UM ABRAÇO',
+        descricao: 'Escolha quem receberá o carinho. O abraço pode ser enviado mesmo sem relacionamento.',
+        formato: '@pessoa',
+        exemplos: ['@fulano'],
+        observacoes: ['Marque a pessoa ou responda a uma mensagem dela.', 'Você não pode enviar um abraço para si mesmo(a).'],
+      });
       return;
     }
 
@@ -616,12 +623,19 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
   const mentionedJid = contextInfo?.mentionedJid || [];
 
   if (mentionedJid.length === 0) {
-    const exemplos = tipo === 'casamento'
-      ? ['Marca aí, seu(ua) indeciso(a)! 😤', 'MARCA UM JUIZ AGORA! 💍']
-      : ['Bora! Não tem tímido aqui! 😏', 'Marca agora ou tá com medo? 👀'];
-    await sock.sendMessage(jid, {
-      text: `${exemplos[Math.floor(Math.random() * exemplos.length)]}\nExemplo: *${prefixo(jid)}${tipo === 'casamento' ? 'casar' : 'namorar'} @fulano*`,
-    }, { quoted: msg });
+    const comando = tipo === 'casamento' ? 'casar' : 'namorar';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando,
+      prefixo: prefixo(jid),
+      titulo: tipo === 'casamento' ? 'PEDIR ALGUÉM EM CASAMENTO' : 'PEDIR ALGUÉM EM NAMORO',
+      descricao: tipo === 'casamento'
+        ? 'Faça um pedido de casamento a alguém do grupo. A pessoa poderá aceitar ou recusar.'
+        : 'Faça um pedido de namoro a alguém do grupo. A pessoa poderá aceitar ou recusar.',
+      formato: '@pessoa',
+      exemplos: ['@fulano'],
+      observacoes: ['Marque a pessoa que receberá o pedido.', 'O pedido é enviado no próprio grupo e precisa ser respondido por quem foi marcado.'],
+      relacionados: [prefixo(jid) + 'euaceito', prefixo(jid) + 'eurecuso'],
+    });
     return;
   }
 

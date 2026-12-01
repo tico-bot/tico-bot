@@ -21,6 +21,7 @@ const {
   getGroupMetadataCached,
 } = require('./helpers');
 const { getAlternateSenderJids } = require('../../utils/identity');
+const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 
 const BAN_IMAGE_PATH = path.join(__dirname, '..', '..', '..', 'Audio-Image', 'imageban.jpg');
 const BAN_VIDEO_PATH = path.join(__dirname, '..', '..', '..', 'Audio-Image', 'ban.mp4');
@@ -259,9 +260,16 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
   // ── Ban individual ─────────────────────────────────────────
   const targetJid = await resolveTargetJid(sock, msg, content, jid);
   if (!targetJid) {
-    await sock.sendMessage(jid, {
-      text: '⚠️ Marque alguém ou responda à mensagem da pessoa.\nExemplo: *!ban @fulano*, responda à mensagem com *!ban* ou use *!ban @all*.',
-    }, { quoted: msg });
+    const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'ban',
+      prefixo: prefixoDoComando(textoComando, 'ban'),
+      titulo: 'REMOVER UM PARTICIPANTE',
+      descricao: 'Remova uma pessoa do grupo ou aplique a ação aos participantes que não são administradores.',
+      formato: '@pessoa',
+      exemplos: ['@fulano', '@all'],
+      observacoes: ['Você também pode responder à mensagem da pessoa e usar o comando sem marcar ninguém.', 'O Tico preserva os administradores e a própria conta do bot.'],
+    });
     return;
   }
 
@@ -381,9 +389,17 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
   // ── Mute individual ────────────────────────────────────────
   const targetJid = await resolveTargetJid(sock, msg, content, jid);
   if (!targetJid) {
-    await sock.sendMessage(jid, {
-      text: '⚠️ Marque alguém.\nExemplo: *!mute @fulano* ou *!mute @all*',
-    }, { quoted: msg });
+    const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'mute',
+      prefixo: prefixoDoComando(textoComando, 'mute'),
+      titulo: 'SILENCIAR PARTICIPANTES',
+      descricao: 'Impede que um participante continue enviando mensagens no grupo.',
+      formato: '@pessoa',
+      exemplos: ['@fulano', '@all'],
+      observacoes: ['Para selecionar uma pessoa, mencione-a ou responda a uma mensagem dela.', 'Use @all para silenciar participantes comuns; administradores são preservados.'],
+      relacionados: [prefixoDoComando(textoComando, 'mute') + 'desmute @pessoa', prefixoDoComando(textoComando, 'mute') + 'desmute @all'],
+    });
     return;
   }
 
@@ -442,9 +458,16 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
   // ── Desmute individual ─────────────────────────────────────
   const targetJid = await resolveTargetJid(sock, msg, content, jid);
   if (!targetJid) {
-    await sock.sendMessage(jid, {
-      text: '⚠️ Marque alguém.\nExemplo: *!desmute @fulano* ou *!desmute @all*',
-    }, { quoted: msg });
+    const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'desmute',
+      prefixo: prefixoDoComando(textoComando, 'desmute'),
+      titulo: 'LIBERAR PARTICIPANTES',
+      descricao: 'Retire o silêncio de uma pessoa ou de todos os participantes que estão mutados.',
+      formato: '@pessoa',
+      exemplos: ['@fulano', '@all'],
+      observacoes: ['Mencione a pessoa ou responda a uma mensagem dela.', 'Use @all para liberar todos os participantes mutados neste grupo.'],
+    });
     return;
   }
 
@@ -547,7 +570,16 @@ async function handlePromoverRebaixar(sock, msg, content, jid, acao, botJid, con
   // ── Ação individual ────────────────────────────────────────
   const targetJid = await resolveTargetJid(sock, msg, content, jid);
   if (!targetJid) {
-    await sock.sendMessage(jid, { text: '⚠️ Marque alguém ou use @all.' }, { quoted: msg }); return;
+    await enviarAjudaTico(sock, msg, jid, {
+      comando,
+      prefixo: prefixoDoComando(textMsg, comando),
+      titulo: acao === 'promote' ? 'PROMOVER UM PARTICIPANTE' : 'REBAIXAR UM ADMINISTRADOR',
+      descricao: acao === 'promote' ? 'Conceda o cargo de administrador a uma pessoa.' : 'Retire o cargo de administrador de uma pessoa.',
+      formato: '@pessoa',
+      exemplos: ['@fulano', '@all'],
+      observacoes: ['Mencione a pessoa ou responda a uma mensagem dela.', 'O uso de @all aplica a ação aos participantes elegíveis e preserva o próprio remetente e o Tico.'],
+    });
+    return;
   }
 
   if (isBotJid(targetJid, botJid)) {
@@ -590,9 +622,17 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
   const reportedJidRaw = await resolveTargetJid(sock, msg, content, jid);
 
   if (!reportedJidRaw) {
-    await sock.sendMessage(jid, {
-      text: '⚠️ Responda a uma mensagem ou mencione um usuário com *!reportar @pessoa* para adverti-lo.',
-    }, { quoted: msg }); return;
+    const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'reportar',
+      prefixo: prefixoDoComando(textoComando, 'reportar'),
+      titulo: 'ADVERTIR UM PARTICIPANTE',
+      descricao: 'Registre uma advertência para uma pessoa que descumpriu as regras do grupo.',
+      formato: '@pessoa',
+      exemplos: ['@fulano'],
+      observacoes: ['Você também pode responder diretamente à mensagem da pessoa e usar o comando.', 'Ao acumular três advertências, o participante pode ser removido automaticamente.'],
+    });
+    return;
   }
 
   const { resolvedJid, userData } = await resolveUsuarioInfo(reportedJidRaw, sock);
@@ -672,11 +712,16 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
   const targetJidRaw = await resolveTargetJid(sock, msg, content, jid);
 
   if (!targetJidRaw) {
-    return sock.sendMessage(jid, {
-      text:
-        '⚠️ Informe quem terá a advertência removida.\n' +
-        '_Responda a uma mensagem ou mencione o usuário: *!removerreporte @pessoa*_',
-    }, { quoted: msg });
+    const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
+    return enviarAjudaTico(sock, msg, jid, {
+      comando: 'removerreporte',
+      prefixo: prefixoDoComando(textoComando, 'removerreporte'),
+      titulo: 'REMOVER UMA ADVERTÊNCIA',
+      descricao: 'Retire uma advertência registrada para um participante.',
+      formato: '@pessoa',
+      exemplos: ['@fulano'],
+      observacoes: ['Mencione a pessoa ou responda a uma mensagem dela.', 'O comando remove apenas uma advertência por uso.'],
+    });
   }
 
   const { resolvedJid, userData } = await resolveUsuarioInfo(targetJidRaw, sock);
@@ -754,9 +799,16 @@ async function handleApagarMsg(sock, msg, content, jid) {
   const quotedUser = contextInfo?.participant;
 
   if (!quotedKey) {
-    await sock.sendMessage(jid, {
-      text: '⚠️ Responda a uma mensagem com *!apagarmsg* para deletá-la.',
-    }, { quoted: msg });
+    const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'apagarmsg',
+      prefixo: prefixoDoComando(textoComando, 'apagarmsg'),
+      titulo: 'APAGAR UMA MENSAGEM',
+      descricao: 'Apague uma mensagem enviada no grupo.',
+      formato: '(responder à mensagem)',
+      exemplos: ['responda à mensagem desejada e envie o comando'],
+      observacoes: ['O Tico precisa ser administrador para apagar mensagens de outros participantes.'],
+    });
     return;
   }
 
@@ -809,9 +861,16 @@ async function handleLimparWarns(sock, msg, content, jid, botJid) {
 
   const targetJidRaw = await resolveTargetJid(sock, msg, content, jid);
   if (!targetJidRaw) {
-    await sock.sendMessage(jid, {
-      text: '⚠️ Marque alguém ou use *@all*.\nExemplo: *!limparwarns @fulano* ou *!limparwarns @all*',
-    }, { quoted: msg });
+    const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
+    await enviarAjudaTico(sock, msg, jid, {
+      comando: 'limparwarns',
+      prefixo: prefixoDoComando(textoComando, 'limparwarns'),
+      titulo: 'LIMPAR ADVERTÊNCIAS',
+      descricao: 'Zere as advertências de um participante ou dos demais membros do grupo.',
+      formato: '@pessoa',
+      exemplos: ['@fulano', '@all'],
+      observacoes: ['Mencione a pessoa ou responda à mensagem dela.', 'Use @all para limpar as advertências dos demais participantes, preservando as suas.'],
+    });
     return;
   }
 
