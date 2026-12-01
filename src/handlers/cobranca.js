@@ -3,6 +3,8 @@
 const crypto = require('crypto');
 const { normalizarJid, extrairNumero, sameWhatsAppIdentity, gerarVariantesTelefone } = require('../utils/identity');
 const { unwrapMessageContent } = require('../utils/message-content');
+const { invalidateVipSubscriptionCache } = require('./tico-vip');
+const { isIncludedVipGroup, getIncludedVipGroupsForOwner } = require('../config/tico-vip-groups');
 
 const ADMIN_PHONE = '5565993354137';
 const ADMIN_JID = ADMIN_PHONE + '@s.whatsapp.net';
@@ -14,11 +16,11 @@ const REMINDER_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 
 const PLANS = Object.freeze({
   basic: { label: 'Básico', amountCents: 499, monthly: true },
-  support: { label: 'Com suporte', amountCents: 699, monthly: true },
+  support: { label: 'Tico VIP', amountCents: 699, monthly: true },
   transfer: { label: 'Transferência de grupo', amountCents: 199, monthly: false },
 });
-const ADMIN_COMMANDS = new Set(['pagamentos', 'confirmarpagamento', 'recusarpagamento', 'mensalidades', 'consultarpagamento']);
-const USER_COMMANDS = new Set(['planos', 'pagamento', 'paguei', 'statuspagamento', 'minhamensalidade', 'transferirgrupo', 'cancelarpagamento']);
+const ADMIN_COMMANDS = new Set(['pagamentos', 'confirmarpagamento', 'recusarpagamento', 'mensalidades', 'consultarpagamento', 'vipchamados', 'vipresolver']);
+const USER_COMMANDS = new Set(['planos', 'pagamento', 'paguei', 'statuspagamento', 'minhamensalidade', 'transferirgrupo', 'cancelarpagamento', 'suportevip']);
 
 function formatMoney(cents) {
   return (Number(cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -162,7 +164,7 @@ function getOwnerQuery(identity) {
 function planFromInput(value) {
   const normalized = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   if (['basico', 'basic', 'normal', 'sem-suporte', 'sem_suporte'].includes(normalized)) return 'basic';
-  if (['suporte', 'support', 'com-suporte', 'com_suporte'].includes(normalized)) return 'support';
+  if (['suporte', 'support', 'com-suporte', 'com_suporte', 'vip', 'tico-vip', 'tico_vip', 'tico vip'].includes(normalized)) return 'support';
   if (['transferencia', 'transfer', 'transferir'].includes(normalized)) return 'transfer';
   return null;
 }
@@ -217,13 +219,19 @@ function plansResponse(prefix) {
     '',
     '🟦 *PLANO BÁSICO*',
     '   *R$ 4,99 por mês*',
-    '   ▸ Acesso ao Tico no grupo.',
+    '   ▸ Acesso ao Tico e todos os módulos principais.',
     '   ▸ Contratar: *' + prefix + 'pagamento basico*',
     '',
-    '🟪 *PLANO COM SUPORTE*',
+    '👑 *TICO VIP*',
     '   *R$ 6,99 por mês*',
-    '   ▸ Acesso ao Tico e atendimento de suporte 24 horas.',
-    '   ▸ Contratar: *' + prefix + 'pagamento suporte*',
+    '   ▸ Tudo do Básico + suporte prioritário e configuração assistida.',
+    '   ▸ Fila prioritária para downloads do YouTube feitos no grupo.',
+    '   ▸ Backup automático diário das configurações (até 5 cópias por grupo).',
+    '   ▸ Restauração do backup mais recente, com cópia de segurança antes.',
+    '   ▸ Chamados prioritários: *' + prefix + 'suportevip <mensagem>* no privado.',
+    '   ▸ Backups: *' + prefix + 'backupvip* e *' + prefix + 'restaurarvip* no grupo (administradores).',
+    '   📖 Conheça os benefícios, limites e comandos do plano: *' + prefix + 'menuvip*.',
+    '   ▸ Contratar: *' + prefix + 'pagamento vip* no privado.',
     '',
     '🔁 *TRANSFERÊNCIA DE GRUPO*',
     '   *R$ 1,99 por transferência*',
@@ -236,12 +244,13 @@ function plansResponse(prefix) {
     '2. O Tico enviará o PIX e um código de solicitação.',
     '3. Após pagar, envie *' + prefix + 'paguei CODIGO*.',
     '4. Aguarde a conferência manual do responsável.',
+    '5. Veja o funcionamento e todos os comandos VIP com *' + prefix + 'menuvip*.',
     '',
     '📎 *ENVIO DO CONVITE*',
     'Você pode enviar o link do grupo antes de pagar ou depois que o pagamento for confirmado. Se enviar antes, ele ficará associado à solicitação.',
     '',
     '📅 *RENOVAÇÃO*',
-    'Os planos Básico e Com Suporte são renovados a cada mês. Consulte seu vencimento com *' + prefix + 'minhamensalidade*.',
+    'Os planos Básico e Tico VIP são renovados a cada mês. Consulte seu vencimento com *' + prefix + 'minhamensalidade*.',
     '',
     '⚠️ A ativação só acontece após a confirmação manual do pagamento.',
     '',
@@ -279,6 +288,52 @@ async function handleInviteMessage(sock, msg, jid, caption, identity, models, pr
   }
 
   const { inviteCode, inviteLink } = invite;
+  if (groupId && isIncludedVipGroup(groupId)) {
+    let pendingPayment = null;
+    if (models.Payment && typeof models.Payment.findOne === 'function') {
+      const query = models.Payment.findOne({
+        ...getOwnerQuery(identity),
+        kind: 'new',
+        plan: { $in: ['basic', 'support'] },
+        status: { $in: ['awaiting_payment', 'pending_review', 'processing', 'approved'] },
+      });
+      pendingPayment = query && typeof query.sort === 'function'
+        ? await query.sort({ createdAt: -1 })
+        : await query;
+    }
+
+    const paymentStillNeedsInvite = pendingPayment && (
+      pendingPayment.status === 'pending_review' ||
+      pendingPayment.status === 'processing' ||
+      (pendingPayment.status === 'approved' && pendingPayment.fulfillmentStatus === 'awaiting_invite')
+    );
+
+    // Se não existe pagamento em análise/aguardando convite, evita gerar
+    // cobrança para um grupo que já possui acesso VIP permanente incluído.
+    if (!paymentStillNeedsInvite) {
+      if (pendingPayment?.status === 'awaiting_payment' && models.Payment.findOneAndUpdate) {
+        await models.Payment.findOneAndUpdate(
+          { _id: pendingPayment._id, status: 'awaiting_payment' },
+          { $set: {
+            status: 'cancelled',
+            cancelledAt: new Date(),
+            rejectionReason: 'Grupo com Tico VIP permanente incluído; cobrança dispensada.',
+          } },
+          { new: true }
+        );
+      }
+      await sendBillingCard(sock, jid, 'GRUPO JÁ INCLUÍDO NO TICO VIP', [
+        '👑 Este grupo já possui acesso permanente ao Tico VIP, sem mensalidade.',
+        pendingPayment?.status === 'awaiting_payment'
+          ? 'A solicitação que ainda aguardava pagamento foi cancelada automaticamente.'
+          : 'Não é necessário gerar PIX nem abrir uma nova solicitação.',
+        'Se você já transferiu um PIX antes desta mensagem, fale com o responsável antes de realizar outro pagamento.',
+        'Consulte os benefícios e comandos com *' + prefix + 'menuvip*.',
+      ], msg, '👑');
+      return true;
+    }
+  }
+
   await models.InviteIntent.findOneAndUpdate(
     {
       $or: [
@@ -478,6 +533,7 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
         )
         : await models.Subscription.create(subscriptionValues);
     if (!subscription) throw new Error('Não consegui registrar a assinatura do grupo.');
+    invalidateVipSubscriptionCache(groupId);
 
     if (models.InviteIntent?.updateOne) {
       await models.InviteIntent.updateOne(
@@ -618,8 +674,8 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
       '🟦 *BÁSICO* — R$ 4,99 por mês',
       '   ▸ Use *' + command.prefix + 'pagamento basico*',
       '',
-      '🟪 *COM SUPORTE* — R$ 6,99 por mês',
-      '   ▸ Use *' + command.prefix + 'pagamento suporte*',
+      '👑 *TICO VIP* — R$ 6,99 por mês',
+      '   ▸ Use *' + command.prefix + 'pagamento vip*',
       '',
       '🔁 *TRANSFERÊNCIA DE GRUPO* — R$ 1,99 por transferência, cobrada uma única vez.',
       '   ▸ Use *' + command.prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*',
@@ -629,8 +685,27 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
     return;
   }
 
+  const requestedGroupId = command.args[1] || null;
+  if (requestedGroupId && isIncludedVipGroup(requestedGroupId)) {
+    await sendBillingCard(sock, jid, 'GRUPO JÁ INCLUÍDO NO TICO VIP', [
+      '👑 Este grupo já possui acesso permanente ao Tico VIP, sem mensalidade.',
+      'Não é necessário gerar PIX nem abrir uma solicitação.',
+      'Consulte os benefícios e comandos com *' + command.prefix + 'menuvip*.',
+    ], msg, '👑');
+    return;
+  }
+
   const intent = await findInviteIntent(models.InviteIntent, identity);
   if (intent) {
+    if (intent.groupId && isIncludedVipGroup(intent.groupId)) {
+      await models.InviteIntent.updateOne({ _id: intent._id }, { $set: { consumedAt: new Date() } });
+      await sendBillingCard(sock, jid, 'GRUPO JÁ INCLUÍDO NO TICO VIP', [
+        '👑 Este grupo já possui acesso permanente ao Tico VIP, sem mensalidade.',
+        'Não é necessário gerar PIX nem abrir uma solicitação.',
+        'Consulte os benefícios e comandos com *' + command.prefix + 'menuvip*.',
+      ], msg, '👑');
+      return;
+    }
     const existingSubscription = intent.groupId
       ? await models.Subscription.findOne({
         groupId: intent.groupId,
@@ -671,7 +746,7 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
       await sendBillingCard(sock, jid, 'MENSALIDADE VENCIDA', [
         '⌛ A assinatura desse grupo já venceu e o Tico saiu dele.',
         'Envie novamente o link de convite do grupo no privado.',
-        'Depois, escolha *' + command.prefix + 'pagamento basico* ou *' + command.prefix + 'pagamento suporte* para reativar o acesso.',
+        'Depois, escolha *' + command.prefix + 'pagamento basico* ou *' + command.prefix + 'pagamento vip* para reativar o acesso.',
       ], msg, '⌛');
       return;
     }
@@ -726,7 +801,7 @@ async function handlePaidNotice(sock, msg, jid, identity, models, command) {
   if (!payment) {
     await sendBillingCard(sock, jid, 'SOLICITAÇÃO NÃO ENCONTRADA', [
       'Não encontrei uma solicitação sua aguardando pagamento.',
-      'Primeiro, escolha um plano com */pagamento basico* ou */pagamento suporte*.',
+      'Primeiro, escolha um plano com */pagamento basico* ou */pagamento vip*.',
     ], msg, '⚠️');
     return;
   }
@@ -854,12 +929,14 @@ async function handlePaymentStatus(sock, msg, jid, identity, models, command) {
   await sendBillingCard(sock, jid, 'HISTÓRICO DE PAGAMENTOS', lines, msg, '📋');
 }
 
-async function handleMySubscriptions(sock, msg, jid, identity, models) {
+async function handleMySubscriptions(sock, msg, jid, identity, models, command = {}) {
+  const prefix = command.prefix || '/';
   const subscriptions = await findOwnerSubscriptions(models.Subscription, identity);
-  if (!subscriptions.length) {
+  const includedGroups = getIncludedVipGroupsForOwner(identity.aliases || []);
+  if (!subscriptions.length && !includedGroups.length) {
     await sendBillingCard(sock, jid, 'SUAS MENSALIDADES', [
       'Você ainda não possui uma mensalidade registrada no Tico.',
-      'Conheça os planos com */planos*.',
+      'Conheça os planos com *' + prefix + 'planos*.',
     ], msg, '📅');
     return;
   }
@@ -879,12 +956,30 @@ async function handleMySubscriptions(sock, msg, jid, identity, models) {
     );
   }
   lines.pop();
-  lines.push(
-    '',
-    '🔁 *PARA RENOVAR*',
-    'Use */pagamento basico* ou */pagamento suporte*.',
-    'Se houver vários grupos, informe o ID do grupo no final do comando.'
-  );
+  for (const group of includedGroups) {
+    lines.push(
+      '👥 *' + group.name + '*',
+      '🆔 ID: ' + group.groupId,
+      '📦 Plano: *Tico VIP incluído permanentemente*',
+      '💰 Valor: *R$ 0,00 — sem mensalidade*',
+      '📆 Vencimento: *Não vence*',
+      '📍 Situação: *VIP permanente*',
+      '',
+      '────────────────────────'
+    );
+  }
+  lines.pop();
+  if (subscriptions.length) {
+    lines.push(
+      '',
+      '🔁 *PARA RENOVAR*',
+      'Use *' + prefix + 'pagamento basico* ou *' + prefix + 'pagamento vip*.',
+      'Se houver vários grupos, informe o ID do grupo no final do comando.'
+    );
+  } else if (includedGroups.length) {
+    lines.push('', '✅ Os grupos incluídos não precisam de renovação.');
+  }
+  lines.push('', 'Consulte os recursos e comandos com *' + prefix + 'menuvip*.');
   await sendBillingCard(sock, jid, 'SUAS MENSALIDADES', lines, msg, '📅');
 }
 
@@ -913,6 +1008,22 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command) 
   const subscriptions = await findOwnerSubscriptions(models.Subscription, identity);
   const active = subscriptions.filter(item => item.status === 'active' && new Date(item.expiresAt) > new Date());
   if (!oldGroupId && active.length === 1) oldGroupId = active[0].groupId;
+  if (oldGroupId && isIncludedVipGroup(oldGroupId)) {
+    await sendBillingCard(sock, jid, 'ACESSO VIP PERMANENTE', [
+      '👑 Este grupo já possui Tico VIP incluído permanentemente.',
+      'Esse benefício é vinculado ao grupo e não precisa de transferência nem renovação.',
+      'Para adicionar o Tico a outro grupo, consulte */planos*.',
+    ], msg, '👑');
+    return;
+  }
+  if (!oldGroupId && active.length === 0 && getIncludedVipGroupsForOwner(identity.aliases || []).length) {
+    await sendBillingCard(sock, jid, 'TRANSFERÊNCIA NÃO NECESSÁRIA', [
+      '👑 Seu acesso VIP incluído é permanente e está vinculado aos grupos contemplados.',
+      'A transferência de R$ 1,99 se aplica somente a assinaturas mensais contratadas.',
+      'Para outro grupo, consulte */planos*.',
+    ], msg, '👑');
+    return;
+  }
   if (!oldGroupId || !active.some(item => item.groupId === oldGroupId)) {
     await sendBillingCard(sock, jid, 'NÃO FOI POSSÍVEL TRANSFERIR', active.length > 1
       ? [
@@ -935,7 +1046,10 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command) 
   }, command.prefix);
 }
 
-async function handleAdminCommand(sock, msg, jid, models, command) {
+async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverrides = null) {
+  if (command.name === 'vipchamados' || command.name === 'vipresolver') {
+    return require('./tico-vip').handleAdminCommand(sock, msg, jid, command, { billing: models, vip: vipModelOverrides });
+  }
   const Payment = models.Payment;
   const Subscription = models.Subscription;
   const requestId = String(command.args[0] || '').toUpperCase();
@@ -1160,6 +1274,7 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
           { new: true }
         );
         if (!subscription) throw new Error('Não consegui atualizar a assinatura para a renovação.');
+        invalidateVipSubscriptionCache(payment.groupId);
       } else {
         if (!payment.inviteCode) throw new Error('O link de convite não está registrado na solicitação.');
         let targetGroupId = null;
@@ -1231,6 +1346,8 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
             { new: true }
           );
           if (!subscription) throw new Error('Não encontrei a assinatura de origem para concluir a transferência.');
+          invalidateVipSubscriptionCache(payment.groupId);
+          invalidateVipSubscriptionCache(targetGroupId);
           joinedTargetGroupId = null;
           if (payment.groupId !== targetGroupId && typeof sock.groupLeave === 'function') {
             await sock.groupLeave(payment.groupId).catch(error => {
@@ -1261,6 +1378,7 @@ async function handleAdminCommand(sock, msg, jid, models, command) {
             { new: true, upsert: true, setDefaultsOnInsert: true }
           );
           if (!subscription) throw new Error('Não consegui registrar a assinatura do grupo.');
+          invalidateVipSubscriptionCache(targetGroupId);
           joinedTargetGroupId = null;
         }
       }
@@ -1336,6 +1454,7 @@ async function handleBillingMessage(sock, msg, options = {}) {
     jid, caption, senderJid, alternateJids = [], isPrivate, prefixes,
     messageContent,
     models: modelOverrides,
+    vipModels: vipModelOverrides,
   } = options;
   // Em conversas privadas, o JID do chat também identifica o remetente.
   // Isso importa quando o Baileys entrega senderJid como LID, mas mantém o PN
@@ -1368,7 +1487,7 @@ async function handleBillingMessage(sock, msg, options = {}) {
       ], msg, '🔒');
       return true;
     }
-    await handleAdminCommand(sock, msg, jid, models, command);
+    await handleAdminCommand(sock, msg, jid, models, command, vipModelOverrides);
     return true;
   }
 
@@ -1389,6 +1508,13 @@ async function handleBillingMessage(sock, msg, options = {}) {
     await handlePaymentChoice(sock, msg, jid, identity, models, command);
     return true;
   }
+  if (command.name === 'suportevip') {
+    await require('./tico-vip').handlePrivateSupport(
+      sock, msg, jid, identity, command.rawArgs, command.prefix,
+      { billing: models, vip: vipModelOverrides }
+    );
+    return true;
+  }
   if (command.name === 'paguei') {
     await handlePaidNotice(sock, msg, jid, identity, models, command);
     return true;
@@ -1402,7 +1528,7 @@ async function handleBillingMessage(sock, msg, options = {}) {
     return true;
   }
   if (command.name === 'minhamensalidade') {
-    await handleMySubscriptions(sock, msg, jid, identity, models);
+    await handleMySubscriptions(sock, msg, jid, identity, models, command);
     return true;
   }
   if (command.name === 'transferirgrupo') {
@@ -1419,6 +1545,8 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
   const remindersBefore = new Date(now.getTime() + REMINDER_WINDOW_MS);
 
   for (const sub of rows) {
+    // Grupos incluídos permanentemente no VIP não têm cobrança nem vencimento.
+    if (isIncludedVipGroup(sub.groupId)) continue;
     const expiresAt = new Date(sub.expiresAt);
     if (Number.isNaN(expiresAt.getTime())) continue;
 
@@ -1440,10 +1568,11 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
         { new: true }
       );
       if (!expired) continue;
+      invalidateVipSubscriptionCache(sub.groupId);
       await sock.sendMessage(sub.groupId, {
         text: billingCard('MENSALIDADE VENCIDA', [
           '⌛ O acesso do Tico a este grupo foi encerrado porque a mensalidade venceu.',
-          'Para renovar, o responsável deve chamar o Tico no privado, enviar novamente o convite do grupo e escolher um plano com */pagamento basico* ou */pagamento suporte*.',
+          'Para renovar, o responsável deve chamar o Tico no privado, enviar novamente o convite do grupo e escolher um plano com */pagamento basico* ou */pagamento vip*.',
         ], '⌛'),
       }).catch(() => {});
       if (typeof sock.groupLeave === 'function') {

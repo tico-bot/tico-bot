@@ -1,12 +1,12 @@
-# Cobrança para adicionar o Tico a grupos
+# Planos, cobrança e Tico VIP
 
 ## Valores
 
-- Plano básico: R$ 4,99 por mês.
-- Plano com suporte: R$ 6,99 por mês.
-- Transferência da assinatura para outro grupo: R$ 1,99 por transferência.
+- Plano Básico: R$ 4,99 por mês.
+- Tico VIP: R$ 6,99 por mês.
+- Transferência de uma assinatura mensal para outro grupo: R$ 1,99 por transferência, cobrada uma única vez.
 
-As mensalidades renovam por mês-calendário. A transferência mantém o plano e o vencimento atual; o valor de R$ 1,99 é cobrado uma única vez.
+As mensalidades renovam por mês-calendário. A transferência mantém o plano e o vencimento atual; o valor de R$ 1,99 não é uma nova mensalidade.
 
 ## Chave Pix
 
@@ -18,7 +18,7 @@ As antigas variáveis `TICO_PIX_BASIC`, `TICO_PIX_SUPPORT` e `TICO_PIX_TRANSFER`
 
 ## Fluxo de contratação
 
-1. A pessoa pode enviar primeiro o link `https://chat.whatsapp.com/...` no privado ou iniciar pelo comando `/pagamento basico` ou `/pagamento suporte` sem enviar o convite.
+1. A pessoa pode enviar primeiro o link `https://chat.whatsapp.com/...` no privado ou iniciar com `/pagamento basico` ou `/pagamento vip`.
 2. O Tico cria um código de solicitação e envia o PIX correspondente.
 3. Depois de transferir, a pessoa envia `/paguei CODIGO`.
 4. O Tico marca a solicitação como aguardando conferência e avisa o responsável.
@@ -26,33 +26,82 @@ As antigas variáveis `TICO_PIX_BASIC`, `TICO_PIX_SUPPORT` e `TICO_PIX_TRANSFER`
 6. Se a solicitação já contiver o convite, o Tico aceita o link após a aprovação e registra a assinatura.
 7. Se a pessoa ainda não tiver enviado o convite, o Tico confirma o pagamento no privado e pede que ela envie o link. Ao receber o convite, o Tico entra automaticamente no grupo e registra a assinatura.
 
-## Comandos dos usuários
+A ativação de uma contratação depende da confirmação manual do pagamento. O convite pode ser enviado antes ou depois do pagamento, desde que o pedido ainda possa ser associado àquele grupo.
 
-- `/planos`: mostra valores e condições.
-- `/pagamento`: mostra as opções; com `basico` ou `suporte`, gera uma solicitação.
+## Benefícios reais do Tico VIP
+
+### Fila prioritária do YouTube
+
+- A prioridade é aplicada às tarefas de download e extração do YouTube solicitadas dentro do grupo VIP.
+- Pedidos VIP podem ultrapassar pedidos Básicos que ainda estão aguardando.
+- Uma tarefa que já começou nunca é interrompida.
+- Quando há pedidos Básicos esperando, até três tarefas VIP podem avançar seguidamente; depois, uma tarefa Básica recebe a vez.
+- A fila organiza a ordem de execução do Tico; não aumenta a velocidade da conexão com o YouTube.
+
+A prioridade é específica do YouTube. Ela não altera a fila de outros provedores de download.
+
+### Backup e restauração
+
+- O Tico cria backups automáticos a cada 24 horas para os grupos VIP.
+- Cada grupo conserva até cinco cópias recentes.
+- `/backupvip` cria uma cópia manual imediatamente.
+- `/restaurarvip` restaura a cópia mais recente. Antes disso, o estado atual também é salvo para permitir recuperação.
+- Os backups guardam configurações do Tico para o grupo, como prefixo, moderação, regras, boas-vindas e opções de módulos.
+- Não são backups de conversas, mensagens, lista de participantes, contas ou carteiras dos usuários.
+- Os dois comandos são usados dentro do grupo e exigem que o remetente seja administrador e que o grupo tenha Tico VIP ativo.
+
+### Suporte prioritário
+
+- O responsável pelo grupo VIP abre um chamado pelo privado com `/suportevip DESCREVA O PEDIDO`.
+- O chamado é salvo no MongoDB e encaminhado ao responsável do Tico.
+- Cada responsável pode manter um chamado aberto por vez. Ele deve aguardar a resolução antes de abrir outro.
+
+## Menu e comandos dos usuários
+
+- `/menuvip`: explica benefícios, limitações, requisitos e todos os comandos do Tico VIP. Está disponível no menu principal e no `/menuadm`.
+- `/planos`: mostra valores, condições e instruções de contratação.
+- `/pagamento vip`: solicita o Tico VIP no privado.
+- `/suportevip MENSAGEM`: abre um chamado prioritário no privado.
+- `/backupvip`: cria backup manual no grupo; somente administradores.
+- `/restaurarvip`: restaura o backup mais recente no grupo; somente administradores.
 - `/paguei CODIGO`: informa que o PIX foi enviado.
 - `/statuspagamento [CODIGO]`: consulta pagamentos registrados.
 - `/minhamensalidade`: mostra grupos vinculados, plano e vencimento.
-- `/transferirgrupo LINK_DO_NOVO_GRUPO`: solicita a transferência da assinatura. Se houver mais de um grupo ativo, informe primeiro o JID do grupo de origem.
+- `/transferirgrupo LINK_DO_NOVO_GRUPO`: solicita a transferência de uma assinatura mensal paga. Se houver mais de um grupo ativo, informe também o JID do grupo de origem.
 
-Os comandos de pagamento e as informações de PIX são tratados em conversa privada.
+Os comandos de pagamento, mensalidade e suporte são tratados em conversa privada. Os comandos de backup são tratados no grupo.
 
-## Comandos administrativos
+## Comandos internos do responsável pelo Tico
 
-Os comandos abaixo só podem ser executados no privado pelo número autorizado +55 65 99335-4137:
+Só funcionam no privado do número autorizado **+55 65 99335-4137**:
 
 - `/pagamentos`: lista pagamentos aguardando conferência.
-- `/confirmarpagamento CODIGO`: confirma após a conferência manual.
+- `/confirmarpagamento CODIGO`: confirma um pagamento após a verificação.
 - `/recusarpagamento CODIGO`: recusa e avisa o solicitante.
 - `/mensalidades`: lista assinaturas e vencimentos.
-- `/consultarpagamento CODIGO`: exibe os detalhes da solicitação.
+- `/consultarpagamento CODIGO`: exibe os detalhes de uma solicitação.
+- `/vipchamados`: lista chamados VIP em aberto.
+- `/vipresolver CODIGO`: conclui um chamado e avisa o cliente.
 
-A validação usa o JID de telefone confirmado e também aceita o alias telefônico PN fornecido pelo WhatsApp quando a mensagem chegar identificada por LID. Nunca autoriza comandos administrativos em grupos.
+A autorização usa o JID telefônico confirmado e também aceita o alias PN fornecido pelo WhatsApp quando a mensagem chega identificada por LID. Os comandos administrativos nunca são autorizados em grupos.
+
+## Grupos com VIP incluído permanentemente
+
+Os grupos próprios configurados pelo responsável do Tico recebem acesso VIP permanente sem mensalidade. Eles não geram cobrança, não têm vencimento, não são removidos pelo processo de expiração de mensalidades e aparecem como acesso permanente em `/minhamensalidade`.
+
+No momento, a inclusão permanente está configurada para:
+
+- Resenha Obscura — `120363409568918044@g.us`.
+- Resenha Obscura 2 — `120363431760137347@g.us`.
+
+Essa inclusão é definida por identificador de grupo numa configuração central; não depende do nome exibido no WhatsApp.
 
 ## Renovação e vencimento
 
-O bot avisa no grupo e ao responsável quando faltarem até três dias para o vencimento. Ao vencer, marca a assinatura como expirada, avisa e sai do grupo. Para renovar uma assinatura já expirada, o responsável deve enviar novamente o convite no privado e solicitar o plano desejado.
+O bot avisa no grupo e ao responsável quando faltarem até três dias para o vencimento. Ao vencer, marca a assinatura como expirada, avisa e sai do grupo. Para renovar uma assinatura paga já expirada, o responsável deve enviar novamente o convite no privado e solicitar o plano desejado.
+
+Grupos com VIP incluído permanentemente são excluídos de lembretes, cobranças e rotinas de vencimento.
 
 ## Persistência
 
-Solicitações, convites pendentes e assinaturas são salvos no MongoDB nas coleções `ticobillingpayments`, `ticoinviteintents` e `ticosubscriptions`. O estado não depende da memória do processo.
+Solicitações, convites pendentes e assinaturas são salvos no MongoDB nas coleções `ticobillingpayments`, `ticoinviteintents` e `ticosubscriptions`. Backups e chamados VIP são persistidos em `ticovipbackups` e `ticoviptickets`. O estado não depende da memória do processo.

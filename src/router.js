@@ -799,6 +799,8 @@ async function handleMessage(sock, msg) {
     { await utilidadeHandler.handleMenuFilho(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'menuadm'))
     { await grupoHandler.handleMenuAdm(sock, msg, jid, getPrefix); return; }
+  if (matchCmd(cmdWord, 'menuvip'))
+    { await menuHandler.handleMenuVip(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'menufig'))
     { await figurinhaHandler.handleMenuFig(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'menuefeitos'))
@@ -834,6 +836,12 @@ async function handleMessage(sock, msg) {
     { await diversaoHandler.handleMenuPrata(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'menupet'))
     { await diversaoHandler.handleMenuPet(sock, msg, jid, getPrefix); return; }
+
+  // ── Benefícios exclusivos do Tico VIP ──────────────────────────
+  const vipGroupCommandHandled = await require('./handlers/tico-vip').handleGroupCommand(
+    sock, msg, jid, caption, senderJid, senderAlternateJids
+  );
+  if (vipGroupCommandHandled) return;
 
   // ── GRUPO & MODERAÇÃO ──────────────────────────────────────────
   if (matchCmd(cmdWord, 'aceitar') || matchCmdStart(cmd, 'aceitar '))

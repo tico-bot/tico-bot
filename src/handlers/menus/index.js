@@ -12,6 +12,7 @@ const { handleMenuMarket }                  = require('./market');
 const { handleMenuWork }                    = require('./trabalho');
 const { handleMenuRelacionamento, handleMenuFilho } = require('./casal');
 const { handleMenuAdm }                     = require('./admin');
+const { handleMenuVip }                     = require('./vip');
 
 module.exports = {
   handleMenu,
@@ -32,4 +33,5 @@ module.exports = {
   handleMenuRelacionamento,
   handleMenuFilho,
   handleMenuAdm,
+  handleMenuVip,
 };

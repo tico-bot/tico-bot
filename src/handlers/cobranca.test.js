@@ -58,6 +58,8 @@ test('só autoriza o número administrativo confirmado e apenas no privado', () 
 test('normaliza os nomes de planos, valores e comandos com prefixo', () => {
   assert.equal(billing.planFromInput('básico'), 'basic');
   assert.equal(billing.planFromInput('SUPORTE'), 'support');
+  assert.equal(billing.planFromInput('VIP'), 'support');
+  assert.equal(billing.planFromInput('Tico VIP'), 'support');
   assert.equal(billing.planFromInput('transferência'), 'transfer');
   assert.equal(billing.formatMoney(499), 'R$ 4,99');
   assert.deepEqual(billing.parseCommand('/pagamento basico', ['/']), {
@@ -108,7 +110,10 @@ test('convite recebido no privado cria uma intenção e informa planos e condiç
   assert.equal(saved.update.$set.inviteLink, 'https://chat.whatsapp.com/AbCdEf_123456');
   assert.match(sent[0][1].text, /R\$ 4,99 por mês/);
   assert.match(sent[0][1].text, /R\$ 6,99 por mês/);
-  assert.match(sent[0][1].text, /atendimento de suporte 24 horas/i);
+  assert.match(sent[0][1].text, /TICO VIP/);
+  assert.match(sent[0][1].text, /suporte prioritário/i);
+  assert.match(sent[0][1].text, /backupvip/);
+  assert.match(sent[0][1].text, /suportevip/);
   assert.match(sent[0][1].text, /conferência manual/);
   assert.match(sent[0][1].text, /transferência de grupo.*R\$ 1,99/is);
 });
@@ -181,7 +186,7 @@ test('cartão nativo de convite recebe a resposta completa de planos no prefixo 
   assert.equal(sent.length, 1);
   assert.equal(sent[0][1].text, billing._helpers.inviteResponse('!'));
   assert.match(sent[0][1].text, /!pagamento basico/);
-  assert.match(sent[0][1].text, /!pagamento suporte/);
+  assert.match(sent[0][1].text, /!pagamento vip/);
   assert.match(sent[0][1].text, /!paguei CODIGO/);
   assert.match(sent[0][1].text, /!minhamensalidade/);
 });
@@ -373,7 +378,11 @@ test('/planos apresenta os valores e instruções com a identidade visual do Tic
   assert.match(message, /Jogos, figurinhas, downloads, relacionamentos, ferramentas para grupos/i);
   assert.match(message, /R\$ 4,99 por mês/);
   assert.match(message, /R\$ 6,99 por mês/);
-  assert.match(message, /atendimento de suporte 24 horas/i);
+  assert.match(message, /TICO VIP/);
+  assert.match(message, /backupvip/);
+  assert.match(message, /suportevip/);
+  assert.match(message, /Conheça os benefícios, limites e comandos do plano/);
+  assert.ok(message.includes('/menuvip'));
   assert.match(message, /R\$ 1,99 por transferência/);
   assert.match(message, /cobrança única, não mensal/i);
   assert.match(message, /paguei CODIGO/);
@@ -659,7 +668,7 @@ test('leva a data de expiração do convite nativo para a solicitação PIX', as
   }
 });
 
-test('plano com suporte também envia a chave Pix isolada sem removê-la da mensagem principal', async () => {
+test('Tico VIP também envia a chave Pix isolada sem removê-la da mensagem principal', async () => {
   const original = process.env.TICO_PIX_SUPPORT;
   const payload = pixKey();
   process.env.TICO_PIX_SUPPORT = payload;
@@ -675,7 +684,7 @@ test('plano com suporte também envia a chave Pix isolada sem removê-la da mens
   try {
     const handled = await billing.handleBillingMessage(sock, {}, {
       jid: identity,
-      caption: '/pagamento suporte',
+      caption: '/pagamento vip',
       senderJid: identity,
       isPrivate: true,
       prefixes: ['/'],
@@ -1329,4 +1338,188 @@ test('guarda o link enviado após solicitar o PIX para usá-lo quando o pagament
   assert.equal(consumed, 1);
   assert.match(sent[0][1].text, /Link do grupo registrado na solicitação/);
   assert.match(sent[0][1].text, /entrará automaticamente nesse grupo/);
+});
+
+test('/suportevip é encaminhado pelo fluxo de cobrança e exige assinatura VIP ativa', async () => {
+  const ownerJid = '5511999999999@s.whatsapp.net';
+  const groupId = '120363000000000088@g.us';
+  const sent = [];
+  let ticketCreated = null;
+  const models = {
+    Subscription: {
+      find: async () => [{
+        groupId,
+        plan: 'support',
+        status: 'active',
+        expiresAt: new Date(Date.now() + 86400000),
+      }],
+    },
+    Payment: {},
+  };
+  const vipModels = {
+    Ticket: {
+      findOne: async () => null,
+      create: async values => {
+        ticketCreated = { ...values, createdAt: new Date() };
+        return ticketCreated;
+      },
+    },
+  };
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+
+  const handled = await billing.handleBillingMessage(sock, { pushName: 'Cliente VIP' }, {
+    jid: ownerJid,
+    caption: '/suportevip Preciso de ajuda para configurar o grupo.',
+    senderJid: ownerJid,
+    isPrivate: true,
+    prefixes: ['/'],
+    models,
+    vipModels,
+  });
+
+  assert.equal(handled, true);
+  assert.equal(ticketCreated.groupIds[0], groupId);
+  assert.equal(ticketCreated.status, 'open');
+  assert.equal(sent[0][0], billing.ADMIN_JID);
+  assert.match(sent[0][1].text, /NOVO CHAMADO — PRIORIDADE VIP/);
+  assert.match(sent[1][1].text, /CHAMADO VIP REGISTRADO/);
+});
+
+
+test('convite de um grupo VIP incluído não cria cobrança nem intenção de contratação', async () => {
+  const sent = [];
+  let inviteWrites = 0;
+  const ownerJid = '5565993354137@s.whatsapp.net';
+  const models = {
+    InviteIntent: {
+      findOneAndUpdate: async () => { inviteWrites += 1; },
+    },
+    Payment: { findOne: async () => null },
+  };
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const handled = await billing.handleBillingMessage(sock, {
+    pushName: 'Responsável',
+    key: { remoteJid: ownerJid },
+    message: {
+      groupInviteMessage: {
+        groupJid: '120363409568918044@g.us',
+        inviteCode: 'IncludedGroup_12345',
+        groupName: 'Resenha Obscura',
+      },
+    },
+  }, {
+    jid: ownerJid,
+    caption: '',
+    senderJid: ownerJid,
+    alternateJids: [],
+    isPrivate: true,
+    prefixes: ['!'],
+    models,
+  });
+
+  assert.equal(handled, true);
+  assert.equal(inviteWrites, 0);
+  assert.match(sent[0][1].text, /GRUPO JÁ INCLUÍDO NO TICO VIP/);
+  assert.match(sent[0][1].text, /sem mensalidade/);
+  assert.match(sent[0][1].text, /!menuvip/);
+});
+
+test('convite VIP incluído cancela somente solicitação que ainda aguardava pagamento', async () => {
+  const sent = [];
+  let update = null;
+  const ownerJid = '5565993354137@s.whatsapp.net';
+  const models = {
+    InviteIntent: { findOneAndUpdate: async () => { throw new Error('não deve criar intenção'); } },
+    Payment: {
+      findOne: async () => ({ _id: 'payment-1', status: 'awaiting_payment' }),
+      findOneAndUpdate: async (...args) => { update = args; return { _id: 'payment-1' }; },
+    },
+  };
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  await billing.handleBillingMessage(sock, {
+    key: { remoteJid: ownerJid },
+    message: { groupInviteMessage: {
+      groupJid: '120363431760137347@g.us',
+      inviteCode: 'IncludedGroup_67890',
+      groupName: 'Resenha Obscura 2',
+    } },
+  }, {
+    jid: ownerJid, caption: '', senderJid: ownerJid, alternateJids: [],
+    isPrivate: true, prefixes: ['!'], models,
+  });
+
+  assert.equal(update[0].status, 'awaiting_payment');
+  assert.equal(update[1].$set.status, 'cancelled');
+  assert.match(update[1].$set.rejectionReason, /VIP permanente incluído/);
+  assert.match(sent[0][1].text, /cancelada automaticamente/);
+});
+
+test('pagamento direcionado a grupo VIP incluído não gera PIX', async () => {
+  const sent = [];
+  const ownerJid = '5565993354137@s.whatsapp.net';
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const handled = await billing.handleBillingMessage(sock, { key: { remoteJid: ownerJid } }, {
+    jid: ownerJid,
+    caption: '!pagamento vip 120363409568918044@g.us',
+    senderJid: ownerJid,
+    alternateJids: [],
+    isPrivate: true,
+    prefixes: ['!'],
+    models: {},
+  });
+
+  assert.equal(handled, true);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][1].text, /GRUPO JÁ INCLUÍDO NO TICO VIP/);
+  assert.doesNotMatch(sent[0][1].text, /chave Pix|R\$ 6,99/);
+});
+
+test('minhamensalidade apresenta os dois grupos incluídos como VIP permanente e sem vencimento', async () => {
+  const sent = [];
+  const ownerJid = '5565993354137@s.whatsapp.net';
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const handled = await billing.handleBillingMessage(sock, { key: { remoteJid: ownerJid } }, {
+    jid: ownerJid,
+    caption: '!minhamensalidade',
+    senderJid: ownerJid,
+    alternateJids: [],
+    isPrivate: true,
+    prefixes: ['!'],
+    models: { Subscription: { find: async () => [] } },
+  });
+
+  assert.equal(handled, true);
+  const message = sent[0][1].text;
+  assert.match(message, /Resenha Obscura/);
+  assert.match(message, /Resenha Obscura 2/);
+  assert.equal((message.match(/Não vence/g) || []).length, 2);
+  assert.match(message, /sem mensalidade/);
+  assert.match(message, /!menuvip/);
+});
+
+test('a manutenção de cobrança nunca expira nem remove os grupos VIP incluídos', async () => {
+  let updates = 0;
+  let leaves = 0;
+  let messages = 0;
+  const groupId = '120363409568918044@g.us';
+  await billing.processBillingMaintenance({
+    sendMessage: async () => { messages += 1; },
+    groupLeave: async () => { leaves += 1; },
+  }, {
+    Subscription: {
+      find: async () => [{
+        _id: 'included-sub',
+        groupId,
+        ownerJid: '5565993354137@s.whatsapp.net',
+        status: 'active',
+        expiresAt: new Date('2026-01-01T00:00:00.000Z'),
+      }],
+      findOneAndUpdate: async () => { updates += 1; },
+    },
+    Payment: { findOne: async () => null },
+  }, new Date('2026-12-01T12:00:00.000Z'));
+
+  assert.equal(updates, 0);
+  assert.equal(leaves, 0);
+  assert.equal(messages, 0);
 });

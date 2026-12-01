@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const router = require('./router');
 const utilidadeHandler = require('./handlers/utilidade');
 const downloadsHandler = require('./handlers/utilidade/downloads');
+const menusHandler = require('./handlers/menus');
 
 test('normaliza maiúsculas e minúsculas no nome de qualquer comando', () => {
   const examples = [
@@ -132,4 +133,27 @@ test('os menus principais também aceitam variações de maiúsculas e minúscul
       utilidadeHandler[method] = original;
     }
   }
+});
+
+
+test('/menuvip encaminha para o menu dedicado do Tico VIP', async () => {
+  const original = menusHandler.handleMenuVip;
+  const calls = [];
+  const sock = { sendMessage: async () => ({}) };
+  const sender = '5511999999999@s.whatsapp.net';
+
+  menusHandler.handleMenuVip = async (...args) => { calls.push(args); };
+  try {
+    await router.handleMessage(sock, {
+      key: { remoteJid: sender, fromMe: false },
+      message: { conversation: '!menuvip' },
+      pushName: 'Teste',
+    });
+  } finally {
+    menusHandler.handleMenuVip = original;
+  }
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][2], sender);
+  assert.equal(typeof calls[0][3], 'function');
 });

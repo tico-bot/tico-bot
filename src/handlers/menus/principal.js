@@ -56,6 +56,7 @@ async function handleMenu(sock, msg, jid, caption, getPrefix, author) {
     '  ▸ ' + P + 'level on / ' + P + 'level off — ativar/desativar níveis (admins)',
     '  ▸ ' + P + 'meupainel — painel e site do bot',
     '  ▸ ' + P + 'planos — valores e contratação do Tico',
+    '  ▸ ' + P + 'menuvip — benefícios, funcionamento e comandos do Tico VIP',
     '  ▸ ' + P + 'minhamensalidade — consultar vencimento',
     '  ▸ ' + P + 'bot — informações do bot',
     '',

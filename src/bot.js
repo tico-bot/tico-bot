@@ -400,13 +400,20 @@ async function startBot() {
         republicaScheduler.iniciarCiclo(sock);
 
         const cobrancaHandler = require('./handlers/cobranca');
+        const ticoVipHandler = require('./handlers/tico-vip');
         cobrancaHandler.processBillingMaintenance(sock).catch(error => {
           console.error('[cobranca] Erro na verificação inicial das mensalidades:', error.message);
+        });
+        ticoVipHandler.processVipBackupMaintenance(sock).catch(error => {
+          console.error('[TicoVIP] Erro nos backups automáticos iniciais:', error.message);
         });
         if (billingSchedulerTimer) clearInterval(billingSchedulerTimer);
         billingSchedulerTimer = setInterval(() => {
           cobrancaHandler.processBillingMaintenance(sock).catch(error => {
             console.error('[cobranca] Erro na verificação das mensalidades:', error.message);
+          });
+          ticoVipHandler.processVipBackupMaintenance(sock).catch(error => {
+            console.error('[TicoVIP] Erro nos backups automáticos:', error.message);
           });
         }, 15 * 60 * 1000);
 

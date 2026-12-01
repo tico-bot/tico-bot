@@ -7,6 +7,7 @@ const sharp = require('sharp');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const { createYoutubeRequestQueue } = require('./youtube-request-queue');
 const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../utils/identity');
+const { isVipGroupActive } = require('../tico-vip');
 
 const PENDING_MUSIC_TTL_MS = 10 * 60 * 1000;
 
@@ -504,7 +505,7 @@ function buildXVideoArgs({ baseArgs = [], cookieFilePath = null, outputPath, lin
   return args;
 }
 
-function ytDlp(ytdlp, args, timeout = 120000) {
+async function ytDlp(ytdlp, args, timeout = 120000, options = {}) {
   if (!ytdlp) {
     log.warn('yt-dlp err: executável não encontrado; verifique o log de build do Render e a instalação do yt-dlp.');
     return Promise.resolve({ ok: false, stdout: '', stderr: 'yt-dlp executable not found' });
@@ -540,9 +541,16 @@ function ytDlp(ytdlp, args, timeout = 120000) {
     });
   });
 
-  return commandArgs.some(isYouTubeTarget)
-    ? enqueueYoutubeRequest(execute)
-    : execute();
+  const isYoutubeRequest = commandArgs.some(isYouTubeTarget);
+  if (!isYoutubeRequest) return execute();
+
+  // A assinatura VIP coloca o pedido à frente dos pedidos Básicos que ainda
+  // aguardam na fila. A tarefa em andamento e os limites do YouTube não mudam.
+  const isVip = options.priority === 'vip' ||
+    (options.priority !== 'normal' && options.groupId
+      ? await isVipGroupActive(options.groupId)
+      : false);
+  return enqueueYoutubeRequest(execute, { priority: isVip ? 'vip' : 'normal' });
 }
 
 function ffmpeg(bin, args, timeout = 120000) {
@@ -981,9 +989,9 @@ function getYtDlpUserError(stderr, fallback, { cookiesProvided = false, retriedW
 }
 
 // Lê metadados via yt-dlp (não bloqueia o fluxo principal)
-async function fetchMeta(ytdlp, link, extraArgs = []) {
+async function fetchMeta(ytdlp, link, extraArgs = [], options = {}) {
   const args = [...getYtDlpArgs(), '--no-playlist', '--skip-download', '--print-json', '-o', 'dummy', ...extraArgs, link];
-  const { ok, stdout } = await ytDlp(ytdlp, args, 15000);
+  const { ok, stdout } = await ytDlp(ytdlp, args, 15000, options);
   if (!ok || !stdout) return null;
   try { return JSON.parse(stdout.trim()); } catch { return null; }
 }
@@ -1179,7 +1187,7 @@ async function handleSave(sock, msg, jid, caption) {
   const outTemplate = tmpPath(id, '_raw.%(ext)s');
 
   // Metadados em background
-  const metaPromise = fetchMeta(ytdlp, link);
+  const metaPromise = fetchMeta(ytdlp, link, [], { groupId: jid });
 
   const baseArgs = [...getYtDlpArgs(), '--no-playlist', '--max-filesize', '200m'];
   const parsedLink = new URL(link);
@@ -1218,7 +1226,7 @@ async function handleSave(sock, msg, jid, caption) {
 
   let downloadResult;
   try {
-    downloadResult = await ytDlp(ytdlp, downloadArgs, 120000);
+    downloadResult = await ytDlp(ytdlp, downloadArgs, 120000, { groupId: jid });
   } finally {
     instagramCookieContext?.cleanup();
     xCookieContext?.cleanup();
@@ -1386,7 +1394,7 @@ async function handlePinterest(sock, msg, jid, caption) {
   const id = randomUUID();
   const outTemplate = tmpPath(id, '_raw.%(ext)s');
 
-  const metaPromise = fetchMeta(ytdlp, link);
+  const metaPromise = fetchMeta(ytdlp, link, [], { groupId: jid });
 
   const dlArgs = [
     ...getYtDlpArgs(), '--no-playlist', '--max-filesize', '200m',
@@ -1395,7 +1403,7 @@ async function handlePinterest(sock, msg, jid, caption) {
     '-o', outTemplate, link,
   ];
 
-  const { ok: dlOk } = await ytDlp(ytdlp, dlArgs, 120000);
+  const { ok: dlOk } = await ytDlp(ytdlp, dlArgs, 120000, { groupId: jid });
   if (!dlOk) {
     return sock.sendMessage(jid, { text: '❌ Não consegui baixar esse Pin. Verifique se o link é válido.' }, { quoted: msg });
   }
@@ -1480,14 +1488,14 @@ async function handleSaveRec(sock, msg, jid, caption) {
   const outTemplate = tmpPath(id, '_raw.%(ext)s');
 
   // Metadados em background
-  const metaPromise = fetchMeta(ytdlp, link);
+  const metaPromise = fetchMeta(ytdlp, link, [], { groupId: jid });
 
   const dlArgs = [...getYtDlpArgs(), '--no-playlist', '--max-filesize', '200m', '-o', outTemplate, link];
   if (/pinterest|pin\.it/i.test(link)) {
     dlArgs.push('--referer', 'https://www.pinterest.com', '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
   }
 
-  const { ok: dlOk } = await ytDlp(ytdlp, dlArgs, 120000);
+  const { ok: dlOk } = await ytDlp(ytdlp, dlArgs, 120000, { groupId: jid });
   if (!dlOk) return sock.sendMessage(jid, { text: '❌ Não consegui baixar o conteúdo.' }, { quoted: msg });
 
   const base = outTemplate.replace('.%(ext)s', '');
@@ -1920,7 +1928,7 @@ async function handleTiktok(sock, msg, jid, caption, getPrefix) {
 
   const downloadResult = isPhotoUrl
     ? { ok: false, stdout: '', stderr: 'TikTok photo post' }
-    : await ytDlp(ytdlp, dlArgs, 120000);
+    : await ytDlp(ytdlp, dlArgs, 120000, { groupId: jid });
   const { ok: dlOk, stderr: dlStderr, stdout: dlStdout } = downloadResult;
   if (!dlOk) {
     const isPhoto = /\/photo\/\d+(?:[/?#]|$)|photo.?post|image.?post|no video formats found|no formats found/i.test(link + '\n' + (dlStderr || ''));
@@ -2392,10 +2400,10 @@ async function handleAudioDownload(sock, msg, jid, caption) {
   const outPath = tmpPath(id, '_out.mp3');
 
   // Metadados em background
-  const metaPromise = fetchMeta(ytdlp, link);
+  const metaPromise = fetchMeta(ytdlp, link, [], { groupId: jid });
 
   const dlArgs = [...getYtDlpArgs(), '--no-playlist', '-x', '--audio-format', 'best', '--audio-quality', '0', '--max-filesize', '100m', '-o', rawTemplate, link];
-  const { ok: dlOk } = await ytDlp(ytdlp, dlArgs, 90000);
+  const { ok: dlOk } = await ytDlp(ytdlp, dlArgs, 90000, { groupId: jid });
   if (!dlOk) return sock.sendMessage(jid, { text: '❌ Não consegui baixar o áudio.' }, { quoted: msg });
 
   const base = rawTemplate.replace('.%(ext)s', '');
@@ -2499,11 +2507,11 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
 
   let downloadResult;
   try {
-    downloadResult = await ytDlp(ytdlp, dlArgs, 120000);
+    downloadResult = await ytDlp(ytdlp, dlArgs, 120000, { groupId: jid });
     if (!downloadResult.ok && cookiesProvided && /sign in to confirm|login_required|confirm you.re not a bot/i.test(downloadResult.stderr || '')) {
       retriedWithoutCookies = true;
       log.warn('[yt-dlp] YouTube recusou YOUTUBE_COOKIES; tentando uma vez sem sessão.');
-      downloadResult = await ytDlp(ytdlp, argsWithoutYoutubeCookies(dlArgs), 90000);
+      downloadResult = await ytDlp(ytdlp, argsWithoutYoutubeCookies(dlArgs), 90000, { groupId: jid });
     }
   } finally {
     cleanupCookie();
@@ -2619,10 +2627,10 @@ async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic) {
   const dlArgs = [...getYtDlpArgs(), '--no-playlist', '-f', 'bestvideo+bestaudio/best', '--merge-output-format', 'mp4', '--max-filesize', '120m', ...cookieArgs, '-o', rawPath, target];
   let downloadResult;
   try {
-    downloadResult = await ytDlp(ytdlp, dlArgs, 180000);
+    downloadResult = await ytDlp(ytdlp, dlArgs, 180000, { groupId: jid });
     if (!downloadResult.ok && cookieArgs.length && /sign in to confirm|login_required|confirm you.re not a bot/i.test(downloadResult.stderr || '')) {
       log.warn('[yt-dlp] YouTube recusou a sessão enviada no playmp4; tentando uma vez sem cookies.');
-      downloadResult = await ytDlp(ytdlp, argsWithoutYoutubeCookies(dlArgs), 120000);
+      downloadResult = await ytDlp(ytdlp, argsWithoutYoutubeCookies(dlArgs), 120000, { groupId: jid });
     }
   } finally {
     cleanupCookie();

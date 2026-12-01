@@ -13,6 +13,7 @@ const imagem = require('../imagem');
 const aniversario = require('../aniversario');
 const medieval = require('../medieval');
 const futebol = require('../futebol-api');
+const menus = require('./index');
 
 const jid = 'menus-test@g.us';
 const msg = { key: { remoteJid: jid }, message: {} };
@@ -44,6 +45,7 @@ test('all active Tico menus render with a configured prefix and no missing value
     ['casal', () => utilidade.handleMenuRelacionamento(sock, msg, jid, getPrefix)],
     ['filhos', () => utilidade.handleMenuFilho(sock, msg, jid, getPrefix)],
     ['administração', () => grupo.handleMenuAdm(sock, msg, jid, getPrefix)],
+    ['Tico VIP', () => menus.handleMenuVip(sock, msg, jid, getPrefix)],
     ['figurinhas', () => figurinha.handleMenuFig(sock, msg, jid, getPrefix)],
     ['efeitos', () => imagem.handleMenuEfeitos(sock, msg, jid, '!')],
     ['aniversários', () => aniversario.handleMenuAniversario(sock, msg, jid, getPrefix)],
@@ -126,11 +128,33 @@ test('admin menu documents approval and rejection of group join requests', async
   assert.match(menu, /🛡️ \*CENTRAL DE ADMINISTRAÇÃO\*/);
   assert.match(menu, /DICAS DE USO/);
   assert.match(menu, /PERMISSÕES/);
+  assert.match(menu, /menuvip — ver benefícios, requisitos e instruções do VIP/);
+  assert.match(menu, /Backup e restauração exigem VIP ativo e administrador do grupo/);
 
   const routerPath = path.resolve(__dirname, '../../router.js');
   const routerSource = fs.readFileSync(routerPath, 'utf8');
   assert.match(routerSource, /grupoHandler\.handleAceitar\(sock, msg, content, jid\)/);
   assert.match(routerSource, /grupoHandler\.handleRecusar\(sock, msg, content, jid\)/);
+});
+
+
+test('menuvip documents working VIP commands, permissions and feature limits', async () => {
+  const menu = await renderMenu('Tico VIP', () =>
+    menus.handleMenuVip(sock, msg, jid, () => '#'));
+
+  assert.match(menu, /#backupvip — cria imediatamente um backup manual das configurações atuais do grupo/);
+  assert.match(menu, /#restaurarvip — aplica o backup mais recente; antes, salva as configurações atuais como cópia de segurança/);
+  assert.match(menu, /#suportevip <mensagem> — abre um chamado de atendimento prioritário/);
+  assert.match(menu, /só pode haver um chamado aberto por vez/);
+  assert.match(menu, /até 5 cópias recentes por grupo/);
+  assert.match(menu, /após até 3 pedidos VIP seguidos/);
+  assert.match(menu, /#vipchamados/);
+  assert.match(menu, /#vipresolver CODIGO/);
+  assert.match(menu, /somente no privado do responsável autorizado/);
+  assert.doesNotMatch(menu, /Use o prefixo configurado neste grupo/);
+
+  const routerSource = fs.readFileSync(path.resolve(__dirname, '../../router.js'), 'utf8');
+  assert.match(routerSource, /matchCmd\(cmdWord, 'menuvip'\)[\s\S]{0,120}menuHandler\.handleMenuVip/);
 });
 
 test('sticker menu lists the sound-sticker commands and explains their duration limits', async () => {
@@ -164,6 +188,7 @@ test('main and category menus include key working commands', async () => {
   assert.match(main, /  ▸ !menufutebol/);
   assert.match(main, /  ▸ !level on \/ !level off — ativar\/desativar níveis \(admins\)/);
   assert.match(main, /  ▸ !meupainel/);
+  assert.match(main, /  ▸ !menuvip — benefícios, funcionamento e comandos do Tico VIP/);
   assert.match(main, /  ▸ !bot — informações do bot/);
 
   const hashPrefixMenu = await renderMenu('principal with alternate prefix', () =>
