@@ -35,6 +35,7 @@ const CarteiraGrupo = require('./models/CarteiraGrupo');
 
 // ─── Scripts & Utils ──────────────────────────────────────────────────────────
 const { rodarAtualizacao } = require('./scripts/atualizarGrupos.js');
+const { envolverSocketTico } = require('./handlers/diversao/tico-ui');
 const { acquireLock, startHeartbeat, releaseLock, getLockInfo } = require('./utils/instanceLock');
 const { acquireLockWithRetry } = require('./utils/acquireLockWithRetry');
 const { installTicoStickerMetadata } = require('./utils/sticker-metadata');
@@ -189,7 +190,7 @@ async function startBot() {
 
   console.log(`\n🤖 Iniciando bot com Baileys v${version.join('.')} (fonte: ${source})\n`);
 
-  const sock = makeWASocket({
+  let sock = makeWASocket({
     version,
     auth: state,
     logger,
@@ -218,7 +219,10 @@ async function startBot() {
     },
   });
 
+  // O socket inteiro usa o cartão oficial: comandos, eventos, alertas e agendadores.
+  // Os metadados das figurinhas são instalados primeiro para manter a ordem dos interceptadores.
   installTicoStickerMetadata(sock);
+  sock = envolverSocketTico(sock);
   _botSock = sock;
 
   sock.ev.on('creds.update', saveCreds);

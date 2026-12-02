@@ -14,6 +14,31 @@ const aniversario = require('../aniversario');
 const medieval = require('../medieval');
 const futebol = require('../futebol-api');
 const menus = require('./index');
+const { decorarMenuTico } = require('./helpers');
+
+test('o cartão dos menus segue a identidade visual das perguntas do /quiz', () => {
+  const menu = decorarMenuTico([
+    '╔══════════════════════╗',
+    '       🔥 Tico 🔥',
+    '╚══════════════════════╝',
+    '',
+    '🎮 *MENU EXEMPLO*',
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
+    '',
+    '🧠 *JOGOS & DESAFIOS*',
+    '  ▸ !quiz — iniciar um desafio',
+    '',
+    '💰 *RECOMPENSAS*',
+    '  ▸ !pontos — consultar pontuação',
+  ].join('\n'));
+
+  assert.ok(menu.startsWith('╔══════════════════════╗\n       🔥 Tico 🔥\n╚══════════════════════╝'));
+  assert.ok(menu.includes('🎮 *MENU EXEMPLO*'));
+  assert.ok(menu.includes('🧠 *JOGOS & DESAFIOS*'));
+  assert.ok(menu.includes('💰 *RECOMPENSAS*'));
+  assert.ok(menu.includes('╰━━━━━━━━ ✦ 🔥 TICO BOT 🔥 ✦'));
+  assert.ok(!menu.includes('┏━━〔') && !menu.includes('┃ '));
+});
 
 const jid = 'menus-test@g.us';
 const msg = { key: { remoteJid: jid }, message: {} };
@@ -66,7 +91,8 @@ test('all active Tico menus render with a configured prefix and no missing value
   for (const [name, action] of cases) {
     const menu = await renderMenu(name, action);
     assert.match(menu, /^╔══════════════════════╗/u, name + ' is missing the Tico header');
-    assert.match(menu, /┏━━〔/u, name + ' is missing the decorated section frame');
+    assert.match(menu, /━━━━━━━━━━━━━━━━━━━━━━━━/u, name + ' is missing the quiz-style divider');
+    assert.doesNotMatch(menu, /┏━━〔|┃ /u, name + ' still uses the old boxed sections');
     assert.match(menu, /╰━━━━━━━━ ✦ 🔥 TICO BOT 🔥 ✦/u, name + ' is missing the Tico footer');
   }
 });

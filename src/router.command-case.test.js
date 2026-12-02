@@ -179,6 +179,7 @@ test('roteador aplica o cartão visual às respostas dos comandos', async () => 
   }
 
   assert.ok(enviada[1].text.startsWith(CABECALHO_TICO));
-  assert.match(enviada[1].text, /┏━━〔 AÇÃO CONCLUÍDA 〕━━┓/);
+  assert.match(enviada[1].text, /✅ \*AÇÃO CONCLUÍDA\*\n━━━━━━━━━━━━━━━━━━━━━━━━/);
+  assert.doesNotMatch(enviada[1].text, /┏━━〔|┃ /u);
   assert.ok(enviada[1].text.endsWith(RODAPE_TICO));
 });

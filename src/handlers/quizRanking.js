@@ -4,6 +4,7 @@ const CarteiraGrupo = require('../models/CarteiraGrupo');
 const ExtraState = require('../models/ExtraState');
 const { resolveDisplayName, normalizarJidUsuario } = require('../utils/identity');
 const { TZ, agoraLocal } = require('../utils/tempo');
+const { enviarMensagemTico } = require('./diversao/tico-ui');
 
 const PREMIOS_PRATA = [10000, 5000, 3500];
 const PARTICIPATION_TARGET = 3;
@@ -230,7 +231,7 @@ async function executarPremiacao(sock, gruposAtivos, data = agoraLocal().iso, ho
         texto += '\n_O placar diário foi zerado. Amanhã haverá uma nova disputa às ' + formatarHorario(horario.hora, horario.minuto) + '!_ 🍀\n';
         texto += '_Use */quiz* para participar e conquistar o bônus diário de 500 Pratas ao acertar 3 perguntas!_';
 
-        await sock.sendMessage(groupJid, { text: texto });
+        await enviarMensagemTico(sock, groupJid, { text: texto });
         evento.status = 'completed';
         await ExtraState.updateOne({ _id: eventId }, { $set: { value: evento } }, { upsert: true });
         console.log('[QuizRanking] Premiação diária enviada para ' + groupJid);
@@ -266,7 +267,7 @@ async function enviarAviso(sock, gruposAtivos, tipo, horariosPorGrupo = null) {
         ? (horariosPorGrupo.get(groupJid) || obterHorarioGrupo(0))
         : (horariosPorGrupo || obterHorarioGrupo(0));
       const texto = criarTextoAviso(tipo, horario);
-      if (texto) await sock.sendMessage(groupJid, { text: texto });
+      if (texto) await enviarMensagemTico(sock, groupJid, { text: texto });
     } catch (erro) {
       console.error('[QuizRanking] Erro ao enviar aviso ' + tipo + ' para ' + groupJid + ':', erro && erro.message || erro);
     }

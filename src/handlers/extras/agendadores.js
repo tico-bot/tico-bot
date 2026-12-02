@@ -10,6 +10,7 @@ const { getGroupMetadataCached, isAdmin, normalizeJidBase } = require('../grupo/
 const { getAlternateSenderJids, getParticipantJids, resolveDisplayName } = require('../../utils/identity');
 const { getSock } = require('./_shared');
 const { entregarLembretesVencidos } = require('./lembretes');
+const { enviarMensagemTico } = require('../diversao/tico-ui');
 
 const HORA_ANIVERSARIO = 9;   // a partir das 09:00 (Cuiabá)
 const HORA_RANKING     = 20;  // domingo a partir das 20:00 (Cuiabá)
@@ -74,7 +75,7 @@ async function anunciarAniversarios(sock, agora) {
         return '🎂 *' + nome + '*' + (idade > 0 && idade < 120 ? ' — *' + idade + ' anos*' : '');
       }));
 
-      await sock.sendMessage(idGrupo, {
+      await enviarMensagemTico(sock, idGrupo, {
         text: '🎉 *HOJE TEM ANIVERSÁRIO!* 🎉\n\n' + linhas.join('\n') + '\n\nDeem os parabéns! 🥳🎈',
       });
     } catch (e) {
@@ -120,7 +121,7 @@ async function postarRankingSemanal(sock) {
             topMsg.map((p, i) => MEDALHAS[i] + ' ' + nomeDo(p.jid) + ' — *' + p.msg + '* msgs').join('\n');
         }
         texto += '\n\n_Nova semana começando — bora subir no ranking!_ 🚀';
-        await sock.sendMessage(idGrupo, { text: texto });
+        await enviarMensagemTico(sock, idGrupo, { text: texto });
       }
 
       // Guarda o snapshot (limita o tamanho do documento).

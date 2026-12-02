@@ -3,6 +3,7 @@
 const Lembrete = require('../../models/Lembrete');
 const { parseDuracao, formatarDuracao, agoraLocal } = require('../../utils/tempo');
 const { resolveDisplayName } = require('../../utils/identity');
+const { enviarMensagemTico } = require('../diversao/tico-ui');
 
 const MIN_MS         = 60_000;                 // 1 minuto
 const MAX_MS         = 30 * 24 * 3_600_000;    // 30 dias
@@ -116,7 +117,7 @@ async function entregarLembretesVencidos(sock) {
 
     try {
       const nome = await resolveDisplayName(l.idWhatsApp, sock, {}, { fallback: 'Usuário' });
-      await sock.sendMessage(l.idChat, {
+      await enviarMensagemTico(sock, l.idChat, {
         text: '⏰ *LEMBRETE* — *' + nome + '*\n\n' + l.texto,
       });
     } catch (e) {

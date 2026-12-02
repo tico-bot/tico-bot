@@ -319,7 +319,6 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     '╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯',
     '',
     '┏━━〔 👤 PERFIL DO USUÁRIO 〕━━┓',
-    '┃ Confira os dados, a atividade e o progresso desta conta.',
     '┗━━━━━━━━━━━━━━━━━━━━━━━━━━━┛',
   ];
 

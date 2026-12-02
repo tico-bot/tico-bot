@@ -14,6 +14,7 @@ const social = require('./social');
 const eleicoes = require('./eleicoes');
 const { resolveJidComLid } = require('../../utils/identity');
 const { getCarteira } = require('../../utils/carteira');
+const { enviarMensagemTico } = require('../diversao/tico-ui');
 
 const CONSULTA_IMPOSTO_MS = 12 * 60 * 60 * 1000;
 const CONSULTA_EMENDA_MS = 24 * 60 * 60 * 1000;
@@ -224,7 +225,7 @@ async function processarConsultas(sock, idGrupo) {
     }
     consulta.status = aprovada ? 'aprovada' : 'rejeitada';
     await consulta.save();
-    if (sock && sock.sendMessage) await sock.sendMessage(idGrupo, {
+    if (sock && sock.sendMessage) await enviarMensagemTico(sock, idGrupo, {
       text:
         '🗳️ *CONSULTA POPULAR ENCERRADA*\n\n' +
         '*' + consulta.titulo + '*\n' +
@@ -580,7 +581,7 @@ async function processarCiclo(sock) {
 
           if (semMandatoInicial || abrirAntesDoFim || tentarNovamente || mandatoExpirouSemFalha) {
             const novaEleicao = await eleicoes.abrirEleicao(idGrupo, agora, sock);
-            if (sock && sock.sendMessage && novaEleicao) await sock.sendMessage(idGrupo, {
+            if (sock && sock.sendMessage && novaEleicao) await enviarMensagemTico(sock, idGrupo, {
               text: '🗳️ *NOVA ELEIÇÃO — MODO REPÚBLICA*\n\nA fase de candidaturas para presidente e vice-presidente foi aberta.\nCódigo: *' +
                 novaEleicao.codigo + '*\nEncerra esta fase em: *' +
                 new Date(novaEleicao.faseEncerraEm).toLocaleString('pt-BR') +
@@ -593,13 +594,13 @@ async function processarCiclo(sock) {
       await processarConsultas(sock, idGrupo);
       const pagamentosBolsa = await social.processarBolsaGrupo(idGrupo);
       for (const pagamento of pagamentosBolsa) {
-        if (pagamento.valor > 0) await sock.sendMessage(pagamento.id, {
+        if (pagamento.valor > 0) await enviarMensagemTico(sock, pagamento.id, {
           text: '👨‍👩‍👧 *BOLSA FAMÍLIA DO TICO — PAGAMENTO DIÁRIO*\n\nVocê recebeu *' + formatar(pagamento.valor) + '* do Fundo Bolsa Família.\n\nO pagamento foi registado nas contas públicas do seu grupo.',
         }).catch(() => {});
       }
       const pagamentosLicenca = await social.processarLicencasGrupo(idGrupo);
       for (const pagamento of pagamentosLicenca) {
-        if (pagamento.valor > 0) await sock.sendMessage(pagamento.id, {
+        if (pagamento.valor > 0) await enviarMensagemTico(sock, pagamento.id, {
           text: '👶 *LICENÇA PARENTAL — PAGAMENTO*\n\nVocê recebeu *' + formatar(pagamento.valor) + '* do Fundo de Licença Parental.\n\nA licença dura 2 dias e mantém o seu emprego protegido.',
         }).catch(() => {});
       }

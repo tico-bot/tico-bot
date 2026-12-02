@@ -8,76 +8,193 @@ const CABECALHO_TICO = [
 
 const DIVISOR_TICO = '━━━━━━━━━━━━━━━━━━━━━━━━';
 const RODAPE_TICO = '╰━━━━━━━━ ✦ 🔥 TICO BOT 🔥 ✦ ━━━━━━━━╯';
+const socketsDecorados = new WeakMap();
 
-function limparTitulo(linha) {
-  return String(linha ?? '')
-    .replace(/\*/g, '')
-    .replace(/[╔╭╚╰║│┃┏┓┗┛═━─]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 76);
+const EMOJI_INICIAL = '(\\p{Extended_Pictographic}(?:\\uFE0F|\\u200D\\p{Extended_Pictographic})*\\s*)?';
+const EMOJI_FINAL = '(?:\\s*\\p{Extended_Pictographic}(?:\\uFE0F|\\u200D\\p{Extended_Pictographic})*)*';
+const CARACTERES_LINHA = '─━═╍┄┅┈┉╌╴╶╸╺＿_-';
+
+function extrairTextoDeMoldura(linha) {
+  const texto = String(linha ?? '').trim();
+  const molduraConhecida = texto.match(
+    /^(?:╭━━━〔\s*(.*?)\s*〕━━━╮|┏━━〔\s*(.*?)\s*〕━━┓|┠──〔\s*(.*?)\s*〕──┨)$/u
+  );
+  if (molduraConhecida) {
+    return molduraConhecida.slice(1).find(valor => valor !== undefined);
+  }
+
+  const molduraDelimitada = texto.match(
+    /^[╭┌╔┏┠+][-─━═╍┄┅┈┉\s]*(?:〔\s*(.*?)\s*〕|\[\s*(.*?)\s*\]|\*\s*(.*?)\s*\*)[-─━═╍┄┅┈┉\s]*[╮┐╗┓┨+]$/u
+  );
+  if (molduraDelimitada) {
+    return molduraDelimitada.slice(1).find(valor => valor !== undefined);
+  }
+
+  const molduraComTexto = texto.match(
+    /^[╭┌╔┏┠╠+][-─━═╍┄┅┈┉]{2,}\s*(.*?)\s*[-─━═╍┄┅┈┉]{2,}[╮┐╗┓┨╣+]$/u
+  );
+  return molduraComTexto?.[1]?.trim() || null;
 }
 
-function extrairTitulo(linha) {
-  const texto = String(linha ?? '').trim();
+function analisarTitulo(linha) {
+  let texto = String(linha ?? '').trim();
   if (!texto) return null;
-  const negrito = texto.match(/^(?:[\p{Extended_Pictographic}\uFE0F]+\s*)?\*([^*]{3,90})\*\s*$/u);
-  if (negrito) return limparTitulo(negrito[1]);
-  const letras = texto.replace(/[^\p{L}\p{N}]/gu, '');
-  if (letras.length >= 5 && letras === letras.toLocaleUpperCase('pt-BR') && !/[.!?]/u.test(texto)) {
-    return limparTitulo(texto);
+
+  const moldura = extrairTextoDeMoldura(texto);
+  if (moldura !== null) texto = moldura.trim();
+
+  const tituloDecorado = texto.match(
+    new RegExp('^' + EMOJI_INICIAL + '[' + CARACTERES_LINHA + ']{2,}\\s*(.+?)\\s*[' + CARACTERES_LINHA + ']{2,}' + EMOJI_FINAL + '$', 'u')
+  );
+  if (tituloDecorado) {
+    const icone = tituloDecorado[1] || '';
+    const nome = tituloDecorado[2].trim();
+    if (nome.length >= 2 && nome.length <= 90) {
+      return { rotulo: icone + '*' + nome + '*', titulo: nome };
+    }
   }
+
+  const negrito = texto.match(
+    new RegExp('^' + EMOJI_INICIAL + '\\*([^*]{3,90})\\*' + EMOJI_FINAL + '$', 'u')
+  );
+  if (negrito) {
+    return {
+      rotulo: (negrito[1] || '') + '*' + negrito[2].trim() + '*',
+      titulo: negrito[2].trim(),
+    };
+  }
+
+  const semEmojis = texto
+    .replace(/^\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*\s*/u, '')
+    .replace(/(?:\s*\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)+$/u, '')
+    .trim();
+  const letras = semEmojis.replace(/[^\p{L}\p{N}]/gu, '');
+  const textoSemPontuacaoFinal = semEmojis.replace(/[.!?…:]+$/u, '').trim();
+  if (letras.length >= 4 && letras === letras.toLocaleUpperCase('pt-BR') && !/[.!?]/u.test(textoSemPontuacaoFinal)) {
+    const icone = texto.match(/^\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*\s*/u)?.[0] || '';
+    return { rotulo: icone + '*' + semEmojis + '*', titulo: semEmojis };
+  }
+
   return null;
 }
 
-function jaTemIdentidadeTico(texto) {
-  return texto.startsWith(CABECALHO_TICO)
-    || /^╭━━━〔\s*🔥\s*TICO BOT/iu.test(texto)
-    || texto.startsWith('┏━━〔 👤 PERFIL DO USUÁRIO 〕');
+function ehCabecalhoCanonico(texto) {
+  if (!texto.startsWith(CABECALHO_TICO)) return false;
+  const linhas = texto.split(/\r?\n/u);
+  if (linhas[3] !== '' || !linhas[4] || linhas[5]?.trim() !== DIVISOR_TICO) return false;
+  if (extrairTextoDeMoldura(linhas[4]) !== null) return false;
+  if (linhas.some(linha =>
+    /^┃\s?/u.test(linha) ||
+    /^┏━━〔/u.test(linha) ||
+    /^┠──〔/u.test(linha) ||
+    /^╭[─━═]/u.test(linha) ||
+    /^\+(?:[-=]{3,}\+)+$/u.test(linha.trim())
+  )) return false;
+  return Boolean(analisarTitulo(linhas[4]));
+}
+
+function limparLinha(linha) {
+  let texto = String(linha ?? '').replace(/\s+$/u, '');
+  const aparado = texto.trim();
+
+  if (!aparado) return { tipo: 'vazio', texto: '' };
+  if (/^🔥\s*Tico\s*🔥$/iu.test(aparado)) return null;
+  if (/^╰━━━━━━━━.*TICO BOT.*╯$/iu.test(aparado)) return null;
+  if (/^╰━{6,}╯$/u.test(aparado) || /^┗━{6,}┛$/u.test(aparado)) return null;
+  if (/TICO BOT/iu.test(aparado) && /[╭╮╰╯┌┐└┘┏┓┗┛╔╗╚╝]/u.test(aparado)) return null;
+
+  const moldura = extrairTextoDeMoldura(aparado);
+  if (moldura !== null) {
+    if (/TICO BOT/iu.test(moldura)) return null;
+    return { tipo: 'titulo', texto: moldura.trim() };
+  }
+
+  if (/^[╔╚].*[╗╝]$/u.test(aparado)) return null;
+  if (/^[━═─＿_╍┄┅┈┉╌-]{6,}$/u.test(aparado)) return { tipo: 'divisor', texto: '' };
+  if (/^\+(?:[-=]{3,}\+)+$/u.test(aparado)) return { tipo: 'divisor', texto: '' };
+  if (/^[┏┓┗┛┠┨╭╮╰╯╠╣╦╩╬╤╧╪╔╗╚╝╟╢║╞╡╫═━─│┃┌┐└┘\s]+$/u.test(aparado)) return null;
+  if (/^\|[-=]{4,}\|$/u.test(aparado)) return { tipo: 'divisor', texto: '' };
+  if (/^┃\s*$/u.test(aparado) || /^│\s*│$/u.test(aparado)) return { tipo: 'vazio', texto: '' };
+
+  // Retira laterais de cartões antigos sem apagar o texto que estava no centro.
+  texto = texto
+    .replace(/^[┃│║]\s?/u, '')
+    .replace(/\s?[┃│║]$/u, '')
+    .replace(/^\|\s?/u, '')
+    .replace(/\s?\|$/u, '')
+    .replace(/^[┣┫┠┨┡┢┏┓┗┛┌┐└┘╟╢╞╡]\s+/u, '')
+    .replace(/\s+[┣┫┠┨┡┢┏┓┗┛┌┐└┘╟╢╞╡]$/u, '');
+
+  return { tipo: 'texto', texto };
 }
 
 /**
- * Monta cartões para respostas de comandos: mantém o conteúdo e a formatação
- * Markdown, acrescentando título, moldura lateral e divisões do Tico.
+ * Normaliza mensagens no padrão visual do /quiz:
+ * cabeçalho, título destacado, divisórias simples e conteúdo sem molduras laterais.
+ * Preserva o texto, Markdown, menções, comandos, emojis e dados dinâmicos.
  */
 function montarCartaoTico(conteudo) {
   const corpo = String(conteudo ?? '').trim();
-  if (jaTemIdentidadeTico(corpo)) return corpo;
+  if (ehCabecalhoCanonico(corpo)) return corpo;
 
-  const linhas = corpo ? corpo.split(/\r?\n/) : ['✨ Esta mensagem foi preparada pelo Tico.'];
-  while (linhas.length && !linhas[0].trim()) linhas.shift();
-  while (linhas.length && (!linhas[linhas.length - 1].trim() || linhas[linhas.length - 1].trim() === DIVISOR_TICO)) linhas.pop();
+  const linhas = corpo ? corpo.split(/\r?\n/u) : ['✨ Esta mensagem foi preparada pelo Tico.'];
+  const itens = linhas.map(limparLinha).filter(Boolean);
 
-  const titulo = extrairTitulo(linhas[0]) || 'MENSAGEM DO TICO';
-  if (extrairTitulo(linhas[0])) linhas.shift();
+  const indiceTitulo = itens.findIndex(item => item.tipo !== 'vazio' && item.tipo !== 'divisor');
+  let titulo = null;
+  if (indiceTitulo >= 0) {
+    const candidato = itens[indiceTitulo];
+    if (candidato.tipo === 'titulo') {
+      titulo = analisarTitulo(candidato.texto) || {
+        rotulo: '*' + candidato.texto + '*',
+        titulo: candidato.texto,
+      };
+    } else {
+      titulo = analisarTitulo(candidato.texto);
+    }
+  }
 
   const saida = [
     CABECALHO_TICO,
     '',
-    '┏━━〔 ' + titulo + ' 〕━━┓',
+    titulo?.rotulo || '📋 *MENSAGEM DO TICO*',
+    DIVISOR_TICO,
+    '',
   ];
 
-  for (const linha of linhas) {
-    const texto = String(linha ?? '').replace(/\s+$/u, '');
-    if (!texto.trim()) {
-      saida.push('┃');
+  if (titulo && indiceTitulo >= 0) itens.splice(indiceTitulo, 1);
+
+  for (const item of itens) {
+    if (item.tipo === 'vazio') {
+      if (saida[saida.length - 1] !== '' && saida[saida.length - 1] !== DIVISOR_TICO) saida.push('');
       continue;
     }
-    const subtitulo = extrairTitulo(texto);
-    if (subtitulo) {
-      saida.push('┠──〔 ' + subtitulo + ' 〕──┨');
+
+    if (item.tipo === 'divisor') {
+      while (saida[saida.length - 1] === '') saida.pop();
+      if (saida[saida.length - 1] !== DIVISOR_TICO) saida.push('', DIVISOR_TICO);
       continue;
     }
-    saida.push('┃ ' + texto);
+
+    const secao = analisarTitulo(item.texto);
+    if (secao) {
+      while (saida[saida.length - 1] === '') saida.pop();
+      if (saida[saida.length - 1] !== DIVISOR_TICO) saida.push('', DIVISOR_TICO);
+      saida.push(secao.rotulo);
+      continue;
+    }
+
+    saida.push(item.texto);
   }
 
-  saida.push('┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛', '', RODAPE_TICO);
+  while (saida[saida.length - 1] === '') saida.pop();
+  if (saida[saida.length - 1] !== DIVISOR_TICO) saida.push('', DIVISOR_TICO);
+  saida.push(RODAPE_TICO);
   return saida.join('\n');
 }
 
 /**
- * Envia uma mensagem no padrão Tico sem perder metadados do WhatsApp.
- * Também formata legendas de mídia, preservando imagem, vídeo e demais campos.
+ * Formata texto e legenda sem perder os metadados de envio do WhatsApp.
  */
 function enviarMensagemTico(sock, jid, conteudo, opcoes) {
   if (!conteudo || typeof conteudo !== 'object' || Array.isArray(conteudo)) {
@@ -91,12 +208,15 @@ function enviarMensagemTico(sock, jid, conteudo, opcoes) {
 }
 
 /**
- * Envolve o socket durante o tratamento de um comando.
- * Só intercepta sendMessage; os restantes métodos continuam ligados ao socket original.
+ * Decora o socket uma única vez, para que comandos, notificações e tarefas
+ * agendadas usem o mesmo padrão visual sem exigir alterações em cada handler.
  */
 function envolverSocketTico(sock) {
   if (!sock || typeof sock.sendMessage !== 'function') return sock;
-  return new Proxy(sock, {
+  const existente = socketsDecorados.get(sock);
+  if (existente) return existente;
+
+  const decorado = new Proxy(sock, {
     get(target, propriedade) {
       if (propriedade === 'sendMessage') {
         return (jid, conteudo, opcoes) => enviarMensagemTico(target, jid, conteudo, opcoes);
@@ -105,6 +225,10 @@ function envolverSocketTico(sock) {
       return typeof valor === 'function' ? valor.bind(target) : valor;
     },
   });
+
+  socketsDecorados.set(sock, decorado);
+  socketsDecorados.set(decorado, decorado);
+  return decorado;
 }
 
 module.exports = {

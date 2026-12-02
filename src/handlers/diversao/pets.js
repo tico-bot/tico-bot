@@ -13,6 +13,7 @@ const { atualizarNecessidades, obterEstagioPet, calcularHumorPet, gerarPetId } =
 const GrupoConfig = require('../../models/GrupoConfig');
 
 const { prepareDailyMissionState } = require('./missoes');
+const { enviarMensagemTico } = require('./tico-ui');
 
 const somenteGrupo = (jid) => jid?.endsWith('@g.us') ?? false;
 
@@ -1795,7 +1796,7 @@ async function triggerSpawn(sock, groupJid) {
   }[spawn.rarity] ?? '🌿 *UM PERSONAGEM APARECEU!* 🌿';
 
   try {
-    await sock.sendMessage(groupJid, {
+    await enviarMensagemTico(sock, groupJid, {
       image: getPetImage(def),
       caption:
         `${abertura}\n\n` +

@@ -1,7 +1,6 @@
 'use strict';
 
 const { obterPrefixo, enviarMenu } = require('./helpers');
-const { montarCartaoTico } = require('../diversao/tico-ui');
 
 async function handleMenuWork(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
@@ -32,7 +31,7 @@ async function handleMenuWork(sock, msg, jid, getPrefix) {
     '',
     '✨ Escolha uma carreira, cumpra seus turnos e avance até a categoria mais alta!'
   ].join('\n');
-  await enviarMenu(sock, msg, jid, montarCartaoTico(menu));
+  await enviarMenu(sock, msg, jid, menu);
 }
 
 module.exports = { handleMenuWork };

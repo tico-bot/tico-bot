@@ -243,6 +243,13 @@ test('convite nativo em envelopes aninhados recebe exatamente a mensagem de /pla
   assert.equal(sent.length, 1);
   assert.equal(sent[0][1].text, billing._helpers.plansResponse('!'));
   assert.match(sent[0][1].text, /PLANOS E VALORES/);
+  assert.deepEqual(sent[0][1].text.split(String.fromCharCode(10)).slice(0, 3), [
+    '╔══════════════════════╗',
+    '       🔥 Tico 🔥',
+    '╚══════════════════════╝',
+  ]);
+  assert.ok(sent[0][1].text.includes('💳 *PLANOS E VALORES — CONTRATAÇÃO*'));
+  assert.ok(!sent[0][1].text.includes('┏━━〔') && !sent[0][1].text.includes('┃ '));
   assert.match(sent[0][1].text, /NÃO HÁ ESTORNO OU DEVOLUÇÃO/);
 });
 
@@ -374,6 +381,12 @@ test('/planos apresenta os valores e instruções com a identidade visual do Tic
   assert.match(message, /^╔══════════════════════╗/);
   assert.match(message, /🔥 Tico 🔥/);
   assert.match(message, /PLANOS E VALORES/);
+  assert.ok(message.includes('💳 *PLANOS E VALORES — CONTRATAÇÃO*'));
+  assert.ok(!message.includes('┏━━〔') && !message.includes('┃ '));
+  const messageLines = message.split(String.fromCharCode(10));
+  const basicPriceLine = messageLines.findIndex(line => line.includes('R$ 4,99 por mês'));
+  assert.ok(basicPriceLine > 0);
+  assert.equal(messageLines[basicPriceLine - 1], '🟦 *PLANO BÁSICO*');
   assert.match(message, /MAIS DE 500 COMANDOS/);
   assert.match(message, /Jogos, figurinhas, downloads, relacionamentos, ferramentas para grupos/i);
   assert.match(message, /R\$ 4,99 por mês/);
