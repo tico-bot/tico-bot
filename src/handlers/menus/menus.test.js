@@ -36,10 +36,16 @@ test('o cartão dos menus segue a identidade visual das perguntas do /quiz', () 
   assert.ok(menu.includes('🎮 *MENU EXEMPLO*'));
   assert.ok(menu.includes('🧠 *JOGOS & DESAFIOS*'));
   assert.ok(menu.includes('💰 *RECOMPENSAS*'));
-  assert.ok(menu.includes('╰━━━━━━━━ ✦ 🔥 TICO BOT 🔥 ✦'));
+  assert.doesNotMatch(menu, /╰━━━━━━━━.*TICO BOT.*╯/u);
+  assert.notEqual(menu.trimEnd().split(/\r?\n/u).at(-1), '━━━━━━━━━━━━━━━━━━━━━━━━');
   assert.ok(!menu.includes('┏━━〔') && !menu.includes('┃ '));
 });
 
+test('menu sem conteúdo não termina com um divisor decorativo', () => {
+  const menu = decorarMenuTico('', 'MENU VAZIO');
+  assert.notEqual(menu.trimEnd().split(/\r?\n/u).at(-1), '━━━━━━━━━━━━━━━━━━━━━━━━');
+  assert.doesNotMatch(menu, /╰━━━━━━━━.*TICO BOT.*╯/u);
+});
 const jid = 'menus-test@g.us';
 const msg = { key: { remoteJid: jid }, message: {} };
 const getPrefix = () => '!';
@@ -93,7 +99,8 @@ test('all active Tico menus render with a configured prefix and no missing value
     assert.match(menu, /^╔══════════════════════╗/u, name + ' is missing the Tico header');
     assert.match(menu, /━━━━━━━━━━━━━━━━━━━━━━━━/u, name + ' is missing the quiz-style divider');
     assert.doesNotMatch(menu, /┏━━〔|┃ /u, name + ' still uses the old boxed sections');
-    assert.match(menu, /╰━━━━━━━━ ✦ 🔥 TICO BOT 🔥 ✦/u, name + ' is missing the Tico footer');
+    assert.doesNotMatch(menu, /╰━━━━━━━━.*TICO BOT.*╯/u, name + ' still has the old Tico footer');
+    assert.notEqual(menu.trimEnd().split(/\r?\n/u).at(-1), '━━━━━━━━━━━━━━━━━━━━━━━━', name + ' ends with a decorative divider');
   }
 });
 

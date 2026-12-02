@@ -365,7 +365,6 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   if (acessoriosText) relacionamento.push(`💎 Acessórios: ${acessoriosText}`);
   adicionarSecao('💗 RELACIONAMENTO', relacionamento);
 
-  L.push('', '╰━━━━━━━━ ✦ TICO BOT ✦ ━━━━━━━━╯');
 
   const texto = L.join('\n');
 

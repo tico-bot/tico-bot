@@ -152,7 +152,7 @@ function decorarMenuTico(texto, tituloInformado = '') {
   }
 
   while (saida[saida.length - 1] === '') saida.pop();
-  saida.push('', divisor, '╰━━━━━━━━ ✦ 🔥 TICO BOT 🔥 ✦ ━━━━━━━━╯');
+  if (saida[saida.length - 1] === divisor) saida.pop();
   return saida.join('\n');
 }
 

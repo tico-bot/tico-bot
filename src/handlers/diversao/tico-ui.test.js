@@ -5,18 +5,21 @@ const assert = require('node:assert/strict');
 const {
   CABECALHO_TICO,
   DIVISOR_TICO,
-  RODAPE_TICO,
   montarCartaoTico,
   enviarMensagemTico,
   envolverSocketTico,
 } = require('./tico-ui');
+function assertSemRodape(texto) {
+  assert.doesNotMatch(texto, /╰━━━━━━━━.*TICO BOT.*╯/u);
+  assert.notEqual(texto.trimEnd().split(/\r?\n/u).at(-1), DIVISOR_TICO);
+}
 
 test('monta respostas no padrão do /quiz, sem caixas laterais', () => {
   const texto = montarCartaoTico('🏦 *BANCO*\n\nSaldo disponível: *500*');
   assert.ok(texto.startsWith(CABECALHO_TICO));
   assert.match(texto, /\n🏦 \*BANCO\*\n━━━━━━━━━━━━━━━━━━━━━━━━\n/u);
   assert.ok(texto.includes('Saldo disponível: *500*'));
-  assert.ok(texto.endsWith(RODAPE_TICO));
+  assertSemRodape(texto);
   assert.doesNotMatch(texto, /┏━━〔|┃ /u);
 });
 
@@ -24,7 +27,7 @@ test('converte divisores e subtítulos antigos em secções simples', () => {
   const texto = montarCartaoTico('🎰 *APOSTA*\n━━━━━━━━━━━━━━━━\n💰 Saldo: *100*\n\n*RESULTADO*\nVocê ganhou!');
   assert.ok(texto.includes('💰 Saldo: *100*'));
   assert.ok(texto.includes(DIVISOR_TICO + '\n*RESULTADO*\nVocê ganhou!'));
-  assert.ok(texto.endsWith(RODAPE_TICO));
+  assertSemRodape(texto);
   assert.doesNotMatch(texto, /┏━━〔|┠──〔|┃ /u);
 });
 
@@ -42,13 +45,14 @@ test('normaliza cartões de pagamento antigos sem molduras duplicadas', () => {
     '┃',
     '┗━━━━━━━━━━━━━━━━━━━━━━┛',
     '',
+    DIVISOR_TICO,
     '╰━━━━━━━━ ✦ 🔥 TICO BOT 🔥 ✦ ━━━━━━━━╯',
   ].join('\n'));
 
   assert.ok(texto.startsWith(CABECALHO_TICO));
   assert.ok(texto.includes('💳 *PAGAMENTO CONFIRMADO*'));
   assert.ok(texto.includes('✅ O pagamento foi aprovado.'));
-  assert.ok(texto.endsWith(RODAPE_TICO));
+  assertSemRodape(texto);
   assert.equal(texto.split(CABECALHO_TICO).length - 1, 1);
   assert.doesNotMatch(texto, /╭━━━|┏━━〔|┗━━|┃ /u);
 });
@@ -66,7 +70,7 @@ test('normaliza perfis com moldura própria sem apagar os dados', () => {
   assert.ok(perfil.includes('👤 *PERFIL DO USUÁRIO*'));
   assert.ok(perfil.includes('Nome: *Jogador*'));
   assert.ok(perfil.includes('Mensagens: *120*'));
-  assert.ok(perfil.endsWith(RODAPE_TICO));
+  assertSemRodape(perfil);
   assert.doesNotMatch(perfil, /┏━━〔|┗━━|┃ /u);
 });
 
@@ -81,7 +85,11 @@ test('preserva o cartão canônico do /quiz sem acrescentar uma segunda moldura'
     DIVISOR_TICO,
   ].join('\n');
 
-  assert.equal(montarCartaoTico(quiz), quiz);
+  const quizSemDivisorFinal = quiz.slice(0, -DIVISOR_TICO.length - 1);
+  const quizComRodapeAntigo = quiz + '\n╰━━━━━━━━ ✦ 🔥 TICO BOT 🔥 ✦ ━━━━━━━━╯';
+  assert.equal(montarCartaoTico(quiz), quizSemDivisorFinal);
+  assert.equal(montarCartaoTico(quizComRodapeAntigo), quizSemDivisorFinal);
+  assert.equal(montarCartaoTico(quizSemDivisorFinal), quizSemDivisorFinal);
 });
 
 test('a formatação é idempotente e não duplica o cabeçalho', () => {
@@ -93,7 +101,7 @@ test('a formatação é idempotente e não duplica o cabeçalho', () => {
 test('mensagens vazias recebem um cartão válido', () => {
   const texto = montarCartaoTico('  ');
   assert.match(texto, /MENSAGEM DO TICO/u);
-  assert.ok(texto.endsWith(RODAPE_TICO));
+  assertSemRodape(texto);
 });
 
 test('enviarMensagemTico preserva edit, mentions e quoted ao formatar texto', async () => {
@@ -107,7 +115,7 @@ test('enviarMensagemTico preserva edit, mentions e quoted ao formatar texto', as
   const opcoes = { quoted: { key: { id: 'quoted-1' } } };
   const retorno = await enviarMensagemTico(sock, 'grupo@g.us', payload, opcoes);
   assert.ok(chamada[1].text.startsWith(CABECALHO_TICO));
-  assert.ok(chamada[1].text.endsWith(RODAPE_TICO));
+  assertSemRodape(chamada[1].text);
   assert.doesNotMatch(chamada[1].text, /┏━━〔|┃ /u);
   assert.deepEqual(chamada[1].edit, payload.edit);
   assert.deepEqual(chamada[1].mentions, payload.mentions);
@@ -122,7 +130,7 @@ test('enviarMensagemTico também decora legendas sem alterar a mídia', async ()
   const payload = { image: { url: 'https://example.invalid/image.png' }, caption: '🖼️ *FOTO ENVIADA*\nConfira!' };
   await enviarMensagemTico(sock, 'grupo@g.us', payload, {});
   assert.ok(chamada[1].caption.startsWith(CABECALHO_TICO));
-  assert.ok(chamada[1].caption.endsWith(RODAPE_TICO));
+  assertSemRodape(chamada[1].caption);
   assert.deepEqual(chamada[1].image, payload.image);
   assert.equal(payload.caption, '🖼️ *FOTO ENVIADA*\nConfira!');
 });
@@ -137,7 +145,7 @@ test('envolverSocketTico formata respostas e mantém outros métodos ligados ao 
   const decorado = envolverSocketTico(sock);
   assert.equal(await decorado.sendMessage('grupo@g.us', { text: '✅ *AÇÃO CONCLUÍDA*\nTudo certo!' }, { quoted: 'msg' }), 'enviado');
   assert.ok(chamadas[0][1].text.startsWith(CABECALHO_TICO));
-  assert.ok(chamadas[0][1].text.endsWith(RODAPE_TICO));
+  assertSemRodape(chamadas[0][1].text);
   assert.doesNotMatch(chamadas[0][1].text, /┏━━〔|┃ /u);
   assert.equal(chamadas[0][2].quoted, 'msg');
   assert.equal(await decorado.groupMetadata(), 'socket-original');
@@ -210,7 +218,7 @@ test('envolverSocketTico é idempotente e aplica o cartão a mensagens de qualqu
 
   assert.ok(chamadas[0][1].text.startsWith(CABECALHO_TICO));
   assert.ok(chamadas[0][1].text.includes('📅 *LEMBRETE*'));
-  assert.ok(chamadas[0][1].text.endsWith(RODAPE_TICO));
+  assertSemRodape(chamadas[0][1].text);
   assert.doesNotMatch(chamadas[0][1].text, /📅 ═══|═══ 📅/u);
 });
 

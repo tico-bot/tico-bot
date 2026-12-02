@@ -6,7 +6,7 @@ const router = require('./router');
 const utilidadeHandler = require('./handlers/utilidade');
 const downloadsHandler = require('./handlers/utilidade/downloads');
 const menusHandler = require('./handlers/menus');
-const { CABECALHO_TICO, RODAPE_TICO } = require('./handlers/diversao/tico-ui');
+const { CABECALHO_TICO } = require('./handlers/diversao/tico-ui');
 
 test('normaliza maiúsculas e minúsculas no nome de qualquer comando', () => {
   const examples = [
@@ -181,5 +181,6 @@ test('roteador aplica o cartão visual às respostas dos comandos', async () => 
   assert.ok(enviada[1].text.startsWith(CABECALHO_TICO));
   assert.match(enviada[1].text, /✅ \*AÇÃO CONCLUÍDA\*\n━━━━━━━━━━━━━━━━━━━━━━━━/);
   assert.doesNotMatch(enviada[1].text, /┏━━〔|┃ /u);
-  assert.ok(enviada[1].text.endsWith(RODAPE_TICO));
+  assert.doesNotMatch(enviada[1].text, /╰━━━━━━━━.*TICO BOT.*╯/u);
+  assert.notEqual(enviada[1].text.trimEnd().split(/\r?\n/u).at(-1), '━━━━━━━━━━━━━━━━━━━━━━━━');
 });

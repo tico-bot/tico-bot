@@ -7,12 +7,28 @@ const CABECALHO_TICO = [
 ].join('\n');
 
 const DIVISOR_TICO = '━━━━━━━━━━━━━━━━━━━━━━━━';
-const RODAPE_TICO = '╰━━━━━━━━ ✦ 🔥 TICO BOT 🔥 ✦ ━━━━━━━━╯';
 const socketsDecorados = new WeakMap();
 
 const EMOJI_INICIAL = '(\\p{Extended_Pictographic}(?:\\uFE0F|\\u200D\\p{Extended_Pictographic})*\\s*)?';
 const EMOJI_FINAL = '(?:\\s*\\p{Extended_Pictographic}(?:\\uFE0F|\\u200D\\p{Extended_Pictographic})*)*';
 const CARACTERES_LINHA = '─━═╍┄┅┈┉╌╴╶╸╺＿_-';
+
+function removerAcabamentoFinal(texto) {
+  const linhas = String(texto ?? '').split(/\r?\n/u);
+  const ehDivisor = linha => /^[━═─＿_╍┄┅┈┉╌-]{6,}$/u.test(linha.trim())
+    || /^\+(?:[-=]{3,}\+)+$/u.test(linha.trim());
+
+  while (linhas.length) {
+    const ultima = linhas[linhas.length - 1].trim();
+    if (!ultima || (/TICO BOT/iu.test(ultima) && /[╭╮╰╯┌┐└┘┏┓┗┛╔╗╚╝]/u.test(ultima)) || ehDivisor(ultima)) {
+      linhas.pop();
+      continue;
+    }
+    break;
+  }
+
+  return linhas.join('\n').replace(/\s+$/u, '');
+}
 
 function extrairTextoDeMoldura(linha) {
   const texto = String(linha ?? '').trim();
@@ -135,10 +151,13 @@ function limparLinha(linha) {
  */
 function montarCartaoTico(conteudo) {
   const corpo = String(conteudo ?? '').trim();
-  if (ehCabecalhoCanonico(corpo)) return corpo;
+  if (ehCabecalhoCanonico(corpo)) return removerAcabamentoFinal(corpo);
 
   const linhas = corpo ? corpo.split(/\r?\n/u) : ['✨ Esta mensagem foi preparada pelo Tico.'];
   const itens = linhas.map(limparLinha).filter(Boolean);
+  while (itens.length && ['vazio', 'divisor'].includes(itens[itens.length - 1].tipo)) {
+    itens.pop();
+  }
 
   const indiceTitulo = itens.findIndex(item => item.tipo !== 'vazio' && item.tipo !== 'divisor');
   let titulo = null;
@@ -188,8 +207,7 @@ function montarCartaoTico(conteudo) {
   }
 
   while (saida[saida.length - 1] === '') saida.pop();
-  if (saida[saida.length - 1] !== DIVISOR_TICO) saida.push('', DIVISOR_TICO);
-  saida.push(RODAPE_TICO);
+  if (saida[saida.length - 1] === DIVISOR_TICO) saida.pop();
   return saida.join('\n');
 }
 
@@ -234,7 +252,6 @@ function envolverSocketTico(sock) {
 module.exports = {
   CABECALHO_TICO,
   DIVISOR_TICO,
-  RODAPE_TICO,
   montarCartaoTico,
   enviarMensagemTico,
   envolverSocketTico,
