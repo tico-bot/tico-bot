@@ -9,6 +9,7 @@ const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const { createYoutubeRequestQueue } = require('./youtube-request-queue');
 const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../utils/identity');
 const { isVipGroupActive } = require('../tico-vip');
+const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 
 const PENDING_MUSIC_TTL_MS = 10 * 60 * 1000;
 const MAX_EXTERNAL_RESPONSE_HEADER_SIZE = 64 * 1024;
@@ -2596,7 +2597,8 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
 
   storePendingMusicForMessage(pendingMusic, msg, { audioBuffer, titulo, meta, nome });
 
-  let texto = `🎧 *MÚSICA ENCONTRADA*\n\n`;
+  let texto = `━━━━━━ ❨ 🎧 Tico 🎧 ❩ ━━━━━━\n\n`;
+  texto += `🎧 *MÚSICA ENCONTRADA*\n\n`;
   texto += `🔎 *Busca:* _${nome}_\n\n`;
   texto += `🎵 *Título:* _${titulo}_\n`;
   if (autor)      texto += `👤 *Artista/Canal:* _${autor}_\n`;
@@ -2616,9 +2618,9 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
   texto += `📄 *${P}playdoc* — receber esta faixa como arquivo MP3\n\n⏳ Estas opções ficam disponíveis por 10 minutos.`;
 
   if (cardBuffer) {
-    await sock.sendMessage(jid, { image: cardBuffer, caption: texto }, { quoted: msg });
+    await enviarMensagemSemCartao(sock, jid, { image: cardBuffer, caption: texto }, { quoted: msg });
   } else {
-    await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+    await enviarMensagemSemCartao(sock, jid, { text: texto }, { quoted: msg });
   }
 
   await sock.sendMessage(jid, { audio: audioBuffer, mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });

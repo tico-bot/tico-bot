@@ -8,18 +8,18 @@ const {
   montarCartaoPesca,
 } = require('./pesca.ui');
 
-test('respostas de pesca seguem o cartão unificado do /quiz', () => {
+test('respostas de pesca mantêm o título específico sem o cabeçalho repetitivo', () => {
   const resultado = montarCartaoPesca('🎣 *PESCARIA REALIZADA*\n\nVocê encontrou um peixe.');
 
-  assert.ok(resultado.startsWith(CABECALHO_PESCA));
+  assert.doesNotMatch(resultado, /🔥\s*Tico\s*🔥|MENSAGEM DO TICO/u);
   assert.ok(resultado.includes('🎣 *PESCARIA REALIZADA*'));
-  assert.ok(resultado.includes(DIVISOR_PESCA));
+  assert.doesNotMatch(resultado, new RegExp(DIVISOR_PESCA));
   assert.doesNotMatch(resultado, /╰━━━━━━━━.*TICO BOT.*╯/u);
   assert.notEqual(resultado.trimEnd().split(/\r?\n/u).at(-1), DIVISOR_PESCA);
   assert.doesNotMatch(resultado, /┏━━〔|┃ /u);
 });
 
-test('converte divisores antigos em divisórias simples e preserva o conteúdo', () => {
+test('remove divisores antigos e preserva o conteúdo da pesca', () => {
   const resultado = montarCartaoPesca(
     '🎣 *INVENTÁRIO*\n━━━━━━━━━━━━━━━━\n🐟 Peixe × 2\n━━━━━━━━━━━━━━━━\n'
   );
@@ -33,7 +33,7 @@ test('converte divisores antigos em divisórias simples e preserva o conteúdo',
 test('a formatação é idempotente e não duplica o cabeçalho', () => {
   const primeira = montarCartaoPesca('✅ *COMPRA REALIZADA*');
   assert.equal(montarCartaoPesca(primeira), primeira);
-  assert.equal(primeira.split(CABECALHO_PESCA).length - 1, 1);
+  assert.equal(primeira.split(CABECALHO_PESCA).length - 1, 0);
 });
 
 test('trata respostas vazias sem gerar um cartão quebrado', () => {

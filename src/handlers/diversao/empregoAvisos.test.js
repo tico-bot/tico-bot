@@ -9,7 +9,6 @@ const {
   processarAvisosTrabalho,
 } = require('./empregoAvisos');
 const { dentroDoHorario } = require('./emprego');
-const { CABECALHO_TICO } = require('./tico-ui');
 const CarteiraGrupo = require('../../models/CarteiraGrupo');
 const GrupoConfig = require('../../models/GrupoConfig');
 const RepublicaLicenca = require('../../models/RepublicaLicenca');
@@ -114,7 +113,8 @@ test('envia o aviso no grupo, menciona o trabalhador e não duplica o mesmo marc
     assert.equal(mensagens.length, 1);
     assert.equal(mensagens[0].jid, grupo);
     assert.deepEqual(mensagens[0].payload.mentions, [usuario]);
-    assert.ok(mensagens[0].payload.text.startsWith(CABECALHO_TICO));
+    assert.match(mensagens[0].payload.text, /LEMBRETE DE TRABALHO/);
+    assert.doesNotMatch(mensagens[0].payload.text, /🔥\s*Tico\s*🔥|MENSAGEM DO TICO/u);
     assert.match(mensagens[0].payload.text, /\/work/);
   } finally {
     CarteiraGrupo.find = originalFind;

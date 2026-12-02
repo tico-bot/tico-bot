@@ -8,26 +8,38 @@ const CABECALHO_TICO = [
 
 const DIVISOR_TICO = '━━━━━━━━━━━━━━━━━━━━━━━━';
 const socketsDecorados = new WeakMap();
+const socketsOriginais = new WeakMap();
 
 const EMOJI_INICIAL = '(\\p{Extended_Pictographic}(?:\\uFE0F|\\u200D\\p{Extended_Pictographic})*\\s*)?';
 const EMOJI_FINAL = '(?:\\s*\\p{Extended_Pictographic}(?:\\uFE0F|\\u200D\\p{Extended_Pictographic})*)*';
 const CARACTERES_LINHA = '─━═╍┄┅┈┉╌╴╶╸╺＿_-';
 
-function removerAcabamentoFinal(texto) {
-  const linhas = String(texto ?? '').split(/\r?\n/u);
-  const ehDivisor = linha => /^[━═─＿_╍┄┅┈┉╌-]{6,}$/u.test(linha.trim())
-    || /^\+(?:[-=]{3,}\+)+$/u.test(linha.trim());
+function montarCartaoTico(conteudo) {
+  const corpo = String(conteudo ?? '').trim();
+  if (!corpo) return '';
 
-  while (linhas.length) {
-    const ultima = linhas[linhas.length - 1].trim();
-    if (!ultima || (/TICO BOT/iu.test(ultima) && /[╭╮╰╯┌┐└┘┏┓┗┛╔╗╚╝]/u.test(ultima)) || ehDivisor(ultima)) {
-      linhas.pop();
+  const itens = corpo.split(/\r?\n/u).map(limparLinha).filter(Boolean);
+  const saida = [];
+
+  for (const item of itens) {
+    if (item.tipo === 'vazio') {
+      if (saida.length && saida[saida.length - 1] !== '') saida.push('');
       continue;
     }
-    break;
+
+    // Divisórias antigas deixam de ser acrescentadas automaticamente.
+    // O título da secção continua presente, sem a moldura repetitiva.
+    if (item.tipo === 'divisor') continue;
+
+    const secao = item.tipo === 'titulo'
+      ? (analisarTitulo(item.texto) || { rotulo: '*' + item.texto + '*' })
+      : analisarTitulo(item.texto);
+
+    saida.push(secao?.rotulo || item.texto);
   }
 
-  return linhas.join('\n').replace(/\s+$/u, '');
+  while (saida[saida.length - 1] === '') saida.pop();
+  return saida.join('\n');
 }
 
 function extrairTextoDeMoldura(linha) {
@@ -94,27 +106,13 @@ function analisarTitulo(linha) {
   return null;
 }
 
-function ehCabecalhoCanonico(texto) {
-  if (!texto.startsWith(CABECALHO_TICO)) return false;
-  const linhas = texto.split(/\r?\n/u);
-  if (linhas[3] !== '' || !linhas[4] || linhas[5]?.trim() !== DIVISOR_TICO) return false;
-  if (extrairTextoDeMoldura(linhas[4]) !== null) return false;
-  if (linhas.some(linha =>
-    /^┃\s?/u.test(linha) ||
-    /^┏━━〔/u.test(linha) ||
-    /^┠──〔/u.test(linha) ||
-    /^╭[─━═]/u.test(linha) ||
-    /^\+(?:[-=]{3,}\+)+$/u.test(linha.trim())
-  )) return false;
-  return Boolean(analisarTitulo(linhas[4]));
-}
-
 function limparLinha(linha) {
   let texto = String(linha ?? '').replace(/\s+$/u, '');
   const aparado = texto.trim();
 
   if (!aparado) return { tipo: 'vazio', texto: '' };
   if (/^🔥\s*Tico\s*🔥$/iu.test(aparado)) return null;
+  if (/^(?:📋\s*)?\*?MENSAGEM DO TICO\*?$/iu.test(aparado)) return null;
   if (/^╰━━━━━━━━.*TICO BOT.*╯$/iu.test(aparado)) return null;
   if (/^╰━{6,}╯$/u.test(aparado) || /^┗━{6,}┛$/u.test(aparado)) return null;
   if (/TICO BOT/iu.test(aparado) && /[╭╮╰╯┌┐└┘┏┓┗┛╔╗╚╝]/u.test(aparado)) return null;
@@ -145,73 +143,6 @@ function limparLinha(linha) {
 }
 
 /**
- * Normaliza mensagens no padrão visual do /quiz:
- * cabeçalho, título destacado, divisórias simples e conteúdo sem molduras laterais.
- * Preserva o texto, Markdown, menções, comandos, emojis e dados dinâmicos.
- */
-function montarCartaoTico(conteudo) {
-  const corpo = String(conteudo ?? '').trim();
-  if (ehCabecalhoCanonico(corpo)) return removerAcabamentoFinal(corpo);
-
-  const linhas = corpo ? corpo.split(/\r?\n/u) : ['✨ Esta mensagem foi preparada pelo Tico.'];
-  const itens = linhas.map(limparLinha).filter(Boolean);
-  while (itens.length && ['vazio', 'divisor'].includes(itens[itens.length - 1].tipo)) {
-    itens.pop();
-  }
-
-  const indiceTitulo = itens.findIndex(item => item.tipo !== 'vazio' && item.tipo !== 'divisor');
-  let titulo = null;
-  if (indiceTitulo >= 0) {
-    const candidato = itens[indiceTitulo];
-    if (candidato.tipo === 'titulo') {
-      titulo = analisarTitulo(candidato.texto) || {
-        rotulo: '*' + candidato.texto + '*',
-        titulo: candidato.texto,
-      };
-    } else {
-      titulo = analisarTitulo(candidato.texto);
-    }
-  }
-
-  const saida = [
-    CABECALHO_TICO,
-    '',
-    titulo?.rotulo || '📋 *MENSAGEM DO TICO*',
-    DIVISOR_TICO,
-    '',
-  ];
-
-  if (titulo && indiceTitulo >= 0) itens.splice(indiceTitulo, 1);
-
-  for (const item of itens) {
-    if (item.tipo === 'vazio') {
-      if (saida[saida.length - 1] !== '' && saida[saida.length - 1] !== DIVISOR_TICO) saida.push('');
-      continue;
-    }
-
-    if (item.tipo === 'divisor') {
-      while (saida[saida.length - 1] === '') saida.pop();
-      if (saida[saida.length - 1] !== DIVISOR_TICO) saida.push('', DIVISOR_TICO);
-      continue;
-    }
-
-    const secao = analisarTitulo(item.texto);
-    if (secao) {
-      while (saida[saida.length - 1] === '') saida.pop();
-      if (saida[saida.length - 1] !== DIVISOR_TICO) saida.push('', DIVISOR_TICO);
-      saida.push(secao.rotulo);
-      continue;
-    }
-
-    saida.push(item.texto);
-  }
-
-  while (saida[saida.length - 1] === '') saida.pop();
-  if (saida[saida.length - 1] === DIVISOR_TICO) saida.pop();
-  return saida.join('\n');
-}
-
-/**
  * Formata texto e legenda sem perder os metadados de envio do WhatsApp.
  */
 function enviarMensagemTico(sock, jid, conteudo, opcoes) {
@@ -226,8 +157,17 @@ function enviarMensagemTico(sock, jid, conteudo, opcoes) {
 }
 
 /**
- * Decora o socket uma única vez, para que comandos, notificações e tarefas
- * agendadas usem o mesmo padrão visual sem exigir alterações em cada handler.
+ * Envia uma mensagem sem aplicar a normalização visual global.
+ * Útil para respostas com identidade própria, como o resultado antigo do /play.
+ */
+function enviarMensagemSemCartao(sock, jid, conteudo, opcoes) {
+  const original = socketsOriginais.get(sock) || sock;
+  return original.sendMessage(jid, conteudo, opcoes);
+}
+
+/**
+ * Decora o socket uma única vez, para limpar molduras antigas sem acrescentar
+ * uma marcação repetitiva a cada mensagem.
  */
 function envolverSocketTico(sock) {
   if (!sock || typeof sock.sendMessage !== 'function') return sock;
@@ -246,6 +186,7 @@ function envolverSocketTico(sock) {
 
   socketsDecorados.set(sock, decorado);
   socketsDecorados.set(decorado, decorado);
+  socketsOriginais.set(decorado, sock);
   return decorado;
 }
 
@@ -254,5 +195,6 @@ module.exports = {
   DIVISOR_TICO,
   montarCartaoTico,
   enviarMensagemTico,
+  enviarMensagemSemCartao,
   envolverSocketTico,
 };

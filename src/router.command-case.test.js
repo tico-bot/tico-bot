@@ -6,7 +6,6 @@ const router = require('./router');
 const utilidadeHandler = require('./handlers/utilidade');
 const downloadsHandler = require('./handlers/utilidade/downloads');
 const menusHandler = require('./handlers/menus');
-const { CABECALHO_TICO } = require('./handlers/diversao/tico-ui');
 
 test('normaliza maiúsculas e minúsculas no nome de qualquer comando', () => {
   const examples = [
@@ -159,7 +158,7 @@ test('/menuvip encaminha para o menu dedicado do Tico VIP', async () => {
   assert.equal(typeof calls[0][3], 'function');
 });
 
-test('roteador aplica o cartão visual às respostas dos comandos', async () => {
+test('roteador preserva títulos específicos sem acrescentar o cabeçalho global', async () => {
   const original = menusHandler.handleMenuVip;
   let enviada = null;
   const sock = { async sendMessage(...args) { enviada = args; return true; } };
@@ -178,8 +177,8 @@ test('roteador aplica o cartão visual às respostas dos comandos', async () => 
     menusHandler.handleMenuVip = original;
   }
 
-  assert.ok(enviada[1].text.startsWith(CABECALHO_TICO));
-  assert.match(enviada[1].text, /✅ \*AÇÃO CONCLUÍDA\*\n━━━━━━━━━━━━━━━━━━━━━━━━/);
+  assert.equal(enviada[1].text, '✅ *AÇÃO CONCLUÍDA*\nTudo certo!');
+  assert.doesNotMatch(enviada[1].text, /🔥\s*Tico\s*🔥|MENSAGEM DO TICO/u);
   assert.doesNotMatch(enviada[1].text, /┏━━〔|┃ /u);
   assert.doesNotMatch(enviada[1].text, /╰━━━━━━━━.*TICO BOT.*╯/u);
   assert.notEqual(enviada[1].text.trimEnd().split(/\r?\n/u).at(-1), '━━━━━━━━━━━━━━━━━━━━━━━━');
