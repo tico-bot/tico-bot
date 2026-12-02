@@ -23,6 +23,27 @@ test('mantém o título específico e o conteúdo sem acrescentar a marca Tico',
   assertSemCabecalho(texto);
 });
 
+test('remove o título genérico mesmo quando vem com emojis, molduras ou divisórias', () => {
+  const variacoes = [
+    'MENSAGEM DO TICO',
+    'Mensagem do Tico',
+    '📋 *MENSAGEM DO TICO*',
+    '📋 *MENSAGEM DO TICO* 📋',
+    '╭━━━〔 📋 MENSAGEM DO TICO 〕━━━╮',
+    '━━━━━━ MENSAGEM DO TICO ━━━━━━',
+  ];
+
+  for (const variacao of variacoes) {
+    assert.equal(montarCartaoTico(variacao), '', `não deveria exibir: ${variacao}`);
+  }
+
+  const mensagem = montarCartaoTico(
+    '📋 *MENSAGEM DO TICO* 📋\n\n✅ *PAGAMENTO CONFIRMADO*\nO pagamento foi aprovado.'
+  );
+  assert.equal(mensagem, '✅ *PAGAMENTO CONFIRMADO*\nO pagamento foi aprovado.');
+  assert.doesNotMatch(mensagem, /MENSAGEM DO TICO/u);
+});
+
 test('preserva títulos de secção sem inserir divisórias repetitivas', () => {
   const texto = montarCartaoTico(
     '🎰 *APOSTA*\n━━━━━━━━━━━━━━━━\n💰 Saldo: *100*\n\n*RESULTADO*\nVocê ganhou!'

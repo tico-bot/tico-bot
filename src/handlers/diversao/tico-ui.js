@@ -106,13 +106,24 @@ function analisarTitulo(linha) {
   return null;
 }
 
+function ehTituloGenericoTico(texto) {
+  const normalizado = String(texto ?? '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .toLocaleUpperCase('pt-BR');
+
+  return normalizado === 'MENSAGEM DO TICO';
+}
+
 function limparLinha(linha) {
   let texto = String(linha ?? '').replace(/\s+$/u, '');
   const aparado = texto.trim();
 
   if (!aparado) return { tipo: 'vazio', texto: '' };
   if (/^🔥\s*Tico\s*🔥$/iu.test(aparado)) return null;
-  if (/^(?:📋\s*)?\*?MENSAGEM DO TICO\*?$/iu.test(aparado)) return null;
+  if (ehTituloGenericoTico(aparado)) return null;
   if (/^╰━━━━━━━━.*TICO BOT.*╯$/iu.test(aparado)) return null;
   if (/^╰━{6,}╯$/u.test(aparado) || /^┗━{6,}┛$/u.test(aparado)) return null;
   if (/TICO BOT/iu.test(aparado) && /[╭╮╰╯┌┐└┘┏┓┗┛╔╗╚╝]/u.test(aparado)) return null;
