@@ -2598,7 +2598,6 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
   storePendingMusicForMessage(pendingMusic, msg, { audioBuffer, titulo, meta, nome });
 
   let texto = `━━━━━━ ❨ 🎧 Tico 🎧 ❩ ━━━━━━\n\n`;
-  texto += `🎧 *MÚSICA ENCONTRADA*\n\n`;
   texto += `🔎 *Busca:* _${nome}_\n\n`;
   texto += `🎵 *Título:* _${titulo}_\n`;
   if (autor)      texto += `👤 *Artista/Canal:* _${autor}_\n`;
