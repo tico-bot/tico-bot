@@ -29,6 +29,7 @@ functions/node_modules/
 /session/
 /.venv/
 /.yt-dlp-runtime/
+/.background-removal-runtime/
 /yt-dlp.exe
 /backups/
 /backup_antes_migracao/

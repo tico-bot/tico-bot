@@ -10,6 +10,7 @@ const EXCLUDED_DIRS = new Set([
   'node_modules',
   '.venv',
   '.yt-dlp-runtime',
+  '.background-removal-runtime',
   'session',
   'backups',
   'backup_antes_migracao',

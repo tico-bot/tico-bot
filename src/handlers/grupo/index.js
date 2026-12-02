@@ -30,6 +30,7 @@ const {
 } = require('./configuracao');
 
 const {
+  handleIdGrupo,
   handleGrupInfo,
   handleListaAdm,
   handleListaMembros,
@@ -88,6 +89,7 @@ module.exports = {
 
   // Informação, estatísticas e listas
   handleRanking,
+  handleIdGrupo,
   handleGrupInfo,
   handleListaAdm,
   handleListaMembros,

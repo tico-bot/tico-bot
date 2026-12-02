@@ -73,7 +73,7 @@ function normalizeJidBase(jid) {
   return jid.split(':')[0].split('@')[0].toLowerCase();
 }
 
-async function isAdmin(sock, groupJid, userJid, alternateJids = []) {
+async function isAdmin(sock, groupJid, userJid, alternateJids = [], options = {}) {
   if (!groupJid) return false;
   const aliases = Array.isArray(alternateJids) ? alternateJids.filter(Boolean) : [alternateJids].filter(Boolean);
   const candidates = [userJid, ...aliases].filter(Boolean);
@@ -84,7 +84,9 @@ async function isAdmin(sock, groupJid, userJid, alternateJids = []) {
   if (!candidates.length) return false;
 
   try {
-    const meta = await getGroupMetadataCached(sock, groupJid);
+    // Alguns grupos mantêm metadata em cache após mudanças de cargo. Com
+    // forceRefresh, o chamador pode exigir confirmação actualizada antes de negar.
+    const meta = await getGroupMetadataCached(sock, groupJid, options.forceRefresh === true);
     if (!meta?.participants) return false;
 
     // Compara JIDs completos. A parte numérica de PN e LID não é uma identidade.
@@ -101,7 +103,8 @@ async function isAdmin(sock, groupJid, userJid, alternateJids = []) {
       part = encontrarCorrespondente();
     }
     if (part && await isOwnerIdentity(part.id, getParticipantJids(part))) return true;
-    return part?.admin === 'admin' || part?.admin === 'superadmin';
+    const cargo = String(part?.admin || '').toLowerCase();
+    return part?.admin === true || part?.isAdmin === true || cargo === 'admin' || cargo === 'superadmin';
   } catch (err) {
     console.error('[isAdmin] Erro ao verificar permissão de admin:', err.message);
     return false;
@@ -241,10 +244,10 @@ function somenteGrupo(jid) {
  * Checa se o remetente é admin do grupo.
  * Se não for, envia aviso e retorna false.
  */
-async function checkAdmin(sock, msg, jid, cmd = 'este comando') {
+async function checkAdmin(sock, msg, jid, cmd = 'este comando', options = {}) {
   const senderJid = msg.key.participant || msg.key.remoteJid;
   const alternateJids = getAlternateSenderJids(msg);
-  if (!await isAdmin(sock, jid, senderJid, alternateJids)) {
+  if (!await isAdmin(sock, jid, senderJid, alternateJids, options)) {
     await sock.sendMessage(
       jid,
       { text: `❌ Apenas admins podem usar *!${cmd}*!` },

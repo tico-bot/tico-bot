@@ -21,6 +21,40 @@ if (!global._admsCooldownMap) global._admsCooldownMap = new Map();
 const COOLDOWN_ADMS_MS = 3 * 60 * 1000; // 3 minutos
 
 // ═══════════════════════════════════════════════════════════════
+// ─── /idgrupo ─────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════
+
+async function handleIdGrupo(sock, msg, jid) {
+  if (!somenteGrupo(jid)) {
+    await sock.sendMessage(jid, {
+      text: '⚠️ O comando /idgrupo só pode ser usado dentro de um grupo.',
+    }, { quoted: msg });
+    return;
+  }
+
+  // checkAdmin usa a autorização central: administradores do grupo e o
+  // proprietário global do Tico (+55 65 99335-4137).
+  // `/idgrupo` deve confirmar o cargo com metadata recente, não com cache antigo.
+  if (!await checkAdmin(sock, msg, jid, 'idgrupo', { forceRefresh: true })) return;
+
+  let meta = null;
+  try {
+    meta = await getGroupMetadataCached(sock, jid);
+  } catch (err) {
+    console.error('[handleIdGrupo] Erro ao buscar metadados:', err.message);
+  }
+
+  await sock.sendMessage(jid, {
+    text:
+      '🆔 *IDENTIFICAÇÃO DO GRUPO*\n\n' +
+      '👥 *Nome:* ' + (meta?.subject || 'Não disponível') + '\n' +
+      '📋 *ID do grupo:*\n' +
+      '```' + jid + '```\n\n' +
+      'Use este identificador para localizar ou cadastrar o grupo.',
+  }, { quoted: msg });
+}
+
+// ═══════════════════════════════════════════════════════════════
 // ─── !grupinfo ────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
@@ -612,6 +646,7 @@ async function handleStatsGrupo(sock, msg, jid) {
 }
 
 module.exports = {
+  handleIdGrupo,
   handleGrupInfo,
   handleListaAdm,
   handleListaMembros,

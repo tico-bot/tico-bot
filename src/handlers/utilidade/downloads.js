@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
 const dns = require('node:dns').promises;
+const https = require('node:https');
 const net = require('node:net');
 const sharp = require('sharp');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
@@ -10,6 +11,7 @@ const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../u
 const { isVipGroupActive } = require('../tico-vip');
 
 const PENDING_MUSIC_TTL_MS = 10 * 60 * 1000;
+const MAX_EXTERNAL_RESPONSE_HEADER_SIZE = 64 * 1024;
 
 function getPendingMusicKeys(msg) {
   const senderJid = getSenderJid(msg);
@@ -134,25 +136,33 @@ async function validateExternalUrl(input) {
   };
 }
 
+function requestExternalResponse(url, { lookup, headers, requestFn = https.get, timeoutMs = 10_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const request = requestFn(url, {
+      headers,
+      lookup,
+      maxHeaderSize: MAX_EXTERNAL_RESPONSE_HEADER_SIZE,
+      signal: AbortSignal.timeout(timeoutMs),
+    }, resolve);
+    request.once('error', reject);
+  });
+}
+
 async function expandirUrl(urlInicial) {
   let current = urlInicial;
   for (let redirects = 0; redirects <= 5; redirects++) {
     const validated = await validateExternalUrl(current);
-    const response = await axios.get(validated.url.href, {
-      maxRedirects: 0,
-      timeout: 10_000,
-      responseType: 'stream',
-      maxContentLength: 1,
+    const response = await requestExternalResponse(validated.url, {
+      lookup: validated.lookup,
       headers: {
         Range: 'bytes=0-0',
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       },
-      lookup: validated.lookup,
-      validateStatus: () => true,
     });
-    response.data?.destroy();
+    const status = response.statusCode || 0;
     const location = response.headers.location;
-    if (response.status >= 300 && response.status < 400 && location) {
+    response.destroy();
+    if (status >= 300 && status < 400 && location) {
       if (redirects === 5) throw new Error('O link contém redirecionamentos demais.');
       current = new URL(location, validated.url).href;
       continue;
@@ -440,7 +450,7 @@ async function getYtDlpPath() {
       try {
         await new Promise((resolve, reject) => {
           const file = fs.createWriteStream(dlPath);
-          require('https').get('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', (res) => {
+          require('https').get('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe', { maxHeaderSize: MAX_EXTERNAL_RESPONSE_HEADER_SIZE }, (res) => {
             if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode}`));
             res.pipe(file);
             file.on('finish', () => file.close(resolve));
@@ -2871,6 +2881,7 @@ module.exports = {
   limparTmpAntigos,
   _isPublicAddress: isPublicAddress,
   _validateExternalUrl: validateExternalUrl,
+  _requestExternalResponse: requestExternalResponse,
   _listTiktokPhotoFiles: listTiktokPhotoFiles,
   _isTikTokPhotoUrl: isTikTokPhotoUrl,
   _buildTikTokPhotoArgs: buildTikTokPhotoArgs,

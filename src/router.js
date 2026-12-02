@@ -942,6 +942,8 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleRecusar(sock, msg, content, jid); return; }
   if (matchCmd(cmdWord, 'ban') || matchCmdStart(cmd, 'ban '))
     { await grupoHandler.handleBan(sock, msg, content, jid, botJid); return; }
+  if (matchCmd(cmdWord, 'idgrupo'))
+    { await grupoHandler.handleIdGrupo(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'mute') || matchCmdStart(cmd, 'mute '))
     { await grupoHandler.handleMute(sock, msg, content, jid, botJid, contactNames); return; }
   if (matchCmd(cmdWord, 'desmute') || matchCmdStart(cmd, 'desmute '))

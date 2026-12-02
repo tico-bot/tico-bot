@@ -17,6 +17,11 @@ const fs     = require('fs');
 const os     = require('os');
 const crypto = require('crypto');
 const { enviarMenu } = require('./menus/helpers');
+const {
+  removerFundoComIA,
+  removerFundoCorSolida,
+  validarImagemComFundoRemovido,
+} = require('../utils/background-removal');
 
 // ── Logger ──────────────────────────────────────────────────────────────────
 
@@ -712,37 +717,20 @@ async function handleSfundo(sock, msg, content, jid) {
 
   let removido = null;
 
-  // 1) rembg local (melhor qualidade)
+  // 1) Remoção de fundo por IA local (CPU), instalada pelo postinstall.
   try {
-    const { execFile } = require('child_process');
-    const tmpId  = crypto.randomUUID();
-    const tmpDir = os.tmpdir();
-    const inPath  = path.join(tmpDir, `${tmpId}_in.png`);
-    const outPath = path.join(tmpDir, `${tmpId}_out.png`);
+    removido = await removerFundoComIA(buffer);
+    console.log('[handleSfundo] Fundo removido com rembg (u2netp).');
+  } catch (err) {
+    console.error('[handleSfundo] rembg indisponível ou falhou:', err.message);
+  }
 
-    const pngBuf = await sharp(buffer).png().toBuffer();
-    fs.writeFileSync(inPath, pngBuf);
-
-    await new Promise((resolve, reject) => {
-      execFile('rembg', ['i', inPath, outPath], { timeout: 30_000 }, (err) =>
-        err ? reject(err) : resolve()
-      );
-    });
-
-    if (fs.existsSync(outPath)) {
-      removido = fs.readFileSync(outPath);
-      try { fs.unlinkSync(outPath); } catch {}
-    }
-    try { fs.unlinkSync(inPath); } catch {}
-  } catch {}
-
-  // 2) remove.bg API
+  // 2) API remove.bg, caso exista uma chave configurada.
   const REMOVEBG_KEY = process.env.REMOVEBG_KEY ?? '';
   if (!removido && REMOVEBG_KEY && REMOVEBG_KEY !== 'SUA_CHAVE_AQUI') {
     try {
-      const https    = require('https');
+      const https = require('https');
       const boundary = `----FormBoundary${crypto.randomBytes(8).toString('hex')}`;
-      // CORRIGIDO: usa o buffer já baixado, não o PNG reconvertido (economiza memória)
       const uploadBuffer = await sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS }).png().toBuffer();
       const body = Buffer.concat([
         Buffer.from(
@@ -754,87 +742,70 @@ async function handleSfundo(sock, msg, content, jid) {
         Buffer.from(`\r\n--${boundary}--\r\n`),
       ]);
 
-      removido = await new Promise((resolve, reject) => {
+      const resposta = await new Promise((resolve, reject) => {
         const req = https.request({
+          maxHeaderSize: 64 * 1024,
           hostname: 'api.remove.bg',
-          path:     '/v1.0/removebg',
-          method:   'POST',
+          path: '/v1.0/removebg',
+          method: 'POST',
           headers: {
-            'X-Api-Key':      REMOVEBG_KEY,
-            'Content-Type':   `multipart/form-data; boundary=${boundary}`,
+            'X-Api-Key': REMOVEBG_KEY,
+            'Content-Type': `multipart/form-data; boundary=${boundary}`,
             'Content-Length': body.length,
           },
         }, (res) => {
           const chunks = [];
-          res.on('data', (c) => chunks.push(c));
+          res.on('data', chunk => chunks.push(chunk));
           res.on('end', () => {
-            const buf = Buffer.concat(chunks);
-            if (res.statusCode === 200) resolve(buf);
-            else reject(new Error(`remove.bg HTTP ${res.statusCode}: ${buf.toString().slice(0, 100)}`));
+            const responseBuffer = Buffer.concat(chunks);
+            if (res.statusCode === 200) resolve(responseBuffer);
+            else reject(new Error(`remove.bg HTTP ${res.statusCode}: ${responseBuffer.toString().slice(0, 160)}`));
           });
         });
+        req.setTimeout(90_000, () => req.destroy(new Error('Tempo limite do remove.bg excedido.')));
         req.on('error', reject);
         req.write(body);
         req.end();
       });
+      await validarImagemComFundoRemovido(resposta);
+      removido = resposta;
     } catch (err) {
       console.error('[handleSfundo] remove.bg erro:', err.message);
     }
   }
 
-  // 3) Fallback: flood fill pela cor do canto
+  // 3) Último recurso: só tenta flood fill quando o fundo parece uniforme.
+  // Ele devolve null quando quase nenhum pixel foi removido, evitando reenviar
+  // a fotografia original como se tivesse sido editada.
   if (!removido) {
     try {
-      const { data, info } = await sharp(buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-      const { width, height } = info;
-      const pixels = new Uint8ClampedArray(data);
-
-      const bgR = pixels[0], bgG = pixels[1], bgB = pixels[2];
-      const TOLERANCE = 35;
-
-      const colorClose = (idx4) =>
-        Math.abs(pixels[idx4]     - bgR) < TOLERANCE &&
-        Math.abs(pixels[idx4 + 1] - bgG) < TOLERANCE &&
-        Math.abs(pixels[idx4 + 2] - bgB) < TOLERANCE;
-
-      const visited = new Uint8Array(width * height);
-      const queue   = [];
-
-      const enqueue = (x, y) => {
-        if (x < 0 || x >= width || y < 0 || y >= height) return;
-        const idx = y * width + x;
-        if (visited[idx] || !colorClose(idx * 4)) return;
-        visited[idx] = 1;
-        queue.push(x, y); // CORRIGIDO: push separado evita criar subArrays desnecessários
-      };
-
-      for (let x = 0; x < width;  x++) { enqueue(x, 0); enqueue(x, height - 1); }
-      for (let y = 0; y < height; y++) { enqueue(0, y); enqueue(width - 1, y);  }
-
-      // CORRIGIDO: queue armazena pares x, y como inteiros (mais eficiente)
-      while (queue.length) {
-        const y = queue.pop();
-        const x = queue.pop();
-        pixels[(y * width + x) * 4 + 3] = 0; // Torna transparente
-        enqueue(x + 1, y);
-        enqueue(x - 1, y);
-        enqueue(x, y + 1);
-        enqueue(x, y - 1);
-      }
-
-      removido = await sharp(
-        Buffer.from(pixels),
-        { raw: { width, height, channels: 4 } }
-      ).png().toBuffer();
-
+      removido = await removerFundoCorSolida(buffer);
+      if (removido) console.log('[handleSfundo] Fundo uniforme removido pelo fallback de cor.');
     } catch (err) {
-      console.error('[handleSfundo] Fallback flood fill falhou:', err.message);
-      await sock.sendMessage(jid, {
-        text: '❌ Não consegui remover o fundo.\n\nPara melhor resultado instale o *rembg*:\n```pip install rembg```',
-      }, { quoted: msg });
-      await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } });
-      return;
+      console.error('[handleSfundo] Fallback de cor falhou:', err.message);
     }
+  }
+
+  if (!removido) {
+    await sock.sendMessage(jid, {
+      text:
+        '❌ *Não consegui remover o fundo desta imagem.*\n\n' +
+        'A remoção por IA não ficou disponível e o fundo não parece ter uma cor uniforme. ' +
+        'Não enviei a imagem original sem alterações. Tente novamente com outra imagem.',
+    }, { quoted: msg });
+    await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } });
+    return;
+  }
+
+  try {
+    await validarImagemComFundoRemovido(removido);
+  } catch (err) {
+    console.error('[handleSfundo] O resultado não contém transparência válida:', err.message);
+    await sock.sendMessage(jid, {
+      text: '❌ A remoção não gerou transparência suficiente. A imagem original não foi enviada.',
+    }, { quoted: msg });
+    await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } });
+    return;
   }
 
   await sock.sendMessage(jid, {
