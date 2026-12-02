@@ -60,34 +60,62 @@ function familiaPergunta(pergunta) {
 
   if (/\b(em que ano|em qual ano|qual ano|em que decada|qual decada)\b/.test(texto)) return 'ano';
   if (/\b(derivada|integral|equacao|sistema linear|logaritmo|matriz|vetor|teorema|funcao matematica)\b/.test(texto)) return 'matematica';
-  if (/\b(quantos|quantas|quanto e|quanto vale|qual numero|qual valor|calcule|resolva|determine|perimetro|area de|volume de)\b/.test(texto)) return 'numero';
-  if (/\bqual selecao\b/.test(texto)) return 'selecao';
-  if (/\b(time|clube|equipe|liga profissional|campeonato|qual clube|qual time)\b/.test(texto)) return 'equipe';
-  if (/\b(capital|cidade|em qual cidade|qual cidade|onde fica)\b/.test(texto)) return 'cidade';
-  if (/\b(continente|hemisferio)\b/.test(texto)) return 'continente';
-  if (/\b(qual pais|em qual pais|que pais|qual nacao|qual territorio)\b/.test(texto)) return 'pais';
-  if (/\b(qual empresa|qual companhia|qual aplicativo|qual plataforma|qual grupo musical|qual banda|qual marca|quem desenvolveu|quem fundou)\b/.test(texto)) return 'organizacao';
-  if (/\b(quem|qual jogador|qual tecnico|qual treinador|qual estilista|qual criador|qual cantora|qual cantor|qual atriz|qual ator|qual personalidade|qual imperador|qual filosofo|qual rei|qual rainha|qual presidente|qual farao|quem canta|quem criou|quem assinou|quem venceu|quem ganhou|quem foi)\b/.test(texto)) return 'pessoa';
+  if (/\b(duracao|quanto tempo|quantos minutos|quantas horas|quantos segundos)\b/.test(texto)) return 'duracao';
+  if (/\b(quantos|quantas|quanto e|quanto vale|qual numero|qual valor|calcule|resolva|determine|perimetro|area de|volume de|velocidade|temperatura|distancia)\b/.test(texto)) return 'numero';
 
-  if (/\b(tecido|fibra|material|malha|trama|modelagem|corte de cabelo|estilo de moda|estetica)\b/.test(texto)) return 'moda';
+  // Identifique a entidade pedida antes de considerar a competição citada.
+  // Assim, sede, cidade da final e entidade organizadora não viram "seleção".
+  if (/\b(qual jogador|qual tecnico|qual treinador|artilheiro|chuteira de ouro|bola de ouro|quem marcou|quem fez o gol|quem criou|quem assinou|qual pessoa|qual personalidade|qual imperador|qual filosofo|qual rei|qual rainha|qual presidente|qual farao)\b/.test(texto)) return 'pessoa';
+  if (/\b(qual empresa|qual companhia|qual aplicativo|qual plataforma|qual grupo musical|qual banda|qual marca|qual entidade|qual organizacao|quem desenvolveu|quem fundou)\b/.test(texto)) return 'organizacao';
+  if (/\b(qual continente|em qual continente|que continente)\b/.test(texto)) return 'continente';
+  if (/\b(qual pais|em qual pais|de qual pais|que pais|qual nacao|qual territorio|primeiro pais|ultimo pais)\b/.test(texto)) return 'pais';
+  if (/\b(capital|cidade|em qual cidade|qual cidade|onde fica|mais populosa)\b/.test(texto)) return 'cidade';
+  if (/\b(estadio|arena esportiva|campo de futebol)\b/.test(texto)) return 'estadio';
+  if (/\b(posicao|posicional)\b/.test(texto)) return 'posicao';
+  if (/\b(time|clube|equipe|liga profissional|qual clube|qual time|em que clube)\b/.test(texto)) return 'equipe';
+
+  // Competições de seleções: "quem derrotou o Brasil" e "quem venceu a Copa".
+  // A pergunta precisa pedir o vencedor/adversário, não apenas mencionar o torneio.
+  if (/\b(qual selecao|que selecao)\b/.test(texto)) return 'selecao';
+  if (/\b(copa do mundo|copa america|copa de|eurocopa|copa das confederacoes|liga dos campeoes|champions league|mundial|semifinal|final)\b/.test(texto) &&
+      /\b(quem derrotou|quem venceu|quem ganhou|quem eliminou|quem foi campeao|quem foi campea)\b/.test(texto)) return 'selecao';
+
+  if (/\b(qual apelido|como e conhecido|como e chamada|qual e o nome|qual o nome)\b/.test(texto)) return 'apelido';
+  if (/\b(quem|qual pessoa|qual estilista|qual criador|qual cantora|qual cantor|qual atriz|qual ator|qual personalidade|qual imperador|qual filosofo|qual rei|qual rainha|qual presidente|qual farao|quem canta|quem criou|quem assinou|quem venceu|quem ganhou|quem foi)\b/.test(texto)) return 'pessoa';
+
+  if (/\b(tecido|fibra|material|malha|trama|modelagem|corte de cabelo|estilo de moda|estetica)\b/.test(texto) || tema === 'moda') return 'moda';
   if (/\b(personagem|protagonista|vilao|anime|manga|tita|saiyajin|transformacao)\b/.test(texto) || tema === 'anime') return 'anime';
-  if (/\b(trend|meme|tiktok|viral|viralizou|danca|coreografia|fyp|famoso|criadora|criador)\b/.test(texto) || tema === 'casos famosos') return 'internet';
+  if (/\b(trend|meme|tiktok|viral|viralizou|danca|coreografia|fyp|criadora de conteudo|criador de conteudo|influenciador|rede social)\b/.test(texto) || tema.startsWith('trend') || tema === 'casos famosos') return 'internet';
 
   return 'tema';
 }
 
-function respostasUnicas(perguntas, perguntaAtual, validarCorreta, limite = 12) {
-  const vistos = new Set();
+function classificarFormatoResposta(valor) {
+  const texto = respostaPrincipal(valor).trim().toLowerCase().replace(',', '.');
+  if (/^[-+]?\d+(?:\.\d+)?$/.test(texto)) return 'numero';
+
+  const medida = texto.match(/^[-+]?\d+(?:\.\d+)?\s*(metros?|quilometros?|centimetros?|milimetros?|minutos?|horas?|segundos?|dias?|semanas?|meses?|anos?|graus|km|cm|mm|m|h|s)$/i);
+  if (medida) return 'medida:' + normalizar(medida[1]).replace(/s$/, '');
+
+  if (/^[-+]?\d+(?:\.\d+)?\s*(?:a\.?c\.?|d\.?c\.?)$/i.test(texto)) return 'ano-era';
+  return 'texto';
+}
+
+function respostasUnicas(perguntas, perguntaAtual, validarCorreta, limite = 12, vistosCompartilhados = new Set(), formatoEsperado = null) {
   const respostas = [];
+  const respostaAtual = normalizar(respostaPrincipal(perguntaAtual?.r));
 
   for (const pergunta of perguntas) {
     if (!pergunta || pergunta === perguntaAtual) continue;
     const valor = respostaPrincipal(pergunta.r);
     const chave = normalizar(valor);
-    if (!valor || !chave || vistos.has(chave)) continue;
-    if (normalizar(respostaPrincipal(perguntaAtual.r)) === chave) continue;
+    if (!valor || !chave || vistosCompartilhados.has(chave) || respostaAtual === chave) continue;
+    if (formatoEsperado && classificarFormatoResposta(valor) !== formatoEsperado) continue;
     if (typeof validarCorreta === 'function' && validarCorreta(valor)) continue;
-    vistos.add(chave);
+
+    // O conjunto é partilhado entre os bancos: uma resposta repetida no tema
+    // não consome uma vaga do lote global e não força fallback para outro tipo.
+    vistosCompartilhados.add(chave);
     respostas.push(valor);
     if (respostas.length >= limite) break;
   }
@@ -104,56 +132,100 @@ function embaralhar(valores) {
   return resultado;
 }
 
+function gerarDistratoresNumericos(pergunta, formatoEsperado, vistos, validarCorreta) {
+  const texto = respostaPrincipal(pergunta?.r).trim();
+  const numero = texto.match(/^(-?\d+(?:[.,]\d+)?)(\s*(?:metros?|quilometros?|centimetros?|milimetros?|minutos?|horas?|segundos?|dias?|semanas?|meses?|anos?|graus|km|cm|mm|m|h|s|a\.?c\.?|d\.?c\.?))?$/i);
+  if (!numero || classificarFormatoResposta(texto) !== formatoEsperado) return [];
+
+  const valor = Number(numero[1].replace(',', '.'));
+  const sufixo = numero[2] || '';
+  const casasDecimais = (numero[1].split(/[.,]/)[1] || '').length;
+  const deltas = casasDecimais ? [-1, 1, -2, 2, -3, 3, -5, 5] : [-1, 1, 2, -2, 3, -3, 5, -5, 10, -10, 20, -20];
+  const respostas = [];
+
+  for (const delta of deltas) {
+    const proximo = valor + delta;
+    if (!Number.isFinite(proximo) || proximo === valor) continue;
+    const representacao = casasDecimais ? proximo.toFixed(casasDecimais).replace('.', ',') : String(proximo);
+    const alternativa = representacao + sufixo;
+    const chave = normalizar(alternativa);
+    if (!chave || vistos.has(chave) || (validarCorreta && validarCorreta(alternativa))) continue;
+    vistos.add(chave);
+    respostas.push(alternativa);
+    if (respostas.length >= 8) break;
+  }
+
+  return respostas;
+}
+
+const DISTRATORES_COMPATIVEIS = Object.freeze({
+  continente: ['América do Norte', 'Europa', 'Ásia', 'África', 'Oceania', 'Antártida', 'América do Sul'],
+});
+
+function gerarDistratoresDeCategoria(familia, vistos, validarCorreta) {
+  const respostas = [];
+  for (const valor of DISTRATORES_COMPATIVEIS[familia] || []) {
+    const chave = normalizar(valor);
+    if (!chave || vistos.has(chave) || (validarCorreta && validarCorreta(valor))) continue;
+    vistos.add(chave);
+    respostas.push(valor);
+  }
+  return respostas;
+}
+
 function gerarOpcoesQuiz(pergunta, bancoTema, bancoCompleto, validarCorreta) {
   const bancoDoTema = Array.isArray(bancoTema) ? bancoTema : [];
   const bancoGeral = Array.isArray(bancoCompleto) ? bancoCompleto : bancoDoTema;
   const familia = familiaPergunta(pergunta);
+  const formatoEsperado = classificarFormatoResposta(pergunta?.r);
   const mesmoTemaEFamilia = bancoDoTema.filter(item =>
     item.d === pergunta.d && familiaPergunta(item) === familia
   );
   const mesmaFamiliaGlobal = bancoGeral.filter(item => familiaPergunta(item) === familia);
-  const mesmoTema = bancoDoTema;
 
   const candidatos = [];
-  const vistos = new Set();
-  for (const grupo of [mesmoTemaEFamilia, mesmaFamiliaGlobal, mesmoTema, bancoGeral]) {
-    const restantes = Math.max(0, 12 - candidatos.length);
-    if (!restantes) break;
-    const respostas = respostasUnicas(grupo, pergunta, validarCorreta, restantes);
-    for (const resposta of respostas) {
-      const chave = normalizar(resposta);
-      if (!chave || vistos.has(chave)) continue;
-      vistos.add(chave);
-      candidatos.push(resposta);
-    }
+  const vistos = new Set([normalizar(respostaPrincipal(pergunta?.r))]);
+
+  // Primeiro esgota as respostas compatíveis do mesmo tema. Só recorre ao
+  // banco global quando esse tema não tem três distratores, evitando misturar
+  // Pelé com perguntas de Matemática ou nomes de áreas completamente alheias.
+  candidatos.push(...respostasUnicas(
+    mesmoTemaEFamilia,
+    pergunta,
+    validarCorreta,
+    12,
+    vistos,
+    formatoEsperado
+  ));
+
+  if (candidatos.length < 3) {
+    candidatos.push(...respostasUnicas(
+      mesmaFamiliaGlobal,
+      pergunta,
+      validarCorreta,
+      12 - candidatos.length,
+      vistos,
+      formatoEsperado
+    ));
   }
 
-  const unicos = embaralhar(candidatos).slice(0, 3);
-
-  if (unicos.length < 3) {
-    // Último recurso para bancos muito pequenos: opções numéricas plausíveis.
-    const numero = String(respostaPrincipal(pergunta.r)).match(/^(-?\d+(?:[.,]\d+)?)(.*)$/);
-    if (numero) {
-      const valor = Number(numero[1].replace(',', '.'));
-      const sufixo = numero[2] || '';
-      for (const delta of [-1, 1, 2, -2, 5, -5]) {
-        const alternativa = String(valor + delta) + sufixo;
-        const chave = normalizar(alternativa);
-        if (!vistos.has(chave) && !(validarCorreta && validarCorreta(alternativa))) {
-          vistos.add(chave);
-          unicos.push(alternativa);
-        }
-        if (unicos.length >= 3) break;
-      }
-    }
+  const suficientes = embaralhar(candidatos);
+  if (suficientes.length < 3 && ['numero', 'medida', 'ano-era'].some(prefixo => formatoEsperado === prefixo || formatoEsperado.startsWith(prefixo + ':'))) {
+    suficientes.push(...gerarDistratoresNumericos(pergunta, formatoEsperado, vistos, validarCorreta));
+  }
+  if (suficientes.length < 3) {
+    suficientes.push(...gerarDistratoresDeCategoria(familia, vistos, validarCorreta));
   }
 
-  if (unicos.length < 3) {
-    throw new Error('Banco insuficiente para criar três alternativas: ' + String(pergunta?.p || 'pergunta sem enunciado'));
+  if (suficientes.length < 3) {
+    throw new Error(
+      'Banco insuficiente para criar três alternativas compatíveis (' + familia + '): ' +
+      String(pergunta?.p || 'pergunta sem enunciado')
+    );
   }
 
   const correta = respostaPrincipal(pergunta.r);
-  const distratores = embaralhar(unicos).slice(0, 3);
+  const distratores = suficientes.slice(0, 3);
   const indiceCorreto = Math.floor(Math.random() * 4);
   const respostas = [...distratores];
   respostas.splice(indiceCorreto, 0, correta);
@@ -162,6 +234,10 @@ function gerarOpcoesQuiz(pergunta, bancoTema, bancoCompleto, validarCorreta) {
     letra: LETRAS_QUIZ[indice],
     texto: formatarOpcao(valor),
   }));
+  const opcoesVisiveis = new Set(opcoes.map(opcao => normalizar(opcao.texto)));
+  if (opcoesVisiveis.size !== 4) {
+    throw new Error('As alternativas ficaram repetidas após a formatação: ' + String(pergunta?.p || 'pergunta sem enunciado'));
+  }
 
   return {
     opcoes,
@@ -175,5 +251,6 @@ module.exports = {
   normalizar,
   formatarOpcao,
   familiaPergunta,
+  classificarFormatoResposta,
   gerarOpcoesQuiz,
 };

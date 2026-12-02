@@ -127,6 +127,12 @@ test('o identificador de resposta aceita somente as alternativas A, B, C e D', (
   }
   assert.equal(quiz.identificarOpcaoQuiz('A)'), 'A');
   assert.equal(quiz.identificarOpcaoQuiz('opcao b'), 'B');
+  assert.equal(quiz.identificarOpcaoQuiz('Opção D'), 'D');
+  assert.equal(quiz.identificarOpcaoQuiz('Alternativa: D'), 'D');
+  assert.equal(quiz.identificarOpcaoQuiz('D️⃣'), 'D');
+  assert.equal(quiz.identificarOpcaoQuiz('🇩'), 'D');
+  assert.equal(quiz.identificarOpcaoQuiz('🅳'), 'D');
+  assert.equal(quiz.identificarOpcaoQuiz('*D*'), 'D');
   assert.equal(quiz.identificarOpcaoQuiz('E'), null);
   assert.equal(quiz.identificarOpcaoQuiz('Messi'), null);
 });

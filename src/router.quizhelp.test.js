@@ -10,7 +10,7 @@ const router = fs.readFileSync(path.join(__dirname, 'router.js'), 'utf8');
 test('quiz ativo só intercepta respostas sem prefixo, nunca comandos', () => {
   assert.match(
     router,
-    /if \(diversaoHandler\.quizState\?\.has\(senderJid\) && !isAnyCmd\(raw\)\)/
+    /if \(diversaoHandler\.hasActiveQuizForMessage\?\.\(msg, senderJid\) && !isAnyCmd\(raw\)\)/
   );
   assert.match(router, /matchCmd\(cmdWord, 'quizhelp'\)/);
   assert.match(router, /matchCmd\(cmdWord, 'quiztiktok'\)/);

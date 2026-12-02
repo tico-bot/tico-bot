@@ -14,6 +14,7 @@ const {
   resolverBancoQuiz,
   ehComandoQuiz,
   normalizarComandoQuiz,
+  hasActiveQuizForMessage,
 } = require('./quiz');
 
 function bancoDoComando(comando) {
@@ -22,6 +23,41 @@ function bancoDoComando(comando) {
   const filtro = resolverFiltroQuiz(comando);
   return filtro ? perguntasQuiz.filter(filtro) : perguntasQuiz;
 }
+
+test('quiz ativo continua reconhecendo o participante quando o WhatsApp alterna PN e LID', () => {
+  const pn = '5565993354137@s.whatsapp.net';
+  const lid = '123456789012345@lid';
+  const state = {
+    r: 'Alemanha',
+    aliases: [],
+    respostaCorreta: 'D',
+    textoCorreto: 'Alemanha',
+    opcoes: [
+      { letra: 'A', texto: 'Brasil' },
+      { letra: 'B', texto: 'Argentina' },
+      { letra: 'C', texto: 'França' },
+      { letra: 'D', texto: 'Alemanha' },
+    ],
+    resolvedJid: pn,
+    timeout: setTimeout(() => {}, 60_000),
+  };
+  quizState.set(pn, state);
+  const msg = {
+    key: {
+      remoteJid: '120363000000000000@g.us',
+      participant: lid,
+      participantPn: pn,
+    },
+    message: { conversation: 'D' },
+  };
+
+  try {
+    assert.equal(hasActiveQuizForMessage(msg, lid), true);
+  } finally {
+    clearTimeout(state.timeout);
+    quizState.delete(pn);
+  }
+});
 
 test('todos os temas gerais possuem um banco não vazio ligado ao comando correcto', () => {
   const comandos = [

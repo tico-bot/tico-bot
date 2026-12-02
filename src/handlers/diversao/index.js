@@ -74,7 +74,7 @@ registerCatalog({ ...VARAS_PESCA, ...ISCAS, ...CATALOGO_PESCA });
 // Quiz
 // ✅ Correto
 const {
-  handleQuiz, handlePontos, handleRankJogos, quizState
+  handleQuiz, handlePontos, handleRankJogos, quizState, hasActiveQuizForMessage
 } = require('./quiz');
 const { handleQuizHelp } = require('./quizHelp');
 
@@ -240,6 +240,7 @@ module.exports = {
   handleQuizHelp,
   handlePontos,
   handleRankJogos,
+  hasActiveQuizForMessage,
   handleForca,
   handleLetra,
   handleChutar,

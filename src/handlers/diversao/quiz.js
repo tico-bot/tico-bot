@@ -11,7 +11,7 @@ const path = require('path');
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
 const { prepareDailyMissionState } = require('./missoes');
-const { resolveDisplayName } = require('../../utils/identity');
+const { resolveDisplayName, getAlternateSenderJids, normalizarJidUsuario } = require('../../utils/identity');
 const carteiraService = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { resolverJidCarteira } = carteiraService;
 const { hojeStr } = require('../../utils/tempo');
@@ -84,7 +84,21 @@ function montarCartaoQuiz(titulo, linhas, icone = '🧠') {
 }
 
 function identificarOpcaoQuiz(texto) {
-  const correspondencia = String(texto || '').trim().match(/^(?:opcao\s*)?([a-d])(?:[).])?$/i);
+  const letrasRegionais = valor => String.fromCodePoint(valor.codePointAt(0) - 0x1F1E6 + 65);
+  const letrasEnquadradas = {
+    '🅰': 'A', '🅱': 'B', '🅲': 'C', '🅳': 'D',
+  };
+  const normalizado = String(texto ?? '')
+    .normalize('NFKC')
+    .replace(/[\u{1F1E6}-\u{1F1FF}]/gu, letrasRegionais)
+    .replace(/[🅰🅱🅲🅳]/gu, letra => letrasEnquadradas[letra])
+    .replace(/[\uFE0E\uFE0F\u20E3]/g, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[*_`~]/g, '')
+    .trim();
+
+  const correspondencia = normalizado.match(/^(?:(?:opcao|alternativa|letra)\s*[:\-]?\s*)?([a-d])(?:\s*[).,:;!?])?$/i);
   const letra = correspondencia ? correspondencia[1].toUpperCase() : null;
   return LETRAS_QUIZ.includes(letra) ? letra : null;
 }
@@ -102,19 +116,27 @@ function normalizarRespostaExibidaQuiz(texto) {
 }
 
 function respostaQuizCorreta(state, texto) {
+  // O texto da opção que aparece ao participante é a fonte principal do gabarito.
+  // Isso evita divergência caso a letra guardada esteja desactualizada.
+  const respostaVisivel = normalizarRespostaExibidaQuiz(state?.textoCorreto);
+  const opcaoCorreta = state?.opcoes?.find(opcao =>
+    normalizarRespostaExibidaQuiz(opcao?.texto) === respostaVisivel
+  );
+  const letraCorreta = opcaoCorreta?.letra || state?.respostaCorreta;
+
   const letra = identificarOpcaoQuiz(texto);
-  if (letra) return letra === state?.respostaCorreta;
+  if (letra) return letra === letraCorreta;
 
   const respostaInformada = normalizarRespostaExibidaQuiz(texto);
   if (!respostaInformada) return false;
 
-  // Prioriza a alternativa visível: assim, escrever exatamente o texto de uma
-  // opção sempre produz o mesmo resultado que escolher sua letra.
+  // Prioriza a alternativa visível: se a pessoa escrever uma opção errada,
+  // nunca a transforma em acerto apenas por partilhar uma palavra com o gabarito.
   const alternativaCorrespondente = state?.opcoes?.find(opcao =>
     normalizarRespostaExibidaQuiz(opcao?.texto) === respostaInformada
   );
   if (alternativaCorrespondente) {
-    return alternativaCorrespondente.letra === state?.respostaCorreta;
+    return alternativaCorrespondente.letra === letraCorreta;
   }
 
   // Mantém aliases e respostas equivalentes já aceitos pelo banco de perguntas.
@@ -122,6 +144,25 @@ function respostaQuizCorreta(state, texto) {
 }
 
 // ─── UTILITÁRIOS ─────────────────────────────────────────────────────────────
+
+function localizarChaveQuizAtivo(msg, senderJid) {
+  const candidatos = [
+    senderJid,
+    normalizarJidUsuario(senderJid),
+    ...getAlternateSenderJids(msg),
+  ].filter(value => typeof value === 'string' && value.trim());
+
+  for (const candidato of [...new Set(candidatos)]) {
+    const normalizado = normalizarJidUsuario(candidato);
+    if (quizState.has(candidato)) return candidato;
+    if (normalizado && quizState.has(normalizado)) return normalizado;
+  }
+  return null;
+}
+
+function hasActiveQuizForMessage(msg, senderJid) {
+  return localizarChaveQuizAtivo(msg, senderJid) !== null;
+}
 
 function somenteGrupo(jid) {
   return jid?.endsWith('@g.us') ?? false;
@@ -1024,8 +1065,9 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
   await syncQuizPointsFromDB(resolvedJidNorm);
 
   // ── Verificar se está respondendo uma pergunta ativa ──────────────────────
-  if (quizState.has(senderJid)) {
-    const state = quizState.get(senderJid);
+  const chaveQuizAtivo = localizarChaveQuizAtivo(msg, senderJid);
+  if (chaveQuizAtivo) {
+    const state = quizState.get(chaveQuizAtivo);
 
     const textoRaw =
       caption ||
@@ -1039,7 +1081,7 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
       // Um novo comando de quiz substitui a pergunta pendente. Antes, este
       // caminho retornava silenciosamente e impedia trocar de tema (ex.: /quizgeo).
       clearTimeout(state.timeout);
-      quizState.delete(senderJid);
+      quizState.delete(chaveQuizAtivo);
     } else {
       // Nunca interpretar comandos prefixados como respostas do quiz.
       if (/^[!.,\/@#]/.test(textoRaw)) return;
@@ -1054,7 +1096,7 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
       }
 
       clearTimeout(state.timeout);
-      quizState.delete(senderJid);
+      quizState.delete(chaveQuizAtivo);
 
       // Usa o JID resolvido salvo no state (garante que veio do LidMapping correto)
       const effectiveJid = state.resolvedJid ?? resolvedJidNorm;
@@ -1145,11 +1187,12 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
 
   // ── Timeout de 30s ────────────────────────────────────────────────────────
   const authorSnapshot = author;
+  const chaveEstadoQuiz = normalizarJidUsuario(senderJid) || senderJid;
 
   const timeout = setTimeout(() => {
-    const estadoAtivo = quizState.get(senderJid);
+    const estadoAtivo = quizState.get(chaveEstadoQuiz);
     if (estadoAtivo?.timeout === timeout) {
-      quizState.delete(senderJid);
+      quizState.delete(chaveEstadoQuiz);
       sock.sendMessage(jid, {
         text: mensagemQuizTempoEsgotado(authorSnapshot, estadoAtivo),
       }, { quoted: msg }).catch(() => {});
@@ -1157,7 +1200,7 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
   }, 30_000);
 
   // Guarda a resposta e as alternativas para validar a letra escolhida.
-  quizState.set(senderJid, {
+  quizState.set(chaveEstadoQuiz, {
     r: q.r,
     aliases: q.aliases || [],
     opcoes: opcoesQuiz.opcoes,
@@ -1362,6 +1405,7 @@ module.exports = {
   ehComandoQuiz,
   normalizarComandoQuiz,
   identificarOpcaoQuiz,
+  hasActiveQuizForMessage,
   respostaQuizCorreta,
   montarCartaoQuiz,
   quizState,
