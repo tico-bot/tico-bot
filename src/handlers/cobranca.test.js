@@ -1432,8 +1432,10 @@ test('convite do Eitcha não cria cobrança nem intenção de contratação', as
 
   assert.equal(handled, true);
   assert.equal(inviteWrites, 0);
-  assert.match(sent[0][1].text, /GRUPO JÁ INCLUÍDO NO TICO VIP/);
+  assert.match(sent[0][1].text, /ACESSO VIP PERMANENTE/);
   assert.match(sent[0][1].text, /sem mensalidade/);
+  assert.match(sent[0][1].text, /Não é necessário gerar PIX/);
+  assert.match(sent[0][1].text, /antes de realizar outro pagamento/);
   assert.match(sent[0][1].text, /!menuvip/);
 });
 
@@ -1464,7 +1466,9 @@ test('convite do Eitcha cancela somente solicitação que ainda aguardava pagame
   assert.equal(update[0].status, 'awaiting_payment');
   assert.equal(update[1].$set.status, 'cancelled');
   assert.match(update[1].$set.rejectionReason, /VIP permanente incluído/);
+  assert.match(sent[0][1].text, /ACESSO VIP PERMANENTE/);
   assert.match(sent[0][1].text, /cancelada automaticamente/);
+  assert.match(sent[0][1].text, /antes de realizar outro pagamento/);
 });
 
 test('pagamento direcionado a grupo VIP incluído não gera PIX', async () => {
@@ -1483,8 +1487,53 @@ test('pagamento direcionado a grupo VIP incluído não gera PIX', async () => {
 
   assert.equal(handled, true);
   assert.equal(sent.length, 1);
-  assert.match(sent[0][1].text, /GRUPO JÁ INCLUÍDO NO TICO VIP/);
+  assert.match(sent[0][1].text, /ACESSO VIP PERMANENTE/);
+  assert.match(sent[0][1].text, /antes de realizar outro pagamento/);
   assert.doesNotMatch(sent[0][1].text, /chave Pix|R\$ 6,99/);
+});
+
+test('transferirgrupo informa que o VIP permanente pertence ao grupo e não pode ser transferido', async () => {
+  const sent = [];
+  const ownerJid = '5565993354137@s.whatsapp.net';
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const handled = await billing.handleBillingMessage(sock, { key: { remoteJid: ownerJid } }, {
+    jid: ownerJid,
+    caption: '!transferirgrupo 120363431499204883@g.us https://chat.whatsapp.com/AbCdEf_123456',
+    senderJid: ownerJid,
+    alternateJids: [],
+    isPrivate: true,
+    prefixes: ['!'],
+    models: { Subscription: { find: async () => [] } },
+  });
+
+  assert.equal(handled, true);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][1].text, /ACESSO VIP PERMANENTE/);
+  assert.match(sent[0][1].text, /não pode ser transferido/);
+  assert.match(sent[0][1].text, /!planos/);
+  assert.doesNotMatch(sent[0][1].text, /TRANSFERÊNCIA NÃO NECESSÁRIA/);
+});
+
+test('transferirgrupo explica que os grupos incluídos já têm VIP sem taxa de transferência', async () => {
+  const sent = [];
+  const ownerJid = '5565993354137@s.whatsapp.net';
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const handled = await billing.handleBillingMessage(sock, { key: { remoteJid: ownerJid } }, {
+    jid: ownerJid,
+    caption: '!transferirgrupo https://chat.whatsapp.com/AbCdEf_123456',
+    senderJid: ownerJid,
+    alternateJids: [],
+    isPrivate: true,
+    prefixes: ['!'],
+    models: { Subscription: { find: async () => [] } },
+  });
+
+  assert.equal(handled, true);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][1].text, /ACESSO VIP PERMANENTE/);
+  assert.match(sent[0][1].text, /vinculado aos grupos contemplados/);
+  assert.match(sent[0][1].text, /R\$ 1,99/);
+  assert.match(sent[0][1].text, /!planos/);
 });
 
 test('minhamensalidade apresenta os três grupos incluídos como VIP permanente e sem vencimento', async () => {
@@ -1503,11 +1552,13 @@ test('minhamensalidade apresenta os três grupos incluídos como VIP permanente 
 
   assert.equal(handled, true);
   const message = sent[0][1].text;
+  assert.match(message, /SEUS ACESSOS VIP/);
   assert.match(message, /Resenha Obscura/);
   assert.match(message, /Resenha Obscura 2/);
   assert.match(message, /Eitcha/);
-  assert.equal((message.match(/Não vence/g) || []).length, 3);
-  assert.match(message, /sem mensalidade/);
+  assert.equal((message.match(/Sem vencimento/g) || []).length, 3);
+  assert.equal((message.match(/Mensalidade: \*Gratuita\*/g) || []).length, 3);
+  assert.match(message, /acesso permanente/);
   assert.match(message, /!menuvip/);
 });
 

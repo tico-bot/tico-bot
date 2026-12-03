@@ -204,6 +204,17 @@ function sendBillingCard(sock, jid, title, lines, msg, icon = '💳') {
   return sendText(sock, jid, billingCard(title, lines, icon), msg);
 }
 
+function sendIncludedVipGroupNotice(sock, jid, msg, prefix, { paymentCancelled = false } = {}) {
+  return sendBillingCard(sock, jid, 'ACESSO VIP PERMANENTE', [
+    '✅ Este grupo já está incluído no Tico VIP, sem mensalidade.',
+    paymentCancelled
+      ? '✅ A cobrança pendente foi cancelada automaticamente.'
+      : '✅ Não é necessário gerar PIX nem abrir outra solicitação.',
+    '⚠️ Já realizou um PIX? Fale com o responsável antes de realizar outro pagamento.',
+    'ℹ️ Benefícios e comandos: *' + prefix + 'menuvip*.',
+  ], msg, '👑');
+}
+
 function plansResponse(prefix) {
   return decorarMenuTico([
     'Escolha o acesso que combina com o seu grupo. Confira os valores e as condições antes de solicitar.',
@@ -320,14 +331,9 @@ async function handleInviteMessage(sock, msg, jid, caption, identity, models, pr
           { new: true }
         );
       }
-      await sendBillingCard(sock, jid, 'GRUPO JÁ INCLUÍDO NO TICO VIP', [
-        '👑 Este grupo já possui acesso permanente ao Tico VIP, sem mensalidade.',
-        pendingPayment?.status === 'awaiting_payment'
-          ? 'A solicitação que ainda aguardava pagamento foi cancelada automaticamente.'
-          : 'Não é necessário gerar PIX nem abrir uma nova solicitação.',
-        'Se você já transferiu um PIX antes desta mensagem, fale com o responsável antes de realizar outro pagamento.',
-        'Consulte os benefícios e comandos com *' + prefix + 'menuvip*.',
-      ], msg, '👑');
+      await sendIncludedVipGroupNotice(sock, jid, msg, prefix, {
+        paymentCancelled: pendingPayment?.status === 'awaiting_payment',
+      });
       return true;
     }
   }
@@ -691,11 +697,7 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
 
   const requestedGroupId = command.args[1] || null;
   if (requestedGroupId && isIncludedVipGroup(requestedGroupId)) {
-    await sendBillingCard(sock, jid, 'GRUPO JÁ INCLUÍDO NO TICO VIP', [
-      '👑 Este grupo já possui acesso permanente ao Tico VIP, sem mensalidade.',
-      'Não é necessário gerar PIX nem abrir uma solicitação.',
-      'Consulte os benefícios e comandos com *' + command.prefix + 'menuvip*.',
-    ], msg, '👑');
+    await sendIncludedVipGroupNotice(sock, jid, msg, command.prefix);
     return;
   }
 
@@ -703,11 +705,7 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
   if (intent) {
     if (intent.groupId && isIncludedVipGroup(intent.groupId)) {
       await models.InviteIntent.updateOne({ _id: intent._id }, { $set: { consumedAt: new Date() } });
-      await sendBillingCard(sock, jid, 'GRUPO JÁ INCLUÍDO NO TICO VIP', [
-        '👑 Este grupo já possui acesso permanente ao Tico VIP, sem mensalidade.',
-        'Não é necessário gerar PIX nem abrir uma solicitação.',
-        'Consulte os benefícios e comandos com *' + command.prefix + 'menuvip*.',
-      ], msg, '👑');
+      await sendIncludedVipGroupNotice(sock, jid, msg, command.prefix);
       return;
     }
     const existingSubscription = intent.groupId
@@ -964,10 +962,9 @@ async function handleMySubscriptions(sock, msg, jid, identity, models, command =
     lines.push(
       '👥 *' + group.name + '*',
       '🆔 ID: ' + group.groupId,
-      '📦 Plano: *Tico VIP incluído permanentemente*',
-      '💰 Valor: *R$ 0,00 — sem mensalidade*',
-      '📆 Vencimento: *Não vence*',
-      '📍 Situação: *VIP permanente*',
+      '👑 Acesso: *Tico VIP permanente*',
+      '💰 Mensalidade: *Gratuita*',
+      '♾️ Validade: *Sem vencimento*',
       '',
       '────────────────────────'
     );
@@ -981,13 +978,17 @@ async function handleMySubscriptions(sock, msg, jid, identity, models, command =
       'Se houver mais de um grupo, informe o ID do grupo que deseja renovar ao final do comando.'
     );
   } else if (includedGroups.length) {
-    lines.push('', '✅ Os grupos incluídos não precisam de renovação.');
+    lines.push('', '✅ Os grupos incluídos já têm acesso permanente e não precisam de renovação.');
   }
   lines.push('', 'Consulte os recursos e comandos com *' + prefix + 'menuvip*.');
-  await sendBillingCard(sock, jid, 'SUAS MENSALIDADES', lines, msg, '📅');
+  const title = includedGroups.length && !subscriptions.length
+    ? 'SEUS ACESSOS VIP'
+    : 'SEUS ACESSOS E MENSALIDADES';
+  await sendBillingCard(sock, jid, title, lines, msg, '📅');
 }
 
 async function handleTransferRequest(sock, msg, jid, identity, models, command) {
+  const prefix = command.prefix || '/';
   let oldGroupId = null;
   let inviteLink = null;
   if (command.args.length === 1) inviteLink = command.args[0];
@@ -1014,17 +1015,17 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command) 
   if (!oldGroupId && active.length === 1) oldGroupId = active[0].groupId;
   if (oldGroupId && isIncludedVipGroup(oldGroupId)) {
     await sendBillingCard(sock, jid, 'ACESSO VIP PERMANENTE', [
-      '👑 Este grupo já possui Tico VIP incluído permanentemente.',
-      'Esse benefício é vinculado ao grupo e não precisa de transferência nem renovação.',
-      'Para adicionar o Tico a outro grupo, consulte */planos*.',
+      '✅ Este grupo já possui Tico VIP permanente, sem mensalidade.',
+      'ℹ️ O benefício é vinculado a este grupo e não pode ser transferido.',
+      '➡️ Para adicionar o Tico a outro grupo, consulte *' + prefix + 'planos*.',
     ], msg, '👑');
     return;
   }
   if (!oldGroupId && active.length === 0 && getIncludedVipGroupsForOwner(identity.aliases || []).length) {
-    await sendBillingCard(sock, jid, 'TRANSFERÊNCIA NÃO NECESSÁRIA', [
-      '👑 Seu acesso VIP incluído é permanente e está vinculado aos grupos contemplados.',
-      'A transferência de R$ 1,99 se aplica somente a assinaturas mensais contratadas.',
-      'Para outro grupo, consulte */planos*.',
+    await sendBillingCard(sock, jid, 'ACESSO VIP PERMANENTE', [
+      '✅ Seu acesso VIP permanente já está vinculado aos grupos contemplados.',
+      'ℹ️ A transferência de R$ 1,99 vale apenas para assinaturas mensais ativas.',
+      '➡️ Para adicionar o Tico a outro grupo, consulte *' + prefix + 'planos*.',
     ], msg, '👑');
     return;
   }
@@ -1473,13 +1474,16 @@ async function handleBillingMessage(sock, msg, options = {}) {
   const command = parseCommand(caption, prefixList);
   const prefix = command?.prefix || prefixList[0] || '/';
 
-  if (isPrivate) {
+  const isBillingCommand = command && (
+    ADMIN_COMMANDS.has(command.name) || USER_COMMANDS.has(command.name)
+  );
+  if (isPrivate && !isBillingCommand) {
     const handledInvite = await handleInviteMessage(
       sock, msg, jid, caption, identity, models, prefix, messageContent || msg?.message
     );
     if (handledInvite) return true;
   }
-  if (!command || (!ADMIN_COMMANDS.has(command.name) && !USER_COMMANDS.has(command.name))) return false;
+  if (!isBillingCommand) return false;
 
   if (ADMIN_COMMANDS.has(command.name)) {
     const authorized = await resolveAdminPermission(senderJid || jid, identityAliases, isPrivate, sock);
