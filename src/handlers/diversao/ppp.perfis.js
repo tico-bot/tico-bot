@@ -5,7 +5,7 @@ const { enviarPerfilPPP } = require('./ppp.detalhes');
 const {
   PPPPerfil, PPPAcao, PPPMatch, PPPDenuncia,
   obterFaixaEtaria, sanitizarTexto, gerarCodigoPPP, idsUnicos,
-  formatarPerfilPPP, isGroupJid, idsDoPerfil, temIntersecao,
+  formatarPerfilPPP, perfilAtendePreferenciasPPP, isGroupJid, idsDoPerfil, temIntersecao,
   obterMembrosGrupo, membroConfirmado, responder, responderPrivado,
   localizarPerfilDoUsuario,
 } = require('./ppp.shared');
@@ -26,7 +26,7 @@ async function handleCadastro(sock, msg, jid, senderJid, aliases, author, args) 
   const aliasesUsuario = idsUnicos(senderJid, aliases);
   const existente = await localizarPerfilDoUsuario(jid, aliasesUsuario);
   if (existente) {
-    await responder(sock, jid, '✅ Você já tem um perfil PPP neste grupo. Use !meuppp, !nomeppp ou !bioppp para administrá-lo.', msg);
+    await responder(sock, jid, '✅ Você já tem um perfil PPP neste grupo. Use !meuppp, !nomeppp ou !pppbio para administrá-lo.', msg);
     return;
   }
 
@@ -57,8 +57,8 @@ async function handleCadastro(sock, msg, jid, senderJid, aliases, author, args) 
   await responder(sock, jid,
     '💘 *PPP TICO — CADASTRO CONCLUÍDO*\n\n' +
     'Seu perfil está ativo neste grupo, *' + nome + '*!\n' +
-    'Faixa etária: *' + faixaEtaria + '* (a idade exata não aparece).\n\n' +
-    'Use !menuppp para ver os comandos e !ppp para receber um perfil no privado.',
+    'Sua idade declarada aparecerá nos cartões de perfil publicados no grupo.\n\n' +
+    'Use !menuppp para ver os comandos e !ppp para receber outro perfil aqui no grupo.',
     msg);
 }
 
@@ -76,7 +76,7 @@ async function handleEditarPerfil(sock, msg, jid, senderJid, aliases, command, a
   const valor = sanitizarTexto(args, command === 'bioppp' ? 160 : 32);
   if (!valor) {
     await responder(sock, jid, command === 'bioppp'
-      ? 'Escreva uma apresentação. Para apagar sua bio, use !bioppp limpar.'
+      ? 'Escreva uma apresentação. Para apagar sua bio, use !pppbio limpar.'
       : 'Informe o novo apelido. Exemplo: !nomeppp Alex', msg);
     return;
   }
@@ -96,21 +96,27 @@ async function handleEditarPerfil(sock, msg, jid, senderJid, aliases, command, a
 }
 
 async function handleVerPerfil(sock, msg, jid, senderJid, aliases, getPrefix) {
-  if (!isGroupJid(jid)) {
-    await responder(sock, jid, 'Use !meuppp no grupo em que você se cadastrou.', msg);
-    return;
-  }
+  if (!isGroupJid(jid)) { await responder(sock, jid, 'Use !meuppp no grupo em que você se cadastrou.', msg); return; }
   const perfil = await localizarPerfilDoUsuario(jid, idsUnicos(senderJid, aliases));
-  if (!perfil) {
-    await responder(sock, jid, 'Você ainda não tem perfil neste grupo. Use !regppp <idade> [apelido].', msg);
-    return;
-  }
+  if (!perfil) { await responder(sock, jid, 'Você ainda não tem perfil neste grupo. Use !regppp <idade> [apelido].', msg); return; }
   const prefixo = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
   try {
     await enviarPerfilPPP(sock, senderJid, perfil, prefixo || '!');
-    await responder(sock, jid, '📩 Enviei seu perfil PPP na conversa privada com o Tico.', msg);
-  } catch {
-    await responder(sock, jid, '❌ Não consegui enviar mensagem privada. Abra a conversa com o Tico e envie uma mensagem; depois tente novamente.', msg);
+    const ids = idsDoPerfil(perfil);
+    const [recebeuPega, recebeuPensa, recebeuPassa, deuPega, deuPensa, deuPassa, matches] = await Promise.all([
+      PPPAcao.countDocuments({ grupoId: jid, avaliadoJid: { $in: ids }, escolha: 'pega' }),
+      PPPAcao.countDocuments({ grupoId: jid, avaliadoJid: { $in: ids }, escolha: 'pensa' }),
+      PPPAcao.countDocuments({ grupoId: jid, avaliadoJid: { $in: ids }, escolha: 'passa' }),
+      PPPAcao.countDocuments({ grupoId: jid, escolha: 'pega', $or: [{ avaliadorJid: { $in: ids } }, { avaliadorAliases: { $in: ids } }] }),
+      PPPAcao.countDocuments({ grupoId: jid, escolha: 'pensa', $or: [{ avaliadorJid: { $in: ids } }, { avaliadorAliases: { $in: ids } }] }),
+      PPPAcao.countDocuments({ grupoId: jid, escolha: 'passa', $or: [{ avaliadorJid: { $in: ids } }, { avaliadorAliases: { $in: ids } }] }),
+      PPPMatch.countDocuments({ grupoId: jid, $or: [{ participanteA: { $in: ids } }, { participanteB: { $in: ids } }] }),
+    ]);
+    const estatisticas = '*SUAS ESTATÍSTICAS PPP*\\n\\nRecebidos — PEGO: *' + recebeuPega + '* | PENSO: *' + recebeuPensa + '* | PASSO: *' + recebeuPassa + '*\\nEnviados — PEGO: *' + deuPega + '* | PENSO: *' + deuPensa + '* | PASSO: *' + deuPassa + '*\\nMatches: *' + matches + '*';
+    await sock.sendMessage(senderJid, { text: estatisticas });
+    await responder(sock, jid, 'Enviei seu perfil e suas estatísticas PPP na conversa privada com o Tico.', msg);
+  } catch (error) {
+    await responder(sock, jid, 'Não consegui enviar seu perfil e estatísticas no privado. Abra a conversa com o Tico e tente novamente.', msg);
   }
 }
 
@@ -155,7 +161,7 @@ async function handleDescobrir(sock, msg, jid, senderJid, aliases, getPrefix) {
     if (codigosVistos.has(perfil.codigo)) return false;
     if (temIntersecao(autor.bloqueados || [], idsAlvo)) return false;
     if (temIntersecao(perfil.bloqueados || [], identidade)) return false;
-    return true;
+    return perfilAtendePreferenciasPPP(autor, perfil);
   });
 
   if (!disponiveis.length) {
@@ -166,10 +172,9 @@ async function handleDescobrir(sock, msg, jid, senderJid, aliases, getPrefix) {
   const escolhido = disponiveis[crypto.randomInt(disponiveis.length)];
   const prefixo = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
   try {
-    await enviarPerfilPPP(sock, senderJid, escolhido, prefixo || '!');
-    await responder(sock, jid, '💌 Enviei um perfil no seu privado. Faça sua escolha por lá; ela não será mostrada no grupo.', msg);
+    await enviarPerfilPPP(sock, jid, escolhido, prefixo || '!');
   } catch {
-    await responder(sock, jid, '❌ Não consegui enviar o perfil no privado. Abra uma conversa com o Tico e mande uma mensagem; depois use !ppp novamente.', msg);
+    await responder(sock, jid, 'Não consegui publicar o perfil neste grupo. Tente novamente.', msg);
   }
 }
 

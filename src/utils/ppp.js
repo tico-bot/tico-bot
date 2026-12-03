@@ -99,15 +99,32 @@ function gerarLinhaDetalhesPPP(perfil) {
   const linhas = [];
   const sexo = formatarSexoPPP(perfil?.sexo);
   const genero = formatarGeneroPPP(perfil?.genero, perfil?.generoOutro);
+  const orientacao = ({ heterossexual: 'Heterossexual', homossexual: 'Homossexual', bissexual: 'Bissexual', pansexual: 'Pansexual', assexual: 'Assexual', demissexual: 'Demissexual', queer: 'Queer', outro: 'Outro' })[perfil?.orientacaoSexual] || '';
   if (sexo) linhas.push('⚧️ Sexo: *' + sexo + '*');
-  if (genero) linhas.push('🧭 Gênero: *' + genero + '*');
+  if (genero) linhas.push('🪪 Gênero: *' + genero + '*');
+  if (orientacao && perfil?.faixaEtaria === '18+') linhas.push('💜 Orientação: *' + orientacao + '*');
   return linhas;
 }
-
+function perfilAtendePreferenciasPPP(autor, perfil) {
+  if (!autor || !perfil || autor.faixaEtaria !== perfil.faixaEtaria) return false;
+  const padrao = perfil.faixaEtaria === '13-17' ? { min: 13, max: 17 } : { min: 18, max: 100 };
+  const minAutor = autor.idadeBuscaMin ?? padrao.min;
+  const maxAutor = autor.idadeBuscaMax ?? padrao.max;
+  const minAlvo = perfil.idadeBuscaMin ?? padrao.min;
+  const maxAlvo = perfil.idadeBuscaMax ?? padrao.max;
+  if (!Number.isInteger(perfil.idade) || !Number.isInteger(autor.idade)) return false;
+  if (perfil.idade < minAutor || perfil.idade > maxAutor) return false;
+  if (autor.idade < minAlvo || autor.idade > maxAlvo) return false;
+  const prefAutor = autor.preferenciaGenero || 'todos';
+  const prefAlvo = perfil.preferenciaGenero || 'todos';
+  if (prefAutor !== 'todos' && perfil.genero !== prefAutor) return false;
+  if (prefAlvo !== 'todos' && autor.genero !== prefAlvo) return false;
+  return true;
+}
 function formatarPerfilPPP(perfil, prefixo = '!') {
   const nome = sanitizarTexto(perfil?.nome, 32) || 'Participante';
   const bio = sanitizarTexto(perfil?.bio, 160) || 'Ainda não escreveu uma apresentação.';
-  const idade = perfil?.faixaEtaria || obterFaixaEtaria(perfil?.idade) || 'Não informada';
+  const idade = Number.isInteger(perfil?.idade) && perfil.idade >= 13 && perfil.idade <= 100 ? perfil.idade + ' anos' : 'Não informada';
   const codigo = perfil?.codigo || 'N/D';
   const foto = perfil?.fotoTipo === 'custom' ? 'Foto personalizada'
     : perfil?.fotoTipo === 'none' ? 'Sem foto'
@@ -116,19 +133,19 @@ function formatarPerfilPPP(perfil, prefixo = '!') {
     '💘 *PPP TICO — PERFIL*',
     '',
     '👤 *' + nome + '*',
-    '🎂 Faixa etária: *' + idade + '*',
+    'Idade declarada: *' + idade + '*',
     ...gerarLinhaDetalhesPPP(perfil),
     '🖼️ ' + foto,
     '🪪 Código: *' + codigo + '*',
     '',
     '📝 ' + bio,
     '',
-    'Escolha em particular:',
-    '💚 *' + prefixo + 'pega ' + codigo + '*',
-    '🤔 *' + prefixo + 'pensa ' + codigo + '*',
-    '⏭️ *' + prefixo + 'passa ' + codigo + '*',
+    'Escolha no próprio grupo:',
+    '💘 *' + prefixo + 'pego ' + codigo + '*',
+    '🤔 *' + prefixo + 'penso ' + codigo + '*',
+    '⏭️ *' + prefixo + 'passo ' + codigo + '*',
     '',
-    'As suas escolhas não são publicadas no grupo.',
+    'As escolhas e confirmações são publicadas neste grupo.'
   ].join('\n');
 }
 
@@ -146,4 +163,5 @@ module.exports = {
   formatarGeneroPPP,
   gerarLinhaDetalhesPPP,
   formatarPerfilPPP,
+  perfilAtendePreferenciasPPP,
 };

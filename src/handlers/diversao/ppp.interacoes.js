@@ -27,36 +27,40 @@ async function criarMatch(sock, autor, alvo, grupoId) {
   );
 
   if (!existente) {
-    const msgA = '💘 *DEU MATCH NO PPP TICO!*\n\nVocê e *' + sanitizarTexto(alvo.nome, 32) + '* escolheram PEGA um ao outro. Use !matchs para consultar seus matches.';
-    const msgB = '💘 *DEU MATCH NO PPP TICO!*\n\nVocê e *' + sanitizarTexto(autor.nome, 32) + '* escolheram PEGA um ao outro. Use !matchs para consultar seus matches.';
-    await Promise.allSettled([
-      sock.sendMessage(autor.userJid, { text: msgA }),
-      sock.sendMessage(alvo.userJid, { text: msgB }),
-    ]);
+    const mensagem = [
+      '💘 *MATCH CONFIRMADO NO PPP TICO!*',
+      '',
+      'Duas pessoas deste grupo escolheram PEGO uma à outra.',
+      'Se você participou deste Match e quer descobrir quem foi, chame o Tico no privado e envie *!matchs*.',
+      '',
+      'A identidade não será revelada nesta mensagem do grupo.',
+    ].join('\n');
+    await Promise.allSettled([sock.sendMessage(grupoId, { text: mensagem })]);
   }
   return match;
 }
 
 async function handleEscolha(sock, msg, jid, senderJid, aliases, escolha, args) {
-  if (isGroupJid(jid)) {
-    await responder(sock, jid, '🔒 Por privacidade, Pega, Pensa e Passa só podem ser usados na conversa privada com o Tico.', msg);
+  if (!isGroupJid(jid)) {
+    await responder(sock, jid, 'Use !' + ({ pega: 'pego', pensa: 'penso', passa: 'passo' })[escolha] + ' <código> no grupo em que você participa do PPP.', msg);
     return;
   }
 
+  const nomeComando = ({ pega: 'pego', pensa: 'penso', passa: 'passo' })[escolha] || escolha;
   const codigo = String(args || '').trim().split(/\s+/)[0]?.toUpperCase();
   if (!/^[A-F0-9]{8}$/.test(codigo || '')) {
-    await responder(sock, jid, 'Informe o código de 8 caracteres que aparece no perfil. Exemplo: !' + escolha + ' A1B2C3D4', msg);
+    await responder(sock, jid, 'Informe o código de 8 caracteres que aparece no perfil. Exemplo: !' + nomeComando + ' A1B2C3D4', msg);
     return;
   }
 
   const identidade = idsUnicos(senderJid, aliases);
-  const alvo = await PPPPerfil.findOne({ codigo, ativo: true });
+  const alvo = await PPPPerfil.findOne({ grupoId: jid, codigo, ativo: true });
   if (!alvo) {
     await responder(sock, jid, '❌ Esse perfil não existe ou não está mais ativo.', msg);
     return;
   }
 
-  const autor = await localizarPerfilDoUsuario(alvo.grupoId, identidade);
+  const autor = await localizarPerfilDoUsuario(jid, identidade);
   if (!autor) {
     await responder(sock, jid, '❌ Você não possui um perfil ativo no grupo deste participante.', msg);
     return;
@@ -125,17 +129,16 @@ async function handleEscolha(sock, msg, jid, senderJid, aliases, escolha, args) 
 
     if (recíproca) {
       await criarMatch(sock, autor, alvo, alvo.grupoId);
-      await responder(sock, jid, '💘 Você escolheu PEGA e o interesse foi recíproco! O Tico avisou vocês dois no privado.', msg);
       return;
     }
   }
 
   const mensagens = {
-    pega: '💚 Interesse registrado em particular. Se a outra pessoa também escolher PEGA, vocês receberão um Match.',
-    pensa: '🤔 Sua escolha PENSA foi registrada em particular.',
+    pega: '💘 Interesse registrado no grupo. Se a outra pessoa também escolher PEGO, haverá um Match.',
+    pensa: '🤔 Sua escolha PENSA foi registrada no grupo.',
     passa: '⏭️ Perfil pulado. Esta pessoa não voltará a aparecer para você.',
   };
-  await responder(sock, jid, mensagens[escolha] + '\n\nVolte ao grupo e use !ppp para receber outro perfil.', msg);
+  await responder(sock, jid, mensagens[escolha] + '\n\nUse !ppp para receber outro perfil.', msg);
 }
 
 async function handleMatches(sock, msg, jid, senderJid, aliases) {
@@ -177,13 +180,66 @@ async function handleMatches(sock, msg, jid, senderJid, aliases) {
   const linhas = matches.map(match => {
     const codigo = meusJids.includes(match.participanteA) ? match.codigoB : match.codigoA;
     const perfil = porCodigo.get(codigo);
-    return perfil ? '💘 ' + sanitizarTexto(perfil.nome, 32) : null;
+    return perfil ? '💘 ' + sanitizarTexto(perfil.nome, 32) + ' — ID: *' + perfil.codigo + '*' : null;
   }).filter(Boolean);
 
   await responder(sock, jid, '💘 *SEUS MATCHES PPP*\n\n' + [...new Set(linhas)].join('\n') +
-    '\n\nO Tico não compartilha números ou contactos.', msg);
+    '\n\nPara partilhar o número, ambos precisam ser adultos e activar !numeroppp numero. Depois use !vercontato <ID>.', msg);
 }
 
+async function handleVerContato(sock, msg, jid, senderJid, aliases, args) {
+  if (isGroupJid(jid)) {
+    await responder(sock, jid, 'Use !vercontato <ID> no privado com o Tico.', msg);
+    return;
+  }
+  const codigo = String(args || '').trim().split(/\s+/)[0]?.toUpperCase();
+  if (!/^[A-F0-9]{8}$/.test(codigo || '')) {
+    await responder(sock, jid, 'Informe o código do perfil que correspondeu com você. Exemplo: !vercontato A1B2C3D4.', msg);
+    return;
+  }
+  const identidade = idsUnicos(senderJid, aliases);
+  const meusPerfis = await PPPPerfil.find({ ativo: true, $or: [
+    { userJid: { $in: identidade } }, { identificadores: { $in: identidade } },
+  ] }).lean();
+  const alvo = await PPPPerfil.findOne({ codigo, ativo: true }).lean();
+  const meuPerfil = alvo ? meusPerfis.find(perfil => perfil.grupoId === alvo.grupoId) : null;
+  if (!meuPerfil || !alvo || meuPerfil.codigo === alvo.codigo ||
+      meuPerfil.faixaEtaria !== '18+' || alvo.faixaEtaria !== '18+' ||
+      !meuPerfil.permitirContato || !alvo.permitirContato ||
+      temIntersecao(meuPerfil.bloqueados || [], idsDoPerfil(alvo)) ||
+      temIntersecao(alvo.bloqueados || [], idsDoPerfil(meuPerfil))) {
+    await responder(sock, jid, 'Não encontrei um Match adulto com autorização mútua para partilhar contacto.', msg);
+    return;
+  }
+  const match = await PPPMatch.findOne({
+    grupoId: alvo.grupoId, ativo: true,
+    $or: [
+      { participanteA: meuPerfil.userJid, participanteB: alvo.userJid, codigoA: meuPerfil.codigo, codigoB: alvo.codigo },
+      { participanteA: alvo.userJid, participanteB: meuPerfil.userJid, codigoA: alvo.codigo, codigoB: meuPerfil.codigo },
+    ],
+  }).lean();
+  if (!match) {
+    await responder(sock, jid, 'Não encontrei um Match adulto com autorização mútua para partilhar contacto.', msg);
+    return;
+  }
+  let membros;
+  try { membros = await obterMembrosGrupo(sock, alvo.grupoId); } catch {
+    await responder(sock, jid, 'Não consegui confirmar que os dois participantes ainda estão no grupo do Match.', msg);
+    return;
+  }
+  if (!membroConfirmado(membros, meuPerfil) || !membroConfirmado(membros, alvo)) {
+    await responder(sock, jid, 'O contacto não pode ser partilhado porque um dos participantes já não está no grupo.', msg);
+    return;
+  }
+  const pn = idsDoPerfil(alvo)
+    .map(id => id.replace(/:\d+@s\.whatsapp\.net$/, '@s.whatsapp.net'))
+    .find(id => /^\d{8,15}@s\.whatsapp\.net$/.test(id));
+  if (!pn) {
+    await responder(sock, jid, 'O WhatsApp não disponibilizou um número telefónico verificável para este Match.', msg);
+    return;
+  }
+  await responder(sock, jid, '📞 Contacto autorizado do seu Match:\n+' + pn.split('@')[0] + '\n\nA partilha foi permitida pelos dois perfis adultos.', msg);
+}
 async function handleInteressesRecebidos(sock, msg, jid, senderJid, aliases) {
   if (isGroupJid(jid)) {
     await responder(sock, jid, '🔒 Use !mepegam no privado com o Tico.', msg);
@@ -240,14 +296,14 @@ async function handleBloqueio(sock, msg, jid, senderJid, aliases, args) {
 
 async function handleDenuncia(sock, msg, jid, senderJid, aliases, args) {
   if (isGroupJid(jid)) {
-    await responder(sock, jid, '🔒 Denúncias do PPP devem ser enviadas no privado: !denunciarppp <código> <motivo>.', msg);
+    await responder(sock, jid, '🔒 Denúncias do PPP devem ser enviadas no privado: !denunciar <código> <motivo>.', msg);
     return;
   }
   const partes = String(args || '').trim().split(/\s+/);
   const codigo = (partes.shift() || '').toUpperCase();
   const motivo = sanitizarTexto(partes.join(' '), 300);
   if (!/^[A-F0-9]{8}$/.test(codigo) || motivo.length < 8) {
-    await responder(sock, jid, 'Informe o código do perfil e um motivo com pelo menos 8 caracteres. Exemplo: !denunciarppp A1B2C3D4 comportamento inadequado', msg);
+    await responder(sock, jid, 'Informe o código do perfil e um motivo com pelo menos 8 caracteres. Exemplo: !denunciar A1B2C3D4 comportamento inadequado', msg);
     return;
   }
   const alvo = await PPPPerfil.findOne({ codigo, ativo: true });
@@ -284,4 +340,4 @@ async function handleDenuncia(sock, msg, jid, senderJid, aliases, args) {
 }
 
 
-module.exports = { handleEscolha, handleMatches, handleInteressesRecebidos, handleBloqueio, handleDenuncia };
+module.exports = { criarMatch, handleEscolha, handleMatches, handleInteressesRecebidos, handleVerContato, handleBloqueio, handleDenuncia };

@@ -250,7 +250,7 @@ async function enviarPerfilPPP(sock, destino, perfil, prefixo = '!') {
     console.warn('[PPP] Não consegui enviar a foto do perfil:', error.message);
   }
 
-  await responderPrivado(sock, destino, legenda);
+  await sock.sendMessage(destino, { text: legenda });
   return false;
 }
 

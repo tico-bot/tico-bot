@@ -14,6 +14,9 @@ const {
   gerarChaveMatch,
   idsUnicos,
   formatarPerfilPPP,
+  normalizarOpcao,
+  obterGeneroPPP,
+  perfilAtendePreferenciasPPP,
 } = require('../../utils/ppp');
 
 
@@ -79,7 +82,7 @@ async function localizarPerfilDoUsuario(grupoId, aliases) {
 module.exports = {
   PPPPerfil, PPPAcao, PPPMatch, PPPDenuncia,
   obterFaixaEtaria, sanitizarTexto, gerarCodigoPPP, gerarChaveMatch,
-  idsUnicos, formatarPerfilPPP,
+  idsUnicos, formatarPerfilPPP, normalizarOpcao, obterGeneroPPP, perfilAtendePreferenciasPPP,
   isGroupJid, perfilQuery, idsDoPerfil, temIntersecao,
   obterMembrosGrupo, membroConfirmado, responder, responderPrivado,
   localizarPerfilDoUsuario,

@@ -83,7 +83,7 @@ test('o cartão mostra apenas sexo e gênero que a pessoa decidiu preencher', ()
   assert.match(completo, /Foto personalizada/);
 });
 
-test('o cartão do perfil nunca exibe idade exata ou número do WhatsApp', () => {
+test('o cartão do perfil mostra a idade exata declarada sem revelar o número do WhatsApp', () => {
   const texto = formatarPerfilPPP({
     nome: 'Alex',
     idade: 16,
@@ -93,8 +93,27 @@ test('o cartão do perfil nunca exibe idade exata ou número do WhatsApp', () =>
     bio: 'Gosto de música.',
     userJid: '5511999999999@s.whatsapp.net',
   });
-  assert.match(texto, /13-17/);
-  assert.match(texto, /!pega A1B2C3D4/);
-  assert.doesNotMatch(texto, /16|5511999999999/);
+  assert.match(texto, /Idade declarada: \*16 anos\*/);
+  assert.doesNotMatch(texto, /13-17/);
+  assert.match(texto, /!pego A1B2C3D4/);
+  assert.doesNotMatch(texto, /5511999999999/);
   assert.match(texto, /Foto de perfil do WhatsApp/);
+});
+
+test('preferências PPP respeitam a faixa etária, o intervalo de idade e a escolha mútua de gênero', () => {
+  const { perfilAtendePreferenciasPPP } = require('./ppp');
+  const menorA={idade:16,faixaEtaria:'13-17',idadeBuscaMin:14,idadeBuscaMax:17,preferenciaGenero:'mulher',genero:'homem'};
+  const menorB={idade:15,faixaEtaria:'13-17',idadeBuscaMin:13,idadeBuscaMax:17,preferenciaGenero:'homem',genero:'mulher'};
+  assert.equal(perfilAtendePreferenciasPPP(menorA,menorB),true);
+  assert.equal(perfilAtendePreferenciasPPP(menorA,{...menorB,idade:13}),false);
+  assert.equal(perfilAtendePreferenciasPPP(menorA,{...menorB,preferenciaGenero:'mulher'}),false);
+  assert.equal(perfilAtendePreferenciasPPP(menorA,{...menorB,faixaEtaria:'18+',idade:20}),false);
+  assert.equal(perfilAtendePreferenciasPPP({...menorA,preferenciaGenero:'todos'}, {...menorB,preferenciaGenero:'todos'}),true);
+});
+
+test('orientação sexual só aparece nos cartões de perfis 18+', () => {
+  const adulto=formatarPerfilPPP({nome:'Jo',idade:22,faixaEtaria:'18+',codigo:'D1D2D3D4',orientacaoSexual:'bissexual',fotoTipo:'none'});
+  const menor=formatarPerfilPPP({nome:'Jo',idade:16,faixaEtaria:'13-17',codigo:'D1D2D3D5',orientacaoSexual:'bissexual',fotoTipo:'none'});
+  assert.match(adulto,/Orientação: \*Bissexual\*/);
+  assert.doesNotMatch(menor,/Orientação:/);
 });

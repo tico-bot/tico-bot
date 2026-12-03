@@ -87,3 +87,19 @@ test('Match e denúncia exigem dados mínimos válidos', () => {
   });
   assert.equal(denuncia.validateSync(), undefined);
 });
+
+test('perfil PPP aceita preferências opcionais e filtro de idade dentro da faixa etária', () => {
+  const perfil=new PPPPerfil({grupoId:'grupo@g.us',userJid:'5511222222222@s.whatsapp.net',codigo:'A9B8C7D6',nome:'Rafa',idade:16,faixaEtaria:'13-17',preferenciaGenero:'mulher',idadeBuscaMin:14,idadeBuscaMax:17});
+  assert.equal(perfil.validateSync(),undefined);
+  const preferenciaInvalida=new PPPPerfil({grupoId:'grupo@g.us',userJid:'5511333333333@s.whatsapp.net',codigo:'A9B8C7D7',nome:'Jo',idade:16,faixaEtaria:'13-17',preferenciaGenero:'adultos'});
+  assert.ok(preferenciaInvalida.validateSync());
+});
+
+test('orientação sexual e partilha de contacto só podem ser activadas em perfis 18+', () => {
+  const adulto=new PPPPerfil({grupoId:'grupo@g.us',userJid:'5511444444444@s.whatsapp.net',codigo:'D1D2D3D4',nome:'Adulto',idade:21,faixaEtaria:'18+',orientacaoSexual:'bissexual',permitirContato:true});
+  assert.equal(adulto.validateSync(),undefined);
+  const orientacaoMenor=new PPPPerfil({grupoId:'grupo@g.us',userJid:'5511555555555@s.whatsapp.net',codigo:'D1D2D3D5',nome:'Menor',idade:16,faixaEtaria:'13-17',orientacaoSexual:'homossexual'});
+  assert.ok(orientacaoMenor.validateSync());
+  const contatoMenor=new PPPPerfil({grupoId:'grupo@g.us',userJid:'5511666666666@s.whatsapp.net',codigo:'D1D2D3D6',nome:'Menor',idade:16,faixaEtaria:'13-17',permitirContato:true});
+  assert.ok(contatoMenor.validateSync());
+});
