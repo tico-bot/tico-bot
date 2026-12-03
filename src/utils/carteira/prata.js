@@ -82,6 +82,11 @@ async function getCarteira(idWhatsApp, idGrupo) {
       const itensRoubo = mesclarQuantidades(carteiras, 'itensRoubo');
       const itensSec = mesclarQuantidades(carteiras, 'itensSec');
       const itensRouboBanco = mesclarQuantidades(carteiras, 'itensRouboBanco');
+      const itensPets = mesclarQuantidades(carteiras, 'itensPets');
+      const treinamentoPet = carteiras
+        .map(c => c.petTraining)
+        .filter(t => t?.trainingId && t?.endsAt)
+        .sort((a, b) => timestampOuZero(b.startedAt) - timestampOuZero(a.startedAt))[0] || null;
 
       const empAtivo   = carteiras.find(c => c.emprestimo?.ativo)?.emprestimo;
       const petAtivo   = carteiras.find(c => c.pet?.name)?.pet;
@@ -112,6 +117,7 @@ async function getCarteira(idWhatsApp, idGrupo) {
         equiparsec: equipamentoValido(carteiras, 'equiparsec', itensSec),
         itensRouboBanco,
         equiparouboBanco: equipamentoValido(carteiras, 'equiparouboBanco', itensRouboBanco),
+        itensPets,
       };
 
       // A fusão PN/LID não pode apagar estado dos cooldowns ou do sistema de roubo.
@@ -130,6 +136,7 @@ async function getCarteira(idWhatsApp, idGrupo) {
       }
 
       if (empAtivo) updateSet.emprestimo = empAtivo;
+      if (treinamentoPet) updateSet.petTraining = treinamentoPet;
       if (petsColecao.length) updateSet.pets = petsColecao;
       if (petAtivo) {
         updateSet.pet = petAtivo;
@@ -154,12 +161,13 @@ async function getCarteira(idWhatsApp, idGrupo) {
         updateSet.demissaoVoluntariaAte    = empregoEmpregado.demissaoVoluntariaAte || null;
       }
 
-      await CarteiraGrupo.deleteMany({ _id: { $in: secIds } });
       const unificada = await CarteiraGrupo.findByIdAndUpdate(
         principal._id,
         { $set: updateSet },
         { new: true }
       );
+      if (!unificada) throw new Error('Não foi possível consolidar as carteiras PN/LID.');
+      await CarteiraGrupo.deleteMany({ _id: { $in: secIds } });
       return unificada;
     }
     return carteiras[0];

@@ -104,6 +104,10 @@ const {
   handlePassearPet, handleTreinarPet, handleVisitarPet, handleDueloPet, handleCorridaPet,
   initPetScheduler, registerActiveGroup, handleCurarPet, handlePetToggle,
 } = require('./pets');
+const {
+  handleIniciarTreinoPet, handleStatusTreinoPet, handleColetarTreinoPet,
+  handleVerPetColecao, handleBuscarPetColecao,
+} = require('./pets-rpg');
 
 // Roubo
 const {
@@ -301,6 +305,11 @@ initFilhosScheduler,
   handleRenomearPet,
   handleCurarPet,
   handlePetToggle,
+  handleIniciarTreinoPet,
+  handleStatusTreinoPet,
+  handleColetarTreinoPet,
+  handleVerPetColecao,
+  handleBuscarPetColecao,
 
 // ── Roubo (14 itens) ──────────────────────────────────────────────────────
   handleMenuRoubo,

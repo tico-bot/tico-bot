@@ -1151,8 +1151,8 @@ async function handleMessage(sock, msg) {
     { await diversaoHandler.handleSistemaMedieval(sock, msg, jid, getPrefix); return; }
 
   // ── PETS ──────────────────────────────────────────────────────
-  if (matchCmd(cmdWord, 'capturar'))
-    { await diversaoHandler.handleCapturarPet(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'capturapet') || matchCmd(cmdWord, 'capturar'))
+    { await diversaoHandler.handleCapturarPet(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'alimentar') || matchCmd(cmdWord, 'alimentarpet'))
     { await diversaoHandler.handleAlimentarPet(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'brincar'))
@@ -1165,12 +1165,22 @@ async function handleMessage(sock, msg) {
     { await diversaoHandler.handleStatusPet(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'petrank') || matchCmd(cmdWord, 'rankpet'))
     { await diversaoHandler.handlePetRank(sock, msg, jid, contactNames); return; }
-  if (matchCmd(cmdWord, 'pets'))
+  if (matchCmd(cmdWord, 'colecaopet') || matchCmd(cmdWord, 'pets'))
     { await diversaoHandler.handlePets(sock, msg, jid, caption); return; }
-  if (matchCmd(cmdWord, 'personagens'))
+  if (matchCmd(cmdWord, 'catalogopet') || matchCmd(cmdWord, 'personagens'))
     { await diversaoHandler.handleCatalogoPersonagens(sock, msg, jid, caption); return; }
-  if (matchCmdStart(cmd, 'petselecionar ') || matchCmd(cmdWord, 'petselecionar'))
+  if (matchCmdStart(cmd, 'ativarpet ') || matchCmd(cmdWord, 'ativarpet') || matchCmdStart(cmd, 'petselecionar ') || matchCmd(cmdWord, 'petselecionar'))
     { await diversaoHandler.handleSelecionarPet(sock, msg, jid, caption); return; }
+  if (matchCmdStart(cmd, 'verpet ') || matchCmd(cmdWord, 'verpet'))
+    { await diversaoHandler.handleVerPetColecao(sock, msg, jid, caption); return; }
+  if (matchCmdStart(cmd, 'buscarpet ') || matchCmd(cmdWord, 'buscarpet'))
+    { await diversaoHandler.handleBuscarPetColecao(sock, msg, jid, caption); return; }
+  if (matchCmdStart(cmd, 'enviartreino ') || matchCmd(cmdWord, 'enviartreino'))
+    { await diversaoHandler.handleIniciarTreinoPet(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'treinoativo'))
+    { await diversaoHandler.handleStatusTreinoPet(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'resgatartreino'))
+    { await diversaoHandler.handleColetarTreinoPet(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'banhar'))
     { await diversaoHandler.handleBanharPet(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'vacinar'))
@@ -1185,7 +1195,7 @@ async function handleMessage(sock, msg) {
     { await diversaoHandler.handleTreinarPet(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'visitarpet'))
     { await diversaoHandler.handleVisitarPet(sock, msg, jid, caption); return; }
-  if (matchCmd(cmdWord, 'duelopet'))
+  if (matchCmd(cmdWord, 'desafiapet') || matchCmd(cmdWord, 'duelopet'))
     { await diversaoHandler.handleDueloPet(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'corridapet'))
     { await diversaoHandler.handleCorridaPet(sock, msg, jid, caption); return; }

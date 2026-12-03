@@ -126,6 +126,44 @@ test('pet collection stores several characters and all evolution attributes', ()
   assert.equal(wallet.pets[1].petId, 'pet-2');
 });
 
+test('schema persiste atributos RPG individuais e histórico de batalhas dos pets', () => {
+  const wallet = new CarteiraGrupo({
+    idWhatsApp: '5511999999999@s.whatsapp.net',
+    idGrupo: '120363000000000000@g.us',
+    pet: {
+      petId: 'rpg-pet', type: 'oruam', name: 'Oruam', rarity: 'RARO',
+      attack: 88, defense: 44, speed: 93, ability: 'Ritmo Acelerado',
+      battlesWon: 4, battlesLost: 2, battlesDrawn: 3,
+    },
+  });
+
+  assert.equal(wallet.pet.attack, 88);
+  assert.equal(wallet.pet.defense, 44);
+  assert.equal(wallet.pet.speed, 93);
+  assert.equal(wallet.pet.ability, 'Ritmo Acelerado');
+  assert.equal(wallet.pet.battlesWon, 4);
+  assert.equal(wallet.pet.battlesLost, 2);
+  assert.equal(wallet.pet.battlesDrawn, 3);
+});
+
+test('schema persiste treinamento de pet com data final e recompensa', () => {
+  const inicio = new Date('2026-12-03T12:00:00.000Z');
+  const fim = new Date('2026-12-03T13:00:00.000Z');
+  const wallet = new CarteiraGrupo({
+    idWhatsApp: '5511999999999@s.whatsapp.net',
+    idGrupo: '120363000000000000@g.us',
+    petTraining: {
+      trainingId: 'treino-1', petId: 'rpg-pet', petName: 'Oruam',
+      startedAt: inicio, endsAt: fim, rewardXp: 120,
+    },
+  });
+
+  assert.equal(wallet.petTraining.trainingId, 'treino-1');
+  assert.equal(wallet.petTraining.petId, 'rpg-pet');
+  assert.equal(wallet.petTraining.rewardXp, 120);
+  assert.equal(wallet.petTraining.endsAt.getTime(), fim.getTime());
+});
+
 test('registra mensagens do grupo mesmo quando o XP está desativado', async () => {
   let chamada;
   const carteira = {

@@ -39,12 +39,31 @@ const petShelterSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const petTrainingSchema = new mongoose.Schema(
+  {
+    trainingId: { type: String, default: null },
+    petId:      { type: String, default: null },
+    petName:    { type: String, default: null },
+    startedAt:  { type: Date, default: null },
+    endsAt:     { type: Date, default: null },
+    rewardXp:   { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
 const petSchema = new mongoose.Schema(
   {
     petId:           { type: String, default: null, trim: true },
     type:            { type: String, default: null },
     name:            { type: String, default: null, trim: true },
     rarity:          { type: String, default: null },
+    attack:          { type: Number, default: 50, min: 1, max: 200 },
+    defense:         { type: Number, default: 50, min: 1, max: 200 },
+    speed:           { type: Number, default: 50, min: 1, max: 200 },
+    ability:         { type: String, default: null },
+    battlesWon:      { type: Number, default: 0, min: 0 },
+    battlesLost:     { type: Number, default: 0, min: 0 },
+    battlesDrawn:    { type: Number, default: 0, min: 0 },
     xpMult:          { type: Number, default: 1, min: 0 },
     pontMult:        { type: Number, default: 1, min: 0 },
     level:           { type: Number, default: 1, min: 1 },
@@ -190,6 +209,8 @@ const carteiraGrupoSchema = new mongoose.Schema(
     pet: { type: petSchema, default: null },
     // Coleção de personagens pertencentes ao jogador neste grupo.
     pets: { type: [petSchema], default: () => [] },
+    // Treinamento temporizado: persiste entre reinicializações do bot.
+    petTraining: { type: petTrainingSchema, default: null },
     // ── Abrigo de personagens (isolado por grupo) ───────────────
     petShelter: { type: petShelterSchema, default: () => ({}) },
 

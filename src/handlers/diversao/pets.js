@@ -10,6 +10,7 @@ const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 const { normalizarNomeComando, resolverChaveCatalogo, extrairArgumentosComando } = require('../../utils/commandItem');
 const { ABRIGO_TEMPO_MAXIMO_MS, filtroAbrigoDoGrupo, limparPetsExpiradosDoAbrigo } = require('../../utils/petShelter');
 const { atualizarNecessidades, obterEstagioPet, calcularHumorPet, gerarPetId } = require('../../utils/petNeeds');
+const { gerarAtributosIniciais, calcularResultadoCompeticao, obterAtributosCombate } = require('../../utils/petRpg');
 const GrupoConfig = require('../../models/GrupoConfig');
 
 const { prepareDailyMissionState } = require('./missoes');
@@ -30,17 +31,17 @@ const CONFIG = {
 // Os nomes e imagens vêm de /image/Pet. A raridade é sorteada no spawn.
 const PET_IMAGE_DIR = path.resolve(__dirname, '..', '..', '..', 'image', 'Pet');
 const PERSONAGENS = [
-  { type: 'arrogante', nome: 'Arrogante', arquivo: 'Arrogante.png' },
-  { type: 'bolsonaro', nome: 'Bolsonaro', arquivo: 'Bolsonaro.png' },
-  { type: 'douglas', nome: 'Douglas', arquivo: 'Douglas.png' },
-  { type: 'flavio-bolsonaro', nome: 'Flávio Bolsonaro', arquivo: 'FlávioBolsonaro.jpeg' },
-  { type: 'lula', nome: 'Lula', arquivo: 'Lula.jpeg' },
-  { type: 'manoel-gomes-judeo', nome: 'Manoel Gomes Judeo', arquivo: 'Manoel Gomes Judeo.png' },
-  { type: 'oruam', nome: 'Oruam', arquivo: 'Oruam.png' },
-  { type: 'rodney', nome: 'Rodney', arquivo: 'Rodney.png' },
-  { type: 'seu-ze', nome: 'Seu Zé', arquivo: 'SeuZé.png' },
-  { type: 'mbappeditador', nome: 'Mbappé Ditador', arquivo: 'mbappeditador.png' },
-  { type: 'yuri22', nome: 'Yuri 22', arquivo: 'yuri22.png' },
+  { type: 'arrogante', nome: 'Arrogante', arquivo: 'Arrogante.png', attack: 78, defense: 48, speed: 70, ability: 'Presença Imponente', passiveStat: 'attack', passiveBonus: 5 },
+  { type: 'bolsonaro', nome: 'Bolsonaro', arquivo: 'Bolsonaro.png', attack: 66, defense: 76, speed: 44, ability: 'Resistência', passiveStat: 'defense', passiveBonus: 7 },
+  { type: 'douglas', nome: 'Douglas', arquivo: 'Douglas.png', attack: 55, defense: 74, speed: 58, ability: 'Cabeça Fria', passiveStat: 'defense', passiveBonus: 4 },
+  { type: 'flavio-bolsonaro', nome: 'Flávio Bolsonaro', arquivo: 'FlávioBolsonaro.jpeg', attack: 65, defense: 56, speed: 63, ability: 'Articulação', passiveStat: 'speed', passiveBonus: 4 },
+  { type: 'lula', nome: 'Lula', arquivo: 'Lula.jpeg', attack: 74, defense: 70, speed: 58, ability: 'Discurso Longo', passiveStat: 'attack', passiveBonus: 4 },
+  { type: 'manoel-gomes-judeo', nome: 'Manoel Gomes Judeo', arquivo: 'Manoel Gomes Judeo.png', attack: 88, defense: 46, speed: 79, ability: 'Caneta Azul', passiveStat: 'attack', passiveBonus: 7 },
+  { type: 'oruam', nome: 'Oruam', arquivo: 'Oruam.png', attack: 82, defense: 48, speed: 86, ability: 'Ritmo Acelerado', passiveStat: 'speed', passiveBonus: 7 },
+  { type: 'rodney', nome: 'Rodney', arquivo: 'Rodney.png', attack: 68, defense: 79, speed: 49, ability: 'Casca Grossa', passiveStat: 'defense', passiveBonus: 6 },
+  { type: 'seu-ze', nome: 'Seu Zé', arquivo: 'SeuZé.png', attack: 57, defense: 91, speed: 38, ability: 'Persistência', passiveStat: 'defense', passiveBonus: 8 },
+  { type: 'mbappeditador', nome: 'Mbappé Ditador', arquivo: 'mbappeditador.png', attack: 89, defense: 52, speed: 96, ability: 'Arrancada', passiveStat: 'speed', passiveBonus: 8 },
+  { type: 'yuri22', nome: 'Yuri 22', arquivo: 'yuri22.png', attack: 68, defense: 62, speed: 76, ability: 'Improviso', passiveStat: 'attack', passiveBonus: 4 },
 ];
 const RARIDADES_PET = [
   { rarity: 'COMUM', peso: 45, xpMult: 1.0, pontMult: 1.0, catchRate: 0.75 },
@@ -69,10 +70,11 @@ function getPetImage(personagem) {
 
 async function replyWithPetImage(sock, jid, msg, pet, caption, options = {}) {
   const def = getPersonagem(pet);
+  const legenda = formatarMensagemPet(caption);
   try {
     return await sock.sendMessage(jid, {
       image: getPetImage(def),
-      caption,
+      caption: legenda,
       ...(options.mentions ? { mentions: options.mentions } : {}),
     }, { quoted: msg });
   } catch (err) {
@@ -145,6 +147,29 @@ async function getUserId(msg, idGrupo) {
 }
 
 /**
+ * Mantém as respostas curtas no mesmo padrão visual dos cartões do Tico:
+ * título destacado, texto organizado e sem cabeçalhos repetitivos.
+ */
+function formatarMensagemPet(texto) {
+  const conteudo = String(texto ?? '').trim();
+  if (!conteudo) return conteudo;
+
+  const primeiraLinha = conteudo.split(/\r?\n/u).find(linha => linha.trim())?.trim() || '';
+  const jaTemTitulo = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*\s*)?\*[^*]{3,90}\*(?:\s*(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|\(\d+\)))*\s*$/u.test(primeiraLinha);
+  if (jaTemTitulo) return conteudo;
+
+  let titulo = '🐾 *TICO PETS*';
+  if (/^(?:⚠️|❌)/u.test(primeiraLinha)) titulo = '⚠️ *ATENÇÃO*';
+  else if (/^(?:⏳|⌛)/u.test(primeiraLinha)) titulo = '⏳ *AGUARDE UM POUCO*';
+  else if (/^🔎/u.test(primeiraLinha)) titulo = '🔎 *BUSCA NA COLEÇÃO*';
+  else if (/^📖/u.test(primeiraLinha)) titulo = '📖 *CONSULTA DE PERSONAGEM*';
+  else if (/^🏋️/u.test(primeiraLinha)) titulo = '🏋️ *CENTRO DE TREINAMENTO*';
+  else if (/^(?:✅|🎉|🏆)/u.test(primeiraLinha)) titulo = '✅ *AÇÃO CONCLUÍDA*';
+
+  return `${titulo}\n\n${conteudo}`;
+}
+
+/**
  * Responde uma mensagem com quote.
  * @param {object} sock
  * @param {string} jid
@@ -152,7 +177,7 @@ async function getUserId(msg, idGrupo) {
  * @param {string} text
  */
 function reply(sock, jid, msg, text) {
-  return sock.sendMessage(jid, { text }, { quoted: msg });
+  return sock.sendMessage(jid, { text: formatarMensagemPet(text) }, { quoted: msg });
 }
 
 // Mapa de cooldowns isolado
@@ -223,7 +248,10 @@ function getHumor(pet) {
  * @returns {number}
  */
 function getRankScore(pet) {
-  return ((pet.level ?? 1) * 1000 + (pet.xp ?? 0)) * (pet.pontMult ?? 1);
+  const atributos = obterAtributosCombate(pet, getPersonagem(pet));
+  const historico = (pet.battlesWon || 0) * 80 - (pet.battlesLost || 0) * 15;
+  const poder = atributos.attack + atributos.defense + atributos.speed;
+  return ((pet.level ?? 1) * 1000 + (pet.xp ?? 0) + poder * 8 + historico) * (pet.pontMult ?? 1);
 }
 
 /**
@@ -321,13 +349,17 @@ async function getPet(userId, idGrupo) {
   const pet = petParaObjeto(carteira?.pet);
   if (!pet?.name) return null;
 
-  const atualizado = atualizarNecessidades({ ...pet, petId: pet.petId || gerarPetId() });
+  const atualizado = { ...pet, petId: pet.petId || gerarPetId() };
   petCache.set(cacheKey, atualizado);
   return atualizado;
 }
 
 /** Salva o pet ativo e mantém a cópia correspondente na coleção do grupo. */
-async function savePet(userId, idGrupo, pet) {
+function invalidarCachePet(userId, idGrupo) {
+  petCache.delete(`${userId}:${idGrupo}`);
+}
+
+async function savePet(userId, idGrupo, pet, { activate = true } = {}) {
   const cacheKey = `${userId}:${idGrupo}`;
   const petSalvo = { ...pet, petId: pet.petId || gerarPetId() };
   const carteira = await getCarteira(userId, idGrupo);
@@ -338,12 +370,16 @@ async function savePet(userId, idGrupo, pet) {
   if (indice >= 0) colecao[indice] = petSalvo;
   else colecao.push(petSalvo);
 
+  const ativoAtual = petParaObjeto(carteira.pet);
   carteira.pets = colecao;
-  carteira.pet = petSalvo;
+  if (activate || (ativoAtual && mesmaIdentidadePet(ativoAtual, petSalvo))) {
+    carteira.pet = petSalvo;
+    petCache.set(cacheKey, petSalvo);
+  }
   await persistirCarteiraPets(carteira);
-  petCache.set(cacheKey, petSalvo);
   return petSalvo;
 }
+
 
 /** Adiciona um personagem à coleção sem substituir o ativo, salvo quando não houver um. */
 async function addPetToCollection(userId, idGrupo, pet, { activateIfEmpty = true } = {}) {
@@ -425,7 +461,8 @@ function textoItemPet(chave) {
     peixe: 'Peixe Fresco', leite: 'Leite', bolinha: 'Bolinha de Tênis',
     pelucia: 'Pelúcia', corda: 'Corda de Puxar', disco: 'Disco Voador',
     casabrinquedo: 'Casa de Brinquedo', remedio: 'Remédio Geral', vacina: 'Vacina',
-    shampoo: 'Shampoo Especial', sabonete: 'Sabonete Pet', coleira: 'Coleira Colorida',
+    shampoo: 'Shampoo Especial', sabonete: 'Sabonete Pet', pokebola: 'Bola de Captura',
+    superbola: 'Superbola', ultrabola: 'Ultrabola', coleira: 'Coleira Colorida',
     coleiraouro: 'Coleira de Ouro', bandana: 'Bandana', coroa: 'Coroa Pet',
   })[chave] || chave;
 }
@@ -488,9 +525,18 @@ const comTimestamp = (pet) => ({
  * Captura o personagem que está ativo no grupo (jid).
  * Falha se o usuário já tiver um personagem ou se não houver spawn ativo.
  */
-async function handleCapturarPet(sock, msg, jid) {
+async function handleCapturarPet(sock, msg, jid, caption = '') {
   const userId = await getUserId(msg, jid);
   if (!userId) return;
+  const argumentoBola = caption.replace(/^[!.,/]\s*(?:capturapet|capturar)\b/i, '').trim().toLowerCase();
+  const bolasCaptura = {
+    pokebola: { bonus: 0.10, nome: 'Bola de Captura' },
+    superbola: { bonus: 0.20, nome: 'Superbola' },
+    ultrabola: { bonus: 0.35, nome: 'Ultrabola' },
+  };
+  if (argumentoBola && !bolasCaptura[argumentoBola]) {
+    return reply(sock, jid, msg, '⚠️ Tipo de bola inválido. Use *!capturapet*, *!capturapet pokebola*, *!capturapet superbola* ou *!capturapet ultrabola*.');
+  }
 
   // MongoDB é a fonte da verdade; o cache local pode estar desatualizado.
   let spawn;
@@ -517,6 +563,15 @@ async function handleCapturarPet(sock, msg, jid) {
     return reply(sock, jid, msg, '❌ Erro interno: personagem inválido.');
   }
 
+  // A bola é opcional. Quando escolhida, é consumida apenas se houver um encontro disponível.
+  let itemCaptura = null;
+  const bonusCaptura = argumentoBola ? bolasCaptura[argumentoBola].bonus : 0;
+  if (argumentoBola) {
+    try { itemCaptura = await consumirItemPet(userId, jid, [argumentoBola]); }
+    catch (err) { console.error('[capturar] Erro ao consumir bola:', err); }
+    if (!itemCaptura) return reply(sock, jid, msg, `⚠️ Você não tem *${bolasCaptura[argumentoBola].nome}*. Compre na *!lojapet* ou tente capturar sem usar uma bola especial.`);
+  }
+
   // O jogador pode colecionar vários personagens; apenas um fica ativo por vez.
   // 2. Reserva atomicamente o personagem: apenas uma captura pode vencer.
   let reservado;
@@ -528,17 +583,20 @@ async function handleCapturarPet(sock, msg, jid) {
     );
   } catch (err) {
     console.error('[capturar] Não foi possível reservar personagem:', err.message || err);
-    return reply(sock, jid, msg, '❌ Não consegui reservar o personagem. Tente novamente.');
+    await devolverItemPet(userId, jid, itemCaptura).catch(() => {});
+    return reply(sock, jid, msg, '❌ Não consegui reservar o personagem. A bola foi devolvida quando possível.');
   }
   if (!reservado) {
     spawnedPets.delete(jid);
-    return reply(sock, jid, msg, '⚠️ Outro jogador já está tentando capturar esse personagem.');
+    await devolverItemPet(userId, jid, itemCaptura).catch(() => {});
+    return reply(sock, jid, msg, '⚠️ Outro jogador já capturou ou reservou esse personagem. Sua bola foi devolvida.');
   }
   spawnedPets.delete(jid);
 
   // 3. Sistema de taxa de captura
   const taxasRaridade = { 'COMUM': 0.75, 'RARO': 0.50, 'ULTRA-RARO': 0.30, 'LENDÁRIO': 0.12 };
-  const chanceSucesso = rarityDef.catchRate ?? taxasRaridade[spawn.rarity] ?? 0.50;
+  const chanceBase = rarityDef.catchRate ?? taxasRaridade[spawn.rarity] ?? 0.50;
+  const chanceSucesso = Math.min(0.98, chanceBase + bonusCaptura);
   
   if (Math.random() > chanceSucesso) {
     return replyWithPetImage(sock, jid, msg, def,
@@ -549,11 +607,13 @@ async function handleCapturarPet(sock, msg, jid) {
 
   // 4. Instanciação do novo pet capturado
   const agora = new Date();
+  const atributosIniciais = gerarAtributosIniciais(def, spawn.rarity);
   const novoPet = {
     petId:           gerarPetId(),
     type:            spawn.type,
     name:            def.nome,
     rarity:          spawn.rarity,
+    ...atributosIniciais,
     xpMult:          rarityDef.xpMult,
     pontMult:        rarityDef.pontMult,
     level:           1,
@@ -574,6 +634,7 @@ async function handleCapturarPet(sock, msg, jid) {
     await addPetToCollection(userId, jid, novoPet, { activateIfEmpty: true });
   } catch (err) {
     console.error('[capturar] Erro ao salvar pet:', err);
+    await devolverItemPet(userId, jid, itemCaptura).catch(() => {});
     spawnedPets.set(jid, spawn);
     try {
       await PetSpawn.updateOne(
@@ -592,8 +653,9 @@ async function handleCapturarPet(sock, msg, jid) {
     `${emoji} *${def.nome} CAPTURADO!* (${spawn.rarity}) ${emoji}\n\n` +
     `${def.emoji} _"${def.desc}"_\n\n` +
     `🏆 Nível: *1* | ✨ XP: *0 / ${limiteNivel > 1 ? '100' : '—'}*\n` +
-    `😊 Felicidade: *50%* | ⚡ Energia: *100%* | 🍽️ Fome: *100%*\n\n` +
-    `💡 Use *!statuspet* para ver as ações disponíveis ou dê um nome para ele com *!nomearpet [nome]*!`,
+    `⚔️ Ataque: *${novoPet.attack}* | 🛡️ Defesa: *${novoPet.defense}* | 💨 Velocidade: *${novoPet.speed}*\n` +
+    `🌟 Habilidade: *${novoPet.ability}*\n\n` +
+    `📖 Use *!colecaopet* para ver sua coleção ou *!verpet 1* para abrir a ficha do personagem.`,
     { context: 'capturar' }
   );
 }
@@ -616,7 +678,7 @@ async function handleAlimentarPet(sock, msg, jid) {
     console.error('[alimentar] Erro ao buscar pet:', err);
     return reply(sock, jid, msg, '❌ Erro interno ao buscar seu personagem. Tente novamente!');
   }
-  if (!pet?.name) return reply(sock, jid, msg, '⚠️ Você não tem um personagem ativo neste grupo. Use *!pets* para ver sua coleção.');
+  if (!pet?.name) return reply(sock, jid, msg, '⚠️ Você não tem um personagem ativo neste grupo. Use *!colecaopet* para ver sua coleção.');
   if (pet.fullness >= CONFIG.STAT_MAX) {
     clearCooldown(`${userId}:${jid}`, 'alimentar');
     return reply(sock, jid, msg, `❌ *${pet.name}* está completamente satisfeito (🍽️ 100%) e não quer comer agora!`);
@@ -686,7 +748,7 @@ async function handleBrincarPet(sock, msg, jid, caption = '') {
     console.error('[brincar] Erro ao buscar pet:', err);
     return reply(sock, jid, msg, '❌ Erro interno ao buscar seu personagem. Tente novamente!');
   }
-  if (!pet?.name) return reply(sock, jid, msg, '⚠️ Você não tem um personagem ativo neste grupo. Use *!pets* para ver sua coleção.');
+  if (!pet?.name) return reply(sock, jid, msg, '⚠️ Você não tem um personagem ativo neste grupo. Use *!colecaopet* para ver sua coleção.');
   if ((pet.energy ?? 0) < 15) return reply(sock, jid, msg, `❌ *${pet.name}* está sem energia para brincar! Use *!curar* ou espere descansar.`);
   if ((pet.fullness ?? 0) <= 0) return reply(sock, jid, msg, `❌ *${pet.name}* está com fome demais para brincar! Use *!alimentar* primeiro.`);
 
@@ -818,43 +880,53 @@ function extrairMencao(msg, caption = '') {
 }
 
 function aplicarExperienciaPet(pet, quantidade) {
-  let level = Math.max(1, pet.level || 1);
+  const nivelAnterior = Math.max(1, pet.level || 1);
+  let level = nivelAnterior;
   let xp = Math.max(0, pet.xp || 0) + Math.max(0, quantidade);
   while (level < CONFIG.NIVEL_MAX && xp >= level * 100) {
     xp -= level * 100;
     level++;
   }
+  const pontosDeEvolucao = Math.max(0, Math.floor(level / 5) - Math.floor(nivelAnterior / 5));
+  const base = getPersonagem(pet);
+  const attack = (pet.attack ?? base.attack ?? 50) + pontosDeEvolucao;
+  const defense = (pet.defense ?? base.defense ?? 50) + pontosDeEvolucao;
+  const speed = (pet.speed ?? base.speed ?? 50) + pontosDeEvolucao;
   const skills = new Set(pet.skills || []);
   const desbloqueios = [
     [5, 'Truques'], [10, 'Agilidade'], [20, 'Companheiro Experiente'], [50, 'Lenda do Grupo'],
   ].filter(([nivel, nome]) => level >= nivel && !skills.has(nome));
   for (const [, nome] of desbloqueios) skills.add(nome);
-  return { pet: { ...pet, level, xp, skills: [...skills] }, desbloqueios: desbloqueios.map(([, nome]) => nome) };
+  return {
+    pet: { ...pet, level, xp, attack, defense, speed, skills: [...skills] },
+    desbloqueios: desbloqueios.map(([, nome]) => nome),
+  };
 }
 
 async function handleSelecionarPet(sock, msg, jid, caption = '') {
   const userId = await getUserId(msg, jid);
   if (!userId) return;
-  const nomeBusca = caption.replace(/^[!.,/]\s*petselecionar\s*/i, '').trim().replace(/^['"]|['"]$/g, '');
+  const nomeBusca = caption.replace(/^[!.,/]\s*(?:petselecionar|ativarpet)\s*/i, '').trim().replace(/^['"]|['"]$/g, '');
   if (!nomeBusca) {
     return enviarAjudaTico(sock, msg, jid, {
-      comando: 'petselecionar',
-      prefixo: prefixoDoComando(caption, 'petselecionar'),
+      comando: 'ativarpet',
+      prefixo: prefixoDoComando(caption, 'ativarpet'),
       titulo: 'ESCOLHER SEU PERSONAGEM',
-      descricao: 'Selecione como personagem ativo um pet que já esteja na sua coleção deste grupo.',
-      formato: '<nome do personagem>',
-      exemplos: ['Lula', 'Bolsonaro', 'Manoel Gomes Judeo'],
+      descricao: 'Selecione como personagem ativo um integrante da sua coleção deste grupo.',
+      formato: '<número da coleção>',
+      exemplos: ['1', '2', '3'],
       observacoes: ['Consulte sua coleção com pets e use o nome exibido nela.', 'O nome pode ser informado completo ou por um trecho que identifique apenas um personagem.'],
-      relacionados: [prefixoDoComando(caption, 'petselecionar') + 'pets', prefixoDoComando(caption, 'petselecionar') + 'statuspet'],
+      relacionados: [prefixoDoComando(caption, 'ativarpet') + 'colecaopet', prefixoDoComando(caption, 'ativarpet') + 'statuspet'],
     });
   }
   try {
     const colecao = await getPetCollection(userId, jid);
     const normalizar = normalizarNomeComando;
+    const porNumero = /^\d+$/.test(nomeBusca) ? colecao[Number(nomeBusca) - 1] : null;
     const exatos = colecao.filter(p => normalizar(p.name) === normalizar(nomeBusca));
     const parciais = colecao.filter(p => normalizar(p.name).includes(normalizar(nomeBusca)));
-    const pet = exatos[0] || (parciais.length === 1 ? parciais[0] : null);
-    if (!pet) return reply(sock, jid, msg, parciais.length > 1 ? '⚠️ Há vários personagens com esse trecho de nome. Informe o nome completo.' : `❌ Você não tem *${nomeBusca}* na coleção deste grupo. Use *!pets*.`);
+    const pet = porNumero || exatos[0] || (parciais.length === 1 ? parciais[0] : null);
+    if (!pet) return reply(sock, jid, msg, parciais.length > 1 ? '⚠️ Há vários personagens com esse trecho de nome. Informe o nome completo.' : `❌ Você não tem *${nomeBusca}* na coleção deste grupo. Use *!colecaopet*.`);
     await savePet(userId, jid, pet);
     return replyWithPetImage(sock, jid, msg, pet, `✅ *${pet.name}* agora é seu personagem ativo!\n\nUse *!statuspet* para consultar os atributos.`, { context: 'selecionar' });
   } catch (err) {
@@ -1003,53 +1075,187 @@ async function handleVisitarPet(sock, msg, jid, caption = '') {
 }
 
 async function handleCompeticaoPet(sock, msg, jid, caption = '', modalidade = 'duelo') {
+  const corrida = modalidade === 'corrida';
+  const cooldown = corrida ? 'corridapet' : 'duelopet';
+  const nomeComando = corrida ? 'corridapet' : 'desafiapet';
+  const tipo = corrida ? 'CORRIDA DE PERSONAGENS' : 'DUELO DE PERSONAGENS';
+
+  if (!somenteGrupo(jid)) {
+    return reply(sock, jid, msg, '⚠️ Esta competição só pode ser disputada em grupos.');
+  }
+
   const userId = await getUserId(msg, jid);
   if (!userId) return;
   const alvoRaw = extrairMencao(msg, caption);
-  if (!alvoRaw) return reply(sock, jid, msg, `⚠️ Marque um adversário. Exemplo: *!${modalidade === 'corrida' ? 'corridapet' : 'duelopet'} @pessoa*`);
-  const alvoId = await resolverJidCarteira(alvoRaw, jid);
-  if (!alvoId || alvoId === userId) return reply(sock, jid, msg, '⚠️ Você precisa desafiar outra pessoa do grupo.');
+  if (!alvoRaw) {
+    return reply(sock, jid, msg, `⚠️ Marque um adversário. Exemplo: *!${nomeComando} @pessoa*`);
+  }
 
-  const cooldown = modalidade === 'corrida' ? 'corridapet' : 'duelopet';
-  const espera = checkCooldown(`${userId}:${jid}`, cooldown, 30 * 60 * 1000);
-  if (espera > 0) return reply(sock, jid, msg, `⏳ Aguarde *${formatarTempo(espera)}* para desafiar novamente.`);
-  const esperaAlvo = checkCooldown(`${alvoId}:${jid}`, cooldown, 30 * 60 * 1000);
-  if (esperaAlvo > 0) { clearCooldown(`${userId}:${jid}`, cooldown); return reply(sock, jid, msg, '⏳ Essa pessoa acabou de participar de uma competição. Tente mais tarde.'); }
+  let alvoId;
+  try {
+    alvoId = await resolverJidCarteira(alvoRaw, jid);
+  } catch (err) {
+    console.error(`[${cooldown}] Falha ao resolver adversário:`, err);
+    return reply(sock, jid, msg, '❌ Não consegui identificar esse participante. Tente marcar a pessoa novamente.');
+  }
+  if (!alvoId || alvoId === userId) {
+    return reply(sock, jid, msg, '⚠️ Você precisa escolher outra pessoa do grupo para competir.');
+  }
 
-  const [petA, petB] = await Promise.all([
-    getPet(userId, jid).catch(() => null),
-    getPet(alvoId, jid).catch(() => null),
-  ]);
+  let petA;
+  let petB;
+  try {
+    [petA, petB] = await Promise.all([
+      getPet(userId, jid),
+      getPet(alvoId, jid),
+    ]);
+  } catch (err) {
+    console.error(`[${cooldown}] Falha ao consultar personagens:`, err);
+    return reply(sock, jid, msg, '❌ Não consegui consultar os personagens agora. Tente novamente.');
+  }
+
   if (!petA?.name || !petB?.name) {
+    return reply(sock, jid, msg, '⚠️ Os dois participantes precisam ter um personagem ativo neste grupo.');
+  }
+
+  const energiaMinima = corrida ? 25 : 15;
+  const saudeMinima = 15;
+  const personagemCansado = (pet, nome) => {
+    const energia = Number(pet.energy ?? 100);
+    const saude = Number(pet.health ?? 100);
+    if (energia < energiaMinima) {
+      return `⚡ *${nome}* precisa de energia. Atual: ${energia}%; necessário: ${energiaMinima}%.`;
+    }
+    if (saude < saudeMinima) {
+      return `❤️ *${nome}* precisa recuperar a saúde antes de competir. Atual: ${saude}%.`;
+    }
+    return null;
+  };
+  const bloqueioA = personagemCansado(petA, petA.name);
+  const bloqueioB = personagemCansado(petB, petB.name);
+  if (bloqueioA || bloqueioB) {
+    return reply(sock, jid, msg, [
+      '⚠️ *COMPETIÇÃO NÃO INICIADA*',
+      bloqueioA,
+      bloqueioB,
+      corrida ? 'Uma corrida exige pelo menos 25% de energia.' : 'Um duelo exige pelo menos 15% de energia.',
+    ].filter(Boolean).join('\n'));
+  }
+
+  const esperaA = checkCooldown(`${userId}:${jid}`, cooldown, 30 * 60 * 1000);
+  if (esperaA > 0) {
+    return reply(sock, jid, msg, `⏳ Você poderá competir novamente em *${formatarTempo(esperaA)}*.`);
+  }
+
+  const esperaB = checkCooldown(`${alvoId}:${jid}`, cooldown, 30 * 60 * 1000);
+  if (esperaB > 0) {
+    clearCooldown(`${userId}:${jid}`, cooldown);
+    return reply(sock, jid, msg, `⏳ Esse participante poderá competir novamente em *${formatarTempo(esperaB)}*. Escolha outro adversário mais tarde.`);
+  }
+
+  const resultado = calcularResultadoCompeticao(
+    petA,
+    petB,
+    modalidade,
+    getPersonagem(petA),
+    getPersonagem(petB)
+  );
+  const empate = resultado.empate;
+  const vencedorA = resultado.vencedor === 'a';
+  const vencedorB = resultado.vencedor === 'b';
+
+  const xp = corrida
+    ? { vencedor: 35, perdedor: 14, empate: 22 }
+    : { vencedor: 40, perdedor: 16, empate: 25 };
+  const custoEnergia = corrida
+    ? { vencedor: 10, perdedor: 15, empate: 12 }
+    : { vencedor: 6, perdedor: 10, empate: 8 };
+
+  const atualizarParticipante = (pet, papel) => {
+    const ganhoXp = empate
+      ? xp.empate
+      : (papel === 'vencedor' ? xp.vencedor : xp.perdedor);
+    const { pet: comXp, desbloqueios } = aplicarExperienciaPet(pet, ganhoXp);
+    const energiaGasta = empate
+      ? custoEnergia.empate
+      : (papel === 'vencedor' ? custoEnergia.vencedor : custoEnergia.perdedor);
+
+    const atualizado = comTimestamp({
+      ...comXp,
+      energy: clamp(Number(pet.energy ?? 100) - energiaGasta),
+      happiness: clamp(Number(pet.happiness ?? 60) + (empate ? 2 : papel === 'vencedor' ? 8 : -4)),
+      battlesWon: (pet.battlesWon || 0) + (papel === 'vencedor' ? 1 : 0),
+      battlesLost: (pet.battlesLost || 0) + (papel === 'perdedor' ? 1 : 0),
+      battlesDrawn: (pet.battlesDrawn || 0) + (empate ? 1 : 0),
+    });
+    return { pet: atualizado, xp: ganhoXp, energiaGasta, desbloqueios };
+  };
+
+  const resultadoA = atualizarParticipante(petA, empate ? 'empate' : vencedorA ? 'vencedor' : 'perdedor');
+  const resultadoB = atualizarParticipante(petB, empate ? 'empate' : vencedorB ? 'vencedor' : 'perdedor');
+
+  const salvamentos = await Promise.allSettled([
+    savePet(userId, jid, resultadoA.pet),
+    savePet(alvoId, jid, resultadoB.pet),
+  ]);
+  if (salvamentos.some(item => item.status === 'rejected')) {
+    console.error(`[${cooldown}] Falha ao salvar resultado:`, salvamentos);
+    const restauracoes = await Promise.allSettled([
+      ...(salvamentos[0].status === 'fulfilled' ? [savePet(userId, jid, petA)] : []),
+      ...(salvamentos[1].status === 'fulfilled' ? [savePet(alvoId, jid, petB)] : []),
+    ]);
+    const restauracaoFalhou = restauracoes.some(item => item.status === 'rejected');
+    if (restauracaoFalhou) {
+      console.error(`[${cooldown}] Falha ao restaurar um personagem após erro parcial.`);
+    }
     clearCooldown(`${userId}:${jid}`, cooldown);
     clearCooldown(`${alvoId}:${jid}`, cooldown);
-    return reply(sock, jid, msg, '⚠️ Os dois jogadores precisam ter um personagem ativo neste grupo.');
+    return reply(
+      sock,
+      jid,
+      msg,
+      restauracaoFalhou
+        ? '⚠️ Ocorreu uma falha ao registrar a competição e não foi possível restaurar todos os dados. Avise a administração do grupo.'
+        : '❌ A competição foi cancelada por uma falha ao salvar. Os dados anteriores foram mantidos; tente novamente.'
+    );
   }
 
-  const sorteio = () => Math.random() * 25;
-  const pontos = pet => modalidade === 'corrida'
-    ? (pet.energy ?? 0) + (pet.happiness ?? 0) * 0.25 + (pet.level ?? 1) * 1.5 + sorteio()
-    : (pet.level ?? 1) * 2 + (pet.health ?? 100) * 0.25 + (pet.energy ?? 0) * 0.15 + (pet.happiness ?? 0) * 0.1 + sorteio();
-  const venceA = pontos(petA) >= pontos(petB);
-  const vencedor = venceA ? petA : petB;
-  const perdedor = venceA ? petB : petA;
-  const donoVencedor = venceA ? userId : alvoId;
-  const donoPerdedor = venceA ? alvoId : userId;
-  const { pet: vencedorXp, desbloqueios } = aplicarExperienciaPet(vencedor, modalidade === 'corrida' ? 35 : 40);
-  const vencedorFinal = comTimestamp({ ...vencedorXp, happiness: clamp(vencedor.happiness + 8) });
-  const perdedorFinal = comTimestamp({ ...perdedor, energy: clamp(perdedor.energy - 8) });
-  try {
-    await savePet(donoVencedor, jid, vencedorFinal);
-    await savePet(donoPerdedor, jid, perdedorFinal);
-  } catch (err) {
-    console.error(`[${cooldown}] Falha ao salvar resultado:`, err);
-    return reply(sock, jid, msg, '❌ A competição terminou, mas não consegui salvar o resultado.');
+  const [nomeA, nomeB] = await Promise.all([
+    resolveDisplayName(userId, sock, {}, { fallback: 'Desafiante' }).catch(() => 'Desafiante'),
+    resolveDisplayName(alvoId, sock, {}, { fallback: 'Adversário' }).catch(() => 'Adversário'),
+  ]);
+  const formatarPontos = valor => Number(valor).toFixed(2).replace('.', ',');
+  const linhas = [
+    `🏁 *RESULTADO — ${tipo}*`,
+    '',
+    empate
+      ? '🤝 *A competição terminou empatada!*'
+      : `🏆 *${vencedorA ? nomeA : nomeB}* venceu!`,
+    '',
+    `🐾 *${nomeA}* — ${resultadoA.pet.name}`,
+    `   Pontuação: *${formatarPontos(resultado.pontosA)}*`,
+    `   ✨ XP: +${resultadoA.xp} | ⚡ Energia: -${resultadoA.energiaGasta}`,
+    '',
+    `🐾 *${nomeB}* — ${resultadoB.pet.name}`,
+    `   Pontuação: *${formatarPontos(resultado.pontosB)}*`,
+    `   ✨ XP: +${resultadoB.xp} | ⚡ Energia: -${resultadoB.energiaGasta}`,
+  ];
+
+  const desbloqueios = [
+    ...resultadoA.desbloqueios.map(nome => `${resultadoA.pet.name}: ${nome}`),
+    ...resultadoB.desbloqueios.map(nome => `${resultadoB.pet.name}: ${nome}`),
+  ];
+  if (desbloqueios.length) {
+    linhas.push('', `🔓 *Nova habilidade:* ${desbloqueios.join(' • ')}`);
   }
-  const nomeVencedor = await resolveDisplayName(donoVencedor, sock, {}, { fallback: 'Vencedor' });
-  const tipo = modalidade === 'corrida' ? 'CORRIDA DE PETS' : 'DUELO DE PETS';
-  return replyWithPetImage(sock, jid, msg, vencedorFinal,
-    `🏆 *${tipo}*\n\n🥇 *${nomeVencedor}* venceu com *${vencedor.name}*!\n🆚 ${petA.name} vs. ${petB.name}\n✨ O vencedor ganhou experiência.\n⚡ O outro personagem gastou um pouco de energia.` +
-    (desbloqueios.length ? `\n🔓 Habilidade desbloqueada: ${desbloqueios.join(', ')}` : ''),
+  linhas.push('', '⏱️ Próxima competição: daqui a 30 minutos.');
+
+  return replyWithPetImage(
+    sock,
+    jid,
+    msg,
+    empate ? resultadoA.pet : vencedorA ? resultadoA.pet : resultadoB.pet,
+    linhas.join('\n'),
     { context: cooldown }
   );
 }
@@ -1101,7 +1307,7 @@ async function handleRenomearPet(sock, msg, jid, caption) {
 
   if (!pet?.name) {
     return reply(sock, jid, msg,
-      '⚠️ Você não tem um pet para renomear!\n_Use *!capturar* quando um aparecer._'
+      '⚠️ Você não tem um pet para renomear!\n_Use *!capturapet* quando um aparecer._'
     );
   }
 
@@ -1178,7 +1384,7 @@ const membrosAtuais = new Set(
 
     if (!carteiras.length) {
       return reply(sock, jid, msg,
-        `🐾 *RANKING DE PETS — ESTE GRUPO*\n\nNenhum pet registrado ainda.\n\n_Use *!capturar* para conseguir o seu!_`
+        `🐾 *RANKING DE PETS — ESTE GRUPO*\n\nNenhum pet registrado ainda.\n\n_Use *!capturapet* para conseguir o seu!_`
       );
     }
 
@@ -1193,12 +1399,13 @@ const membrosAtuais = new Set(
       const re    = RARITY_EMOJI[entry.pet.rarity] ?? '⭐';
       const nivel = entry.pet.level ?? 1;
       const xp    = entry.pet.xp    ?? 0;
-      const humor = getHumor(entry.pet);
+      const stats = obterAtributosCombate(entry.pet, def);
 
       return (
         MEDALS[i] + ' *' + nome + '*\n' +
         `   ${def.emoji} *${entry.pet.name}* ${re} (${entry.pet.rarity ?? '?'})\n` +
-        `   🏆 Nível *${nivel}* | ✨ XP *${xp}* | ${humor}`
+        `   🏆 Nível *${nivel}* | ✨ XP *${xp}*\n` +
+        `   ⚔️ ${stats.attack} | 🛡️ ${stats.defense} | 💨 ${stats.speed}`
       );
     }));
 
@@ -1207,9 +1414,9 @@ const membrosAtuais = new Set(
       `━━━━━━━━━━━━━━━━\n\n` +
       linhas.join('\n\n') +
       `\n\n━━━━━━━━━━━━━━━━\n` +
-      `_Use *!capturar* para entrar no ranking!_`;
+      `_Use *!capturapet* para entrar no ranking!_`;
 
-    return sock.sendMessage(jid, { text: texto }, { quoted: msg });
+    return sock.sendMessage(jid, { text: formatarMensagemPet(texto) }, { quoted: msg });
 
   } catch (e) {
     console.error('[PetRank] Erro geral:', e);
@@ -1226,7 +1433,7 @@ async function handlePets(sock, msg, jid, caption = '') {
     if (!colecao.length) {
       return reply(sock, jid, msg,
         `🎒 *SUA COLEÇÃO DE PERSONAGENS*\n\nVocê ainda não capturou nenhum personagem neste grupo.\n\n` +
-        `Use *!personagens* para ver o catálogo e *!capturar* quando um aparecer.`
+        `Use *!catalogopet* para ver o catálogo e *!capturapet* quando um aparecer.`
       );
     }
 
@@ -1239,13 +1446,14 @@ async function handlePets(sock, msg, jid, caption = '') {
       const ativo = pet.petId === ativoId;
       texto += `${i + 1}. ${def.emoji} *${pet.name}* ${raridade}${ativo ? ' ✅ _ativo_' : ''}\n`;
       texto += `   └ ${pet.rarity ?? 'COMUM'} • Nível ${pet.level ?? 1} • ${obterEstagioPet(pet)}\n`;
-      texto += `   └ 😊 ${pet.happiness ?? 0}% • ⚡ ${pet.energy ?? 0}% • ❤️ ${pet.health ?? 100}%\n`;
-      if (!ativo) texto += `   └ 📌 _!petselecionar ${pet.name.includes(' ') ? `"${pet.name}"` : pet.name}_\n`;
+      const stats = obterAtributosCombate(pet, def);
+      texto += `   └ ⚔️ ${stats.attack} • 🛡️ ${stats.defense} • 💨 ${stats.speed}\n`;
+      if (!ativo) texto += `   └ 📌 _!ativarpet ${i + 1}_\n`;
       texto += '\n';
     }
     texto += `━━━━━━━━━━━━━━━━━━\n`;
-    texto += `📌 Para trocar o personagem ativo: *!petselecionar <nome>*\n`;
-    texto += `🌿 Para ver todos os personagens existentes: *!personagens*`;
+    texto += `📌 Para trocar o personagem ativo: *!ativarpet <número>*\n`;
+    texto += `🌿 Para ver todos os personagens existentes: *!catalogopet*`;
     return reply(sock, jid, msg, texto);
   } catch (err) {
     console.error('[pets:colecao] Erro ao carregar coleção:', err);
@@ -1257,10 +1465,10 @@ async function handlePets(sock, msg, jid, caption = '') {
 async function handleCatalogoPersonagens(sock, msg, jid, caption = '') {
   const prefixMatch = caption.match(/^([!.,/])/);
   const prefix = prefixMatch ? prefixMatch[1] : '!';
-  const grupos = { 'PERSONAGENS (RARIDADE ALEATÓRIA)': PERSONAGENS.map(p => `  🐾 *${p.nome}*`) };
+  const grupos = { 'PERSONAGENS (RARIDADE ALEATÓRIA)': PERSONAGENS.map(p => `  🐾 *${p.nome}* — ⚔️ ${p.attack} | 🛡️ ${p.defense} | 💨 ${p.speed} | 🌟 ${p.ability}`) };
   const spawnAtivo = getSpawnAtivo(jid);
   const spawnAviso = spawnAtivo
-    ? `\n🌿 *UM PERSONAGEM ESTÁ APARECIDO AGORA!* Use *${prefix}capturar* rápido!\n`
+    ? `\n🌿 *UM PERSONAGEM ESTÁ APARECIDO AGORA!* Use *${prefix}capturapet* rápido!\n`
     : '';
   let texto = `🎭 *CATÁLOGO DE PERSONAGENS* 🎭${spawnAviso}\n`;
   for (const [rar, lista] of Object.entries(grupos)) {
@@ -1801,7 +2009,7 @@ async function triggerSpawn(sock, groupJid) {
       caption:
         `${abertura}\n\n` +
         `*${def.nome}* ${re} (${spawn.rarity})\n\n` +
-        `⚡ Digite *!capturar* para tentar capturar!\n` +
+        `⚡ Digite *!capturapet* para tentar capturar!\n` +
         `📊 Taxa de captura: *${Math.round((RARIDADES_PET.find(r => r.rarity === spawn.rarity)?.catchRate ?? 0.5) * 100)}%*\n` +
         `⏳ Vai embora em *1 hora*.\n\n` +
         `_Seja rápido — só um jogador pode capturá-lo!_`,
@@ -2074,7 +2282,7 @@ async function handleStatusPet(sock, msg, jid, caption = '') {
 
   if (!pet?.name) {
     return reply(sock, jid, msg,
-      `⚠️ Você não tem um pet!\n\n_Aguarde um spawn e use *${prefix}capturar* para pegar um._`
+      `⚠️ Você ainda não tem um personagem.\n\n_Aguarde um surgimento e use *${prefix}capturapet* para tentar capturá-lo._`
     );
   }
 
@@ -2088,6 +2296,9 @@ async function handleStatusPet(sock, msg, jid, caption = '') {
   // Nível máximo → barra cheia; caso contrário, XP até o próximo nível
   const xpMax = nivel < CONFIG.NIVEL_MAX ? nivel * 100 : null;
   const xpBar = xpMax !== null ? buildXpBar(xp, xpMax) : '👑 *NÍVEL MÁXIMO*';
+  const statsCombate = obterAtributosCombate(pet, def);
+  const vitorias = pet.battlesWon || 0;
+  const derrotas = pet.battlesLost || 0;
 
   // ── Barra visual de atributos ─────────────────────────────
   const barraAtributo = (val) => {
@@ -2133,20 +2344,21 @@ async function handleStatusPet(sock, msg, jid, caption = '') {
 
   // ── Montar resposta ───────────────────────────────────────
   const statusTexto =
+    `📊 *STATUS DO PERSONAGEM*\n\n` +
     `🐾 *${PET_SYSTEM[pet.type] ? (pet.name || def.nome) : def.nome}* ${re}\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
     `📋 *Tipo    :* ${def.nome} (${pet.rarity ?? '?'})\n` +
     `🌱 *Estágio :* ${obterEstagioPet(pet)}\n` +
-    `🎭 *Humor   :* ${humor}\n` +
+    `🌟 *Habilidade:* ${pet.ability || def.ability || 'Instinto de Batalha'}\n` +
     `🏆 *Nível   :* ${nivel}/${CONFIG.NIVEL_MAX}\n` +
     `✨ *XP      :* ${xpBar}\n` +
+    `⚔️ *Ataque  :* ${statsCombate.attack} | 🛡️ *Defesa:* ${statsCombate.defense}\n` +
+    `💨 *Velocidade:* ${statsCombate.speed}\n` +
+    `🥇 *Vitórias:* ${vitorias} | 💔 *Derrotas:* ${derrotas} | 🤝 *Empates:* ${pet.battlesDrawn || 0}\n` +
     `🕒 *Última  :* ${ultimaInteracao}\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
-    `😊 *Felicidade*\n${barraAtributo(pet.happiness)}\n` +
-    `⚡ *Energia*\n${barraAtributo(pet.energy)}\n` +
-    `🍽️ *Fome*\n${barraAtributo(pet.fullness)}\n` +
-    `❤️ *Saúde*\n${barraAtributo(pet.health ?? 100)}\n` +
-    `🧼 *Higiene*\n${barraAtributo(pet.hygiene ?? 100)}\n` +
+    `❤️ *Saúde:* ${barraAtributo(pet.health ?? 100)}\n` +
+    `⚡ *Energia:* ${barraAtributo(pet.energy ?? 100)}\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
     `⏱️ *Cooldowns:*\n` +
     `  🍖 Alimentar : ${cdAlimentar}\n` +
@@ -2158,7 +2370,9 @@ async function handleStatusPet(sock, msg, jid, caption = '') {
     `📌 *Comandos:*\n` +
     `  *${prefix}alimentar* | *${prefix}brincar* | *${prefix}curar*\n` +
     `  *${prefix}banhar* | *${prefix}vacinar* | *${prefix}passear* | *${prefix}treinar*\n` +
-    `  *${prefix}equiparpet* | *${prefix}desequiparpet* | *${prefix}petselecionar*\n` +
+    `  *${prefix}enviartreino <número>* | *${prefix}treinoativo* | *${prefix}resgatartreino*\n` +
+    `  *${prefix}ativarpet* | *${prefix}verpet* | *${prefix}buscarpet*\n` +
+    `  *${prefix}equiparpet* | *${prefix}desequiparpet*\n` +
     `  *${prefix}renomearpet* | *${prefix}abrigo deixar*` +
     (pet.accessories?.length ? `\n🎀 *Acessórios:* ${pet.accessories.map(textoItemPet).join(', ')}` : '');
   return sock.sendMessage(jid, { image: getPetImage(def), caption: statusTexto }, { quoted: msg });
@@ -2318,4 +2532,14 @@ module.exports = {
   PET_SYSTEM,
   getSpawnAtivo,
   persistirCarteiraPets,
+  getUserId,
+  getPet,
+  getPetCollection,
+  savePet,
+  aplicarExperienciaPet,
+  getPersonagem,
+  reply,
+  replyWithPetImage,
+  formatarMensagemPet,
+  invalidarCachePet,
 };

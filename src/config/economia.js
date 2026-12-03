@@ -35,6 +35,11 @@ const ITENS_LOJA = {
   shampoo:  { nome: 'Shampoo Especial', preco: 70,  categoria: 'petcuidado' },
   sabonete: { nome: 'Sabonete Pet',     preco: 40,  categoria: 'petcuidado' },
 
+  // BOLAS PARA CAPTURA DE PERSONAGENS
+  pokebola:  { nome: 'Bola de Captura', preco: 60,  categoria: 'petcaptura' },
+  superbola: { nome: 'Superbola',       preco: 140, categoria: 'petcaptura' },
+  ultrabola: { nome: 'Ultrabola',       preco: 280, categoria: 'petcaptura' },
+
   // ACESSÓRIOS PET
   coleira:     { nome: 'Coleira Colorida', preco: 55,  categoria: 'petacessorio' },
   coleiraouro: { nome: 'Coleira de Ouro',  preco: 200, categoria: 'petacessorio' },

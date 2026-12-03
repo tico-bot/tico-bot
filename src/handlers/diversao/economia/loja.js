@@ -137,6 +137,7 @@ async function handleLojaPet(sock, msg, jid, getPrefix) {
     '🦴 COMIDAS':      ['racao', 'racaopremium', 'carnefresh', 'peixe', 'leite'],
     '🎾 BRINQUEDOS':   ['bolinha', 'pelucia', 'corda', 'disco', 'casabrinquedo'],
     '💊 MEDICAMENTOS': ['remedio', 'vacina', 'shampoo', 'sabonete'],
+    '🎯 BOLAS DE CAPTURA': ['pokebola', 'superbola', 'ultrabola'],
     '🎀 ACESSÓRIOS':   ['coleira', 'coleiraouro', 'bandana', 'coroa'],
   };
 
