@@ -40,6 +40,7 @@ async function handleMenu(sock, msg, jid, caption, getPrefix, author) {
     '  ▸ ' + P + 'menuroubar',
     '  ▸ ' + P + 'menusec',
     '  ▸ ' + P + 'menupet',
+    '  ▸ ' + P + 'menuppp — Pega, Pensa ou Passa',
     '',
     '💑 *RELACIONAMENTOS*',
     '  ▸ ' + P + 'menucasal',

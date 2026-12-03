@@ -56,6 +56,7 @@ async function handleMenuJogos(sock, msg, jid, getPrefix) {
     '',
     '💬 *SOCIAL & BRINCADEIRAS*',
     '  ▸ ' + P + 'brincadeiras — lista de brincadeiras sociais',
+    '  ▸ ' + P + 'menuppp — Pega, Pensa ou Passa (perfis e Matches)',
     '  ▸ ' + P + 'ship @ @ — relatório de compatibilidade, química e sintonia',
     '  ▸ ' + P + 'compatibilidade @ / ' + P + 'crush @',
     '  ▸ ' + P + 'aura @ / ' + P + 'gay @ / ' + P + 'sexo @ / ' + P + 'lesbica @ / ' + P + 'trans @',

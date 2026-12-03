@@ -84,6 +84,7 @@ test('all active Tico menus render with a configured prefix and no missing value
     ['Prata', () => diversao.handleMenuPrata(sock, msg, jid, getPrefix)],
     ['ajuda Prata', () => diversao.handleSistemaPrata(sock, msg, jid, getPrefix)],
     ['personagens', () => diversao.handleMenuPet(sock, msg, jid, getPrefix)],
+    ['PPP', () => menus.handleMenuPPP(sock, msg, jid, getPrefix)],
     ['ajuda personagens', () => diversao.handleSistemaPet(sock, msg, jid, getPrefix)],
     ['menu medieval', () => medieval.handleMenuMedieval(sock, msg, jid, getPrefix)],
     ['ajuda medieval', () => diversao.handleSistemaMedieval(sock, msg, jid, getPrefix)],

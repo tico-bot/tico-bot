@@ -7,6 +7,7 @@ const { handleMenuUtil, handleMenuBaixar }   = require('./utilidades');
 const { handleMenuJogos, handleBrincadeiras } = require('./jogos');
 const { handleMenuPrata, handleSistemaPrata } = require('./prata');
 const { handleMenuPet, handleSistemaPet }    = require('./pet');
+const { handleMenuPPP }                      = require('./ppp');
 const { handleSistemaMedieval }             = require('./medieval');
 const { handleMenuMarket }                  = require('./market');
 const { handleMenuWork }                    = require('./trabalho');
@@ -27,6 +28,7 @@ module.exports = {
   handleSistemaGold: handleSistemaPrata,
   handleMenuPet,
   handleSistemaPet,
+  handleMenuPPP,
   handleSistemaMedieval,
   handleMenuMarket,
   handleMenuWork,

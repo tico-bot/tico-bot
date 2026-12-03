@@ -46,6 +46,7 @@ const figurinhaHandler      = require('./handlers/figurinha');
 const renomearFigHandler    = require('./handlers/renomearfig');
 const audioStickerHandler   = require('./handlers/audio-sticker');
 const diversaoHandler       = require('./handlers/diversao');
+const pppHandler            = require('./handlers/diversao/ppp');
 const futebolApiHandler     = require('./handlers/futebol-api');
 const relacionamentoHandler = require('./handlers/relacionamento');
 const grupoHandler          = require('./handlers/grupo');
@@ -928,6 +929,9 @@ async function handleMessage(sock, msg) {
     { await diversaoHandler.handleMenuPrata(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'menupet'))
     { await diversaoHandler.handleMenuPet(sock, msg, jid, getPrefix); return; }
+  if (matchPrefixCmd(caption, 'menuppp', jid))
+    { await menuHandler.handleMenuPPP(sock, msg, jid, getPrefix); return; }
+  if (await pppHandler.handleCommand(sock, msg, jid, senderJid, senderAlternateJids, author, caption, getPrefix, content)) return;
 
   // ── Benefícios exclusivos do Tico VIP ──────────────────────────
   const vipGroupCommandHandled = await require('./handlers/tico-vip').handleGroupCommand(
