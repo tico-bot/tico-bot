@@ -6,7 +6,7 @@ const mongoose = require('mongoose');
 const LidMapping = require('../../models/LidMapping');
 const Usuario = require('../../models/Usuario');
 const Relacionamento = require('../../models/Relacionamento');
-const { handleRelacionamento, handleEuAceito } = require('./index');
+const { handleRelacionamento, handleEuAceito, handleRespostaPedidoInterativa } = require('./index');
 
 const senderLid = '104535947214891@lid';
 const senderPn = '5561999999999@s.whatsapp.net';
@@ -25,6 +25,48 @@ function createMessage(group, participant, mentionedJid) {
     content,
   };
 }
+
+test('avisa uma única vez quando outra pessoa clica em aceitar/recusar um pedido interativo', async t => {
+  const originalLidFind = LidMapping.find;
+  LidMapping.find = () => ({
+    select() { return this; },
+    lean: async () => [],
+  });
+  t.after(() => { LidMapping.find = originalLidFind; });
+
+  const group = '120363000000000099@g.us';
+  const alvo = '5511999999999@s.whatsapp.net';
+  const curioso = '5511888888888@s.whatsapp.net';
+  const token = '0123456789abcdef';
+  const mensagens = [];
+  const pedido = {
+    tipo: 'namoro',
+    jid: group,
+    interactiveToken: token,
+    avisosInterativos: new Set(),
+    jidPedinte: '5561999999999@s.whatsapp.net',
+    timer: setTimeout(() => {}, 60_000),
+  };
+  const pedidosPendentes = new Map([[alvo, pedido]]);
+  const msg = {
+    key: { remoteJid: group, participant: curioso },
+    message: { conversation: '/euaceito ' + token },
+  };
+  const sock = {
+    async sendMessage(_jid, payload) { mensagens.push(payload); },
+  };
+  const args = [sock, msg, group, curioso, 'accept', token, new Map(), pedidosPendentes, {}];
+
+  try {
+    await handleRespostaPedidoInterativa(...args);
+    await handleRespostaPedidoInterativa(...args);
+    assert.equal(mensagens.length, 1);
+    assert.match(mensagens[0].text, /pedido|cupido|coração|marcado|votação/i);
+    assert.equal(pedidosPendentes.get(alvo), pedido, 'o pedido continua pendente para a pessoa marcada');
+  } finally {
+    clearTimeout(pedido.timer);
+  }
+});
 
 test('não permite namorar a si mesmo quando a mensagem chega como LID e a menção como PN', async () => {
   const group = '120363000000000001@g.us';

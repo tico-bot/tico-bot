@@ -1,0 +1,365 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const {
+  buildPlayInteractiveMessage,
+  buildPlayInteractiveRelayNodes,
+  extractPlayInteractiveCommand,
+  shouldProcessPlayInteractiveUpsert,
+  sendPlayInteractiveMenu,
+} = require('./play-interactive');
+
+const CHAT = '5511999999999@s.whatsapp.net';
+const GROUP = '120363000000000000@g.us';
+const USER = '5511888888888:3@s.whatsapp.net';
+const DETAILS = '🎵 Título: Los hermanos - Anna Júlia\n👤 Artista/Canal: Los Hermanos';
+
+function getInteractive(message) {
+  return message.message.interactiveMessage;
+}
+
+test('monta a ficha e os botões como mensagem interactiveMessage nativa', () => {
+  const imageMessage = { url: 'https://mmg.whatsapp.net/example.jpg', mimetype: 'image/jpeg' };
+  const generated = buildPlayInteractiveMessage(GROUP, USER, {
+    bodyText: DETAILS + '\n\n🎛️ Escolha uma opção nos botões abaixo.',
+    imageMessage,
+  });
+  const interactive = getInteractive(generated);
+
+  assert.ok(interactive);
+  assert.equal(generated.message.viewOnceMessage, null);
+  assert.match(interactive.header.title, /Tico/);
+  assert.equal(interactive.header.hasMediaAttachment, true);
+  assert.equal(interactive.header.imageMessage.url, imageMessage.url);
+  assert.equal(interactive.body.text, DETAILS + '\n\n🎛️ Escolha uma opção nos botões abaixo.');
+  assert.match(interactive.footer.text, /10 minutos/);
+  assert.equal(interactive.nativeFlowMessage.messageParamsJson, '{}');
+  assert.equal(interactive.nativeFlowMessage.messageVersion, 1);
+  assert.deepEqual(
+    interactive.nativeFlowMessage.buttons.map(button => {
+      const params = JSON.parse(button.buttonParamsJson);
+      return { name: button.name, label: params.display_text, id: params.id };
+    }),
+    [
+      { name: 'quick_reply', label: '🎬 Receber vídeo MP4', id: 'tico:play:mp4' },
+      { name: 'quick_reply', label: '📄 Receber arquivo MP3', id: 'tico:play:doc' },
+    ]
+  );
+});
+
+test('permite construir o mesmo cartão sem imagem quando não há thumbnail', () => {
+  const generated = buildPlayInteractiveMessage(GROUP, USER, { bodyText: DETAILS });
+  const interactive = getInteractive(generated);
+
+  assert.equal(interactive.header.hasMediaAttachment, false);
+  assert.equal(interactive.header.imageMessage, null);
+  assert.equal(interactive.body.text, DETAILS);
+});
+
+test('monta os nós binários biz/interactive/native_flow necessários para o WhatsApp', () => {
+  assert.deepEqual(buildPlayInteractiveRelayNodes(GROUP), [{
+    tag: 'biz',
+    attrs: {},
+    content: [{
+      tag: 'interactive',
+      attrs: { type: 'native_flow', v: '1' },
+      content: [{
+        tag: 'native_flow',
+        attrs: { v: '9', name: 'mixed' },
+      }],
+    }],
+  }]);
+});
+
+test('acrescenta o nó bot para Native Flow em conversas privadas', () => {
+  assert.deepEqual(buildPlayInteractiveRelayNodes(CHAT), [
+    {
+      tag: 'biz',
+      attrs: {},
+      content: [{
+        tag: 'interactive',
+        attrs: { type: 'native_flow', v: '1' },
+        content: [{
+          tag: 'native_flow',
+          attrs: { v: '9', name: 'mixed' },
+        }],
+      }],
+    },
+    { tag: 'bot', attrs: { biz_bot: '1' } },
+  ]);
+});
+
+test('converte apenas as respostas interativas reservadas do /play em comandos existentes', () => {
+  const response = id => ({
+    interactiveResponseMessage: {
+      nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }) },
+    },
+  });
+
+  assert.equal(extractPlayInteractiveCommand(response('tico:play:mp4')), '/playmp4');
+  assert.equal(extractPlayInteractiveCommand(response('tico:play:doc')), '/playdoc');
+  assert.equal(extractPlayInteractiveCommand(response('tico:play:other')), '');
+  assert.equal(extractPlayInteractiveCommand(response('playmp4')), '/playmp4');
+  assert.equal(extractPlayInteractiveCommand({}), '');
+  assert.equal(extractPlayInteractiveCommand({
+    interactiveResponseMessage: {
+      nativeFlowResponseMessage: { paramsJson: '{invalid' },
+    },
+  }), '');
+});
+
+test('envia o cartão e os nós nativos no mesmo relayMessage, sem mensagem extra', async () => {
+  let relayed = null;
+  let sendMessageCalls = 0;
+  const sock = {
+    user: { id: USER },
+    async sendMessage() { sendMessageCalls += 1; },
+    async relayMessage(jid, message, options) {
+      relayed = { jid, message, options };
+    },
+  };
+
+  assert.equal(await sendPlayInteractiveMenu(sock, GROUP, { bodyText: DETAILS }), true);
+  assert.equal(relayed.jid, GROUP);
+  assert.equal(relayed.message.interactiveMessage.body.text, DETAILS);
+  assert.equal(relayed.message.interactiveMessage.nativeFlowMessage.buttons.length, 2);
+  assert.ok(relayed.options.messageId);
+  assert.deepEqual(relayed.options.additionalNodes, buildPlayInteractiveRelayNodes(GROUP));
+  assert.equal(sendMessageCalls, 0);
+  assert.equal(await sendPlayInteractiveMenu({}, GROUP), false);
+});
+
+test('prepara a thumbnail e inclui-a no cabeçalho do mesmo cartão interativo', async () => {
+  let uploadCalls = 0;
+  let relayed = null;
+  const sock = {
+    user: { id: USER },
+    async waUploadToServer() {
+      uploadCalls += 1;
+      return {
+        mediaUrl: 'https://mmg.whatsapp.net/example.jpg',
+        directPath: '/mms/image/example',
+        mediaKey: Buffer.alloc(32, 1),
+        fileEncSha256: Buffer.alloc(32, 2),
+        fileSha256: Buffer.alloc(32, 3),
+        fileLength: 3,
+      };
+    },
+    async relayMessage(jid, message, options) {
+      relayed = { jid, message, options };
+    },
+  };
+
+  await sendPlayInteractiveMenu(sock, GROUP, {
+    bodyText: DETAILS,
+    imageBuffer: Buffer.from('img'),
+  });
+
+  assert.equal(uploadCalls, 1);
+  const interactive = relayed.message.interactiveMessage;
+  assert.equal(interactive.header.hasMediaAttachment, true);
+  assert.ok(interactive.header.imageMessage);
+  assert.deepEqual(relayed.options.additionalNodes, buildPlayInteractiveRelayNodes(GROUP));
+});
+
+test('mantém o menu e os botões mesmo quando a miniatura não pode ser enviada', async () => {
+  let relayed = null;
+  const sock = {
+    user: { id: USER },
+    async waUploadToServer() {
+      throw new Error('falha simulada no upload da miniatura');
+    },
+    async relayMessage(jid, message, options) {
+      relayed = { jid, message, options };
+    },
+  };
+
+  assert.equal(await sendPlayInteractiveMenu(sock, GROUP, {
+    bodyText: DETAILS,
+    imageBuffer: Buffer.from('img'),
+  }), true);
+
+  const interactive = relayed.message.interactiveMessage;
+  assert.equal(interactive.header.hasMediaAttachment, false);
+  assert.equal(interactive.body.text, DETAILS);
+  assert.equal(interactive.nativeFlowMessage.buttons.length, 2);
+  assert.deepEqual(relayed.options.additionalNodes, buildPlayInteractiveRelayNodes(GROUP));
+});
+
+test('reconhece Native Flow, botão legado e resposta de lista dos clientes WhatsApp', () => {
+  assert.equal(extractPlayInteractiveCommand({
+    interactiveResponseMessage: {
+      body: { text: 'Receber vídeo MP4' },
+      nativeFlowResponseMessage: {
+        name: 'quick_reply',
+        paramsJson: JSON.stringify({ id: 'tico:play:mp4' }),
+      },
+    },
+  }), '/playmp4');
+
+  assert.equal(extractPlayInteractiveCommand({
+    buttonsResponseMessage: {
+      selectedButtonId: 'tico:play:doc',
+      selectedDisplayText: 'Receber arquivo MP3',
+    },
+  }), '/playdoc');
+
+  assert.equal(extractPlayInteractiveCommand({
+    templateButtonReplyMessage: {
+      selectedId: 'tico:play:mp4',
+      selectedDisplayText: 'Receber vídeo MP4',
+    },
+  }), '/playmp4');
+
+  assert.equal(extractPlayInteractiveCommand({
+    listResponseMessage: {
+      singleSelectReply: { selectedRowId: 'tico:play:doc' },
+    },
+  }), '/playdoc');
+});
+
+test('aceita resposta conhecida do menu /play mesmo se o upsert vier como append', () => {
+  const response = {
+    key: { remoteJid: GROUP, participant: USER, fromMe: false },
+    message: {
+      interactiveResponseMessage: {
+        nativeFlowResponseMessage: {
+          paramsJson: JSON.stringify({ id: 'tico:play:mp4' }),
+        },
+      },
+    },
+  };
+
+  assert.equal(shouldProcessPlayInteractiveUpsert('notify', []), true);
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [response]), true);
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [{
+    message: { conversation: 'texto normal' },
+  }]), false);
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', []), false);
+  assert.equal(shouldProcessPlayInteractiveUpsert('replace', [response]), true);
+});
+
+test('mapeia as escolhas do PPP para acoes seguras ligadas ao codigo do perfil', () => {
+  const resposta = id => ({
+    interactiveResponseMessage: {
+      nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }) },
+    },
+  });
+
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menuppp:1')), '/menuppp 1');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menuppp:2')), '/menuppp 2');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menuppp:3')), '/menuppp 3');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menuppp:back')), '/menuppp');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:ppp:pego:A1B2C3D4')), '/pego A1B2C3D4');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:ppp:penso:A1B2C3D4')), '/penso A1B2C3D4');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:ppp:passo:A1B2C3D4')), '/passo A1B2C3D4');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:ppp:pego:INVALIDO')), '');
+});
+
+test('aceita respostas interativas PPP reconhecidas em eventos append', () => {
+  const response = {
+    message: {
+      interactiveResponseMessage: {
+        nativeFlowResponseMessage: {
+          paramsJson: JSON.stringify({ id: 'tico:ppp:pego:A1B2C3D4' }),
+        },
+      },
+    },
+  };
+
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [response]), true);
+});
+
+test('monta uma lista Native Flow com selecção única e IDs das opções', () => {
+  const { buildNativeFlowMessage } = require('./play-interactive');
+  const generated = buildNativeFlowMessage(GROUP, USER, {
+    title: 'Tico Quiz',
+    bodyText: 'Escolhe uma alternativa.',
+    list: {
+      buttonTitle: 'Seleccionar',
+      sections: [{
+        title: 'Respostas',
+        rows: [
+          { title: 'A) 1943', id: 'tico:quiz:answer:a' },
+          { title: 'B) 1944', description: 'Alternativa B', id: 'tico:quiz:answer:b' },
+          { title: 'C) 1945', id: 'tico:quiz:answer:c' },
+          { title: 'D) 1946', id: 'tico:quiz:answer:d' },
+        ],
+      }],
+    },
+  });
+  const nativeButton = generated.message.interactiveMessage.nativeFlowMessage.buttons[0];
+  const params = JSON.parse(nativeButton.buttonParamsJson);
+
+  assert.equal(nativeButton.name, 'single_select');
+  assert.equal(params.title, 'Seleccionar');
+  assert.equal(params.sections[0].rows.length, 4);
+  assert.equal(params.sections[0].rows[2].id, 'tico:quiz:answer:c');
+  assert.equal(params.sections[0].rows[1].description, 'Alternativa B');
+});
+
+test('limita listas Native Flow a dez opções e exige IDs válidos', () => {
+  const { buildNativeFlowMessage } = require('./play-interactive');
+  const rows = Array.from({ length: 11 }, (_, index) => ({
+    title: 'Opção ' + (index + 1),
+    id: 'tico:test:' + (index + 1),
+  }));
+  assert.throws(() => buildNativeFlowMessage(GROUP, USER, {
+    list: { sections: [{ title: 'Opções', rows }] },
+  }), /1 a 10 opções/);
+  assert.throws(() => buildNativeFlowMessage(GROUP, USER, {
+    list: { sections: [{ title: 'Opções', rows: [{ title: 'Sem ID' }] }] },
+  }), /título e id/);
+});
+
+test('mapeia as novas listas e confirmações para comandos internos limitados', () => {
+  const resposta = id => ({
+    interactiveResponseMessage: {
+      nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }) },
+    },
+  });
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:quiz:answer:c')), '/quizresposta C');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:shop:category:pets')), '/ticoloja-categoria pets 1');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:shop:category:tech:2')), '/ticoloja-categoria tech 2');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:shop:item:racaopremium')), '/ticoloja-item racaopremium');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:shop:confirm:0123456789abcdef')), '/ticoloja-confirm 0123456789abcdef');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:shop:cancel:0123456789abcdef')), '/ticoloja-cancel 0123456789abcdef');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:pet:menu:4')), '/menupet 4');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:pet:menu:back')), '/menupet');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:pet:activate:12')), '/ticopet-collection-activate legacy 12');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:pet:collection:page:3')), '/colecaopet 3');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:pet:catch:normal')), '/capturapet padrao');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:pet:catch:ultrabola')), '/capturapet ultrabola');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:relationship:accept')), '/euaceito');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:relationship:reject')), '/eurecuso');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:relationship:accept:0123456789abcdef')), '/euaceito 0123456789abcdef');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:relationship:reject:0123456789abcdef')), '/eurecuso 0123456789abcdef');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:quiz:answer:b:0123456789abcdef')), '/quizresposta B 0123456789abcdef');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:play:mp4:0123456789abcdef')), '/playmp4 0123456789abcdef');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:play:doc:0123456789abcdef')), '/playdoc 0123456789abcdef');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:pet:collection:activate:0123456789abcdef:4')), '/ticopet-collection-activate 0123456789abcdef 4');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:pet:collection:page:0123456789abcdef:2')), '/ticopet-collection-page 0123456789abcdef 2');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:shop:confirm:not-a-token')), '');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:shop:item:unknown!')), '');
+});
+
+test('as respostas Native Flow de Quiz e compras também passam pelo filtro de upsert', () => {
+  const makeResponse = id => ({
+    key: { remoteJid: GROUP, participant: USER, fromMe: false },
+    message: {
+      interactiveResponseMessage: {
+        nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }) },
+      },
+    },
+  });
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [
+    makeResponse('tico:quiz:answer:a'),
+  ]), true);
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [
+    makeResponse('tico:shop:confirm:0123456789abcdef'),
+  ]), true);
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [
+    makeResponse('tico:shop:confirm:bad-token'),
+  ]), false);
+});

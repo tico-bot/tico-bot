@@ -1,6 +1,7 @@
 'use strict';
 
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+const { sendNativeFlowMenu } = require('../utilidade/play-interactive');
 const { unwrapMessageContent } = require('../../utils/message-content');
 const sharp = require('sharp');
 const PPPPerfil = require('../../models/PPPPerfil');
@@ -215,19 +216,16 @@ async function handleGeneroPPP(sock, msg, jid, senderJid, aliases, args) {
   await responder(sock, jid, '✅ Campo gênero atualizado. Esta informação aparecerá no seu perfil PPP.', msg);
 }
 
-async function enviarPerfilPPP(sock, destino, perfil, prefixo = '!') {
-  const legenda = formatarPerfilPPP(perfil, prefixo || '!');
+async function obterImagemPerfilPPP(sock, perfil) {
   try {
     if (perfil.fotoTipo === 'custom') {
       const completo = await PPPPerfil.findById(perfil._id).select('+fotoCustom').lean();
       const foto = completo?.fotoCustom;
       if (foto && (Buffer.isBuffer(foto) || foto?.buffer)) {
-        await sock.sendMessage(destino, {
+        return {
           image: Buffer.isBuffer(foto) ? foto : Buffer.from(foto),
           mimetype: 'image/webp',
-          caption: legenda,
-        });
-        return true;
+        };
       }
     }
 
@@ -235,19 +233,59 @@ async function enviarPerfilPPP(sock, destino, perfil, prefixo = '!') {
       for (const id of idsDoPerfil(perfil)) {
         try {
           const url = await sock.profilePictureUrl(id, 'image');
-          if (!url) continue;
-          await sock.sendMessage(destino, {
-            image: { url },
-            caption: legenda,
-          });
-          return true;
+          if (url) return { image: { url } };
         } catch {
           // A foto pode estar oculta pelas opções de privacidade do WhatsApp.
         }
       }
     }
   } catch (error) {
-    console.warn('[PPP] Não consegui enviar a foto do perfil:', error.message);
+    console.warn('[PPP] Não consegui obter a foto do perfil:', error.message);
+  }
+  return null;
+}
+
+async function enviarPerfilPPP(sock, destino, perfil, prefixo = '!', interfaceOptions = {}) {
+  const legenda = formatarPerfilPPP(perfil, prefixo || '!');
+  const imagem = await obterImagemPerfilPPP(sock, perfil);
+
+  if (interfaceOptions?.modoInterface === 'interativo') {
+    const codigo = String(perfil.codigo || '').toUpperCase();
+    try {
+      const enviado = await sendNativeFlowMenu(sock, destino, {
+        title: 'PPP Tico · Perfil disponível',
+        subtitle: 'ID ' + codigo,
+        bodyText: [
+          legenda,
+          '',
+          '🧭 *COMO FUNCIONAM AS ESCOLHAS*',
+          '💘 *PEGO* — regista interesse. Se a outra pessoa também escolher PEGO, o Tico cria um Match.',
+          '🤔 *PENSO* — regista que queres pensar melhor.',
+          '⏭️ *PASSO* — regista que não tens interesse e retira este perfil das tuas próximas sugestões.',
+          '',
+          '📌 Escolhe apenas uma opção. Cada participante pode avaliar este perfil uma única vez.',
+          'A resposta fica registada no grupo onde este cartão foi apresentado. O botão não revela contactos nem cria um Match por si só.',
+        ].join('\n'),
+        footer: 'PPP Tico · PEGO mútuo cria Match',
+        image: imagem?.image || null,
+        buttons: [
+          { label: 'PEGO', id: 'tico:ppp:pego:' + codigo },
+          { label: 'PENSO', id: 'tico:ppp:penso:' + codigo },
+          { label: 'PASSO', id: 'tico:ppp:passo:' + codigo },
+        ],
+      });
+      if (enviado) return true;
+    } catch (error) {
+      console.warn('[PPP] Não foi possível enviar o perfil interativo:', error.message);
+    }
+  }
+
+  if (imagem) {
+    await sock.sendMessage(destino, {
+      ...imagem,
+      caption: legenda,
+    });
+    return true;
   }
 
   await sock.sendMessage(destino, { text: legenda });

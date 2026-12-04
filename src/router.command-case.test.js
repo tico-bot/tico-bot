@@ -100,6 +100,43 @@ test('todos os comandos do /menubaixar são encaminhados sem diferenciar maiúsc
   }
 });
 
+test('play interactive button replies dispatch to the existing handlers', async () => {
+  const cases = [
+    ['tico:play:mp4', 'handlePlayMp4'],
+    ['tico:play:doc', 'handlePlayDoc'],
+  ];
+  const calls = [];
+  const originals = new Map();
+  const sock = { sendMessage: async () => ({}) };
+  const sender = '5511999999999@s.whatsapp.net';
+
+  try {
+    for (const [, method] of cases) {
+      originals.set(method, utilidadeHandler[method]);
+      utilidadeHandler[method] = async (...args) => { calls.push({ method, args }); };
+    }
+
+    for (const [id, method] of cases) {
+      const before = calls.length;
+      const msg = {
+        key: { remoteJid: sender, fromMe: false, id: 'play-click-' + id },
+        message: {
+          interactiveResponseMessage: {
+            nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }) },
+          },
+        },
+        pushName: 'Test',
+      };
+
+      await router.handleMessage(sock, msg);
+      assert.equal(calls.length, before + 1);
+      assert.equal(calls.at(-1).method, method);
+    }
+  } finally {
+    for (const [method, originalHandler] of originals) utilidadeHandler[method] = originalHandler;
+  }
+});
+
 test('os menus principais também aceitam variações de maiúsculas e minúsculas', async () => {
   const cases = [
     ['MENUBAIXAR', 'handleMenuBaixar'],

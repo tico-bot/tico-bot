@@ -1,11 +1,14 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('node:crypto');
 const axios = require('axios');
 const dns = require('node:dns').promises;
 const https = require('node:https');
 const net = require('node:net');
 const sharp = require('sharp');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+const { sendPlayInteractiveMenu } = require('./play-interactive');
+const { escolherAvisoInterativo } = require('./avisos-interativos');
 const { createYoutubeRequestQueue } = require('./youtube-request-queue');
 const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../utils/identity');
 const { isVipGroupActive } = require('../tico-vip');
@@ -33,6 +36,9 @@ function storePendingMusicForMessage(pendingMusic, msg, pending, ttlMs = PENDING
   if (!(pendingMusic instanceof Map)) throw new TypeError('pendingMusic precisa ser um Map.');
   const keys = getPendingMusicKeys(msg);
   if (keys.length === 0) throw new Error('Não foi possível identificar o remetente da música.');
+  pending.interactiveToken ||= crypto.randomBytes(8).toString('hex');
+  pending.interactiveOwnerKeys = new Set(keys);
+  pending.interactiveWarnings ||= new Set();
   for (const key of keys) pendingMusic.set(key, pending);
   const timer = setTimeout(() => {
     for (const key of keys) {
@@ -2499,7 +2505,7 @@ async function handleAudioDownload(sock, msg, jid, caption) {
 // ──────────────────────────────────────────────────────────────────────────────
 
 // !som (também atendido pelo alias !play, roteado aqui pelo router.js)
-async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
+async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic, interfaceOptions = {}) {
   const P = getPrefix(jid);
   // A regex precisa remover tanto "som" quanto "play", já que o router.js
   // manda os dois comandos pra esse mesmo handler. Antes só "som" era
@@ -2595,7 +2601,8 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
     : null;
   const videoUrl    = meta?.webpage_url || meta?.url || null;
 
-  storePendingMusicForMessage(pendingMusic, msg, { audioBuffer, titulo, meta, nome });
+  const pendenciaMusica = { audioBuffer, titulo, meta, nome };
+  storePendingMusicForMessage(pendingMusic, msg, pendenciaMusica);
 
   let texto = `━━━━━━ ❨ 🎧 Tico 🎧 ❩ ━━━━━━\n\n`;
   texto += `🔎 *Busca:* _${nome}_\n\n`;
@@ -2612,16 +2619,45 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
   if (comments) texto += `💬 *Comentários:* ${comments}\n`;
   if (tags)     texto += `\n🏷️ *Tags:* ${tags}\n`;
   if (videoUrl) texto += `\n🔗 ${videoUrl}\n`;
-  texto += `\n━━━ [ 📱 *MAIS OPÇÕES* 📱 ] ━━━\n`;
-  texto += `🎬 *${P}playmp4* — receber esta música em vídeo\n`;
-  texto += `📄 *${P}playdoc* — receber esta faixa como arquivo MP3\n\n⏳ Estas opções ficam disponíveis por 10 minutos.`;
+  const modoInterativo = interfaceOptions?.modoInterface === 'interativo';
 
-  if (cardBuffer) {
-    await enviarMensagemSemCartao(sock, jid, { image: cardBuffer, caption: texto }, { quoted: msg });
+  if (modoInterativo) {
+    const textoMenu = texto + '\n\n\u{1F39B}\uFE0F *ESCOLHA COMO RECEBER ESTA M\u00DASICA*\nSelecione uma das op\u00E7\u00F5es nos bot\u00F5es abaixo.';
+    let menuEnviado = false;
+    try {
+      menuEnviado = await sendPlayInteractiveMenu(sock, jid, {
+        bodyText: textoMenu,
+        imageBuffer: cardBuffer,
+      });
+    } catch (err) {
+      log.warn('[play] N\u00E3o foi poss\u00EDvel montar o cart\u00E3o interativo; usando o formato tradicional:', err.message);
+    }
+
+    if (!menuEnviado) {
+      const textoFallback = texto +
+        '\n\u2501\u2501\u2501 [ \u{1F4F1} *MAIS OP\u00C7\u00D5ES* \u{1F4F1} ] \u2501\u2501\u2501\n' +
+        '\u{1F3AC} *' + P + 'playmp4* \u2014 receber esta m\u00FAsica em v\u00EDdeo\n' +
+        '\u{1F4C4} *' + P + 'playdoc* \u2014 receber esta faixa como arquivo MP3\n\n' +
+        '\u23F3 Estas op\u00E7\u00F5es ficam dispon\u00EDveis por 10 minutos.\n\n' +
+        '\u26A0\uFE0F N\u00E3o foi poss\u00EDvel carregar os bot\u00F5es. Use os comandos acima.';
+      if (cardBuffer) {
+        await enviarMensagemSemCartao(sock, jid, { image: cardBuffer, caption: textoFallback }, { quoted: msg });
+      } else {
+        await enviarMensagemSemCartao(sock, jid, { text: textoFallback }, { quoted: msg });
+      }
+    }
   } else {
-    await enviarMensagemSemCartao(sock, jid, { text: texto }, { quoted: msg });
-  }
+    // Traditional mode preserves the original /play message exactly.
+    texto += '\n\u2501\u2501\u2501 [ \u{1F4F1} *MAIS OP\u00C7\u00D5ES* \u{1F4F1} ] \u2501\u2501\u2501\n';
+    texto += '\u{1F3AC} *' + P + 'playmp4* \u2014 receber esta m\u00FAsica em v\u00EDdeo\n';
+    texto += '\u{1F4C4} *' + P + 'playdoc* \u2014 receber esta faixa como arquivo MP3\n\n\u23F3 Estas op\u00E7\u00F5es ficam dispon\u00EDveis por 10 minutos.';
 
+    if (cardBuffer) {
+      await enviarMensagemSemCartao(sock, jid, { image: cardBuffer, caption: texto }, { quoted: msg });
+    } else {
+      await enviarMensagemSemCartao(sock, jid, { text: texto }, { quoted: msg });
+    }
+  }
   await sock.sendMessage(jid, { audio: audioBuffer, mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });
   await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
   log.info(`✅ Música "${titulo}" enviada!`);
@@ -2629,10 +2665,28 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic) {
 // ──────────────────────────────────────────────────────────────────────────────
 
 // !playmp4
-async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic) {
-  const pending = findPendingMusicForMessage(pendingMusic, msg);
+async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic, interactiveToken = null) {
+  const pending = interactiveToken
+    ? [...new Set(pendingMusic.values())].find(item => item?.interactiveToken === interactiveToken)
+    : findPendingMusicForMessage(pendingMusic, msg);
   const P = getPrefix(jid);
   if (!pending) return sock.sendMessage(jid, { text: `⚠️ *NENHUMA MÚSICA RECENTE*\nPrimeiro pesquise com *${P}play <música>*. Depois use *${P}playmp4* ou *${P}playdoc* em até 10 minutos.` }, { quoted: msg });
+  if (interactiveToken && !getPendingMusicKeys(msg).some(key => pending.interactiveOwnerKeys?.has(key))) {
+    const identity = getPendingMusicKeys(msg)[0] || 'desconhecido';
+    if (!pending.interactiveWarnings.has(identity)) {
+      pending.interactiveWarnings.add(identity);
+      const aviso = escolherAvisoInterativo([
+        '😅 Opa! Essa música foi escolhida por outra pessoa. Cada um com a sua pesquisa, DJ curioso! 🎧',
+        '🎧 Calma, DJ! Essa pesquisa tem dono. Faz a tua busca e monta a tua própria playlist! 😎',
+        '🎶 Essa faixa já tem responsável! Deixa quem pesquisou decidir como quer recebê-la. 😉',
+        '😂 A cabine do DJ está ocupada! Esse botão pertence a quem começou a pesquisa musical.',
+        '🪩 Segura a mixagem! A música foi escolhida por outra pessoa. Abre o teu /play para escolher a próxima!',
+      ], pending.ultimoAvisoInterativo);
+      pending.ultimoAvisoInterativo = aviso;
+      return sock.sendMessage(jid, { text: aviso }, { quoted: msg });
+    }
+    return;
+  }
 
   await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
 
@@ -2727,10 +2781,28 @@ async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic) {
 // ──────────────────────────────────────────────────────────────────────────────
 
 // !playdoc
-async function handlePlayDoc(sock, msg, jid, getPrefix, pendingMusic) {
-  const pending = findPendingMusicForMessage(pendingMusic, msg);
+async function handlePlayDoc(sock, msg, jid, getPrefix, pendingMusic, interactiveToken = null) {
+  const pending = interactiveToken
+    ? [...new Set(pendingMusic.values())].find(item => item?.interactiveToken === interactiveToken)
+    : findPendingMusicForMessage(pendingMusic, msg);
   const P = getPrefix(jid);
   if (!pending) return sock.sendMessage(jid, { text: `⚠️ *NENHUMA MÚSICA RECENTE*\nPrimeiro pesquise com *${P}play <música>*. Depois use *${P}playmp4* ou *${P}playdoc* em até 10 minutos.` }, { quoted: msg });
+  if (interactiveToken && !getPendingMusicKeys(msg).some(key => pending.interactiveOwnerKeys?.has(key))) {
+    const identity = getPendingMusicKeys(msg)[0] || 'desconhecido';
+    if (!pending.interactiveWarnings.has(identity)) {
+      pending.interactiveWarnings.add(identity);
+      const aviso = escolherAvisoInterativo([
+        '😅 Opa! Essa música foi escolhida por outra pessoa. Cada um com a sua pesquisa, DJ curioso! 🎧',
+        '🎧 Calma, DJ! Essa pesquisa tem dono. Faz a tua busca e monta a tua própria playlist! 😎',
+        '🎶 Essa faixa já tem responsável! Deixa quem pesquisou decidir como quer recebê-la. 😉',
+        '😂 A cabine do DJ está ocupada! Esse botão pertence a quem começou a pesquisa musical.',
+        '🪩 Segura a mixagem! A música foi escolhida por outra pessoa. Abre o teu /play para escolher a próxima!',
+      ], pending.ultimoAvisoInterativo);
+      pending.ultimoAvisoInterativo = aviso;
+      return sock.sendMessage(jid, { text: aviso }, { quoted: msg });
+    }
+    return;
+  }
 
   await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
 

@@ -7,11 +7,15 @@ const path = require('node:path');
 
 const router = fs.readFileSync(path.join(__dirname, 'router.js'), 'utf8');
 
-test('quiz ativo só intercepta respostas sem prefixo, nunca comandos', () => {
+test('quiz ativo intercepta texto livre e respostas Native Flow validadas, sem capturar outros comandos', () => {
+  assert.ok(router.includes("const respostaQuizInterativa = /^\\/quizresposta [a-d] [a-f0-9]{16}$/i.test(interactivePlayCommand)"));
+  assert.ok(router.includes("&& obterModoInterface(cfgGrupo) === 'interativo';"));
+  assert.ok(router.includes("diversaoHandler.hasInteractiveQuizToken?.(interactivePlayCommand.split(/\\s+/)[2], jid);"));
   assert.match(
     router,
-    /if \(diversaoHandler\.hasActiveQuizForMessage\?\.\(msg, senderJid\) && !isAnyCmd\(raw\)\)/
+    /hasActiveQuizForMessage\?\.\(msg, senderJid\) && \(!isAnyCmd\(raw\) \|\| respostaQuizInterativa\)/
   );
+  assert.match(router, /\|\| quizInterativoExiste\)/);
   assert.match(router, /matchCmd\(cmdWord, 'quizhelp'\)/);
   assert.match(router, /matchCmd\(cmdWord, 'quiztiktok'\)/);
   assert.match(router, /matchCmd\(cmdWord, 'quizmoda'\)/);
@@ -34,12 +38,13 @@ test('os comandos de quiz são reconhecidos por nome completo, sem capturar pref
   assert.match(router, /identificarQuizDesconhecido\(cmdWord, VALID_PREFIXES\)/);
 });
 
-test('a condição do estado ativo deixa prefixados seguirem para os handlers de comando', () => {
+test('a condição do estado ativo preserva os comandos e encaminha respostas interativas autorizadas', () => {
   const inicio = router.indexOf('// ── Quiz ativo');
   const fim = router.indexOf('// ── Resposta pendente de !saquear', inicio);
   const trecho = router.slice(inicio, fim);
-  assert.match(trecho, /&& !isAnyCmd\(raw\)/);
-  assert.match(trecho, /handleQuiz\(sock, msg, jid, author, senderJid, caption\)/);
+  assert.match(trecho, /hasActiveQuizForMessage\?\.\(msg, senderJid\) && \(!isAnyCmd\(raw\) \|\| respostaQuizInterativa\)/);
+  assert.match(trecho, /quizInterativoExiste\) \{/);
+  assert.match(trecho, /handleQuiz\(\s*sock, msg, jid, author, senderJid, caption,\s*\{ modoInterface: obterModoInterface\(cfgGrupo\) \}\s*\)/);
 });
 
 test('a rota chama o handler de ajuda antes dos comandos de quiz', () => {

@@ -119,6 +119,39 @@ test('Anti-Link bloqueia links de convite e recompensas para entrar no TikTok', 
   }
 });
 
+test('Anti-Link permite links pessoais do NGL para perguntas anónimas', async () => {
+  const linksNgl = [
+    'https://ngl.link/usuario',
+    'ngl.link/usuario',
+    'https://www.ngl.link/usuario?utm_source=instagram',
+  ];
+
+  for (const link of linksNgl) {
+    router.invalidateGrupoConfigCache(group);
+    sentMessages = [];
+    await router.handleMessage(makeSocket(), makeMessage('Meu NGL: ' + link));
+    assert.deepEqual(sentMessages, [], 'deve permitir ' + link);
+  }
+});
+
+test('Anti-Link continua bloqueando domínios que apenas imitam o NGL', async () => {
+  const msg = makeMessage('Acesse: https://ngl.link.site-falso.example/usuario');
+
+  await router.handleMessage(makeSocket(), msg);
+
+  assert.equal(sentMessages.length, 2, 'deve apagar a mensagem e avisar o grupo');
+  assert.deepEqual(sentMessages[0].delete, msg.key);
+});
+
+test('Anti-Link não libera outro domínio só porque a mensagem também contém um link NGL', async () => {
+  const msg = makeMessage('Meu NGL: https://ngl.link/usuario e outro site: https://site-malicioso.example/oferta');
+
+  await router.handleMessage(makeSocket(), msg);
+
+  assert.equal(sentMessages.length, 2, 'deve apagar a mensagem e avisar o grupo');
+  assert.deepEqual(sentMessages[0].delete, msg.key);
+});
+
 test('Anti-Link permite publicações, Reels, Stories e perfis normais do Instagram', async () => {
   const linksInstagram = [
     'https://www.instagram.com/p/ABC123/',

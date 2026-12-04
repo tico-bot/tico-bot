@@ -45,3 +45,17 @@ test('modelo aceita os limites máximos documentados', () => {
   });
   assert.equal(config.validateSync(), undefined);
 });
+
+test('modo de interface começa tradicional por padrão', () => {
+  const config = new GrupoConfig({ idGrupo: '120363000000000000@g.us' });
+  assert.equal(config.modoInterface, 'tradicional');
+});
+
+test('modo de interface aceita somente tradicional ou interativo', () => {
+  const interativo = new GrupoConfig({ idGrupo: '120363000000000000@g.us', modoInterface: 'interativo' });
+  const tradicional = new GrupoConfig({ idGrupo: '120363000000000000@g.us', modoInterface: 'tradicional' });
+  const invalido = new GrupoConfig({ idGrupo: '120363000000000000@g.us', modoInterface: 'automatico' });
+  assert.equal(interativo.validateSync(), undefined);
+  assert.equal(tradicional.validateSync(), undefined);
+  assert.ok(invalido.validateSync()?.errors?.modoInterface);
+});

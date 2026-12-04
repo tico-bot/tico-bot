@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const sharp = require('sharp');
-const { processarFoto, extrairImagem } = require('./ppp.detalhes');
+const { processarFoto, extrairImagem, enviarPerfilPPP } = require('./ppp.detalhes');
 
 test('foto personalizada é normalizada em WebP quadrado e comprimido', async () => {
   const original = await sharp({
@@ -69,4 +69,72 @@ test('n?o tenta baixar uma mensagem respondida que n?o cont?m imagem', () => {
     'grupo@g.us'
   );
   assert.deepEqual(resultado, { imageMsg: null, sourceMsg: null });
+});
+
+test('perfil descoberto no modo interativo inclui PEGO, PENSO e PASSO no mesmo cartão', async () => {
+  let relayed = null;
+  const sock = {
+    user: { id: '5511888888888@s.whatsapp.net' },
+    async relayMessage(destino, message, options) {
+      relayed = { destino, message, options };
+    },
+  };
+  const perfil = {
+    _id: 'perfil-ppp-teste',
+    codigo: 'A1B2C3D4',
+    nome: 'Alex',
+    idade: 22,
+    faixaEtaria: '18+',
+    fotoTipo: 'none',
+    bio: 'Gosto de música.',
+  };
+
+  assert.equal(await enviarPerfilPPP(sock, '120363000000000000@g.us', perfil, '#', {
+    modoInterface: 'interativo',
+  }), true);
+
+  const interactive = relayed.message.interactiveMessage;
+  assert.match(interactive.body.text, /A1B2C3D4/);
+  assert.match(interactive.body.text, /COMO FUNCIONAM AS ESCOLHAS/);
+  assert.match(interactive.body.text, /PEGO.*regista interesse/);
+  assert.match(interactive.body.text, /PENSO.*pensar melhor/);
+  assert.match(interactive.body.text, /PASSO.*não tens interesse/);
+  assert.match(interactive.body.text, /uma única vez/);
+  assert.match(interactive.body.text, /grupo onde este cartão foi apresentado/);
+  assert.deepEqual(
+    interactive.nativeFlowMessage.buttons.map(button => {
+      const params = JSON.parse(button.buttonParamsJson);
+      return { label: params.display_text, id: params.id };
+    }),
+    [
+      { label: 'PEGO', id: 'tico:ppp:pego:A1B2C3D4' },
+      { label: 'PENSO', id: 'tico:ppp:penso:A1B2C3D4' },
+      { label: 'PASSO', id: 'tico:ppp:passo:A1B2C3D4' },
+    ]
+  );
+  assert.equal(relayed.options.additionalNodes[0].tag, 'biz');
+});
+
+test('perfil PPP continua em formato tradicional quando o modo interativo não está activo', async () => {
+  const enviados = [];
+  const sock = {
+    async sendMessage(destino, payload) { enviados.push({ destino, payload }); },
+  };
+  const perfil = {
+    _id: 'perfil-ppp-tradicional',
+    codigo: 'A1B2C3D4',
+    nome: 'Alex',
+    idade: 22,
+    faixaEtaria: '18+',
+    fotoTipo: 'none',
+    bio: 'Gosto de música.',
+  };
+
+  assert.equal(await enviarPerfilPPP(sock, '120363000000000000@g.us', perfil, '#', {
+    modoInterface: 'tradicional',
+  }), false);
+  assert.equal(enviados.length, 1);
+  assert.match(enviados[0].payload.text, /#pego A1B2C3D4/);
+  assert.match(enviados[0].payload.text, /#penso A1B2C3D4/);
+  assert.match(enviados[0].payload.text, /#passo A1B2C3D4/);
 });

@@ -2,9 +2,32 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { formatarMensagemPet } = require('./pets');
+const { formatarMensagemPet, resolverBolaCaptura } = require('./pets');
+const { ITENS_LOJA } = require('../../config/economia');
+const { resolverItemKey } = require('./economia/_shared');
 const { montarCartaoTico } = require('./tico-ui');
 const { decorarMenuTico } = require('../menus/helpers');
+
+test('usa nomes próprios para as três esferas de captura e mantém as chaves de inventário', () => {
+  assert.equal(ITENS_LOJA.pokebola.nome, 'Esfera Íris');
+  assert.equal(ITENS_LOJA.superbola.nome, 'Esfera Aurora');
+  assert.equal(ITENS_LOJA.ultrabola.nome, 'Esfera Eclipse');
+  assert.equal(resolverItemKey('Esfera Íris'), 'pokebola');
+  assert.equal(resolverItemKey('Esfera Aurora'), 'superbola');
+  assert.equal(resolverItemKey('Esfera Eclipse'), 'ultrabola');
+});
+
+test('aceita os nomes próprios das esferas e mantém os aliases antigos de captura', () => {
+  assert.equal(resolverBolaCaptura('Íris'), 'pokebola');
+  assert.equal(resolverBolaCaptura('Esfera Íris'), 'pokebola');
+  assert.equal(resolverBolaCaptura('Aurora'), 'superbola');
+  assert.equal(resolverBolaCaptura('Esfera Aurora'), 'superbola');
+  assert.equal(resolverBolaCaptura('Eclipse'), 'ultrabola');
+  assert.equal(resolverBolaCaptura('Esfera Eclipse'), 'ultrabola');
+  assert.equal(resolverBolaCaptura('pokebola'), 'pokebola');
+  assert.equal(resolverBolaCaptura('superbola'), 'superbola');
+  assert.equal(resolverBolaCaptura('ultrabola'), 'ultrabola');
+});
 
 test('adiciona um título Tico às respostas curtas de erro', () => {
   const texto = formatarMensagemPet('⚠️ Você não tem treinamento para recolher.');

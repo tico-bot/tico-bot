@@ -33,6 +33,280 @@ async function moedaDaConta() {
   return null; // Este bot usa somente a carteira local.
 }
 
+const crypto = require('node:crypto');
+const { sendNativeFlowMenu, sendNativeFlowList } = require('../../utilidade/play-interactive');
+const { escolherAvisoInterativo } = require('../../utilidade/avisos-interativos');
+
+const CATEGORIAS_LOJA_INTERATIVA = Object.freeze({
+  food: {
+    titulo: '🍔 LOJA DE COMIDA',
+    descricao: 'Alimentos e bebidas disponíveis para compra.',
+    itens: ['pizza', 'hamburger', 'frango', 'picanha', 'chocolate', 'bolo', 'refrigerante', 'cerveja'],
+  },
+  pets: {
+    titulo: '🐾 LOJA DE PETS',
+    descricao: 'Comida, brinquedos, medicamentos, bolas e acessórios.',
+    itens: [
+      'racao', 'racaopremium', 'carnefresh', 'peixe', 'leite',
+      'bolinha', 'pelucia', 'corda', 'disco', 'casabrinquedo',
+      'remedio', 'vacina', 'shampoo', 'sabonete',
+      'pokebola', 'superbola', 'ultrabola',
+      'coleira', 'coleiraouro', 'bandana', 'coroa',
+    ],
+  },
+  couple: {
+    titulo: '💕 LOJA DE CASAL',
+    descricao: 'Presentes românticos e acessórios para o casal.',
+    itens: ['flores', 'carta', 'morango', 'urso', 'caixa', 'anel', 'garrafa', 'perfume'],
+  },
+  tech: {
+    titulo: '💻 LOJA DE TECNOLOGIA',
+    descricao: 'Equipamentos e acessórios tecnológicos.',
+    itens: ['notebook', 'pcgamerlegendario', 'celular', 'smartphonebasico', 'mousegamer', 'monitor24', 'fonesemfio', 'ssd1tb'],
+  },
+});
+
+const comprasInterativasPendentes = new Map();
+const TEMPO_CONFIRMACAO_COMPRA_MS = 90 * 1000;
+
+async function handleMenuLojaInterativo(sock, msg, jid, getPrefix) {
+  const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
+  const enviado = await sendNativeFlowList(sock, jid, {
+    title: '🛒 LOJA TICO',
+    subtitle: 'Categorias de produtos',
+    bodyText: [
+      '🛍️ *BEM-VINDO À LOJA DO TICO!*',
+      '',
+      '📂 Escolha uma categoria para ver os produtos disponíveis e os respectivos preços.',
+      '',
+      '🧾 *COMO FUNCIONA A COMPRA*',
+      '1. Seleccione uma categoria e depois um produto.',
+      '2. Confira o preço e a confirmação apresentada pelo Tico.',
+      '3. Só toque em *Confirmar compra* quando realmente quiser comprar. O saldo não é debitado ao apenas abrir as listas.',
+      '',
+      '📦 *INVENTÁRIO:* ' + P + 'inventario — consultar os itens que já possui.',
+      '💰 *COMPRAR POR COMANDO:* ' + P + 'buy <item>.',
+      '💸 *VENDER:* ' + P + 'vender <item>.',
+      '',
+      'Nenhum produto é comprado nesta etapa. A escolha da categoria apenas abre o catálogo.',
+    ].join('\n'),
+    footer: 'Tico Loja · Escolhe uma categoria para continuar',
+    buttonTitle: 'Explorar categorias',
+    sections: [{
+      title: 'Categorias',
+      rows: [
+        { title: '🍔 Comida', description: 'Alimentos e bebidas', id: 'tico:shop:category:food' },
+        { title: '🐾 Pets', description: 'Cuidados e acessórios', id: 'tico:shop:category:pets' },
+        { title: '💕 Casal', description: 'Presentes e acessórios', id: 'tico:shop:category:couple' },
+        { title: '💻 Tecnologia', description: 'Equipamentos e acessórios', id: 'tico:shop:category:tech' },
+      ],
+    }],
+  }).catch(error => {
+    console.warn('[loja] Não foi possível abrir as categorias interactivas:', error.message);
+    return false;
+  });
+  if (enviado) return true;
+  return false;
+}
+
+function obterIdentidadeCompraInterativa(msg) {
+  return normalizarJidUsuario(resolveUserFromMsg(msg));
+}
+
+function limparComprasInterativasExpiradas() {
+  const agora = Date.now();
+  for (const [token, pedido] of comprasInterativasPendentes) {
+    if (pedido.expiraEm <= agora) comprasInterativasPendentes.delete(token);
+  }
+}
+
+async function handleLojaCategoria(sock, msg, jid, categoria, pagina = 1, getPrefix, interfaceOptions = {}) {
+  if (interfaceOptions?.modoInterface !== 'interativo') {
+    return sock.sendMessage(jid, {
+      text: 'Use /loja para consultar as categorias disponíveis.',
+    }, { quoted: msg });
+  }
+
+  const config = CATEGORIAS_LOJA_INTERATIVA[categoria];
+  if (!config) return sock.sendMessage(jid, { text: '⚠️ Categoria de loja inválida.' }, { quoted: msg });
+
+  const formatMoney = await getMoneyFormatter(msg);
+  const itens = config.itens.map(key => ({ key, item: ITENS_LOJA[key] })).filter(entry => entry.item);
+  const totalPaginas = Math.max(1, Math.ceil(itens.length / 9));
+  const paginaSegura = Math.min(totalPaginas, Math.max(1, Number(pagina) || 1));
+  const inicio = (paginaSegura - 1) * 9;
+  const selecionados = itens.slice(inicio, inicio + 9);
+  const rows = selecionados.map(({ key, item }) => ({
+    title: String(item.nome).slice(0, 24),
+    description: 'Preço: ' + formatMoney(item.preco),
+    id: 'tico:shop:item:' + key,
+  }));
+
+  if (paginaSegura < totalPaginas) {
+    rows.push({
+      title: '➡️ Ver mais itens',
+      description: 'Página ' + (paginaSegura + 1) + ' de ' + totalPaginas,
+      id: 'tico:shop:category:' + categoria + ':' + (paginaSegura + 1),
+    });
+  }
+
+  const enviado = await sendNativeFlowList(sock, jid, {
+    title: config.titulo,
+    subtitle: 'Página ' + paginaSegura + ' de ' + totalPaginas,
+    bodyText: [
+      config.descricao,
+      '',
+      '🛍️ *PRODUTOS E PREÇOS*',
+      'Cada opção mostra o nome do produto e o valor cobrado em Pratas.',
+      'Seleccione um item para abrir a confirmação da compra.',
+      '',
+      '💳 *SEGURANÇA DA COMPRA*',
+      '• Escolher um produto não desconta o saldo.',
+      '• O Tico apresenta o preço antes de concluir.',
+      '• A compra só é realizada depois de tocar em *Confirmar compra*.',
+      '• Pode cancelar sem gastar Pratas.',
+      '',
+      '📦 Consulte os seus itens com *' + (typeof getPrefix === 'function' ? getPrefix(jid) : '!') + 'inventario*.',
+      '🧾 Também pode comprar por comando usando *buy <item>*.',
+      'Página ' + paginaSegura + ' de ' + totalPaginas + '.',
+    ].join('\n'),
+    footer: 'Tico Loja · Nenhuma compra sem confirmação',
+    buttonTitle: 'Ver produtos',
+    sections: [{ title: 'Produtos disponíveis', rows }],
+  }).catch(error => {
+    console.warn('[loja] Não foi possível enviar a lista interactiva:', error.message);
+    return false;
+  });
+
+  if (enviado) return true;
+
+  const prefixoAtual = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
+  const texto = [
+    config.titulo,
+    '',
+    ...selecionados.map(({ item }) => '• ' + item.nome + ' — ' + formatMoney(item.preco) + '\n  ' + prefixoAtual + 'buy ' + item.nome.replace(/^[^\p{L}\p{N}]+/u, '')),
+    '',
+    'Página ' + paginaSegura + ' de ' + totalPaginas,
+    paginaSegura < totalPaginas ? 'Use ' + prefixoAtual + 'ticoloja-categoria ' + categoria + ' ' + (paginaSegura + 1) : '',
+  ].filter(Boolean).join('\n');
+  await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+  return false;
+}
+
+async function handleSelecionarItemLoja(sock, msg, jid, itemKey, interfaceOptions = {}) {
+  if (interfaceOptions?.modoInterface !== 'interativo') return;
+  const item = ITENS_LOJA[String(itemKey || '').toLowerCase()];
+  if (!item) return sock.sendMessage(jid, { text: '⚠️ Este produto não está mais disponível.' }, { quoted: msg });
+
+  const userId = obterIdentidadeCompraInterativa(msg);
+  if (!userId) return sock.sendMessage(jid, { text: '⚠️ Não consegui identificar quem iniciou a compra.' }, { quoted: msg });
+
+  limparComprasInterativasExpiradas();
+  const token = crypto.randomBytes(8).toString('hex');
+  comprasInterativasPendentes.set(token, {
+    userId,
+    groupId: jid,
+    itemKey: String(itemKey).toLowerCase(),
+    expiraEm: Date.now() + TEMPO_CONFIRMACAO_COMPRA_MS,
+    avisosInterativos: new Set(),
+  });
+
+  const carteiraAtual = await getWalletBalance(userId).catch(() => null);
+  const enviado = await sendNativeFlowMenu(sock, jid, {
+    title: '🛒 CONFIRMAR COMPRA',
+    subtitle: 'Tico Loja · Confirmação necessária',
+    bodyText: [
+      '🛍️ *RESUMO DO PEDIDO*',
+      'Produto: *' + item.nome + '*',
+      'Preço: *' + formatWalletAmount(item.preco, carteiraAtual || {}) + '*',
+      '',
+      'Confere o produto e o valor antes de decidir.',
+      '',
+      '✅ *CONFIRMAR COMPRA* — autoriza o Tico a concluir a compra e debitar o valor indicado.',
+      '❌ *CANCELAR* — fecha o pedido sem debitar Pratas.',
+      '',
+      'A selecção do produto ainda não é uma compra. Só a confirmação conclui a operação.',
+      'Este pedido fica disponível durante 90 segundos.',
+    ].join('\n'),
+    footer: 'Tico Loja · Confirme apenas se deseja comprar',
+    buttons: [
+      { label: '✅ Confirmar compra', id: 'tico:shop:confirm:' + token },
+      { label: 'Cancelar', id: 'tico:shop:cancel:' + token },
+    ],
+  }).catch(error => {
+    console.warn('[loja] Não foi possível enviar a confirmação interactiva:', error.message);
+    return false;
+  });
+
+  if (!enviado) {
+    await sock.sendMessage(jid, {
+      text: '🛒 *' + item.nome + '* — ' + item.preco + ' Pratas\nConfirma escrevendo /buy ' + item.nome.replace(/^[^\p{L}\p{N}]+/u, '') + '.',
+    }, { quoted: msg });
+  }
+}
+
+async function handleConfirmarCompraInterativa(sock, msg, jid, token, interfaceOptions = {}) {
+  if (interfaceOptions?.modoInterface !== 'interativo') return;
+  const pedido = comprasInterativasPendentes.get(String(token || '').toLowerCase());
+  const userId = obterIdentidadeCompraInterativa(msg);
+
+  if (!pedido || pedido.expiraEm <= Date.now() || pedido.groupId !== jid) {
+    if (pedido?.expiraEm <= Date.now()) comprasInterativasPendentes.delete(String(token).toLowerCase());
+    return sock.sendMessage(jid, {
+      text: '⌛ Esta confirmação expirou. Abre novamente a loja para iniciar outra compra.',
+    }, { quoted: msg });
+  }
+  if (pedido.userId !== userId) {
+    pedido.avisosInterativos ||= new Set();
+    if (!pedido.avisosInterativos.has(userId)) {
+      pedido.avisosInterativos.add(userId);
+      const aviso = escolherAvisoInterativo([
+        '😅 Ei, mãozinha curiosa! Essa compra foi iniciada por outra pessoa. Cada um com o seu carrinho, combinado? 🛒',
+        '🛍️ Opa, esse carrinho já tem dono! Deixa quem começou a compra confirmar os próprios produtos. 😉',
+        '😂 Fiscal de compras detectado! Essa confirmação pertence a quem escolheu o item. Vai espiar outra prateleira!',
+        '🧾 Essa maquininha está reservada! Só quem iniciou a compra pode confirmar o pagamento. 💳',
+        '👀 A curiosidade está liberada; o botão de comprar, não! Esse pedido é de outra pessoa. 🛒',
+      ], pedido.ultimoAvisoInterativo);
+      pedido.ultimoAvisoInterativo = aviso;
+      return sock.sendMessage(jid, { text: aviso }, { quoted: msg });
+    }
+    return;
+  }
+
+  comprasInterativasPendentes.delete(String(token).toLowerCase());
+  const item = ITENS_LOJA[pedido.itemKey];
+  if (!item) return sock.sendMessage(jid, { text: '⚠️ Este produto já não está disponível.' }, { quoted: msg });
+  return handleComprar(sock, msg, jid, 'buy ' + item.nome.replace(/^[^\p{L}\p{N}]+/u, ''));
+}
+
+async function handleCancelarCompraInterativa(sock, msg, jid, token, interfaceOptions = {}) {
+  if (interfaceOptions?.modoInterface !== 'interativo') return;
+  const chave = String(token || '').toLowerCase();
+  const pedido = comprasInterativasPendentes.get(chave);
+  const userId = obterIdentidadeCompraInterativa(msg);
+  if (!pedido || pedido.groupId !== jid) {
+    return sock.sendMessage(jid, { text: 'Esta confirmação já não está disponível.' }, { quoted: msg });
+  }
+  if (pedido.userId !== userId) {
+    pedido.avisosInterativos ||= new Set();
+    if (!pedido.avisosInterativos.has(userId)) {
+      pedido.avisosInterativos.add(userId);
+      const aviso = escolherAvisoInterativo([
+        '😅 Opa! Esse carrinho tem dono. O botão de cancelar é só para quem iniciou a compra!',
+        '🛒 Calma aí! Não é preciso cancelar a compra dos outros. O carrinho pertence a quem escolheu o item! 😂',
+        '🚫 Cancelamento não é votação pública! Só o responsável pelo pedido pode usar esse botão. 😉',
+        '👀 Achaste um carrinho abandonado? Ainda não! O dono é que decide se fica ou sai da loja. 🛍️',
+        '🤭 Esse botão de cancelar não é para visitantes. Deixa o comprador decidir o destino do carrinho!',
+      ], pedido.ultimoAvisoInterativo);
+      pedido.ultimoAvisoInterativo = aviso;
+      return sock.sendMessage(jid, { text: aviso }, { quoted: msg });
+    }
+    return;
+  }
+  comprasInterativasPendentes.delete(chave);
+  return sock.sendMessage(jid, { text: '✅ Compra cancelada. Nenhum valor foi debitado.' }, { quoted: msg });
+}
+
 // !prata
 async function handleGold(sock, msg, jid, getPrefix, contactNames) {
   const userIdRaw = getSenderJid(msg);
@@ -77,7 +351,11 @@ async function handleGold(sock, msg, jid, getPrefix, contactNames) {
 }
 
 // !loja
-async function handleLoja(sock, msg, jid, getPrefix) {
+async function handleLoja(sock, msg, jid, getPrefix, interfaceOptions = {}) {
+  if (interfaceOptions?.modoInterface === 'interativo') {
+    const enviado = await handleMenuLojaInterativo(sock, msg, jid, getPrefix);
+    if (enviado) return;
+  }
   const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
   const texto =
     `🛒 *LOJA Tico* 🛒\n\n` +
@@ -97,7 +375,8 @@ async function handleLoja(sock, msg, jid, getPrefix) {
 }
 
 // !lojafood
-async function handleLojaFood(sock, msg, jid, getPrefix) {
+async function handleLojaFood(sock, msg, jid, getPrefix, interfaceOptions = {}) {
+  if (interfaceOptions?.modoInterface === 'interativo') return handleLojaCategoria(sock, msg, jid, 'food', 1, getPrefix, interfaceOptions);
   const formatMoney = await getMoneyFormatter(msg);
   const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
   const currencyInfo = await moedaDaConta(msg);
@@ -129,7 +408,8 @@ async function handleLojaFood(sock, msg, jid, getPrefix) {
 }
 
 // !lojapet
-async function handleLojaPet(sock, msg, jid, getPrefix) {
+async function handleLojaPet(sock, msg, jid, getPrefix, interfaceOptions = {}) {
+  if (interfaceOptions?.modoInterface === 'interativo') return handleLojaCategoria(sock, msg, jid, 'pets', 1, getPrefix, interfaceOptions);
   const formatMoney = await getMoneyFormatter(msg);
   const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
   const currencyInfo = await moedaDaConta(msg);
@@ -163,7 +443,8 @@ async function handleLojaPet(sock, msg, jid, getPrefix) {
 }
 
 // !lojatec
-async function handleLojaTec(sock, msg, jid, getPrefix) {
+async function handleLojaTec(sock, msg, jid, getPrefix, interfaceOptions = {}) {
+  if (interfaceOptions?.modoInterface === 'interativo') return handleLojaCategoria(sock, msg, jid, 'tech', 1, getPrefix, interfaceOptions);
   const formatMoney = await getMoneyFormatter(msg);
   const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
   const currencyInfo = await moedaDaConta(msg);
@@ -197,7 +478,8 @@ async function handleLojaTec(sock, msg, jid, getPrefix) {
 }
 
 // !lojacasal
-async function handleLojaCasal(sock, msg, jid, getPrefix) {
+async function handleLojaCasal(sock, msg, jid, getPrefix, interfaceOptions = {}) {
+  if (interfaceOptions?.modoInterface === 'interativo') return handleLojaCategoria(sock, msg, jid, 'couple', 1, getPrefix, interfaceOptions);
   const formatMoney = await getMoneyFormatter(msg);
   const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
   const currencyInfo = await moedaDaConta(msg);
@@ -509,6 +791,10 @@ module.exports = {
   handleLojaPet,
   handleLojaTec,
   handleLojaCasal,
+  handleLojaCategoria,
+  handleSelecionarItemLoja,
+  handleConfirmarCompraInterativa,
+  handleCancelarCompraInterativa,
   handleComprar,
   handleVender,
   handleInventario,

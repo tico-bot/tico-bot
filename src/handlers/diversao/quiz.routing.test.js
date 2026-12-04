@@ -15,6 +15,8 @@ const {
   ehComandoQuiz,
   normalizarComandoQuiz,
   hasActiveQuizForMessage,
+  hasInteractiveQuizToken,
+  montarCorpoPerguntaInterativaQuiz,
 } = require('./quiz');
 
 function bancoDoComando(comando) {
@@ -56,6 +58,20 @@ test('quiz ativo continua reconhecendo o participante quando o WhatsApp alterna 
   } finally {
     clearTimeout(state.timeout);
     quizState.delete(pn);
+  }
+});
+
+test('token de pergunta interativa só é válido no grupo em que o quiz foi criado', () => {
+  const token = 'abcdef0123456789';
+  const grupo = '120363000000000099@g.us';
+  const state = { interactiveToken: token, idGrupo: grupo };
+  quizState.set('quiz-interactive-token-test', state);
+  try {
+    assert.equal(hasInteractiveQuizToken(token, grupo), true);
+    assert.equal(hasInteractiveQuizToken(token, '120363000000000098@g.us'), false);
+    assert.equal(hasInteractiveQuizToken('another-token', grupo), false);
+  } finally {
+    quizState.delete('quiz-interactive-token-test');
   }
 });
 
@@ -171,4 +187,40 @@ test('todos os temas iniciam uma pergunta e substituem correctamente um quiz pen
 
   assert.equal(timeoutInicial._destroyed, true, 'o temporizador que existia antes dos comandos deve ser cancelado');
   assert.equal(mensagens.length, comandos.length, 'cada comando deve produzir exactamente uma pergunta');
+});
+
+test('cartão interactivo do Quiz apresenta os mesmos detalhes essenciais do modo tradicional', () => {
+  const texto = montarCorpoPerguntaInterativaQuiz(
+    {
+      d: 'Geografia',
+      nivel: 'medio',
+      p: 'Qual é a capital da Etiópia?',
+    },
+    {
+      opcoes: [
+        { letra: 'A', texto: 'Nairóbi' },
+        { letra: 'B', texto: 'Adis Abeba' },
+        { letra: 'C', texto: 'Cartum' },
+        { letra: 'D', texto: 'Asmara' },
+      ],
+    },
+    { count: 4 },
+    26
+  );
+
+  assert.match(texto, /TEMA:\* Geografia/);
+  assert.match(texto, /DIFICULDADE:\* MÉDIO/);
+  assert.match(texto, /Qual é a capital da Etiópia/);
+  assert.match(texto, /A\)\* Nairóbi/);
+  assert.match(texto, /B\)\* Adis Abeba/);
+  assert.match(texto, /C\)\* Cartum/);
+  assert.match(texto, /D\)\* Asmara/);
+  assert.match(texto, /Seleccionar resposta/);
+  assert.match(texto, /A, B, C ou D/);
+  assert.match(texto, /texto da alternativa/);
+  assert.match(texto, /30 segundos/);
+  assert.match(texto, /4\/30/);
+  assert.match(texto, /26 restante\(s\)/);
+  assert.match(texto, /3 acertos/);
+  assert.match(texto, /500 Pratas extras/);
 });

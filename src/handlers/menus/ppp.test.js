@@ -94,3 +94,50 @@ test('/menuppp com opção inválida retorna à central', async () => {
   assert.match(texto, /#menuppp 2/);
   assert.match(texto, /#menuppp 3/);
 });
+
+test('/menuppp usa botões para escolher as três secções quando o modo interativo está activo', async () => {
+  const enviados = [];
+  let relayed = null;
+  const jid = 'ppp-menu-interativo@g.us';
+  const sock = {
+    sendMessage: async (_jid, payload) => enviados.push(payload),
+    relayMessage: async (destino, message, options) => { relayed = { destino, message, options }; },
+  };
+  const msg = { key: { remoteJid: jid }, message: {} };
+
+  await menus.handleMenuPPP(sock, msg, jid, () => '#', '', { modoInterface: 'interativo' });
+
+  assert.equal(enviados.length, 0);
+  assert.equal(relayed.destino, jid);
+  const interactive = relayed.message.interactiveMessage;
+  assert.match(interactive.body.text, /CADASTRO E PERFIL/);
+  assert.match(interactive.body.text, /DESCOBRIR E MATCHES/);
+  assert.match(interactive.body.text, /RANKINGS E SEGURANÇA/);
+  assert.deepEqual(
+    interactive.nativeFlowMessage.buttons.map(button => JSON.parse(button.buttonParamsJson).id),
+    ['tico:menuppp:1', 'tico:menuppp:2', 'tico:menuppp:3']
+  );
+  assert.equal(relayed.options.additionalNodes[0].tag, 'biz');
+});
+
+test('/menuppp 2 mantém o conteúdo informativo e mostra um botão para voltar', async () => {
+  let relayed = null;
+  const jid = 'ppp-menu-interativo@g.us';
+  const sock = {
+    async sendMessage() {},
+    async relayMessage(destino, message, options) { relayed = { destino, message, options }; },
+  };
+  const msg = { key: { remoteJid: jid }, message: {} };
+
+  await menus.handleMenuPPP(sock, msg, jid, () => '#', '2', { modoInterface: 'interativo' });
+
+  const interactive = relayed.message.interactiveMessage;
+  assert.match(interactive.body.text, /DESCOBRIR PERFIS/);
+  assert.match(interactive.body.text, /#pego/);
+  assert.match(interactive.body.text, /#penso/);
+  assert.match(interactive.body.text, /#passo/);
+  assert.deepEqual(
+    interactive.nativeFlowMessage.buttons.map(button => JSON.parse(button.buttonParamsJson).id),
+    ['tico:menuppp:back']
+  );
+});

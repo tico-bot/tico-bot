@@ -16,7 +16,7 @@ const COMANDOS = [
   'meuppp', 'verppp', 'rankppp', 'denunciar',
 ];
 
-async function handleCommand(sock, msg, jid, senderJid, senderAliases, author, caption, getPrefix, content) {
+async function handleCommand(sock, msg, jid, senderJid, senderAliases, author, caption, getPrefix, content, interfaceOptions = {}) {
   const command = COMANDOS.find(name => matchCmd(caption, name, jid));
   if (!command) return false;
 
@@ -39,7 +39,7 @@ async function handleCommand(sock, msg, jid, senderJid, senderAliases, author, c
     else if (command === 'fotoppp') await detalhes.handleFotoPPP(sock, msg, jid, senderJid, aliases, args, content);
     else if (command === 'filtroppp') await configuracoes.handleFiltroFaixa(sock, msg, jid, senderJid, aliases, args);
     else if (command === 'sairppp') await perfis.handleSair(sock, msg, jid, senderJid, aliases);
-    else if (command === 'ppp' || command === 'pegopensopasso') await perfis.handleDescobrir(sock, msg, jid, senderJid, aliases, getPrefix);
+    else if (command === 'ppp' || command === 'pegopensopasso') await perfis.handleDescobrir(sock, msg, jid, senderJid, aliases, getPrefix, interfaceOptions);
     else if (command === 'pego') await interacoes.handleEscolha(sock, msg, jid, senderJid, aliases, 'pega', args);
     else if (command === 'penso' || command === 'passo') await interacoes.handleEscolha(sock, msg, jid, senderJid, aliases, command === 'penso' ? 'pensa' : 'passa', args);
     else if (command === 'mepegam') await interacoes.handleInteressesRecebidos(sock, msg, jid, senderJid, aliases);

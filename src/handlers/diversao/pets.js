@@ -1,5 +1,6 @@
 const path          = require('path');
 const fs            = require('fs');
+const crypto        = require('node:crypto');
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
 const { resolverJidCarteira, getCarteira } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
@@ -15,10 +16,15 @@ const GrupoConfig = require('../../models/GrupoConfig');
 
 const { prepareDailyMissionState } = require('./missoes');
 const { enviarMensagemTico } = require('./tico-ui');
+const { sendNativeFlowList } = require('../utilidade/play-interactive');
+const { escolherAvisoInterativo } = require('../utilidade/avisos-interativos');
 
 const somenteGrupo = (jid) => jid?.endsWith('@g.us') ?? false;
 
 // ─── CONFIG ───────────────────────────────────────────────────────────────────
+const colecoesInterativasPendentes = new Map();
+const TEMPO_MENU_COLECAO_PET_MS = 2 * 60 * 1000;
+
 const CONFIG = {
   STAT_MAX:           100,
   NIVEL_MAX:          100,
@@ -455,14 +461,29 @@ async function devolverItemPet(userId, idGrupo, item) {
   }
 }
 
+function resolverBolaCaptura(digitado = '') {
+  const chave = String(digitado)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+  const aliases = {
+    pokebola: 'pokebola', superbola: 'superbola', ultrabola: 'ultrabola',
+    iris: 'pokebola', esferairis: 'pokebola',
+    aurora: 'superbola', esferaaurora: 'superbola',
+    eclipse: 'ultrabola', esferaeclipse: 'ultrabola',
+  };
+  return aliases[chave] || chave;
+}
+
 function textoItemPet(chave) {
   return ({
     racao: 'Ração Normal', racaopremium: 'Ração Premium', carnefresh: 'Carne Fresca',
     peixe: 'Peixe Fresco', leite: 'Leite', bolinha: 'Bolinha de Tênis',
     pelucia: 'Pelúcia', corda: 'Corda de Puxar', disco: 'Disco Voador',
     casabrinquedo: 'Casa de Brinquedo', remedio: 'Remédio Geral', vacina: 'Vacina',
-    shampoo: 'Shampoo Especial', sabonete: 'Sabonete Pet', pokebola: 'Bola de Captura',
-    superbola: 'Superbola', ultrabola: 'Ultrabola', coleira: 'Coleira Colorida',
+    shampoo: 'Shampoo Especial', sabonete: 'Sabonete Pet', pokebola: 'Esfera Íris',
+    superbola: 'Esfera Aurora', ultrabola: 'Esfera Eclipse', coleira: 'Coleira Colorida',
     coleiraouro: 'Coleira de Ouro', bandana: 'Bandana', coroa: 'Coroa Pet',
   })[chave] || chave;
 }
@@ -525,17 +546,20 @@ const comTimestamp = (pet) => ({
  * Captura o personagem que está ativo no grupo (jid).
  * Falha se o usuário já tiver um personagem ou se não houver spawn ativo.
  */
-async function handleCapturarPet(sock, msg, jid, caption = '') {
+async function handleCapturarPet(sock, msg, jid, caption = '', interfaceOptions = {}) {
   const userId = await getUserId(msg, jid);
   if (!userId) return;
-  const argumentoBola = caption.replace(/^[!.,/]\s*(?:capturapet|capturar)\b/i, '').trim().toLowerCase();
+  const argumentoBolaDigitado = caption.replace(/^[!.,/]\s*(?:capturapet|capturar)\b/i, '').trim().toLowerCase();
+  const argumentoNormalizado = resolverBolaCaptura(argumentoBolaDigitado);
+  const usarBolaPadrao = argumentoNormalizado === 'padrao';
+  const argumentoBola = usarBolaPadrao ? '' : argumentoNormalizado;
   const bolasCaptura = {
-    pokebola: { bonus: 0.10, nome: 'Bola de Captura' },
-    superbola: { bonus: 0.20, nome: 'Superbola' },
-    ultrabola: { bonus: 0.35, nome: 'Ultrabola' },
+    pokebola: { bonus: 0.10, nome: 'Esfera Íris' },
+    superbola: { bonus: 0.20, nome: 'Esfera Aurora' },
+    ultrabola: { bonus: 0.35, nome: 'Esfera Eclipse' },
   };
   if (argumentoBola && !bolasCaptura[argumentoBola]) {
-    return reply(sock, jid, msg, '⚠️ Tipo de bola inválido. Use *!capturapet*, *!capturapet pokebola*, *!capturapet superbola* ou *!capturapet ultrabola*.');
+    return reply(sock, jid, msg, '⚠️ Esfera inválida. Use *!capturapet iris*, *!capturapet aurora* ou *!capturapet eclipse*.');
   }
 
   // MongoDB é a fonte da verdade; o cache local pode estar desatualizado.
@@ -561,6 +585,47 @@ async function handleCapturarPet(sock, msg, jid, caption = '') {
   if (!def) {
     console.error(`[capturar] Tipo de personagem desconhecido: ${spawn.type}`);
     return reply(sock, jid, msg, '❌ Erro interno: personagem inválido.');
+  }
+
+  if (interfaceOptions?.modoInterface === 'interativo' && !argumentoBolaDigitado) {
+    const enviado = await sendNativeFlowList(sock, jid, {
+      title: '🐾 CAPTURA DE PERSONAGEM',
+      subtitle: def.nome + ' · ' + spawn.rarity,
+      bodyText: [
+        '🌿 *UM PERSONAGEM APARECEU NO GRUPO!*',
+        '',
+        def.emoji + ' *Personagem:* ' + def.nome,
+        '⭐ *Raridade:* ' + spawn.rarity,
+        '📖 *Descrição:* ' + def.desc,
+        '',
+        '🎯 *CHANCE DE CAPTURA*',
+        'Sem bola especial: ' + Math.round((rarityDef.catchRate ?? 0.5) * 100) + '% de chance nesta raridade.',
+        'Esfera Íris: +10 pontos percentuais.',
+        'Esfera Aurora: +20 pontos percentuais.',
+        'Esfera Eclipse: +35 pontos percentuais.',
+        'A chance final pode chegar a 98%, mas nenhuma bola garante a captura.',
+        '',
+        '🎒 *SOBRE OS ITENS*',
+        'A bola especial escolhida é consumida quando a tentativa é realizada. Se outro jogador reservar o personagem primeiro, o item é devolvido quando possível.',
+        '',
+        '📲 Escolhe uma opção abaixo. Só uma pessoa poderá capturar este personagem.',
+      ].join('\n'),
+      footer: 'Tico Pets · A captura depende da raridade e da bola escolhida',
+      buttonTitle: 'Escolher bola',
+      sections: [{
+        title: 'Método de captura',
+        rows: [
+          { title: 'Capturar sem bola especial', description: 'Sem consumir item adicional', id: 'tico:pet:catch:normal' },
+          { title: 'Esfera Íris', description: '+10% de chance · consome 1 unidade', id: 'tico:pet:catch:pokebola' },
+          { title: 'Esfera Aurora', description: '+20% de chance · consome 1 unidade', id: 'tico:pet:catch:superbola' },
+          { title: 'Esfera Eclipse', description: '+35% de chance · consome 1 unidade', id: 'tico:pet:catch:ultrabola' },
+        ],
+      }],
+    }).catch(error => {
+      console.warn('[capturar] Não foi possível enviar as opções de captura:', error.message);
+      return false;
+    });
+    if (enviado) return;
   }
 
   // A bola é opcional. Quando escolhida, é consumida apenas se houver um encontro disponível.
@@ -1425,7 +1490,7 @@ const membrosAtuais = new Set(
 }
 
 // !pets — coleção particular do jogador neste grupo
-async function handlePets(sock, msg, jid, caption = '') {
+async function handlePets(sock, msg, jid, caption = '', interfaceOptions = {}) {
   const userId = await getUserId(msg, jid);
   if (!userId) return;
   try {
@@ -1439,6 +1504,94 @@ async function handlePets(sock, msg, jid, caption = '') {
 
     const carteira = await getCarteira(userId, jid);
     const ativoId = carteira?.pet?.petId;
+
+    if (interfaceOptions?.modoInterface === 'interativo') {
+      const disponiveis = colecao
+        .map((pet, indice) => ({ pet, indice }))
+        .filter(entry => entry.pet.petId !== ativoId);
+      if (!disponiveis.length) {
+        return reply(sock, jid, msg, '🎒 Sua coleção tem apenas o personagem activo. Capture outros personagens para poderes alternar entre eles.');
+      }
+      const paginaSolicitada = Number(caption.trim().split(/\s+/)[1]) || 1;
+      const itensPorPagina = 8;
+      const totalPaginas = Math.max(1, Math.ceil(disponiveis.length / itensPorPagina));
+      const pagina = Math.min(totalPaginas, Math.max(1, paginaSolicitada));
+      const inicio = (pagina - 1) * itensPorPagina;
+      const selecionados = disponiveis.slice(inicio, inicio + itensPorPagina);
+      const interactiveToken = crypto.randomBytes(8).toString('hex');
+      const agora = Date.now();
+      for (const [tokenAntigo, menuAntigo] of colecoesInterativasPendentes) {
+        if (menuAntigo.expiraEm <= agora) colecoesInterativasPendentes.delete(tokenAntigo);
+      }
+      colecoesInterativasPendentes.set(interactiveToken, {
+        userId,
+        groupId: jid,
+        expiraEm: agora + TEMPO_MENU_COLECAO_PET_MS,
+        avisados: new Set(),
+      });
+      const rows = [];
+      if (pagina > 1) rows.push({
+        title: '⬅️ Página anterior',
+        description: 'Página ' + (pagina - 1) + ' de ' + totalPaginas,
+        id: 'tico:pet:collection:page:' + interactiveToken + ':' + (pagina - 1),
+      });
+      rows.push(...selecionados.map(({ pet, indice }) => {
+        const stats = obterAtributosCombate(pet, getPersonagem(pet));
+        return {
+          title: String(pet.name).slice(0, 24),
+          description: (pet.rarity || 'COMUM') + ' · Nv. ' + (pet.level || 1) +
+            ' · ⚔️ ' + stats.attack + ' 🛡️ ' + stats.defense + ' 💨 ' + stats.speed,
+          id: 'tico:pet:collection:activate:' + interactiveToken + ':' + (indice + 1),
+        };
+      }));
+      if (pagina < totalPaginas) rows.push({
+        title: '➡️ Página seguinte',
+        description: 'Página ' + (pagina + 1) + ' de ' + totalPaginas,
+        id: 'tico:pet:collection:page:' + interactiveToken + ':' + (pagina + 1),
+      });
+
+      const petAtivo = colecao.find(pet => pet.petId === ativoId);
+      const statsAtivo = petAtivo
+        ? obterAtributosCombate(petAtivo, getPersonagem(petAtivo))
+        : null;
+      const resumoAtivo = petAtivo
+        ? [
+            '✅ *PERSONAGEM ACTIVO:* ' + petAtivo.name,
+            '⭐ ' + (petAtivo.rarity || 'COMUM') + ' · Nível ' + (petAtivo.level || 1) + ' · ' + obterEstagioPet(petAtivo),
+            '⚔️ Ataque ' + statsAtivo.attack + ' · 🛡️ Defesa ' + statsAtivo.defense + ' · 💨 Velocidade ' + statsAtivo.speed,
+          ]
+        : ['✅ *PERSONAGEM ACTIVO:* ainda não escolheste um.'];
+      const resumoPagina = selecionados.map(({ pet }) => {
+        const stats = obterAtributosCombate(pet, getPersonagem(pet));
+        return '• ' + pet.name + ' — ' + (pet.rarity || 'COMUM') +
+          ', nível ' + (pet.level || 1) + ', ' + obterEstagioPet(pet) +
+          ' | ⚔️ ' + stats.attack + ' 🛡️ ' + stats.defense + ' 💨 ' + stats.speed;
+      });
+      const enviado = await sendNativeFlowList(sock, jid, {
+        title: '🎒 COLEÇÃO DE PERSONAGENS',
+        subtitle: colecao.length + ' no total · ' + disponiveis.length + ' disponíveis',
+        bodyText: [
+          '🎒 *A TUA COLECÇÃO NESTE GRUPO*',
+          'Personagens guardados: *' + colecao.length + '* · Para escolher nesta lista: *' + disponiveis.length + '*.',
+          '',
+          ...resumoAtivo,
+          '',
+          '📋 *PERSONAGENS DESTA PÁGINA*',
+          ...resumoPagina,
+          '',
+          '📲 Toca no nome de um personagem para o tornar activo. A troca não apaga nem vende o personagem.',
+          'O personagem actualmente activo fica de fora da lista. Usa as opções de página para consultar o restante elenco.',
+        ].join('\n'),
+        footer: 'Tico Pets · Página ' + pagina + ' de ' + totalPaginas + ' · Menu válido por 2 minutos',
+        buttonTitle: 'Seleccionar personagem',
+        sections: [{ title: 'Personagens disponíveis', rows }],
+      }).catch(error => {
+        console.warn('[pets:colecao] Não foi possível enviar a lista interactiva:', error.message);
+        return false;
+      });
+      if (enviado) return;
+    }
+
     let texto = `🎒 *SUA COLEÇÃO — ESTE GRUPO* (${colecao.length})\n━━━━━━━━━━━━━━━━━━\n\n`;
     for (const [i, pet] of colecao.entries()) {
       const def = getPersonagem(pet);
@@ -1458,6 +1611,39 @@ async function handlePets(sock, msg, jid, caption = '') {
   } catch (err) {
     console.error('[pets:colecao] Erro ao carregar coleção:', err);
     return reply(sock, jid, msg, '⚠️ Não foi possível carregar sua coleção agora. Tente novamente.');
+  }
+}
+
+async function handleInteracaoColecaoPet(sock, msg, jid, acao, token, valor) {
+  const menu = colecoesInterativasPendentes.get(String(token || '').toLowerCase());
+  const userId = await getUserId(msg, jid);
+  if (!menu || menu.groupId !== jid || menu.expiraEm <= Date.now()) {
+    if (menu?.expiraEm <= Date.now()) colecoesInterativasPendentes.delete(String(token).toLowerCase());
+    return reply(sock, jid, msg, '⌛ Esta lista de personagens expirou. Abre novamente com *!colecaopet*.');
+  }
+  if (menu.userId !== userId) {
+    const identidade = userId || 'desconhecido';
+    if (!menu.avisados.has(identidade)) {
+      menu.avisados.add(identidade);
+      const aviso = escolherAvisoInterativo([
+        '😅 Ei, treinador curioso! Essa colecção é pessoal. Abre a tua com */colecaopet* para escolher os teus próprios personagens! 🐾',
+        '🐾 Esse time tem treinador! Abre a tua própria colecção para escalar os teus personagens. 😎',
+        '😂 Não vale convocar o Pet dos outros! Usa */colecaopet* e escolhe alguém do teu elenco.',
+        '🎒 Mochila alheia não, treinador! Essa lista está ligada a quem a abriu. Consulta a tua!',
+        '👀 O olheiro chegou cedo! Mas só o dono pode trocar o personagem activo dessa colecção. 🐾',
+      ], menu.ultimoAvisoInterativo);
+      menu.ultimoAvisoInterativo = aviso;
+      return reply(sock, jid, msg, aviso);
+    }
+    return;
+  }
+
+  if (acao === 'page') {
+    return handlePets(sock, msg, jid, '!colecaopet ' + String(Number(valor) || 1), { modoInterface: 'interativo' });
+  }
+  if (acao === 'activate') {
+    colecoesInterativasPendentes.delete(String(token).toLowerCase());
+    return handleSelecionarPet(sock, msg, jid, '!ativarpet ' + String(Number(valor) || 0));
   }
 }
 
@@ -2521,6 +2707,7 @@ module.exports = {
   handleCorridaPet,
   handlePetRank,
   handlePets,
+  handleInteracaoColecaoPet,
   handleCatalogoPersonagens,
   handleAbrigo,
   handleStatusPet,
@@ -2541,5 +2728,6 @@ module.exports = {
   reply,
   replyWithPetImage,
   formatarMensagemPet,
+  resolverBolaCaptura,
   invalidarCachePet,
 };

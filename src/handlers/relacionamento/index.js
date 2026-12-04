@@ -10,6 +10,7 @@
 
 const path = require('path');
 const fs   = require('fs');
+const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CasalEstado   = require(path.join(__dirname, '..', '..', 'models', 'CasalEstado'));
@@ -31,6 +32,8 @@ const {
 const { getGroupPrefix } = require(path.join(__dirname, '..', '..', 'utils', 'prefixos'));
 const { enviarAjudaTico } = require(path.join(__dirname, '..', '..', 'utils', 'tico-help'));
 const { sameGroupParticipant, getGroupMetadataCached } = require('../grupo/helpers');
+const { sendNativeFlowMenu } = require('../utilidade/play-interactive');
+const { escolherAvisoInterativo } = require('../utilidade/avisos-interativos');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── ESTADO GLOBAL ────────────────────────────────────────────
@@ -611,7 +614,7 @@ async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, 
 // ─── PEDIDO DE CASAMENTO / NAMORO ─────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleRelacionamento(sock, msg, content, jid, author, tipo, relacionamentos, pedidosPendentes, contactNames) {
+async function handleRelacionamento(sock, msg, content, jid, author, tipo, relacionamentos, pedidosPendentes, contactNames, interfaceOptions = {}) {
   if (!String(jid || '').endsWith('@g.us')) {
     await sock.sendMessage(jid, {
       text: '💑 Os comandos /namoro e /casar precisam ser iniciados dentro do grupo em que o relacionamento ficará registrado.',
@@ -797,6 +800,10 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
 
   const pedido = {
     tipo,
+    interactiveToken: interfaceOptions?.modoInterface === 'interativo'
+      ? crypto.randomBytes(8).toString('hex')
+      : null,
+    avisosInterativos: new Set(),
     jidPedinte: senderJid,
     jidPedinteAliases: getAlternateSenderJids(msg),
     nomePedinte,
@@ -830,6 +837,27 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
 
   try {
     const imageBuffer = fs.readFileSync(imagemPath);
+    if (interfaceOptions?.modoInterface === 'interativo') {
+      await sock.sendMessage(jid, {
+        text: '💌 @' + alvoJid.split('@')[0] + ', recebeste um pedido. Responde nos botões da mensagem seguinte.',
+        mentions: [alvoJid],
+      }, { quoted: msg }).catch(() => {});
+      const enviado = await sendNativeFlowMenu(sock, jid, {
+        title: tipo === 'casamento' ? '💍 PEDIDO DE CASAMENTO' : '💝 PEDIDO DE NAMORO',
+        subtitle: 'Resposta da pessoa mencionada',
+        bodyText: caption + '\n\n🔒 *RESPOSTA RESTRITA* — apenas a pessoa mencionada pode aceitar ou recusar este pedido. Os outros participantes podem acompanhar, mas não decidir por ela.',
+        footer: 'Este pedido expira em 5 minutos',
+        imageBuffer,
+        buttons: [
+          { label: '❤️ Aceitar', id: 'tico:relationship:accept:' + pedido.interactiveToken },
+          { label: '💔 Recusar', id: 'tico:relationship:reject:' + pedido.interactiveToken },
+        ],
+      }).catch(error => {
+        console.warn('[relacionamento] Não foi possível enviar os botões do pedido:', error.message);
+        return false;
+      });
+      if (enviado) return;
+    }
     await sock.sendMessage(jid, {
       image: imageBuffer,
       caption,
@@ -846,6 +874,50 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
 // ═══════════════════════════════════════════════════════════════
 // ─── ACEITAR OU RECUSAR PEDIDO ────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
+
+async function handleRespostaPedidoInterativa(sock, msg, jid, senderJid, acao, token, relacionamentos, pedidosPendentes, contactNames) {
+  const pedidoEntry = [...pedidosPendentes.entries()].find(([, pedido]) =>
+    pedido?.interactiveToken === String(token || '').toLowerCase() && pedido?.jid === jid
+  );
+  if (!pedidoEntry) {
+    await sock.sendMessage(jid, {
+      text: '⌛ Esse pedido já expirou ou foi respondido. O coração não espera para sempre! 😅',
+    }, { quoted: msg });
+    return;
+  }
+
+  const [jidAlvo, pedido] = pedidoEntry;
+  const remetenteEhAlvo = await sameWhatsAppIdentity(
+    jidAlvo,
+    normalizarJidUsuario(senderJid),
+    sock,
+    [],
+    getAlternateSenderJids(msg),
+  );
+  if (!remetenteEhAlvo) {
+    const identidade = normalizarJidUsuario(senderJid) || String(senderJid || 'desconhecido');
+    if (!pedido.avisosInterativos.has(identidade)) {
+      pedido.avisosInterativos.add(identidade);
+      const aviso = escolherAvisoInterativo([
+        '😂 Calma, cupido! Este pedido tem destinatário certo. Deixa a pessoa marcada responder — não é enquete do grupo! 💌',
+        '👀 Ei, coração apressado! O pedido não foi para ti. Quem foi marcado é que decide! 💘',
+        '😅 Segura a emoção! Esse “sim” ou “não” é só de quem recebeu o pedido. Nada de votação popular! 💍',
+        '🏹 O Cupido agradece o entusiasmo, mas acertou outra pessoa desta vez. Deixa o alvo responder! 😂',
+        '🤭 Participação especial não autorizada! O pedido está à espera da pessoa marcada. 💌',
+      ], pedido.ultimoAvisoInterativo);
+      pedido.ultimoAvisoInterativo = aviso;
+      await sock.sendMessage(jid, { text: aviso }, { quoted: msg });
+    }
+    return;
+  }
+
+  if (acao === 'accept') {
+    return handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedidosPendentes, contactNames);
+  }
+  if (acao === 'reject') {
+    return handleEuRecuso(sock, msg, jid, senderJid, pedidosPendentes, contactNames);
+  }
+}
 
 async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedidosPendentes, contactNames) {
   const senderNorm = normalizarJidUsuario(senderJid);
@@ -1099,6 +1171,7 @@ module.exports = Object.assign(
     handleRelacionamento,
     handleEuAceito,
     handleEuRecuso,
+    handleRespostaPedidoInterativa,
     handleCancelarCasamento,
   },
   relacionamentoExtra,

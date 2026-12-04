@@ -42,7 +42,8 @@ const {
 // Economia
 const {
   handleGold, handleLoja, handleLojaFood, handleLojaPet, handleLojaTec, handleLojaCasal,
-  handleComprar, handleVender, handleInventario, handlePix, handlePixMulti, handlePixDoar,
+  handleComprar, handleVender, handleInventario, handleLojaCategoria, handleSelecionarItemLoja,
+  handleConfirmarCompraInterativa, handleCancelarCompraInterativa, handlePix, handlePixMulti, handlePixDoar,
   handleApostar, handleExtrato, handleGarimpar, handleMinerios, handleSlots, handleCorrida,
   getSaldoAtual, changeGold, ITENS_LOJA, handleRankGold
 } = require('./economia');
@@ -74,7 +75,7 @@ registerCatalog({ ...VARAS_PESCA, ...ISCAS, ...CATALOGO_PESCA });
 // Quiz
 // ✅ Correto
 const {
-  handleQuiz, handlePontos, handleRankJogos, quizState, hasActiveQuizForMessage
+  handleQuiz, handlePontos, handleRankJogos, quizState, hasActiveQuizForMessage, hasInteractiveQuizToken
 } = require('./quiz');
 const { handleQuizHelp } = require('./quizHelp');
 
@@ -102,6 +103,7 @@ const {
   handleAdoptarPet, handleRenomearPet, handleSelecionarPet,
   handleBanharPet, handleVacinarPet, handleEquiparPet, handleDesequiparPet,
   handlePassearPet, handleTreinarPet, handleVisitarPet, handleDueloPet, handleCorridaPet,
+  handleInteracaoColecaoPet,
   initPetScheduler, registerActiveGroup, handleCurarPet, handlePetToggle,
 } = require('./pets');
 const {
@@ -182,6 +184,10 @@ module.exports = {
   handleLojaPet,
   handleLojaTec,
   handleLojaCasal,
+  handleLojaCategoria,
+  handleSelecionarItemLoja,
+  handleConfirmarCompraInterativa,
+  handleCancelarCompraInterativa,
   handleComprar,
   handleVender,
   handleInventario,
@@ -245,6 +251,7 @@ module.exports = {
   handlePontos,
   handleRankJogos,
   hasActiveQuizForMessage,
+  hasInteractiveQuizToken,
   handleForca,
   handleLetra,
   handleChutar,
@@ -288,6 +295,7 @@ initFilhosScheduler,
   handleStatusPet,
   handlePetRank,
   handlePets,
+  handleInteracaoColecaoPet,
   handleAbrigo,
   handleCatalogoPersonagens,
   handleSelecionarPet,

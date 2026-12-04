@@ -50,6 +50,7 @@ const relacionamentoHandler = require('./handlers/relacionamento');
 const { handleMessage, setBotJid, contactNames } = require('./router');
 const republicaScheduler = require('./handlers/republica');
 const { processarBemVindo }       = require('./handlers/grupo');
+const { shouldProcessInteractiveUpsert } = require('./handlers/utilidade/play-interactive');
 
 const { initPetScheduler, registerActiveGroup, initFilhosScheduler } = require('./handlers/diversao');
 const { initQuizRankingScheduler }                                   = require('./handlers/quizRanking');
@@ -297,10 +298,11 @@ async function startBot() {
 
   // Mensagens
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    // Diagnóstico temporário: confirma se o Baileys entrega mensagens ao roteador,
-    // sem registrar conteúdo, texto ou números dos participantes.
+    // Live messages normally use "notify". In some Baileys builds Native Flow
+    // replies may arrive as "append"; allow only recognised Tico button replies.
+    const processarEvento = shouldProcessInteractiveUpsert(type, messages);
     console.log(`[Messages] upsert recebido — type=${type} count=${messages?.length ?? 0}`);
-    if (type !== 'notify') {
+    if (!processarEvento) {
       console.log(`[Messages] upsert ignorado pelo filtro — type=${type}`);
       return;
     }

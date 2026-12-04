@@ -123,7 +123,7 @@ async function handleVerPerfil(sock, msg, jid, senderJid, aliases, getPrefix) {
   }
 }
 
-async function handleDescobrir(sock, msg, jid, senderJid, aliases, getPrefix) {
+async function handleDescobrir(sock, msg, jid, senderJid, aliases, getPrefix, interfaceOptions = {}) {
   if (!isGroupJid(jid)) {
     await responder(sock, jid, 'Para receber perfis da rede PPP Tico, use !ppp em um grupo onde o Tico participa.', msg);
     return;
@@ -208,7 +208,7 @@ async function handleDescobrir(sock, msg, jid, senderJid, aliases, getPrefix) {
   const escolhido = disponiveis[crypto.randomInt(disponiveis.length)];
   const prefixo = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
   try {
-    await enviarPerfilPPP(sock, jid, escolhido, prefixo || '!');
+    await enviarPerfilPPP(sock, jid, escolhido, prefixo || '!', interfaceOptions);
   } catch {
     await responder(sock, jid, 'Não consegui publicar esse perfil neste grupo. Tente novamente.', msg);
   }

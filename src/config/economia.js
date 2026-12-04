@@ -36,9 +36,9 @@ const ITENS_LOJA = {
   sabonete: { nome: 'Sabonete Pet',     preco: 40,  categoria: 'petcuidado' },
 
   // BOLAS PARA CAPTURA DE PERSONAGENS
-  pokebola:  { nome: 'Bola de Captura', preco: 60,  categoria: 'petcaptura' },
-  superbola: { nome: 'Superbola',       preco: 140, categoria: 'petcaptura' },
-  ultrabola: { nome: 'Ultrabola',       preco: 280, categoria: 'petcaptura' },
+  pokebola:  { nome: 'Esfera Íris',    preco: 60,  categoria: 'petcaptura' },
+  superbola: { nome: 'Esfera Aurora',  preco: 140, categoria: 'petcaptura' },
+  ultrabola: { nome: 'Esfera Eclipse', preco: 280, categoria: 'petcaptura' },
 
   // ACESSÓRIOS PET
   coleira:     { nome: 'Coleira Colorida', preco: 55,  categoria: 'petacessorio' },

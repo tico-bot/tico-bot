@@ -1,6 +1,7 @@
 'use strict';
 
 const { obterPrefixo, enviarMenu } = require('./helpers');
+const { sendNativeFlowMenu } = require('../utilidade/play-interactive');
 
 function obterPartesMenuPPP(P) {
   return [
@@ -95,18 +96,43 @@ function montarMenuPrincipalPPP(P, aviso = '') {
   return linhas.join('\n');
 }
 
-async function handleMenuPPP(sock, msg, jid, getPrefix, opcao = '') {
+const BOTOES_MENU_PPP = Object.freeze([
+  { label: 'Cadastro e perfil', id: 'tico:menuppp:1' },
+  { label: 'Descobrir e Matches', id: 'tico:menuppp:2' },
+  { label: 'Rankings e segurança', id: 'tico:menuppp:3' },
+]);
+
+async function enviarMenuPPP(sock, msg, jid, texto, titulo, interfaceOptions = {}, buttons = BOTOES_MENU_PPP) {
+  if (interfaceOptions?.modoInterface === 'interativo') {
+    const enviado = await sendNativeFlowMenu(sock, jid, {
+      title: titulo || 'PPP — MENU',
+      subtitle: 'Navegação do PPP Tico',
+      bodyText: texto,
+      footer: 'PPP Tico · Escolha uma opção',
+      buttons,
+    }).catch(error => {
+      console.warn('[PPP] Não foi possível enviar o menu interativo:', error.message);
+      return false;
+    });
+    if (enviado) return;
+  }
+
+  await enviarMenu(sock, msg, jid, texto, titulo);
+}
+
+async function handleMenuPPP(sock, msg, jid, getPrefix, opcao = '', interfaceOptions = {}) {
   const P = obterPrefixo(jid, getPrefix);
   const partes = obterPartesMenuPPP(P);
   const escolha = String(opcao || '').trim().split(/\s+/u)[0];
 
   if (!escolha) {
-    await enviarMenu(
+    await enviarMenuPPP(
       sock,
       msg,
       jid,
       montarMenuPrincipalPPP(P),
-      '💘 PPP — MENU'
+      '💘 PPP — MENU',
+      interfaceOptions
     );
     return;
   }
@@ -114,12 +140,13 @@ async function handleMenuPPP(sock, msg, jid, getPrefix, opcao = '') {
   const parte = partes.find(item => item.numero === escolha);
   if (!parte) {
     const aviso = '⚠️ Opção inválida. Escolha 1, 2 ou 3.';
-    await enviarMenu(
+    await enviarMenuPPP(
       sock,
       msg,
       jid,
       montarMenuPrincipalPPP(P, aviso),
-      '💘 PPP — MENU'
+      '💘 PPP — MENU',
+      interfaceOptions
     );
     return;
   }
@@ -129,7 +156,15 @@ async function handleMenuPPP(sock, msg, jid, getPrefix, opcao = '') {
     '',
     '↩️ Voltar: ' + P + 'menuppp'
   ];
-  await enviarMenu(sock, msg, jid, linhas.join('\n'), parte.titulo);
+  await enviarMenuPPP(
+    sock,
+    msg,
+    jid,
+    linhas.join('\n'),
+    parte.titulo,
+    interfaceOptions,
+    [{ label: 'Voltar ao menu PPP', id: 'tico:menuppp:back' }]
+  );
 }
 
 module.exports = { handleMenuPPP };

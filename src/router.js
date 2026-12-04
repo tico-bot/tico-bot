@@ -121,6 +121,8 @@ const { addUserXp, addUserMessageCount, getBonusHorario, isXpEnabledForMessage }
 const { extrairDominiosDeLinks, todosLinksPermitidos, isGroupMigrationSpam, isPaymentMessageContent } = require('./utils/links');
 const { identificarQuizDesconhecido } = require('./utils/quiz-commands');
 const { envolverSocketTico } = require('./handlers/diversao/tico-ui');
+const { extractInteractiveCommand } = require('./handlers/utilidade/play-interactive');
+const { obterModoInterface, salvarModoInterface, criarTextoModoInterface } = require('./handlers/utilidade/modo-interface');
 
 // Fix #1: unmuteUser agora é corretamente re-exportado por handlers/grupo/index.js!
 const { isMuted, unmuteUser } = require('./handlers/grupo');
@@ -314,7 +316,9 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
     // Permite conteúdo normal do TikTok e Instagram, mas mantém lojas e convites bloqueados.
     const linkTikTokBloqueado = isTikTokShopOrInviteLink(caption);
     const linkInstagramBloqueado = isInstagramShopOrInviteLink(caption);
-    const linksPermitidosComRedes = [...(cfgLink.linksPermitidos || []), 'tiktok.com', 'instagram.com'];
+    // NGL usa ngl.link para links pessoais de perguntas anónimas.
+    // A exceção cobre apenas esse domínio e seus subdomínios, nunca domínios parecidos.
+    const linksPermitidosComRedes = [...(cfgLink.linksPermitidos || []), 'tiktok.com', 'instagram.com', 'ngl.link'];
     if (spamMigracaoGrupo || linkTikTokBloqueado || linkInstagramBloqueado || !todosLinksPermitidos(caption, linksPermitidosComRedes)) {
       let removida = false;
       try {
@@ -354,11 +358,13 @@ async function handleMessage(sock, msg) {
   const videoMsg  = content.videoMessage || documentContent?.videoMessage;
   const audioMsg  = content.audioMessage || documentContent?.audioMessage;
   const documentMsg = content.documentMessage || documentContent?.documentMessage;
+  const interactivePlayCommand = extractInteractiveCommand(content);
   const textMsg   = content.conversation ||
     content.extendedTextMessage?.text ||
     documentContent?.extendedTextMessage?.text ||
     '';
   const captionOriginal = (
+    interactivePlayCommand ||
     imageMsg?.caption ||
     videoMsg?.caption ||
     audioMsg?.caption ||
@@ -423,13 +429,51 @@ async function handleMessage(sock, msg) {
 
   // ── Guard bot ativo no grupo ──────────────────────────────────
   let cfgGrupo = null;
-  if (isGroup) {
-    cfgGrupo = await getCachedGrupoConfig(jid);
-    if (cfgGrupo?.botAtivo === false) {
-      // /bot off desativa comandos e demais recursos, mas nunca a proteção Anti-Link.
-      await handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo);
+  if (isGroup) cfgGrupo = await getCachedGrupoConfig(jid);
+
+  if (matchCmd(cmdWord, 'modomenu')) {
+    if (!isGroup) {
+      await sock.sendMessage(jid, { text: '⚙️ A configuração de modo é feita dentro de cada grupo. Usa /modomenu num grupo do Tico.' }, { quoted: msg });
       return;
     }
+    await sock.sendMessage(jid, { text: criarTextoModoInterface(obterModoInterface(cfgGrupo), getPrefix(jid)) }, { quoted: msg });
+    return;
+  }
+
+  const modoSolicitado = matchCmd(cmdWord, 'modointerativo')
+    ? 'interativo'
+    : matchCmd(cmdWord, 'modotradicional') ? 'tradicional' : null;
+  if (modoSolicitado) {
+    if (!isGroup) {
+      await sock.sendMessage(jid, { text: '⚙️ Para alterar o modo, usa o comando dentro do grupo em que desejas fazer o teste.' }, { quoted: msg });
+      return;
+    }
+    const isAdm = await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false);
+    if (!isAdm) {
+      await sock.sendMessage(jid, { text: '⛔ Apenas administradores do grupo podem alterar o modo de interface do Tico.' }, { quoted: msg });
+      return;
+    }
+    try {
+      const GrupoConfig = require('./models/GrupoConfig');
+      await salvarModoInterface(GrupoConfig, jid, modoSolicitado);
+      invalidateGrupoConfigCache(jid);
+      const descricao = modoSolicitado === 'interativo'
+        ? 'O modo interativo está ativo neste grupo. /play, PPP, Quiz, lojas, pedidos de relacionamento e Tico Pets já usam botões e listas.'
+        : 'O Tico voltou ao modo tradicional neste grupo.';
+      await sock.sendMessage(jid, {
+        text: '✅ *MODO ' + modoSolicitado.toUpperCase() + ' ATIVADO*\n━━━━━━━━━━━━━━━━━━━━━━━━\n\n' + descricao + '\n\nConsulta *' + getPrefix(jid) + 'modomenu* para ver a configuração.',
+      }, { quoted: msg });
+    } catch (error) {
+      logError('router', error, 'Não foi possível guardar o modo de interface do grupo');
+      await sock.sendMessage(jid, { text: '❌ Não consegui guardar o modo de interface agora. Tenta novamente.' }, { quoted: msg });
+    }
+    return;
+  }
+
+  if (cfgGrupo?.botAtivo === false) {
+    // /bot off desativa comandos e demais recursos, mas nunca a proteção Anti-Link.
+    await handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo);
+    return;
   }
 
   // ── Mute check (agora funciona perfeitamente com unmuteUser exportado!) ──
@@ -696,8 +740,15 @@ async function handleMessage(sock, msg) {
   // ── Quiz ativo ───────────────────────────────────────────────
   // Só mensagens sem prefixo são respostas. Comandos como /quizhelp e /menu
   // devem continuar pelo roteador normal, mesmo enquanto houver quiz ativo.
-  if (diversaoHandler.hasActiveQuizForMessage?.(msg, senderJid) && !isAnyCmd(raw)) {
-    await diversaoHandler.handleQuiz(sock, msg, jid, author, senderJid, caption);
+  const respostaQuizInterativa = /^\/quizresposta [a-d] [a-f0-9]{16}$/i.test(interactivePlayCommand)
+    && obterModoInterface(cfgGrupo) === 'interativo';
+  const quizInterativoExiste = respostaQuizInterativa
+    && diversaoHandler.hasInteractiveQuizToken?.(interactivePlayCommand.split(/\s+/)[2], jid);
+  if ((diversaoHandler.hasActiveQuizForMessage?.(msg, senderJid) && (!isAnyCmd(raw) || respostaQuizInterativa)) || quizInterativoExiste) {
+    await diversaoHandler.handleQuiz(
+      sock, msg, jid, author, senderJid, caption,
+      { modoInterface: obterModoInterface(cfgGrupo) }
+    );
     return;
   }
 
@@ -928,10 +979,17 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'menuprata') || matchCmd(cmdWord, 'menugold'))
     { await diversaoHandler.handleMenuPrata(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'menupet'))
-    { await diversaoHandler.handleMenuPet(sock, msg, jid, getPrefix); return; }
+    {
+      const opcaoMenuPet = caption.trim().split(/\s+/).slice(1)[0] || '';
+      await diversaoHandler.handleMenuPet(
+        sock, msg, jid, getPrefix, opcaoMenuPet,
+        { modoInterface: obterModoInterface(cfgGrupo) }
+      );
+      return;
+    }
   if (matchPrefixCmd(caption, 'menuppp', jid))
-    { await menuHandler.handleMenuPPP(sock, msg, jid, getPrefix, extractPrefixArgs(caption, 'menuppp', jid)); return; }
-  if (await pppHandler.handleCommand(sock, msg, jid, senderJid, senderAlternateJids, author, caption, getPrefix, content)) return;
+    { await menuHandler.handleMenuPPP(sock, msg, jid, getPrefix, extractPrefixArgs(caption, 'menuppp', jid), { modoInterface: obterModoInterface(cfgGrupo) }); return; }
+  if (await pppHandler.handleCommand(sock, msg, jid, senderJid, senderAlternateJids, author, caption, getPrefix, content, { modoInterface: obterModoInterface(cfgGrupo) })) return;
 
   // ── Benefícios exclusivos do Tico VIP ──────────────────────────
   const vipGroupCommandHandled = await require('./handlers/tico-vip').handleGroupCommand(
@@ -1033,16 +1091,42 @@ async function handleMessage(sock, msg) {
   // ── ECONOMIA ──────────────────────────────────────────────────
   if (matchCmd(cmdWord, 'prata') || matchCmd(cmdWord, 'reais') || matchCmd(cmdWord, 'real') || matchCmd(cmdWord, 'gold'))
     { await diversaoHandler.handleGold(sock, msg, jid, getPrefix, contactNames); return; }
+  const interfaceOptions = { modoInterface: obterModoInterface(cfgGrupo) };
+  if (matchCmd(cmdWord, 'ticoloja-categoria')) {
+    const [, categoria, paginaRaw] = caption.trim().split(/\s+/);
+    await diversaoHandler.handleLojaCategoria(
+      sock, msg, jid, categoria, Number(paginaRaw) || 1, getPrefix, interfaceOptions
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'ticoloja-item')) {
+    await diversaoHandler.handleSelecionarItemLoja(
+      sock, msg, jid, caption.trim().split(/\s+/).slice(1)[0], interfaceOptions
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'ticoloja-confirm')) {
+    await diversaoHandler.handleConfirmarCompraInterativa(
+      sock, msg, jid, caption.trim().split(/\s+/).slice(1)[0], interfaceOptions
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'ticoloja-cancel')) {
+    await diversaoHandler.handleCancelarCompraInterativa(
+      sock, msg, jid, caption.trim().split(/\s+/).slice(1)[0], interfaceOptions
+    );
+    return;
+  }
   if (matchCmd(cmdWord, 'loja'))
-    { await diversaoHandler.handleLoja(sock, msg, jid, getPrefix); return; }
+    { await diversaoHandler.handleLoja(sock, msg, jid, getPrefix, interfaceOptions); return; }
   if (matchCmd(cmdWord, 'lojafood'))
-    { await diversaoHandler.handleLojaFood(sock, msg, jid, getPrefix); return; }
+    { await diversaoHandler.handleLojaFood(sock, msg, jid, getPrefix, interfaceOptions); return; }
   if (matchCmd(cmdWord, 'lojapet'))
-    { await diversaoHandler.handleLojaPet(sock, msg, jid, getPrefix); return; }
+    { await diversaoHandler.handleLojaPet(sock, msg, jid, getPrefix, interfaceOptions); return; }
   if (matchCmd(cmdWord, 'lojatec'))
-    { await diversaoHandler.handleLojaTec(sock, msg, jid, getPrefix); return; }
+    { await diversaoHandler.handleLojaTec(sock, msg, jid, getPrefix, interfaceOptions); return; }
   if (matchCmd(cmdWord, 'lojacasal'))
-    { await diversaoHandler.handleLojaCasal(sock, msg, jid, getPrefix); return; }
+    { await diversaoHandler.handleLojaCasal(sock, msg, jid, getPrefix, interfaceOptions); return; }
   if (matchCmdStart(cmd, 'buy ') || matchCmd(cmdWord, 'buy'))
     { await diversaoHandler.handleComprar(sock, msg, jid, caption); return; }
   if (matchCmdStart(cmd, 'give ') || matchCmd(cmdWord, 'give'))
@@ -1154,9 +1238,18 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'sistemmedieval') || matchCmd(cmdWord, 'comomediev'))
     { await diversaoHandler.handleSistemaMedieval(sock, msg, jid, getPrefix); return; }
 
+  // Menus pessoais da coleção de Pets: o token impede que outro participante
+  // active um personagem usando o cartão aberto por alguém diferente.
+  if (matchCmd(cmdWord, 'ticopet-collection-page') || matchCmd(cmdWord, 'ticopet-collection-activate')) {
+    const [, tokenColecao, valorColecao] = caption.trim().split(/\s+/);
+    const acaoColecao = matchCmd(cmdWord, 'ticopet-collection-page') ? 'page' : 'activate';
+    await diversaoHandler.handleInteracaoColecaoPet(sock, msg, jid, acaoColecao, tokenColecao, valorColecao);
+    return;
+  }
+
   // ── PETS ──────────────────────────────────────────────────────
   if (matchCmd(cmdWord, 'capturapet') || matchCmd(cmdWord, 'capturar'))
-    { await diversaoHandler.handleCapturarPet(sock, msg, jid, caption); return; }
+    { await diversaoHandler.handleCapturarPet(sock, msg, jid, caption, { modoInterface: obterModoInterface(cfgGrupo) }); return; }
   if (matchCmd(cmdWord, 'alimentar') || matchCmd(cmdWord, 'alimentarpet'))
     { await diversaoHandler.handleAlimentarPet(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'brincar'))
@@ -1170,7 +1263,7 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'petrank') || matchCmd(cmdWord, 'rankpet'))
     { await diversaoHandler.handlePetRank(sock, msg, jid, contactNames); return; }
   if (matchCmd(cmdWord, 'colecaopet') || matchCmd(cmdWord, 'pets'))
-    { await diversaoHandler.handlePets(sock, msg, jid, caption); return; }
+    { await diversaoHandler.handlePets(sock, msg, jid, caption, { modoInterface: obterModoInterface(cfgGrupo) }); return; }
   if (matchCmd(cmdWord, 'catalogopet') || matchCmd(cmdWord, 'personagens'))
     { await diversaoHandler.handleCatalogoPersonagens(sock, msg, jid, caption); return; }
   if (matchCmdStart(cmd, 'ativarpet ') || matchCmd(cmdWord, 'ativarpet') || matchCmdStart(cmd, 'petselecionar ') || matchCmd(cmdWord, 'petselecionar'))
@@ -1341,12 +1434,19 @@ async function handleMessage(sock, msg) {
     { await utilidadeHandler.handleSaveRec(sock, msg, jid, caption); return; }
   if (matchCmdStart(cmd, 'audio'))
     { await utilidadeHandler.handleAudioDownload(sock, msg, jid, caption); return; }
-  if (matchCmdStart(cmd, 'som ') || matchCmd(cmdWord, 'som') || matchCmdStart(cmd, 'play '))
-    { await utilidadeHandler.handleSom(sock, msg, jid, caption, getPrefix, pendingMusic); return; }
-  if (matchCmd(cmdWord, 'playmp4'))
-    { await utilidadeHandler.handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic); return; }
-  if (matchCmd(cmdWord, 'playdoc'))
-    { await utilidadeHandler.handlePlayDoc(sock, msg, jid, getPrefix, pendingMusic); return; }
+  const isPlayCommand = matchCmdStart(cmd, 'play ');
+  if (matchCmdStart(cmd, 'som ') || matchCmd(cmdWord, 'som') || isPlayCommand)
+    { await utilidadeHandler.handleSom(sock, msg, jid, caption, getPrefix, pendingMusic, { modoInterface: isPlayCommand ? obterModoInterface(cfgGrupo) : 'tradicional' }); return; }
+  if (matchCmd(cmdWord, 'playmp4')) {
+    const tokenPlay = interactivePlayCommand.match(/^\/playmp4 ([a-f0-9]{16})$/i)?.[1] || null;
+    await utilidadeHandler.handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic, tokenPlay);
+    return;
+  }
+  if (matchCmd(cmdWord, 'playdoc')) {
+    const tokenPlay = interactivePlayCommand.match(/^\/playdoc ([a-f0-9]{16})$/i)?.[1] || null;
+    await utilidadeHandler.handlePlayDoc(sock, msg, jid, getPrefix, pendingMusic, tokenPlay);
+    return;
+  }
   if (['letramúsica', 'letramusica', 'letramsc'].some((name) => matchCmd(cmdWord, name)))
     { await utilidadeHandler.handleLetraMusica(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'pinterest') || matchCmd(cmdWord, 'pinterest2'))
@@ -1403,17 +1503,35 @@ async function handleMessage(sock, msg) {
 
   // ── RELACIONAMENTO ─────────────────────────────────────────────
   if (matchCmdStart(cmd, 'casar'))
-    { await relacionamentoHandler.handleRelacionamento(sock, msg, content, jid, author, 'casamento', relacionamentos, pedidosPendentes, contactNames); return; }
+    { await relacionamentoHandler.handleRelacionamento(sock, msg, content, jid, author, 'casamento', relacionamentos, pedidosPendentes, contactNames, interfaceOptions); return; }
   if (matchCmdStart(cmd, 'namorar'))
-    { await relacionamentoHandler.handleRelacionamento(sock, msg, content, jid, author, 'namoro', relacionamentos, pedidosPendentes, contactNames); return; }
+    { await relacionamentoHandler.handleRelacionamento(sock, msg, content, jid, author, 'namoro', relacionamentos, pedidosPendentes, contactNames, interfaceOptions); return; }
   if (matchCmd(cmdWord, 'terminar'))
     { await relacionamentoHandler.handleCancelarCasamento(sock, msg, jid, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'cancelarpedido'))
     { await relacionamentoHandler.handleCancelarPedido(sock, msg, jid, senderJid, pedidosPendentes); return; }
-  if (matchCmd(cmdWord, 'euaceito'))
-    { await relacionamentoHandler.handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedidosPendentes, contactNames); return; }
-  if (matchCmd(cmdWord, 'eurecuso'))
-    { await relacionamentoHandler.handleEuRecuso(sock, msg, jid, senderJid, pedidosPendentes, contactNames); return; }
+  if (matchCmd(cmdWord, 'euaceito')) {
+    const tokenPedido = interactivePlayCommand.match(/^\/euaceito ([a-f0-9]{16})$/i)?.[1];
+    if (tokenPedido) {
+      await relacionamentoHandler.handleRespostaPedidoInterativa(
+        sock, msg, jid, senderJid, 'accept', tokenPedido, relacionamentos, pedidosPendentes, contactNames
+      );
+    } else {
+      await relacionamentoHandler.handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedidosPendentes, contactNames);
+    }
+    return;
+  }
+  if (matchCmd(cmdWord, 'eurecuso')) {
+    const tokenPedido = interactivePlayCommand.match(/^\/eurecuso ([a-f0-9]{16})$/i)?.[1];
+    if (tokenPedido) {
+      await relacionamentoHandler.handleRespostaPedidoInterativa(
+        sock, msg, jid, senderJid, 'reject', tokenPedido, relacionamentos, pedidosPendentes, contactNames
+      );
+    } else {
+      await relacionamentoHandler.handleEuRecuso(sock, msg, jid, senderJid, pedidosPendentes, contactNames);
+    }
+    return;
+  }
   if (matchCmd(cmdWord, 'flores'))           { await relacionamentoHandler.handleFlores(sock, msg, jid, author, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'doces'))            { await relacionamentoHandler.handleDoces(sock, msg, jid, author, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'carta'))            { await relacionamentoHandler.handleCarta(sock, msg, jid, author, senderJid, relacionamentos); return; }
@@ -1580,7 +1698,7 @@ async function handleMessage(sock, msg) {
       matchCmd(cmdWord, 'quizhis') || matchCmd(cmdWord, 'quizbsq') ||
       matchCmd(cmdWord, 'quizanime') || matchCmd(cmdWord, 'quiztiktok') ||
       matchCmd(cmdWord, 'quizmoda'))
-    { await diversaoHandler.handleQuiz(sock, msg, jid, author, senderJid, caption); return; }
+    { await diversaoHandler.handleQuiz(sock, msg, jid, author, senderJid, caption, { modoInterface: obterModoInterface(cfgGrupo) }); return; }
   const quizDesconhecido = identificarQuizDesconhecido(cmdWord, VALID_PREFIXES);
   if (quizDesconhecido) {
     await sock.sendMessage(jid, {

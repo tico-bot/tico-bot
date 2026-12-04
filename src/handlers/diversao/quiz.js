@@ -8,6 +8,7 @@
  */
 
 const path = require('path');
+const crypto = require('node:crypto');
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
 const { prepareDailyMissionState } = require('./missoes');
@@ -29,6 +30,8 @@ const {
   rotuloDificuldadeQuiz,
 } = require('./quiz.difficulty');
 const { LETRAS_QUIZ, gerarOpcoesQuiz } = require('./quiz.options');
+const { sendNativeFlowList } = require('../utilidade/play-interactive');
+const { escolherAvisoInterativo } = require('../utilidade/avisos-interativos');
 // ─── ESTADO ──────────────────────────────────────────────────────────────────
 
 const quizState      = new Map(); // senderJid → { r, resolvedJid, timeout }
@@ -80,6 +83,28 @@ function montarCartaoQuiz(titulo, linhas, icone = '🧠') {
     ...linhas,
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join('\n');
+}
+
+function montarCorpoPerguntaInterativaQuiz(pergunta, opcoesQuiz, rodada, restantes) {
+  const linhasOpcoes = (opcoesQuiz?.opcoes || []).map(opcao =>
+    '  *' + opcao.letra + ')* ' + opcao.texto
+  );
+
+  return [
+    `📚 *TEMA:* ${pergunta.d}`,
+    `🎚️ *DIFICULDADE:* ${rotuloDificuldadeQuiz(pergunta.nivel)}`,
+    '',
+    `❓ *${pergunta.p}*`,
+    '',
+    '🔤 *ESCOLHA UMA ALTERNATIVA:*',
+    ...linhasOpcoes,
+    '',
+    '📲 Toque em *Seleccionar resposta* e escolha uma das quatro opções.',
+    '✍️ Também podes responder com *A, B, C ou D* ou escrever o *texto da alternativa*.',
+    '⏳ Você tem *30 segundos* para responder.',
+    `📊 Rodada: *${rodada.count}/${QUIZ_WINDOW_LIMIT}* · ${restantes} restante(s) nesta janela.`,
+    `🎁 Meta diária: *${QUIZ_DAILY_BONUS_TARGET} acertos* = +${QUIZ_DAILY_BONUS_PRATA.toLocaleString('pt-BR')} Pratas extras.`,
   ].join('\n');
 }
 
@@ -162,6 +187,13 @@ function localizarChaveQuizAtivo(msg, senderJid) {
 
 function hasActiveQuizForMessage(msg, senderJid) {
   return localizarChaveQuizAtivo(msg, senderJid) !== null;
+}
+
+function hasInteractiveQuizToken(token, jid) {
+  if (!token) return false;
+  return [...quizState.values()].some(state =>
+    state?.interactiveToken === String(token).toLowerCase() && state?.idGrupo === jid
+  );
 }
 
 function somenteGrupo(jid) {
@@ -1057,7 +1089,7 @@ const BANCO_COMPLETO_QUIZ = [
 ];
 
 // handleQuiz
-async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
+async function handleQuiz(sock, msg, jid, author, senderJid, caption = '', interfaceOptions = {}) {
 
   // ── Resolver @lid → telefone real ─────────────────────────────────────────
   const resolvedJidNorm = await resolverJidCarteira(senderJid, jid);
@@ -1065,16 +1097,51 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
   await syncQuizPointsFromDB(resolvedJidNorm);
 
   // ── Verificar se está respondendo uma pergunta ativa ──────────────────────
-  const chaveQuizAtivo = localizarChaveQuizAtivo(msg, senderJid);
+  let chaveQuizAtivo = localizarChaveQuizAtivo(msg, senderJid);
+  const respostaInterativaMatch = interfaceOptions?.modoInterface === 'interativo'
+    ? String(caption || '').trim().match(/^\/quizresposta ([a-d]) ([a-f0-9]{16})$/i)
+    : null;
+  if (respostaInterativaMatch) {
+    const token = respostaInterativaMatch[2].toLowerCase();
+    const donoQuiz = [...quizState.entries()].find(([, state]) =>
+      state?.interactiveToken === token && state?.idGrupo === jid
+    );
+    if (!donoQuiz) {
+      await sock.sendMessage(jid, { text: '⌛ Essa pergunta já expirou. O tempo do Quiz voa! 😅' }, { quoted: msg });
+      return;
+    }
+    if (chaveQuizAtivo !== donoQuiz[0]) {
+      const stateDono = donoQuiz[1];
+      stateDono.interactiveWarnings ||= new Set();
+      const identidade = normalizarJidUsuario(senderJid) || String(senderJid || 'desconhecido');
+      if (!stateDono.interactiveWarnings.has(identidade)) {
+        stateDono.interactiveWarnings.add(identidade);
+        const aviso = escolherAvisoInterativo([
+          '😄 Ei, Sherlock! Essa pergunta foi aberta por outra pessoa. Deixa o cérebro de quem começou o desafio trabalhar! 🧠',
+          '🕵️‍♂️ Olha o fiscal de alternativas! Essa rodada já tem dono. Abre o teu próprio Quiz e mostra o que sabes! 😅',
+          '😂 Essa resposta chegou sem convite! A pergunta pertence a quem iniciou o desafio. Respeita o turno do colega!',
+          '🧠 Calma, génio! Não vale roubar a vez de quem abriu a pergunta. Já já chega a tua rodada!',
+          '📚 Curiosidade está em dia, mas esta pergunta não é tua! Deixa o participante responder primeiro. 😄',
+        ], stateDono.ultimoAvisoInterativo);
+        stateDono.ultimoAvisoInterativo = aviso;
+        await sock.sendMessage(jid, { text: aviso }, { quoted: msg });
+      }
+      return;
+    }
+    chaveQuizAtivo = donoQuiz[0];
+  }
+
   if (chaveQuizAtivo) {
     const state = quizState.get(chaveQuizAtivo);
 
-    const textoRaw =
-      caption ||
-      msg.message?.conversation ||
-      msg.message?.extendedTextMessage?.text ||
-      msg.message?.ephemeralMessage?.message?.conversation ||
-      msg.message?.ephemeralMessage?.message?.extendedTextMessage?.text || '';
+    const respostaInterativa = Boolean(respostaInterativaMatch);
+    const textoRaw = respostaInterativa
+      ? respostaInterativaMatch[1].toUpperCase()
+      : caption ||
+        msg.message?.conversation ||
+        msg.message?.extendedTextMessage?.text ||
+        msg.message?.ephemeralMessage?.message?.conversation ||
+        msg.message?.ephemeralMessage?.message?.extendedTextMessage?.text || '';
 
     const comandoSolicitado = normalizarComandoQuiz(textoRaw);
     if (ehComandoQuiz(comandoSolicitado)) {
@@ -1189,6 +1256,9 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
   const authorSnapshot = author;
   const chaveEstadoQuiz = normalizarJidUsuario(senderJid) || senderJid;
 
+  const interactiveToken = interfaceOptions?.modoInterface === 'interativo'
+    ? crypto.randomBytes(8).toString('hex')
+    : null;
   const timeout = setTimeout(() => {
     const estadoAtivo = quizState.get(chaveEstadoQuiz);
     if (estadoAtivo?.timeout === timeout) {
@@ -1208,6 +1278,9 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
     textoCorreto: opcoesQuiz.textoCorreto,
     nivel: q.nivel,
     resolvedJid: resolvedJidNorm,
+    idGrupo: jid,
+    interactiveToken,
+    interactiveWarnings: new Set(),
     timeout,
   });
 
@@ -1227,6 +1300,27 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '') {
     `📊 Rodada: *${tentativaQuiz.count}/${QUIZ_WINDOW_LIMIT}* · ${restantes} restante(s) nesta janela.`,
     `🎁 Meta diária: *${QUIZ_DAILY_BONUS_TARGET} acertos* = +${QUIZ_DAILY_BONUS_PRATA.toLocaleString('pt-BR')} Pratas extras.`,
   ], '🧠');
+
+  if (interfaceOptions?.modoInterface === 'interativo') {
+    const enviado = await sendNativeFlowList(sock, jid, {
+      title: '🧠 DESAFIO DO QUIZ',
+      subtitle: '📚 ' + q.d + ' · 🎚️ ' + rotuloDificuldadeQuiz(q.nivel),
+      bodyText: montarCorpoPerguntaInterativaQuiz(q, opcoesQuiz, tentativaQuiz, restantes),
+      footer: 'Tico Quiz · Boa sorte nesta rodada!',
+      buttonTitle: 'Seleccionar resposta',
+      sections: [{
+        title: 'Alternativas',
+        rows: opcoesQuiz.opcoes.map(opcao => ({
+          title: opcao.letra + ') ' + opcao.texto,
+          id: 'tico:quiz:answer:' + opcao.letra.toLowerCase() + ':' + interactiveToken,
+        })),
+      }],
+    }).catch(error => {
+      console.warn('[quiz] Não foi possível enviar a pergunta interactiva:', error.message);
+      return false;
+    });
+    if (enviado) return;
+  }
 
   await sock.sendMessage(jid, { text: textoPergunta }, { quoted: msg });
 }
@@ -1406,8 +1500,10 @@ module.exports = {
   normalizarComandoQuiz,
   identificarOpcaoQuiz,
   hasActiveQuizForMessage,
+  hasInteractiveQuizToken,
   respostaQuizCorreta,
   montarCartaoQuiz,
+  montarCorpoPerguntaInterativaQuiz,
   quizState,
   perguntasQuiz,
   perguntasQuizTikTok,
