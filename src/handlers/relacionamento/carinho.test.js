@@ -7,7 +7,7 @@ const CasalEstado = require('../../models/CasalEstado');
 const Usuario = require('../../models/Usuario');
 const Relacionamento = require('../../models/Relacionamento');
 const relacionamento = require('./index');
-const { handleBeijo, handleAbraco, handleDeclarar } = require('./extra');
+const { handleBeijo, handleAbraco, handleDeclarar, handleStatus } = require('./extra');
 
 const GROUP = '120363000000000091@g.us';
 const SENDER_LID = '104535947214891@lid';
@@ -133,6 +133,24 @@ test('permite /beijo quando o parceiro é uma pessoa distinta, mesmo com remeten
 
   assert.equal(replies.length, 1);
   assert.match(replies[0].text, /deu um beijo apaixonado em para \*Parceiro\*/i);
+});
+
+test('permite consultar /status quando o remetente LID tem um PN parceiro distinto', async t => {
+  mockIdentityAndPersistence(t, [{ lid: SENDER_LID, pn: SENDER_PN }]);
+  const { map } = makeRelationship(SENDER_LID, PARTNER_PN);
+  const { sock, replies } = makeSocket();
+  const msg = {
+    key: { remoteJid: GROUP, participant: SENDER_LID },
+    pushName: 'Felipe',
+    message: { conversation: '/status' },
+  };
+
+  await handleStatus(sock, msg, GROUP, SENDER_LID, map);
+
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].text, /STATUS DO RELACIONAMENTO/);
+  assert.match(replies[0].text, /Parceiro/);
+  assert.doesNotMatch(replies[0].text, /registado com você nos dois lados/i);
 });
 
 test('bloqueia comandos de casal como /declarar se o registo aponta para a própria pessoa', async t => {

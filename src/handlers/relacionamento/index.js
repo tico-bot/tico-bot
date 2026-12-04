@@ -409,8 +409,8 @@ async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, 
     jidBNormalizado = rel.jidB ? normalizarJidUsuario(rel.jidB) : null;
     const aliasesRemetente = getAlternateSenderJids(msg);
     const [remetenteEhA, remetenteEhB] = await Promise.all([
-      sameWhatsAppIdentity(jidANormalizado, senderJidNormalizado, sock, aliasesRemetente),
-      sameWhatsAppIdentity(jidBNormalizado, senderJidNormalizado, sock, aliasesRemetente),
+      sameWhatsAppIdentity(jidANormalizado, senderJidNormalizado, sock, [], aliasesRemetente),
+      sameWhatsAppIdentity(jidBNormalizado, senderJidNormalizado, sock, [], aliasesRemetente),
     ]);
 
     // O relacionamento precisa apontar para exatamente duas identidades distintas.
@@ -465,6 +465,7 @@ async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, 
     parcJid,
     senderJidNormalizado,
     sock,
+    [],
     getAlternateSenderJids(msg),
   )) {
     await sock.sendMessage(jid, {
@@ -1014,7 +1015,7 @@ async function handleCancelarCasamento(sock, msg, jid, senderJid, relacionamento
   }
 
   const { key, rel } = found;
-  const remetenteEhA = await sameWhatsAppIdentity(rel.jidA, senderNorm, sock, getAlternateSenderJids(msg));
+  const remetenteEhA = await sameWhatsAppIdentity(rel.jidA, senderNorm, sock, [], getAlternateSenderJids(msg));
   const parcJid = normalizarJidUsuario(remetenteEhA ? rel.jidB : rel.jidA);
   const [nomeSelf, nomeParc] = await Promise.all([
     resolveDisplayName(senderNorm, sock, {}, { preferredName: msg.pushName, fallback: 'Participante' }),

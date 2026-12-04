@@ -83,7 +83,7 @@ function responder(sock, msg, jid, text, mentions) {
 
 /** Devolve o parceiro usando aliases PN/LID confirmados, nunca só os dígitos. */
 async function parceiroDe(r, senderNorm, sock, msg) {
-  const remetenteEhA = await sameWhatsAppIdentity(r.jidA, senderNorm, sock, getAlternateSenderJids(msg));
+  const remetenteEhA = await sameWhatsAppIdentity(r.jidA, senderNorm, sock, [], getAlternateSenderJids(msg));
   return normalizarJidUsuario(remetenteEhA ? r.jidB : r.jidA);
 }
 
@@ -97,8 +97,8 @@ async function exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos,
 
   const aliasesRemetente = getAlternateSenderJids(msg);
   const [remetenteEhA, remetenteEhB] = await Promise.all([
-    sameWhatsAppIdentity(found.rel?.jidA, senderNorm, sock, aliasesRemetente),
-    sameWhatsAppIdentity(found.rel?.jidB, senderNorm, sock, aliasesRemetente),
+    sameWhatsAppIdentity(found.rel?.jidA, senderNorm, sock, [], aliasesRemetente),
+    sameWhatsAppIdentity(found.rel?.jidB, senderNorm, sock, [], aliasesRemetente),
   ]);
 
   if (remetenteEhA === remetenteEhB) {
