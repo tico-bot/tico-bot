@@ -10,6 +10,7 @@ const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const { sendPlayInteractiveMenu } = require('./play-interactive');
 const { escolherAvisoInterativo } = require('./avisos-interativos');
 const { createYoutubeRequestQueue } = require('./youtube-request-queue');
+const { localMediaCache } = require('./media-cache-local');
 const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../utils/identity');
 const { isVipGroupActive } = require('../tico-vip');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
@@ -2504,8 +2505,166 @@ async function handleAudioDownload(sock, msg, jid, caption) {
 
 // ──────────────────────────────────────────────────────────────────────────────
 
+async function downloadYoutubeMusicWithCacheIdentity(nome, jid) {
+  const ytdlp = await getYtDlpPath();
+  const { randomUUID } = require('crypto');
+  const id = randomUUID();
+  const outTemplate = playTmpPath(id, '.%(ext)s');
+  const searchTarget = `ytsearch1:${nome} official audio`;
+  const cookieContext = createYoutubeCookieContext(id);
+  const cookiesProvided = cookieContext.cookieArgs.length > 0;
+  let activeCookieArgs = [...cookieContext.cookieArgs];
+  let retriedWithoutCookies = false;
+  let result = null;
+
+  try {
+    // No PC local, identifica o ID antes de descarregar. No Render, mantém o fluxo
+    // antigo de uma só operação e não faz consultas extras, pois o cache está desligado.
+    let resolvedMeta = null;
+    if (localMediaCache.enabled) {
+      const lookupArgs = [
+        ...getYtDlpArgs(), '--no-playlist', '--skip-download', '--print-json',
+        '-o', 'dummy', ...activeCookieArgs, searchTarget,
+      ];
+      let lookup = await ytDlp(ytdlp, lookupArgs, 45000, { groupId: jid });
+      if (!lookup.ok && cookiesProvided &&
+          /sign in to confirm|login_required|confirm you.re not a bot/i.test(lookup.stderr || '')) {
+        retriedWithoutCookies = true;
+        activeCookieArgs = [];
+        log.warn('[play-cache] YouTube recusou os cookies durante a identificação; tentando sem sessão.');
+        lookup = await ytDlp(ytdlp, argsWithoutYoutubeCookies(lookupArgs), 45000, { groupId: jid });
+      }
+      resolvedMeta = lookup.ok ? parseYtDlpJson(lookup.stdout) : null;
+    }
+    const sourceIdentity = resolvedMeta?.id || resolvedMeta?.webpage_url || null;
+
+    const resolveOrDownload = async () => {
+      if (sourceIdentity) {
+        const cached = await localMediaCache.getAudioBySourceId(sourceIdentity, nome).catch(error => {
+          log.warn('[play-cache] Falha ao procurar pelo ID de origem:', error.message);
+          return null;
+        });
+        if (cached) {
+          log.info('[play-cache] Faixa identificada pelo ID do YouTube; reutilizando o MP3:', cached.meta?.title || nome);
+          result = {
+            audioBuffer: cached.audioBuffer,
+            meta: cached.meta,
+            cacheKey: cached.cacheKey,
+            cardBuffer: cached.thumbnailBuffer,
+            fromCache: true,
+          };
+          return;
+        }
+      }
+
+      // Se os metadados foram obtidos, baixa o URL exacto do resultado identificado.
+      // Se a pesquisa leve falhou, mantém o comportamento antigo de busca directa.
+      const downloadTarget = resolvedMeta?.webpage_url || searchTarget;
+      const dlArgs = [
+        ...getYtDlpArgs(), '--no-playlist', '-x', '--audio-format', 'mp3',
+        '--audio-quality', '0', '--match-filter', '!is_live', '--print-json',
+        '--max-filesize', '50m', ...activeCookieArgs, '-o', outTemplate, downloadTarget,
+      ];
+      let download = await ytDlp(ytdlp, dlArgs, 120000, { groupId: jid });
+      if (!download.ok && activeCookieArgs.length &&
+          /sign in to confirm|login_required|confirm you.re not a bot/i.test(download.stderr || '')) {
+        retriedWithoutCookies = true;
+        log.warn('[yt-dlp] YouTube recusou os cookies; tentando uma vez sem sessão.');
+        download = await ytDlp(ytdlp, argsWithoutYoutubeCookies(dlArgs), 90000, { groupId: jid });
+      }
+      if (!download.ok) {
+        result = {
+          errorText: getYtDlpUserError(
+            download.stderr,
+            '🔎 *NÃO ENCONTREI ESSA MÚSICA*\\nNão localizei uma faixa para *"' + nome + '"*. Tente acrescentar o nome do artista.',
+            { cookiesProvided, retriedWithoutCookies }
+          ),
+        };
+        return;
+      }
+
+      const base = outTemplate.replace('.%(ext)s', '');
+      const finalPath = ['.mp3', '.m4a', '.opus', '.ogg', '.webm']
+        .map(extension => base + extension)
+        .find(filePath => fs.existsSync(filePath)) || null;
+      if (!finalPath) {
+        result = {
+          errorText: `🔎 *MÚSICA NÃO LOCALIZADA*\\nNão encontrei um arquivo para *"${nome}"*. Tente informar também o artista.`,
+        };
+        return;
+      }
+
+      const audioBuffer = fs.readFileSync(finalPath);
+      safeDel(finalPath);
+      if (!audioBuffer.length || audioBuffer.length > SIZE_LIMIT) {
+        result = {
+          errorText: '⚠️ *ARQUIVO ACIMA DO LIMITE*\\nO áudio está vazio ou ultrapassa o limite de 64 MB aceito pelo WhatsApp.',
+        };
+        return;
+      }
+
+      const downloadedMeta = parseYtDlpJson(download.stdout);
+      const meta = { ...(resolvedMeta || {}), ...(downloadedMeta || {}) };
+      let cardBuffer = null;
+      const thumbUrl = meta?.thumbnail ||
+        (meta?.thumbnails?.length ? meta.thumbnails[meta.thumbnails.length - 1]?.url : null);
+      if (thumbUrl) {
+        try {
+          const thumbBuffer = await fetchBuffer(thumbUrl);
+          const baseImage = await sharp(thumbBuffer)
+            .resize(800, 450, { fit: 'cover', position: 'centre' })
+            .jpeg({ quality: 85 })
+            .toBuffer();
+          const overlay = Buffer.from('<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="50%" stop-color="black" stop-opacity="0"/><stop offset="100%" stop-color="black" stop-opacity="0.82"/></linearGradient></defs><rect width="800" height="450" fill="url(#g)"/></svg>');
+          cardBuffer = await sharp(baseImage)
+            .composite([{ input: overlay, blend: 'over' }])
+            .jpeg({ quality: 88 })
+            .toBuffer();
+        } catch {}
+      }
+      if (!cardBuffer) {
+        try {
+          const svg = Buffer.from('<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><rect width="800" height="450" fill="#0f3460"/></svg>');
+          cardBuffer = await sharp(svg).jpeg({ quality: 90 }).toBuffer();
+        } catch {}
+      }
+
+      let cacheKey = null;
+      try {
+        const saved = await localMediaCache.saveAudio(nome, {
+          audioBuffer,
+          meta,
+          thumbnailBuffer: cardBuffer,
+        });
+        cacheKey = saved?.cacheKey || null;
+        if (cacheKey) log.info('[play-cache] Áudio salvo no cache local:', meta?.title || nome);
+      } catch (error) {
+        log.warn('[play-cache] Não foi possível salvar o áudio localmente:', error.message);
+      }
+      result = { audioBuffer, meta, cacheKey, cardBuffer, fromCache: false };
+    };
+
+    if (sourceIdentity && localMediaCache.enabled) {
+      await localMediaCache.withSourceLock(sourceIdentity, resolveOrDownload);
+    } else {
+      await resolveOrDownload();
+    }
+  } finally {
+    cookieContext.cleanup();
+    safeDel(outTemplate.replace('.%(ext)s', '') + '.mp3');
+    safeDel(outTemplate.replace('.%(ext)s', '') + '.m4a');
+    safeDel(outTemplate.replace('.%(ext)s', '') + '.opus');
+    safeDel(outTemplate.replace('.%(ext)s', '') + '.ogg');
+    safeDel(outTemplate.replace('.%(ext)s', '') + '.webm');
+  }
+
+  return result || {
+    errorText: '❌ *NÃO CONSEGUI LOCALIZAR A MÚSICA*\\nTente novamente ou acrescente o nome do artista.',
+  };
+}
+
 // !som (também atendido pelo alias !play, roteado aqui pelo router.js)
-async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic, interfaceOptions = {}) {
+async function handleSomInternal(sock, msg, jid, caption, getPrefix, pendingMusic, interfaceOptions = {}) {
   const P = getPrefix(jid);
   // A regex precisa remover tanto "som" quanto "play", já que o router.js
   // manda os dois comandos pra esse mesmo handler. Antes só "som" era
@@ -2519,71 +2678,29 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic, inter
 
   await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
 
-  const ytdlp = await getYtDlpPath();
-  const { randomUUID } = require('crypto');
-  const id = randomUUID();
-  const outTemplate = tmpPath(id, '.%(ext)s');
-  const query = `ytsearch1:${nome} official audio`;
-
-  const { cookieArgs, cleanup: cleanupCookie } = createYoutubeCookieContext(id);
-  const cookiesProvided = cookieArgs.length > 0;
-  let retriedWithoutCookies = false;
-
-  // Uma única pesquisa/extração: evita duplicar requisições ao YouTube em paralelo.
-  const dlArgs = [
-    ...getYtDlpArgs(), '--no-playlist', '-x', '--audio-format', 'mp3',
-    '--audio-quality', '0', '--match-filter', '!is_live', '--print-json',
-    '--max-filesize', '50m', ...cookieArgs, '-o', outTemplate, query
-  ];
-
-  let downloadResult;
-  try {
-    downloadResult = await ytDlp(ytdlp, dlArgs, 120000, { groupId: jid });
-    if (!downloadResult.ok && cookiesProvided && /sign in to confirm|login_required|confirm you.re not a bot/i.test(downloadResult.stderr || '')) {
-      retriedWithoutCookies = true;
-      log.warn('[yt-dlp] YouTube recusou YOUTUBE_COOKIES; tentando uma vez sem sessão.');
-      downloadResult = await ytDlp(ytdlp, argsWithoutYoutubeCookies(dlArgs), 90000, { groupId: jid });
-    }
-  } finally {
-    cleanupCookie();
-  }
-
-  const { ok, stdout, stderr } = downloadResult;
-  if (!ok) {
-    return sock.sendMessage(jid, {
-      text: getYtDlpUserError(stderr, '🔎 *NÃO ENCONTREI ESSA MÚSICA*\nNão localizei uma faixa para *"' + nome + '"*. Tente acrescentar o nome do artista.', { cookiesProvided, retriedWithoutCookies })
-    }, { quoted: msg });
-  }
-
-  const base = outTemplate.replace('.%(ext)s', '');
-  const finalPath = ['.mp3','.m4a','.opus','.ogg','.webm'].map(e => base + e).find(p => fs.existsSync(p)) || null;
-  if (!finalPath) {
-    return sock.sendMessage(jid, { text: `🔎 *MÚSICA NÃO LOCALIZADA*\nNão encontrei um arquivo para *"${nome}"*. Tente informar também o artista.` }, { quoted: msg });
-  }
-
-  const audioBuffer = fs.readFileSync(finalPath);
-  safeDel(finalPath);
-  if (audioBuffer.length > SIZE_LIMIT) return sock.sendMessage(jid, { text: '⚠️ *ARQUIVO ACIMA DO LIMITE*\nO áudio ultrapassa o limite de 64 MB aceito pelo WhatsApp.' }, { quoted: msg });
-
-  const meta = parseYtDlpJson(stdout);
-
-  // Thumbnail como card
+  let audioBuffer = null;
+  let meta = null;
+  let cacheKey = null;
   let cardBuffer = null;
-  const thumbUrl = meta?.thumbnail || (meta?.thumbnails?.length ? meta.thumbnails[meta.thumbnails.length - 1]?.url : null);
-  if (thumbUrl) {
-    try {
-      const thumbBuffer = await fetchBuffer(thumbUrl);
-      const base64 = (await sharp(thumbBuffer).resize(800, 450, { fit: 'cover', position: 'centre' }).jpeg({ quality: 85 }).toBuffer()).toString('base64');
-      const baseImage = Buffer.from(base64, 'base64');
-      const overlay = Buffer.from(`<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="50%" stop-color="black" stop-opacity="0"/><stop offset="100%" stop-color="black" stop-opacity="0.82"/></linearGradient></defs><rect width="800" height="450" fill="url(#g)"/></svg>`);
-      cardBuffer = await sharp(baseImage).composite([{ input: overlay, blend: 'over' }]).jpeg({ quality: 88 }).toBuffer();
-    } catch {}
-  }
-  if (!cardBuffer) {
-    try {
-      const svg = Buffer.from(`<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><rect width="800" height="450" fill="#0f3460"/></svg>`);
-      cardBuffer = await sharp(svg).jpeg({ quality: 90 }).toBuffer();
-    } catch {}
+  const cachedAudio = await localMediaCache.getAudio(nome).catch(error => {
+    log.warn('[play-cache] Não foi possível consultar o cache local:', error.message);
+    return null;
+  });
+  if (cachedAudio) {
+    audioBuffer = cachedAudio.audioBuffer;
+    meta = cachedAudio.meta;
+    cacheKey = cachedAudio.cacheKey;
+    cardBuffer = cachedAudio.thumbnailBuffer;
+    log.info('[play-cache] Música recuperada do cache local:', meta?.title || nome);
+  } else {
+    const resolved = await downloadYoutubeMusicWithCacheIdentity(nome, jid);
+    if (resolved?.errorText) {
+      return sock.sendMessage(jid, { text: resolved.errorText }, { quoted: msg });
+    }
+    audioBuffer = resolved.audioBuffer;
+    meta = resolved.meta;
+    cacheKey = resolved.cacheKey;
+    cardBuffer = resolved.cardBuffer;
   }
 
   const titulo      = meta?.title || nome;
@@ -2601,7 +2718,7 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic, inter
     : null;
   const videoUrl    = meta?.webpage_url || meta?.url || null;
 
-  const pendenciaMusica = { audioBuffer, titulo, meta, nome };
+  const pendenciaMusica = { audioBuffer, titulo, meta, nome, cacheKey };
   storePendingMusicForMessage(pendingMusic, msg, pendenciaMusica);
 
   let texto = `━━━━━━ ❨ 🎧 Tico 🎧 ❩ ━━━━━━\n\n`;
@@ -2662,6 +2779,13 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic, inter
   await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
   log.info(`✅ Música "${titulo}" enviada!`);
 }
+
+async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic, interfaceOptions = {}) {
+  const query = String(caption || '').replace(/^[!.,\/]*(som|play)\s*/i, '').trim();
+  return localMediaCache.withQueryLock(query, () =>
+    handleSomInternal(sock, msg, jid, caption, getPrefix, pendingMusic, interfaceOptions)
+  );
+}
 // ──────────────────────────────────────────────────────────────────────────────
 
 // !playmp4
@@ -2690,12 +2814,24 @@ async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic, interactiv
 
   await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
 
+  let videoBuffer = null;
+  if (pending.cacheKey) {
+    try {
+      videoBuffer = await localMediaCache.getVideo(pending.cacheKey);
+    } catch (error) {
+      log.warn('[play-cache] Não foi possível consultar o MP4 local:', error.message);
+    }
+  }
+  const videoFromCache = Boolean(videoBuffer);
+  if (videoFromCache) {
+    log.info('[play-cache] Vídeo MP4 recuperado do cache local:', pending.titulo || pending.nome);
+  } else {
   const ytdlp = await getYtDlpPath();
   const ffmpegBin = getFfmpegPath();
   const { randomUUID } = require('crypto');
   const id = randomUUID();
-  const rawPath = tmpPath(id, '_raw.mp4');
-  const outPath = tmpPath(id, '_out.mp4');
+  const rawPath = playTmpPath(id, '_raw.mp4');
+  const outPath = playTmpPath(id, '_out.mp4');
   let target = pending.meta?.webpage_url || `ytsearch1:${pending.nome} official video`;
   if (target.startsWith('http')) {
     target = await aceitarLinkDownload(sock, msg, jid, target);
@@ -2734,10 +2870,19 @@ async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic, interactiv
   safeDel(rawPath);
   if (!encOk || !fs.existsSync(outPath)) return sock.sendMessage(jid, { text: '❌ *NÃO CONSEGUI PREPARAR O VÍDEO*\nA faixa foi localizada, mas a conversão para MP4 falhou.' }, { quoted: msg });
 
-  const videoBuffer = fs.readFileSync(outPath);
+  videoBuffer = fs.readFileSync(outPath);
   safeDel(outPath);
+  }
 
   if (videoBuffer.length > SIZE_LIMIT) return sock.sendMessage(jid, { text: '⚠️ *VÍDEO ACIMA DO LIMITE*\nO arquivo ultrapassa os 64 MB aceitos pelo WhatsApp.' }, { quoted: msg });
+  if (!videoFromCache && pending.cacheKey) {
+    try {
+      const saved = await localMediaCache.saveVideo(pending.cacheKey, videoBuffer);
+      if (saved) log.info('[play-cache] Vídeo MP4 salvo no cache local:', pending.titulo || pending.nome);
+    } catch (error) {
+      log.warn('[play-cache] Não foi possível salvar o MP4 localmente:', error.message);
+    }
+  }
 
   const meta = pending.meta;
 
@@ -2856,6 +3001,10 @@ function tmpPath(id, suffix) {
   return path.join(dir, `${id}${suffix}`);
 }
 
+function playTmpPath(id, suffix) {
+  return localMediaCache.getTempPath(`${id}${suffix}`) || tmpPath(id, suffix);
+}
+
 function safeDel(...paths) {
   for (const p of paths) { try { if (p && fs.existsSync(p)) fs.unlinkSync(p); } catch {} }
 }
@@ -2863,21 +3012,24 @@ function safeDel(...paths) {
 // ─── Limpeza de arquivos temporários órfãos ────────────────────────────────────
 function limparTmpAntigos(maxIdadeMs = 10 * 60 * 1000) {
   try {
-    const dir = path.join(require('os').tmpdir(), 'piroquinhas-tmp');
-    if (!fs.existsSync(dir)) return;
+    const dirs = [path.join(require('os').tmpdir(), 'piroquinhas-tmp')];
+    if (localMediaCache.enabled) dirs.push(localMediaCache.paths.temp);
 
     const agora = Date.now();
     let removidos = 0;
 
-    for (const f of fs.readdirSync(dir)) {
-      const fp = path.join(dir, f);
-      try {
-        const stat = fs.statSync(fp);
-        if (stat.isFile() && (agora - stat.mtimeMs) > maxIdadeMs) {
-          fs.unlinkSync(fp);
-          removidos++;
-        }
-      } catch {}
+    for (const dir of dirs) {
+      if (!fs.existsSync(dir)) continue;
+      for (const f of fs.readdirSync(dir)) {
+        const fp = path.join(dir, f);
+        try {
+          const stat = fs.statSync(fp);
+          if (stat.isFile() && (agora - stat.mtimeMs) > maxIdadeMs) {
+            fs.unlinkSync(fp);
+            removidos++;
+          }
+        } catch {}
+      }
     }
 
     if (removidos > 0) log.info(`🧹 Limpeza tmp: ${removidos} arquivo(s) removido(s).`);
