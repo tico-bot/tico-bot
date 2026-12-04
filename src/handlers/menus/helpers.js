@@ -117,16 +117,26 @@ function decorarMenuTico(texto, tituloInformado = '') {
     return true;
   });
 
-  const divisor = '━━━━━━━━━━━━━━━━━━━━━━━━';
-  const saida = [
-    '╔══════════════════════╗',
-    '       🔥 Tico 🔥',
-    '╚══════════════════════╝',
-    '',
-    formatarTituloMenu(titulo),
-    divisor,
-    '',
-  ];
+  const ehMenuPPP = /\bPPP\b/u.test(titulo);
+  const divisor = ehMenuPPP ? '━━━━━━━━━━━━' : '━━━━━━━━━━━━━━━━━━━━━━━━';
+  const saida = ehMenuPPP
+    ? [
+      '🔥 *TICO*',
+      divisor,
+      '',
+      formatarTituloMenu(titulo),
+      divisor,
+      '',
+    ]
+    : [
+      '╔══════════════════════╗',
+      '       🔥 Tico 🔥',
+      '╚══════════════════════╝',
+      '',
+      formatarTituloMenu(titulo),
+      divisor,
+      '',
+    ];
 
   for (const linha of corpo) {
     const t = linha.trim();

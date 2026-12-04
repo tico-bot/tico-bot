@@ -9,66 +9,84 @@ async function executarMenuPPP(opcao = '') {
   const jid = 'ppp-menu-test@g.us';
   const sock = { sendMessage: async (_jid, payload) => enviados.push(payload.text) };
   const msg = { key: { remoteJid: jid }, message: {} };
+
   await menus.handleMenuPPP(sock, msg, jid, () => '#', opcao);
-  assert.equal(enviados.length, 1, 'cada chamada deve apresentar somente o menu solicitado');
+
+  assert.equal(enviados.length, 1, 'cada opção deve enviar apenas uma mensagem');
   return enviados[0];
 }
 
-test('/menuppp apresenta uma central organizada com três submenus e suas descrições', async () => {
+test('/menuppp mostra uma central curta e fácil de percorrer no telemóvel', async () => {
   const texto = await executarMenuPPP();
 
-  assert.match(texto, /CENTRAL DE MENUS/i);
+  assert.match(texto, /🔥 \*TICO\*/);
+  assert.match(texto, /PPP — MENU/i);
   assert.match(texto, /1\. CADASTRO E PERFIL/i);
   assert.match(texto, /2\. DESCOBRIR E MATCHES/i);
   assert.match(texto, /3\. RANKINGS E SEGURANÇA/i);
   assert.match(texto, /#menuppp 1/);
   assert.match(texto, /#menuppp 2/);
   assert.match(texto, /#menuppp 3/);
-  assert.match(texto, /Crie seu perfil/i);
-  assert.match(texto, /Explore perfis de todos os grupos/i);
-  assert.match(texto, /regras de privacidade/i);
-  assert.doesNotMatch(texto, /#regppp/);
+  assert.match(texto, /Criar e editar seu perfil/i);
+  assert.match(texto, /Ver perfis e consultar Matches/i);
+  assert.match(texto, /Rankings, denúncias e regras/i);
+  assert.ok(texto.includes('━━━━━━━━━━━━'), 'as divisórias do PPP devem ser compactas');
 });
 
-test('/menuppp 1 apresenta cadastro e personalização sem misturar as outras áreas', async () => {
+test('/menuppp 1 mantém os comandos de cadastro, personalização e preferências', async () => {
   const texto = await executarMenuPPP('1');
 
-  assert.match(texto, /1: CADASTRO E PERFIL/i);
-  for (const comando of ['#regppp', '#nomeppp', '#idadeppp', '#generoppp', '#sexoppp', '#interesseppp', '#numeroppp', '#fotoppp', '#pppbio', '#filtroppp', '#sairppp']) {
+  assert.match(texto, /PPP 1 — PERFIL/i);
+  for (const comando of [
+    '#regppp', '#nomeppp', '#idadeppp', '#generoppp', '#sexoppp',
+    '#fotoppp', '#pppbio', '#interesseppp', '#numeroppp',
+    '#filtroppp', '#sairppp'
+  ]) {
     assert.ok(texto.includes(comando), 'o primeiro submenu deve conter ' + comando);
   }
+  assert.match(texto, /CADASTRO/);
+  assert.match(texto, /PERSONALIZAÇÃO/);
+  assert.match(texto, /PREFERÊNCIAS/);
+  assert.match(texto, /responda com imagem/i);
   assert.match(texto, /#menuppp/);
-  assert.doesNotMatch(texto, /#rankppp/);
+  assert.doesNotMatch(texto, /actualize seus dados e configure suas preferências/i);
 });
 
-test('/menuppp 2 apresenta descoberta e Matches', async () => {
+test('/menuppp 2 mantém descoberta e Matches em dois blocos curtos', async () => {
   const texto = await executarMenuPPP('2');
 
-  assert.match(texto, /2: DESCOBRIR E MATCHES/i);
-  for (const comando of ['#ppp', '#pegopensopasso', '#pego', '#penso', '#passo', '#verppp', '#mepegam', '#matchs', '#vercontato', '#meuppp']) {
+  assert.match(texto, /PPP 2 — DESCOBERTA/i);
+  for (const comando of [
+    '#ppp', '#pegopensopasso', '#pego', '#penso', '#passo',
+    '#verppp', '#mepegam', '#matchs', '#meuppp', '#vercontato'
+  ]) {
     assert.ok(texto.includes(comando), 'o segundo submenu deve conter ' + comando);
   }
+  assert.match(texto, /DESCOBRIR PERFIS/);
+  assert.match(texto, /MATCHES/);
+  assert.match(texto, /privado, 18\+/);
   assert.match(texto, /#menuppp/);
-  assert.doesNotMatch(texto, /#rankppp/);
 });
 
-test('/menuppp 3 apresenta rankings, denúncias e regras de segurança', async () => {
+test('/menuppp 3 mantém rankings, denúncia e as regras essenciais de segurança', async () => {
   const texto = await executarMenuPPP('3');
 
-  assert.match(texto, /3: RANKINGS E SEGURANÇA/i);
+  assert.match(texto, /PPP 3 — RANKINGS/i);
   for (const comando of ['#rankppp', '#rankpasso', '#rankpenso', '#denunciar']) {
     assert.ok(texto.includes(comando), 'o terceiro submenu deve conter ' + comando);
   }
-  assert.match(texto, /Menores de 13 a 17 anos só recebem perfis de 13 a 17/i);
-  assert.match(texto, /orientação sexual só pode ser preenchida em perfis adultos/i);
-  assert.match(texto, /número fica oculto por padrão/i);
-  assert.match(texto, /outros grupos onde o Tico participa/i);
-  assert.match(texto, /ambos os perfis adultos autorizaram a partilha/i);
-  assert.match(texto, /preferência de gênero e o filtro de idade são configurados no privado/i);
+  assert.match(texto, /13–17: só perfis 13–17\. 18\+: só adultos/);
+  assert.match(texto, /Orientação e contacto: apenas 18\+/);
+  assert.match(texto, /Número oculto por padrão/);
+  assert.match(texto, /Contacto exige Match e consentimento mútuo/);
+  assert.match(texto, /continuar nos grupos de origem/);
+  assert.match(texto, /Match público não revela identidades/);
+  assert.match(texto, /Preferências e filtro são definidos no privado/);
+  assert.match(texto, /idade é declarada; o Tico não a verifica/);
   assert.match(texto, /#menuppp/);
 });
 
-test('/menuppp com uma opção inválida retorna à central e explica as opções aceites', async () => {
+test('/menuppp com opção inválida retorna à central', async () => {
   const texto = await executarMenuPPP('4');
 
   assert.match(texto, /Opção inválida/i);

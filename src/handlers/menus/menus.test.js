@@ -97,11 +97,17 @@ test('all active Tico menus render with a configured prefix and no missing value
 
   for (const [name, action] of cases) {
     const menu = await renderMenu(name, action);
-    assert.match(menu, /^╔══════════════════════╗/u, name + ' is missing the Tico header');
-    assert.match(menu, /━━━━━━━━━━━━━━━━━━━━━━━━/u, name + ' is missing the quiz-style divider');
+    if (name === 'PPP') {
+      assert.match(menu, /^🔥 \*TICO\*\n━━━━━━━━━━━━/u, 'PPP should use its compact mobile header');
+      assert.match(menu, /💘 \*PPP — MENU\*/u, 'PPP should show the central menu title');
+      assert.doesNotMatch(menu, /━━━━━━━━━━━━━━━━━━━━━━━━/u, 'PPP should use compact dividers');
+    } else {
+      assert.match(menu, /^╔══════════════════════╗/u, name + ' is missing the Tico header');
+      assert.match(menu, /━━━━━━━━━━━━━━━━━━━━━━━━/u, name + ' is missing the quiz-style divider');
+      assert.notEqual(menu.trimEnd().split(/\r?\n/u).at(-1), '━━━━━━━━━━━━━━━━━━━━━━━━', name + ' ends with a decorative divider');
+    }
     assert.doesNotMatch(menu, /┏━━〔|┃ /u, name + ' still uses the old boxed sections');
     assert.doesNotMatch(menu, /╰━━━━━━━━.*TICO BOT.*╯/u, name + ' still has the old Tico footer');
-    assert.notEqual(menu.trimEnd().split(/\r?\n/u).at(-1), '━━━━━━━━━━━━━━━━━━━━━━━━', name + ' ends with a decorative divider');
   }
 });
 

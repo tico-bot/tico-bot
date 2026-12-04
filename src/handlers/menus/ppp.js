@@ -6,74 +6,67 @@ function obterPartesMenuPPP(P) {
   return [
     {
       numero: '1',
-      titulo: '💘 PPP TICO — 1: CADASTRO E PERFIL',
-      descricao: 'Crie e personalize seu perfil, actualize seus dados e configure suas preferências.',
+      titulo: '💘 PPP 1 — PERFIL',
       linhas: [
-        '━━━━━━━━━━━━━━━━━━━━',
         '🪪 *CADASTRO*',
-        '  ▸ ' + P + 'regppp <idade> [apelido] — iniciar seu cadastro',
-        '  ▸ ' + P + 'nomeppp <nome> — alterar seu nickname',
-        '  ▸ ' + P + 'idadeppp <idade> — actualizar sua idade declarada',
-        '  ▸ ' + P + 'generoppp <gênero> — informar seu gênero',
-        '  ▸ ' + P + 'sexoppp <orientação> — informar orientação (somente 18+)',
+        '▸ ' + P + 'regppp <idade> [apelido]',
+        '▸ ' + P + 'nomeppp <nome>',
+        '▸ ' + P + 'idadeppp <idade>',
+        '▸ ' + P + 'generoppp <gênero>',
+        '▸ ' + P + 'sexoppp <orientação> (18+)',
         '',
-        '━━━━━━━━━━━━━━━━━━━━',
-        '🎨 *PERSONALIZAÇÃO E PREFERÊNCIAS*',
-        '  ▸ ' + P + 'interesseppp <gênero> — definir quem deseja encontrar (privado)',
-        '  ▸ ' + P + 'numeroppp <numero/nenhum> — autorizar ou ocultar contacto (privado)',
-        '  ▸ ' + P + 'fotoppp — definir foto enviando ou respondendo a uma imagem',
-        '  ▸ ' + P + 'pppbio <texto> — escrever sobre você',
-        '  ▸ ' + P + 'filtroppp <+18/-18> — filtrar faixa etária (privado)',
-        '  ▸ ' + P + 'sairppp — excluir seu perfil deste grupo'
+        '🎨 *PERSONALIZAÇÃO*',
+        '▸ ' + P + 'fotoppp (responda com imagem)',
+        '▸ ' + P + 'pppbio <texto>',
+        '',
+        '⚙️ *PREFERÊNCIAS*',
+        '▸ ' + P + 'interesseppp <gênero> (privado)',
+        '▸ ' + P + 'numeroppp <numero/nenhum> (privado)',
+        '▸ ' + P + 'filtroppp <+18/-18> (privado)',
+        '▸ ' + P + 'sairppp'
       ]
     },
     {
       numero: '2',
-      titulo: '💘 PPP TICO — 2: DESCOBRIR E MATCHES',
-      descricao: 'Encontre perfis da rede PPP, escolha PEGO, PENSO ou PASSO e acompanhe seus Matches.',
+      titulo: '💘 PPP 2 — DESCOBERTA',
       linhas: [
-        '━━━━━━━━━━━━━━━━━━━━',
         '🔎 *DESCOBRIR PERFIS*',
-        '  ▸ ' + P + 'ppp ou ' + P + 'pegopensopasso — ver um perfil',
-        '  ▸ ' + P + 'pego <ID> — demonstrar interesse',
-        '  ▸ ' + P + 'penso <ID> — marcar dúvida',
-        '  ▸ ' + P + 'passo <ID> — passar o perfil',
-        '  ▸ ' + P + 'verppp <ID> — consultar novamente um perfil disponível',
+        '▸ ' + P + 'ppp / ' + P + 'pegopensopasso',
+        '▸ ' + P + 'pego <ID>',
+        '▸ ' + P + 'penso <ID>',
+        '▸ ' + P + 'passo <ID>',
+        '▸ ' + P + 'verppp <ID>',
         '',
-        '━━━━━━━━━━━━━━━━━━━━',
-        '💞 *MATCHES E CONTACTOS*',
-        '  ▸ ' + P + 'mepegam — consultar no privado quantas pessoas demonstraram interesse',
-        '  ▸ ' + P + 'matchs — consultar no privado seus Matches',
-        '  ▸ ' + P + 'vercontato <ID> — consultar contacto de um Match (privado, com autorização mútua 18+)',
-        '  ▸ ' + P + 'meuppp — receber seu perfil e estatísticas no privado'
+        '💞 *MATCHES*',
+        '▸ ' + P + 'mepegam (privado)',
+        '▸ ' + P + 'matchs (privado)',
+        '▸ ' + P + 'meuppp (privado)',
+        '▸ ' + P + 'vercontato <ID> (privado, 18+)'
       ]
     },
     {
       numero: '3',
-      titulo: '💘 PPP TICO — 3: RANKINGS E SEGURANÇA',
-      descricao: 'Consulte os rankings, saiba como denunciar e veja as regras de privacidade e segurança.',
+      titulo: '💘 PPP 3 — RANKINGS',
       linhas: [
-        '━━━━━━━━━━━━━━━━━━━━',
-        '🏆 *ESTATÍSTICAS E RANKINGS*',
-        '  ▸ ' + P + 'rankppp — ranking de mais PEGO',
-        '  ▸ ' + P + 'rankpasso — ranking de mais PASSO',
-        '  ▸ ' + P + 'rankpenso — ranking de mais PENSO',
+        '🏆 *RANKINGS*',
+        '▸ ' + P + 'rankppp — mais PEGO',
+        '▸ ' + P + 'rankpasso — mais PASSO',
+        '▸ ' + P + 'rankpenso — mais PENSO',
         '',
-        '━━━━━━━━━━━━━━━━━━━━',
-        '🛡️ *SEGURANÇA E DENÚNCIAS*',
-        '  ▸ ' + P + 'denunciar <ID> <motivo> — denunciar abuso no privado',
+        '🛡️ *DENÚNCIA*',
+        '▸ ' + P + 'denunciar <ID> <motivo>',
         '',
-        '━━━━━━━━━━━━━━━━━━━━',
-        '📌 *REGRAS IMPORTANTES*',
-        '  ▸ Perfis de outros grupos onde o Tico participa também podem aparecer aqui.',
-        '  ▸ As escolhas são publicadas no grupo onde o perfil foi apresentado.',
-        '  ▸ Menores de 13 a 17 anos só recebem perfis de 13 a 17; adultos só recebem perfis 18+.',
-        '  ▸ A orientação sexual só pode ser preenchida em perfis adultos.',
-        '  ▸ A preferência de gênero e o filtro de idade são configurados no privado.',
-        '  ▸ O número fica oculto por padrão. ' + P + 'numeroppp numero activa a autorização para perfis adultos.',
-        '  ▸ ' + P + 'vercontato só funciona quando há Match e ambos os perfis adultos autorizaram a partilha.',
-        '  ▸ O aviso público de Match não revela nomes nem contactos.',
-        '  ▸ A idade é autodeclarada e não verificada pelo Tico.'
+        '📌 *REGRAS DO PPP*',
+        '• Perfis circulam entre os grupos do Tico.',
+        '• PEGO/PENSO/PASSO no grupo da publicação.',
+        '• 13–17: só perfis 13–17. 18+: só adultos.',
+        '• Orientação e contacto: apenas 18+.',
+        '• Número oculto por padrão.',
+        '• Contacto exige Match e consentimento mútuo.',
+        '• Ambos devem continuar nos grupos de origem.',
+        '• Match público não revela identidades.',
+        '• Preferências e filtro são definidos no privado.',
+        '• A idade é declarada; o Tico não a verifica.'
       ]
     }
   ];
@@ -81,26 +74,21 @@ function obterPartesMenuPPP(P) {
 
 function montarMenuPrincipalPPP(P, aviso = '') {
   const linhas = [
-    'Escolha uma das três áreas do PPP Tico para consultar os comandos.',
+    'Escolha uma opção:',
     '',
-    '━━━━━━━━━━━━━━━━━━━━',
     '🪪 *1. CADASTRO E PERFIL*',
-    'Crie seu perfil, altere informações, adicione foto e configure suas preferências.',
-    '  ▸ Para abrir: ' + P + 'menuppp 1',
+    'Criar e editar seu perfil.',
+    '↳ ' + P + 'menuppp 1',
     '',
-    '━━━━━━━━━━━━━━━━━━━━',
     '🔎 *2. DESCOBRIR E MATCHES*',
-    'Explore perfis de todos os grupos do Tico, envie suas escolhas e consulte seus Matches.',
-    '  ▸ Para abrir: ' + P + 'menuppp 2',
+    'Ver perfis e consultar Matches.',
+    '↳ ' + P + 'menuppp 2',
     '',
-    '━━━━━━━━━━━━━━━━━━━━',
     '🏆 *3. RANKINGS E SEGURANÇA*',
-    'Veja os rankings, conheça as regras de privacidade e saiba como denunciar.',
-    '  ▸ Para abrir: ' + P + 'menuppp 3',
+    'Rankings, denúncias e regras.',
+    '↳ ' + P + 'menuppp 3',
     '',
-    '━━━━━━━━━━━━━━━━━━━━',
-    '📌 *COMO NAVEGAR*',
-    'Use ' + P + 'menuppp para voltar a esta página inicial a qualquer momento.'
+    '↩️ Voltar aqui: ' + P + 'menuppp'
   ];
 
   if (aviso) linhas.unshift(aviso, '');
@@ -113,24 +101,33 @@ async function handleMenuPPP(sock, msg, jid, getPrefix, opcao = '') {
   const escolha = String(opcao || '').trim().split(/\s+/u)[0];
 
   if (!escolha) {
-    const menu = montarMenuPrincipalPPP(P);
-    await enviarMenu(sock, msg, jid, menu, '💘 PPP TICO — CENTRAL DE MENUS');
+    await enviarMenu(
+      sock,
+      msg,
+      jid,
+      montarMenuPrincipalPPP(P),
+      '💘 PPP — MENU'
+    );
     return;
   }
 
   const parte = partes.find(item => item.numero === escolha);
   if (!parte) {
-    const aviso = '⚠️ Opção inválida. Escolha 1, 2 ou 3 para abrir um dos menus.';
-    await enviarMenu(sock, msg, jid, montarMenuPrincipalPPP(P, aviso), '💘 PPP TICO — CENTRAL DE MENUS');
+    const aviso = '⚠️ Opção inválida. Escolha 1, 2 ou 3.';
+    await enviarMenu(
+      sock,
+      msg,
+      jid,
+      montarMenuPrincipalPPP(P, aviso),
+      '💘 PPP — MENU'
+    );
     return;
   }
 
   const linhas = [
-    parte.descricao,
-    '',
     ...parte.linhas,
     '',
-    '↩️ Para voltar à central de menus: ' + P + 'menuppp'
+    '↩️ Voltar: ' + P + 'menuppp'
   ];
   await enviarMenu(sock, msg, jid, linhas.join('\n'), parte.titulo);
 }
