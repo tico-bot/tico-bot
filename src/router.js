@@ -930,7 +930,7 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'menupet'))
     { await diversaoHandler.handleMenuPet(sock, msg, jid, getPrefix); return; }
   if (matchPrefixCmd(caption, 'menuppp', jid))
-    { await menuHandler.handleMenuPPP(sock, msg, jid, getPrefix); return; }
+    { await menuHandler.handleMenuPPP(sock, msg, jid, getPrefix, extractPrefixArgs(caption, 'menuppp', jid)); return; }
   if (await pppHandler.handleCommand(sock, msg, jid, senderJid, senderAlternateJids, author, caption, getPrefix, content)) return;
 
   // ── Benefícios exclusivos do Tico VIP ──────────────────────────

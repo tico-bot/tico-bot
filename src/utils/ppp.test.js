@@ -96,6 +96,8 @@ test('o cartão do perfil mostra a idade exata declarada sem revelar o número d
   assert.match(texto, /Idade declarada: \*16 anos\*/);
   assert.doesNotMatch(texto, /13-17/);
   assert.match(texto, /!pego A1B2C3D4/);
+  assert.match(texto, /pode ter origem noutro grupo/);
+  assert.match(texto, /grupo onde o cartão foi apresentado/);
   assert.doesNotMatch(texto, /5511999999999/);
   assert.match(texto, /Foto de perfil do WhatsApp/);
 });

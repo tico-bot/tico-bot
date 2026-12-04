@@ -6,6 +6,7 @@ const pppAcaoSchema = new mongoose.Schema({
   grupoId: { type: String, required: true, index: true },
   avaliadorJid: { type: String, required: true, index: true },
   avaliadorAliases: { type: [String], default: [] },
+  avaliadorPerfilCodigo: { type: String, default: null, index: true },
   avaliadoJid: { type: String, required: true, index: true },
   perfilCodigo: { type: String, required: true, index: true },
   escolha: { type: String, enum: ['pega', 'pensa', 'passa'], required: true },

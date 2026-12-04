@@ -14,36 +14,27 @@ function substituir(t, objeto, chave, valor) {
   t.after(() => { objeto[chave] = original; });
 }
 
-function criarPerfil(userJid, nome, codigo) {
+function criarPerfil(userJid, nome, codigo, grupoId='120363000000000000@g.us') {
   return {
-    grupoId: '120363000000000000@g.us',
-    userJid,
-    identificadores: [userJid],
-    codigo,
-    nome,
-    idade: 24,
-    faixaEtaria: '18+',
-    fotoTipo: 'none',
-    bio: '',
-    bloqueados: [],
-    ativo: true,
+    grupoId, userJid, identificadores: [userJid], codigo, nome,
+    idade: 24, faixaEtaria: '18+', fotoTipo: 'none', bio: '',
+    bloqueados: [], ativo: true,
   };
 }
 
-function criarSocket() {
+function criarSocket(grupos = {}) {
   const enviados = [];
   return {
     enviados,
     sock: {
-      sendMessage: async (jid, payload) => {
-        enviados.push({ jid, payload });
-      },
-      groupMetadata: async () => ({
-        participants: [
+      sendMessage: async (jid, payload) => enviados.push({ jid, payload }),
+      groupMetadata: async grupoId => {
+        if (Object.prototype.hasOwnProperty.call(grupos, grupoId)) return { participants: grupos[grupoId] };
+        return { participants: [
           { id: '5511999999999@s.whatsapp.net' },
           { id: '5511888888888@s.whatsapp.net' },
-        ],
-      }),
+        ] };
+      },
     },
   };
 }
@@ -56,16 +47,11 @@ test('/ppp publica o perfil directamente no grupo', async t => {
     query.grupoId ? autor : query.codigo === alvo.codigo ? alvo : null
   ));
   substituir(t, PPPPerfil, 'find', () => ({ lean: async () => [alvo] }));
-  substituir(t, PPPAcao, 'find', () => ({
-    select: () => ({ lean: async () => [] }),
-  }));
+  substituir(t, PPPAcao, 'find', () => ({ select: () => ({ lean: async () => [] }) }));
 
   const { sock, enviados } = criarSocket();
   const msg = { key: { remoteJid: autor.grupoId, participant: autor.userJid } };
-  const handled = await handleCommand(
-    sock, msg, autor.grupoId, autor.userJid, [autor.userJid],
-    autor.nome, '/ppp', () => '/'
-  );
+  const handled = await handleCommand(sock, msg, autor.grupoId, autor.userJid, [autor.userJid], autor.nome, '/ppp', () => '/');
 
   assert.equal(handled, true);
   assert.equal(enviados.length, 1);
@@ -76,28 +62,63 @@ test('/ppp publica o perfil directamente no grupo', async t => {
   assert.match(enviados[0].payload.text, /passo BBBBBBBB/i);
 });
 
-test('quando há Match, o Tico avisa apenas no grupo e não envia alerta privado', async t => {
+test('/ppp descobre perfis de outros grupos da rede Tico', async t => {
+  const grupoA='grupo-a@g.us'; const grupoB='grupo-b@g.us';
+  const autor=criarPerfil('5511999999999@s.whatsapp.net','Alex','AAAAAAAA',grupoA);
+  const alvo=criarPerfil('5511888888888@s.whatsapp.net','Sam','BBBBBBBB',grupoB);
+  substituir(t,PPPPerfil,'findOne',async()=>autor);
+  substituir(t,PPPPerfil,'find',()=>({lean:async()=>[alvo]}));
+  substituir(t,PPPAcao,'find',()=>({select:()=>({lean:async()=>[]})}));
+  const c=criarSocket({
+    [grupoA]:[{id:autor.userJid}],
+    [grupoB]:[{id:alvo.userJid}],
+  });
+  const msg={key:{remoteJid:grupoA,participant:autor.userJid}};
+  await handleCommand(c.sock,msg,grupoA,autor.userJid,[autor.userJid],'Alex','!ppp',()=> '!');
+  assert.equal(c.enviados.length,1);
+  assert.equal(c.enviados[0].jid,grupoA);
+  assert.match(c.enviados[0].payload.text,/Sam/);
+  assert.match(c.enviados[0].payload.text,/BBBBBBBB/);
+});
+
+test('!pego regista escolha e confirma Match entre perfis de grupos diferentes sem revelar nomes', async t => {
+  const grupoA='grupo-a@g.us'; const grupoB='grupo-b@g.us';
+  const autor=criarPerfil('5511999999999@s.whatsapp.net','Alex','AAAAAAAA',grupoA);
+  const alvo=criarPerfil('5511888888888@s.whatsapp.net','Sam','BBBBBBBB',grupoB);
+  substituir(t,PPPPerfil,'findOne',async query=>query.codigo?alvo:autor);
+  let consultas=0;
+  substituir(t,PPPAcao,'findOne',()=>({lean:async()=> (++consultas===1 ? null : {escolha:'pega'})}));
+  let acaoCriada;
+  substituir(t,PPPAcao,'create',async dados=>{acaoCriada=dados;return dados;});
+  substituir(t,PPPMatch,'findOne',()=>({lean:async()=>null}));
+  substituir(t,PPPMatch,'findOneAndUpdate',async query=>({chave:query.chave}));
+  const c=criarSocket({
+    [grupoA]:[{id:autor.userJid}],
+    [grupoB]:[{id:alvo.userJid}],
+  });
+  const msg={key:{remoteJid:grupoA,participant:autor.userJid}};
+  const handled=await handleCommand(c.sock,msg,grupoA,autor.userJid,[autor.userJid],'Alex','!pego BBBBBBBB',()=> '!');
+  assert.equal(handled,true);
+  assert.equal(acaoCriada.grupoId,grupoB);
+  assert.equal(acaoCriada.avaliadorPerfilCodigo,autor.codigo);
+  assert.equal(c.enviados.length,1);
+  assert.equal(c.enviados[0].jid,grupoA);
+  assert.match(c.enviados[0].payload.text,/MATCH CONFIRMADO/);
+  assert.doesNotMatch(c.enviados[0].payload.text,/Alex|Sam|AAAAAAAA|BBBBBBBB|5511999999999|5511888888888/);
+});
+
+test('quando há Match no mesmo grupo, o aviso continua público e anónimo', async t => {
   const autor = criarPerfil('5511999999999@s.whatsapp.net', 'Alex', 'AAAAAAAA');
   const alvo = criarPerfil('5511888888888@s.whatsapp.net', 'Sam', 'BBBBBBBB');
-
-  substituir(t, PPPPerfil, 'findOne', async query => (
-    query.codigo ? alvo : autor
-  ));
+  substituir(t, PPPPerfil, 'findOne', async query => query.codigo ? alvo : autor);
   let consultasAcao = 0;
-  substituir(t, PPPAcao, 'findOne', () => ({
-    lean: async () => (++consultasAcao === 1 ? null : { escolha: 'pega' }),
-  }));
+  substituir(t, PPPAcao, 'findOne', () => ({ lean: async () => (++consultasAcao === 1 ? null : { escolha: 'pega' }) }));
   substituir(t, PPPAcao, 'create', async () => ({}));
   substituir(t, PPPMatch, 'findOne', () => ({ lean: async () => null }));
   substituir(t, PPPMatch, 'findOneAndUpdate', async () => ({ chave: 'match-teste' }));
-
   const { sock, enviados } = criarSocket();
   const msg = { key: { remoteJid: autor.grupoId, participant: autor.userJid } };
-  const handled = await handleCommand(
-    sock, msg, autor.grupoId, autor.userJid, [autor.userJid],
-    autor.nome, '!pego BBBBBBBB', () => '!'
-  );
-
+  const handled = await handleCommand(sock, msg, autor.grupoId, autor.userJid, [autor.userJid], autor.nome, '!pego BBBBBBBB', () => '!');
   assert.equal(handled, true);
   assert.equal(enviados.length, 1);
   assert.equal(enviados[0].jid, autor.grupoId);
@@ -105,36 +126,18 @@ test('quando há Match, o Tico avisa apenas no grupo e não envia alerta privado
   assert.match(enviados[0].payload.text, /!matchs/);
   assert.doesNotMatch(enviados[0].payload.text, /Alex|Sam|AAAAAAAA|BBBBBBBB|5511999999999|5511888888888/);
 });
-test('/matchs no privado revela a identidade do Match apenas para o participante', async t => {
+
+test('/matchs no privado revela a identidade do Match de qualquer grupo apenas ao participante', async t => {
   const autor = criarPerfil('5511999999999@s.whatsapp.net', 'Alex', 'AAAAAAAA');
-  const alvo = criarPerfil('5511888888888@s.whatsapp.net', 'Sam', 'BBBBBBBB');
-  const match = {
-    participanteA: autor.userJid,
-    participanteB: alvo.userJid,
-    codigoA: autor.codigo,
-    codigoB: alvo.codigo,
-    ativo: true,
-  };
-
-  substituir(t, PPPPerfil, 'find', query => ({
-    lean: async () => query.codigo ? [alvo] : [autor],
-  }));
-  substituir(t, PPPMatch, 'find', () => ({
-    sort: () => ({
-      limit: () => ({ lean: async () => [match] }),
-    }),
-  }));
-
+  const alvo = criarPerfil('5511888888888@s.whatsapp.net', 'Sam', 'BBBBBBBB', 'grupo-b@g.us');
+  const match = { participanteA:autor.userJid, participanteB:alvo.userJid, codigoA:autor.codigo, codigoB:alvo.codigo, ativo:true };
+  substituir(t, PPPPerfil, 'find', query => ({ lean: async () => query.codigo ? [alvo] : [autor] }));
+  substituir(t, PPPMatch, 'find', () => ({ sort: () => ({ limit: () => ({ lean: async () => [match] }) }) }));
   const { sock, enviados } = criarSocket();
-  const handled = await handleCommand(
-    sock, { key: { remoteJid: autor.userJid } },
-    autor.userJid, autor.userJid, [autor.userJid],
-    autor.nome, '/matchs', () => '!'
-  );
-
-  assert.equal(handled, true);
-  assert.equal(enviados.length, 1);
-  assert.equal(enviados[0].jid, autor.userJid);
-  assert.match(enviados[0].payload.text, /SEUS MATCHES PPP/);
-  assert.match(enviados[0].payload.text, /Sam/);
+  const handled = await handleCommand(sock,{key:{remoteJid:autor.userJid}},autor.userJid,autor.userJid,[autor.userJid],autor.nome,'/matchs',()=> '!');
+  assert.equal(handled,true);
+  assert.equal(enviados.length,1);
+  assert.equal(enviados[0].jid,autor.userJid);
+  assert.match(enviados[0].payload.text,/SEUS MATCHES PPP/);
+  assert.match(enviados[0].payload.text,/Sam/);
 });
