@@ -33,6 +33,10 @@ const {
   handleVideoSoundSticker,
   handleSoundStickerImage,
   handlePendingVisual,
+  handlePendingAudio,
+  handleCutAudio,
+  parseCutAudioSeconds,
+  getDuration,
 } = require('./audio-sticker');
 
 const jid = 'sound-sticker-test@s.whatsapp.net';
@@ -102,8 +106,8 @@ test('/saudio explica as duas ordens possíveis e os limites das mídias', async
   const prompt = sent.find(payload => typeof payload?.text === 'string')?.text || '';
   assert.match(prompt, /imagem ou vídeo/);
   assert.match(prompt, /áudio ou nota de voz/);
-  assert.match(prompt, /até \*10 segundos\*/);
-  assert.match(prompt, /áudio não será acelerado em nenhuma das opções/);
+  assert.match(prompt, /vou cortar e manter os primeiros 10 segundos/);
+  assert.match(prompt, /áudio nunca será acelerado por causa do limite/);
   assert.ok(prompt.includes('1️⃣ Responda a uma *imagem ou vídeo* com */saudio*'));
   assert.ok(prompt.includes('2️⃣ Responda a um *áudio ou nota de voz* com */saudio*'));
   assert.match(prompt, /2 minutos/);
@@ -355,7 +359,7 @@ test('/saudio também aceita selecionar primeiro o áudio e depois enviar um ví
   }
 });
 
-test('/saudio avisa que não acelera áudios acima de 10 segundos', async () => {
+test('/saudio corta automaticamente o áudio acima de 10 segundos e avisa antes da figurinha', async () => {
   const ffmpeg = require('ffmpeg-static');
   const sharp = require('sharp');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-saudio-limit-'));
@@ -402,11 +406,14 @@ test('/saudio avisa que não acelera áudios acima de 10 segundos', async () => 
       null,
     );
 
-    const rejection = sent.find(payload =>
-      typeof payload?.text === 'string' && /Não vou acelerar o áudio/.test(payload.text));
+    const trimNoticeIndex = sent.findIndex(payload =>
+      typeof payload?.text === 'string' && /Vou cortar e manter os primeiros/.test(payload.text));
+    const stickerIndex = sent.findIndex(payload => payload?.sticker && payload?.stickerAudio);
     assert.equal(handled, true);
-    assert.ok(rejection, 'should explain that long audio is not accelerated');
-    assert.match(rejection.text, /até \*10 segundos\*/);
+    assert.ok(trimNoticeIndex >= 0, 'should explain that the audio will be trimmed');
+    assert.match(sent[trimNoticeIndex].text, /10 segundos/);
+    assert.ok(stickerIndex > trimNoticeIndex, 'the warning should arrive before the sound sticker');
+    assert.ok(sent[stickerIndex].stickerAudio.seconds <= 10);
   } finally {
     mediaBuffer = null;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -454,7 +461,7 @@ test('/saudio aceita vídeo animado e depois anexa o áudio enviado separadament
       typeof payload?.text === 'string' && /Vídeo preparado/.test(payload.text));
     assert.ok(accelerationNotice, 'should explain that the long video animation will be accelerated');
     assert.ok(readyPrompt, 'should ask the user to send a separate audio track');
-    assert.match(readyPrompt.text, /até \*10 segundos\*/);
+    assert.match(readyPrompt.text, /cortar.*10 segundos/);
 
     mediaBuffer = fs.readFileSync(audioPath);
     const audioMsg = {
@@ -478,4 +485,142 @@ test('/saudio aceita vídeo animado e depois anexa o áudio enviado separadament
     mediaBuffer = null;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+
+test('/saudio corta áudio longo quando a pessoa envia o áudio antes da imagem', async () => {
+  const ffmpeg = require('ffmpeg-static');
+  const sharp = require('sharp');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-saudio-audio-first-trim-'));
+  const audioPath = path.join(dir, 'twelve-seconds.ogg');
+
+  try {
+    execFileSync(ffmpeg, [
+      '-y',
+      '-f', 'lavfi',
+      '-i', 'sine=frequency=440:duration=12',
+      '-c:a', 'libopus',
+      '-b:a', '64k',
+      '-f', 'ogg',
+      audioPath,
+    ], { stdio: 'ignore' });
+
+    mediaBuffer = fs.readFileSync(audioPath);
+    sent.length = 0;
+    const command = {
+      key: { remoteJid: jid },
+      message: {
+        extendedTextMessage: {
+          text: '/saudio',
+          contextInfo: {
+            stanzaId: 'long-audio-first',
+            fromMe: true,
+            quotedMessage: {
+              audioMessage: { mimetype: 'audio/ogg', seconds: 12 },
+            },
+          },
+        },
+      },
+    };
+
+    await handleSoundStickerImage(sock, command, command.message, jid, null);
+
+    const trimNotice = sent.find(payload =>
+      typeof payload?.text === 'string' && /Vou cortar e manter os primeiros/.test(payload.text));
+    const readyPrompt = sent.find(payload =>
+      typeof payload?.text === 'string' && /Áudio preparado/.test(payload.text));
+    assert.ok(trimNotice, 'should warn that the audio will be trimmed');
+    assert.ok(readyPrompt, 'should continue preparing the sound sticker');
+    assert.ok(downloadedMessage?.message?.audioMessage);
+
+    mediaBuffer = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: '#ffffff' },
+    }).png().toBuffer();
+    const imageMsg = {
+      key: { remoteJid: jid },
+      message: { imageMessage: { mimetype: 'image/png' } },
+    };
+    const handled = await handlePendingVisual(sock, imageMsg, imageMsg.message, jid, null, jid, null);
+    const sticker = sent.find(payload => payload?.sticker && payload?.stickerAudio);
+
+    assert.equal(handled, true);
+    assert.ok(sticker, 'should send the sound sticker with the cropped audio');
+    assert.ok(sticker.stickerAudio.seconds <= 10);
+  } finally {
+    mediaBuffer = null;
+    downloadedMessage = null;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('/cortaraudio 30 transforma um áudio de 34 segundos em 30 segundos', async () => {
+  const ffmpeg = require('ffmpeg-static');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-cortaraudio-'));
+  const audioPath = path.join(dir, 'thirty-four-seconds.ogg');
+
+  try {
+    execFileSync(ffmpeg, [
+      '-y',
+      '-f', 'lavfi',
+      '-i', 'sine=frequency=520:duration=34',
+      '-c:a', 'libopus',
+      '-b:a', '64k',
+      '-f', 'ogg',
+      audioPath,
+    ], { stdio: 'ignore' });
+
+    mediaBuffer = fs.readFileSync(audioPath);
+    downloadedMessage = null;
+    sent.length = 0;
+    const command = {
+      key: { remoteJid: jid },
+      message: {
+        extendedTextMessage: {
+          text: '/cortaraudio 30',
+          contextInfo: {
+            stanzaId: 'source-audio-34s',
+            fromMe: true,
+            quotedMessage: {
+              audioMessage: { mimetype: 'audio/ogg', seconds: 34 },
+            },
+          },
+        },
+      },
+    };
+
+    await handleCutAudio(sock, command, command.message, jid, '/cortaraudio 30');
+
+    const notice = sent.find(payload =>
+      typeof payload?.text === 'string' && /ÁUDIO CORTADO/.test(payload.text));
+    const output = sent.find(payload => Buffer.isBuffer(payload?.audio));
+    assert.ok(notice, 'should report the original and final durations');
+    assert.match(notice.text, /34 segundos/);
+    assert.match(notice.text, /30 segundos/);
+    assert.ok(output, 'should send the trimmed audio');
+    assert.equal(downloadedMessage.key.id, 'source-audio-34s');
+
+    const outputDuration = await getDuration(output.audio, 'ogg');
+    assert.ok(outputDuration >= 29.8 && outputDuration <= 30.1, 'output should be approximately 30 seconds');
+  } finally {
+    mediaBuffer = null;
+    downloadedMessage = null;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('/cortaraudio valida o intervalo e exige um áudio respondido', async () => {
+  assert.equal(parseCutAudioSeconds('/cortaraudio 30'), 30);
+  assert.equal(parseCutAudioSeconds('!cortaraudio 30s'), 30);
+  assert.equal(parseCutAudioSeconds('/cortaraudio 600'), 600);
+  assert.equal(parseCutAudioSeconds('/cortaraudio 0'), null);
+  assert.equal(parseCutAudioSeconds('/cortaraudio 601'), null);
+  assert.equal(parseCutAudioSeconds('/cortaraudio trinta'), null);
+
+  sent.length = 0;
+  const command = {
+    key: { remoteJid: jid },
+    message: { extendedTextMessage: { text: '/cortaraudio 30' } },
+  };
+  await handleCutAudio(sock, command, command.message, jid, '/cortaraudio 30');
+  assert.match(sent[0].text, /Responda a um .*áudio ou nota de voz/);
 });

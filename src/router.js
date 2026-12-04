@@ -1461,6 +1461,10 @@ async function handleMessage(sock, msg) {
     await audioStickerHandler.handleSoundStickerImage(sock, msg, content, jid, author);
     return;
   }
+  if (matchCmd(cmdWord, 'cortaraudio')) {
+    await audioStickerHandler.handleCutAudio(sock, msg, content, jid, caption);
+    return;
+  }
 
   // ── FIGURINHAS ────────────────────────────────────────────────
   if (matchCmd(cmdWord, 'renomearfig') || matchCmdStart(cmd, 'renomearfig ')) {

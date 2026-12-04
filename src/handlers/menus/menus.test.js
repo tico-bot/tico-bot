@@ -224,7 +224,8 @@ test('sticker menu lists the sound-sticker commands and explains their duration 
     figurinha.handleMenuFig(sock, msg, jid, getPrefix));
   assert.match(menu, /▸ !desfig — sticker → imagem\/vídeo/);
   assert.match(menu, /▸ !sa — vídeo \+ som → figurinha sonora \(até 9s; acelera acima disso\)/);
-  assert.match(menu, /▸ !saudio — imagem\/vídeo e áudio em qualquer ordem \(áudio até 10s; vídeo até 20s\)/);
+  assert.match(menu, /▸ !saudio — imagem\/vídeo e áudio em qualquer ordem \(corta áudio longo para 10s; vídeo até 20s\)/);
+  assert.match(menu, /▸ !cortaraudio <segundos> — corta o áudio respondido/);
 });
 
 test('sticker menu documents all ATTP styles without a text placeholder', async () => {
@@ -291,6 +292,7 @@ test('main and category menus include key working commands', async () => {
   assert.doesNotMatch(downloads, /DOCX\/XLSX\/PPTX/);
   assert.match(downloads, /!som <música\/artista>/);
   assert.match(downloads, /!audio <link>/);
+  assert.match(downloads, /!cortaraudio <segundos>/);
   assert.match(downloads, /!playmp4/);
   assert.match(downloads, /!playdoc/);
   assert.match(downloads, /até 10 minutos/);

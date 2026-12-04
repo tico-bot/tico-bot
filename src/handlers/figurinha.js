@@ -1476,7 +1476,8 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
 
 🔊 *ÁUDIO*
   ▸ ${P}sa — vídeo + som → figurinha sonora (até 9s; acelera acima disso)
-  ▸ ${P}saudio — imagem/vídeo e áudio em qualquer ordem (áudio até 10s; vídeo até 20s)
+  ▸ ${P}saudio — imagem/vídeo e áudio em qualquer ordem (corta áudio longo para 10s; vídeo até 20s)
+  ▸ ${P}cortaraudio <segundos> — corta o áudio respondido (ex.: 30s)
   ▸ ${P}estourar — amplificar áudio de uma mídia
 
 🔎 *PACOTES & BUSCA*

@@ -6,6 +6,7 @@ const router = require('./router');
 const utilidadeHandler = require('./handlers/utilidade');
 const downloadsHandler = require('./handlers/utilidade/downloads');
 const menusHandler = require('./handlers/menus');
+const audioStickerHandler = require('./handlers/audio-sticker');
 
 test('normaliza maiúsculas e minúsculas no nome de qualquer comando', () => {
   const examples = [
@@ -219,4 +220,38 @@ test('roteador preserva títulos específicos sem acrescentar o cabeçalho globa
   assert.doesNotMatch(enviada[1].text, /┏━━〔|┃ /u);
   assert.doesNotMatch(enviada[1].text, /╰━━━━━━━━.*TICO BOT.*╯/u);
   assert.notEqual(enviada[1].text.trimEnd().split(/\r?\n/u).at(-1), '━━━━━━━━━━━━━━━━━━━━━━━━');
+});
+
+
+test('/cortaraudio encaminha o pedido e a duração ao handler de áudio', async () => {
+  const original = audioStickerHandler.handleCutAudio;
+  const calls = [];
+  const sock = { sendMessage: async () => ({}) };
+  const sender = '5511999999999@s.whatsapp.net';
+  audioStickerHandler.handleCutAudio = async (...args) => { calls.push(args); };
+
+  try {
+    const msg = {
+      key: { remoteJid: sender, fromMe: false, id: 'cut-audio-route-test' },
+      message: {
+        extendedTextMessage: {
+          text: '/cortaraudio 30',
+          contextInfo: {
+            stanzaId: 'audio-to-cut',
+            quotedMessage: {
+              audioMessage: { mimetype: 'audio/ogg', seconds: 34 },
+            },
+          },
+        },
+      },
+      pushName: 'Teste',
+    };
+    await router.handleMessage(sock, msg);
+  } finally {
+    audioStickerHandler.handleCutAudio = original;
+  }
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][2].extendedTextMessage.contextInfo.stanzaId, 'audio-to-cut');
+  assert.equal(calls[0][4], '/cortaraudio 30');
 });

@@ -67,6 +67,7 @@ async function handleMenuBaixar(sock, msg, jid, getPrefix) {
     '  ▸ ' + P + 'play <música/artista> — atalho de som',
     '  ▸ ' + P + 'audio <link> — extrair o áudio de um vídeo por link',
     '  ▸ Responda a um vídeo ou figurinha sonora com ' + P + 'audio para extrair o som',
+    '  ▸ ' + P + 'cortaraudio <segundos> — responda a um áudio para manter os primeiros segundos (ex.: 30)',
     '  ▸ ' + P + 'playmp4 — receber o vídeo da última música pesquisada',
     '  ▸ ' + P + 'playdoc — receber a última música como documento MP3',
     '  ▸ ' + P + 'letramúsica <música/artista> — consultar uma prévia da letra',

@@ -18,9 +18,10 @@ test('/sa avisa antes de acelerar vídeos acima de 9 segundos', () => {
   assert.equal(getVideoSoundAccelerationNotice(8.8), null);
 
   const notice = getVideoSoundAccelerationNotice(12);
-  assert.match(notice, /acima do limite de \*9 segundos\*/);
-  assert.match(notice, /Vou acelerar o vídeo e o áudio proporcionalmente/);
-  assert.match(notice, /envie um vídeo de até \*9 segundos\*/i);
+  assert.match(notice, /Opa! Esse vídeo tem \*12 segundos\*, mas a figurinha sonora comporta até \*9 segundos\*/);
+  assert.match(notice, /não vou cortar nenhum pedaço/);
+  assert.match(notice, /Vou acelerar o vídeo e o áudio juntos em \*1,33x\*/);
+  assert.match(notice, /Prefere manter a velocidade original\? Envie um vídeo de até \*9 segundos\*/i);
 });
 
 test('/sa mostra aceleração de 3x e 4x nas durações maiores', () => {

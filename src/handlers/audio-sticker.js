@@ -19,6 +19,8 @@ const { unwrapMessageContent } = require('../utils/message-content');
 const { contarSticker: registrarSticker } = require('../utils/persistence');
 
 const MAX_SOUND_SECONDS = 10;
+const MAX_CUT_AUDIO_SECONDS = 10 * 60;
+const MAX_CUT_SOURCE_SECONDS = 30 * 60;
 const VIDEO_SOUND_SECONDS = VIDEO_STICKER_MAX_SECONDS;
 const PENDING_TTL_MS = 2 * 60 * 1000;
 const pendingSoundStickers = new Map();
@@ -188,13 +190,15 @@ function getVideoSoundAccelerationNotice(durationSeconds) {
   const duration = Number(durationSeconds);
   if (!Number.isFinite(duration) || duration <= VIDEO_SOUND_SECONDS) return null;
 
-  const durationLabel = Number.isInteger(duration) ? String(duration) : duration.toFixed(1);
+  const durationLabel = (Number.isInteger(duration) ? String(duration) : duration.toFixed(1)).replace('.', ',');
   const speed = getVideoPlaybackSpeed(duration, VIDEO_SOUND_SECONDS);
-  const speedLabel = Number.isInteger(speed) ? String(speed) : speed.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
-  return '🎬 O vídeo tem *' + durationLabel + ' segundos*, acima do limite de *' +
-    VIDEO_SOUND_SECONDS + ' segundos* da figurinha sonora. Vou acelerar o vídeo e o áudio ' +
-    'proporcionalmente em *' + speedLabel + 'x* para caber nesse tempo, mantendo o conteúdo inteiro.\n\n' +
-    'Se não quiser a figurinha acelerada, envie um vídeo de até *' +
+  const speedLabel = (Number.isInteger(speed) ? String(speed) : speed.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')).replace('.', ',');
+  return '🎧 *FIGURINHA SONORA*\n\n' +
+    'Opa! Esse vídeo tem *' + durationLabel + ' segundos*, mas a figurinha sonora comporta até *' +
+    VIDEO_SOUND_SECONDS + ' segundos*.\n\n' +
+    'Relaxa: não vou cortar nenhum pedaço! Vou acelerar o vídeo e o áudio juntos em *' +
+    speedLabel + 'x* para caber tudo na figurinha.\n\n' +
+    '💡 Prefere manter a velocidade original? Envie um vídeo de até *' +
     VIDEO_SOUND_SECONDS + ' segundos*.';
 }
 
@@ -376,12 +380,13 @@ async function handleAudioFirst(sock, msg, jid, sourceMsg, audioMessage, author)
 
     const ext = detectExt(buffer, audioMessage.mimetype || '');
     const duration = await getDuration(buffer, ext, audioMessage.seconds);
-    if (duration > MAX_SOUND_SECONDS + 0.25) {
+    const audioWasTrimmed = duration > MAX_SOUND_SECONDS + 0.05;
+    if (audioWasTrimmed) {
       await sock.sendMessage(jid, {
-        text: '❌ O áudio tem *' + Math.ceil(duration) + ' segundos*. O limite do */saudio* é *10 segundos*. O áudio não será acelerado. Escolha um áudio mais curto.',
+        text: '✂️ O áudio tem *' + Math.round(duration) + ' segundos*, mas a figurinha sonora suporta até *' +
+          MAX_SOUND_SECONDS + ' segundos*. Vou cortar e manter os primeiros *' +
+          MAX_SOUND_SECONDS + ' segundos*, sem acelerar o áudio.',
       }, { quoted: msg });
-      await sendReaction(sock, msg, '❌');
-      return;
     }
 
     const audio = await toOpusAudio(buffer, ext, Math.min(MAX_SOUND_SECONDS, duration));
@@ -404,15 +409,16 @@ async function handleAudioFirst(sock, msg, jid, sourceMsg, audioMessage, author)
       `⌛ O áudio preparado expirou após *2 minutos*. Responda novamente ao áudio com */saudio* e depois envie uma imagem ou vídeo de até *${VIDEO_INPUT_MAX_SECONDS} segundos*.`
     );
 
-    await sock.sendMessage(jid, {
-      text: `🔊 Áudio preparado! Agora envie, nesta conversa, uma *imagem ou vídeo* (vídeo de até *${VIDEO_INPUT_MAX_SECONDS} segundos*; a animação final terá até *${VIDEO_STICKER_MAX_SECONDS} segundos*). Vou juntar as mídias numa única figurinha sonora. O áudio não será acelerado e você tem *2 minutos* para enviar a imagem ou o vídeo.`,
-    }, { quoted: msg });
+    const preparedText = audioWasTrimmed
+      ? `🔊 Áudio preparado! Guardei os primeiros *${MAX_SOUND_SECONDS} segundos* do original. Agora envie, nesta conversa, uma *imagem ou vídeo* (vídeo de até *${VIDEO_INPUT_MAX_SECONDS} segundos*; a animação final terá até *${VIDEO_STICKER_MAX_SECONDS} segundos*). O áudio não foi acelerado. Você tem *2 minutos* para enviar a segunda mídia.`
+      : `🔊 Áudio preparado! Agora envie, nesta conversa, uma *imagem ou vídeo* (vídeo de até *${VIDEO_INPUT_MAX_SECONDS} segundos*; a animação final terá até *${VIDEO_STICKER_MAX_SECONDS} segundos*). Se o áudio passar de *${MAX_SOUND_SECONDS} segundos*, vou cortar e manter os primeiros ${MAX_SOUND_SECONDS}, sem acelerar. Você tem *2 minutos* para enviar a imagem ou o vídeo.`;
+    await sock.sendMessage(jid, { text: preparedText }, { quoted: msg });
     await sendReaction(sock, msg, '✅');
   } catch (error) {
     console.error('[saudio] Falha ao preparar áudio citado:', error.message);
     const detail = /matches no streams|does not contain any stream|Stream map/i.test(error.stderr || error.message)
       ? 'A mensagem citada não contém uma faixa de áudio válida.'
-      : 'Não consegui preparar esse áudio. Confirme se ele está disponível e tente outro arquivo de até 10 segundos.';
+      : 'Não consegui preparar esse áudio. Confirme se ele está disponível e tente novamente.';
     await sock.sendMessage(jid, { text: '❌ ' + detail }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
   }
@@ -463,9 +469,9 @@ async function handleSoundStickerImage(sock, msg, content, jid, author) {
   if (!image && !video) {
     await sock.sendMessage(jid, {
       text: '🎵 *Duas maneiras de criar uma figurinha sonora:*\n\n' +
-        '1️⃣ Responda a uma *imagem ou vídeo* com */saudio* e depois envie um *áudio ou nota de voz* de até *10 segundos*.\n\n' +
-        '2️⃣ Responda a um *áudio ou nota de voz* com */saudio* e depois envie uma *imagem ou vídeo* (vídeo de até *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*).\n\n' +
-        'A animação final terá até *9 segundos*; se o vídeo passar disso, somente a animação do vídeo será acelerada. O áudio não será acelerado em nenhuma das opções. Você tem *2 minutos* para enviar a segunda mídia.',
+        '1️⃣ Responda a uma *imagem ou vídeo* com */saudio* e depois envie um *áudio ou nota de voz*. Se passar de *' + MAX_SOUND_SECONDS + ' segundos*, vou cortar e manter os primeiros ' + MAX_SOUND_SECONDS + ' segundos, sem acelerar.\n\n' +
+        '2️⃣ Responda a um *áudio ou nota de voz* com */saudio* e depois envie uma *imagem ou vídeo* (vídeo de até *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*). Áudios longos também serão cortados para os primeiros ' + MAX_SOUND_SECONDS + ' segundos.\n\n' +
+        'A animação final terá até *9 segundos*; se o vídeo passar disso, somente a animação do vídeo será acelerada. O áudio nunca será acelerado por causa do limite. Você tem *2 minutos* para enviar a segunda mídia.',
     }, { quoted: msg });
     return;
   }
@@ -523,12 +529,12 @@ async function handleSoundStickerImage(sock, msg, content, jid, author) {
       jid,
       key,
       pending,
-      '⌛ O pedido de figurinha sonora expirou após *2 minutos*. Responda novamente à imagem ou vídeo com */saudio* e envie um áudio de até *10 segundos*.'
+      '⌛ O pedido de figurinha sonora expirou após *2 minutos*. Responda novamente à imagem ou vídeo com */saudio* e envie um áudio; se passar de *10 segundos*, vou manter apenas os primeiros *10 segundos*.'
     );
 
     const readyText = video
-      ? '🎬 Vídeo preparado! Agora envie, nesta conversa, um áudio ou uma nota de voz de até *10 segundos*. Vou juntar a animação e o áudio numa única figurinha sonora. Se o vídeo passar de *9 segundos*, somente a animação será acelerada. O áudio não será acelerado. Você tem *2 minutos* para enviar o áudio.'
-      : '🖼️ Imagem preparada! Agora envie, nesta conversa, um áudio ou uma nota de voz de até *10 segundos*. Vou juntar os dois numa única figurinha sonora. O áudio não será acelerado. Você tem *2 minutos* para enviar o áudio.';
+      ? '🎬 Vídeo preparado! Agora envie, nesta conversa, um áudio ou uma nota de voz. Se passar de *' + MAX_SOUND_SECONDS + ' segundos*, vou cortar e manter os primeiros ' + MAX_SOUND_SECONDS + ' segundos, sem acelerar. Vou juntar a animação e o áudio numa única figurinha sonora. Se o vídeo passar de *9 segundos*, somente a animação será acelerada. Você tem *2 minutos* para enviar o áudio.'
+      : '🖼️ Imagem preparada! Agora envie, nesta conversa, um áudio ou uma nota de voz. Se passar de *' + MAX_SOUND_SECONDS + ' segundos*, vou cortar e manter os primeiros ' + MAX_SOUND_SECONDS + ' segundos, sem acelerar. Você tem *2 minutos* para enviar o áudio.';
     await sock.sendMessage(jid, { text: readyText }, { quoted: msg });
     await sendReaction(sock, msg, '✅');
   } catch (error) {
@@ -558,13 +564,13 @@ async function handlePendingAudio(sock, msg, content, jid, author, senderJid, st
     );
     const ext = detectExt(buffer, audioMessage.mimetype || '');
     const duration = await getDuration(buffer, ext, audioMessage.seconds);
-    if (duration > MAX_SOUND_SECONDS + 0.25) {
-      clearPending(key);
+    const audioWasTrimmed = duration > MAX_SOUND_SECONDS + 0.05;
+    if (audioWasTrimmed) {
       await sock.sendMessage(jid, {
-        text: '❌ O áudio tem *' + Math.ceil(duration) + ' segundos*. O limite do */saudio* é de até *10 segundos*. Não vou acelerar o áudio. Para tentar novamente, responda à imagem ou ao vídeo com */saudio* e envie um áudio mais curto.',
+        text: '✂️ O áudio tem *' + Math.round(duration) + ' segundos*, mas a figurinha sonora suporta até *' +
+          MAX_SOUND_SECONDS + ' segundos*. Vou cortar e manter os primeiros *' +
+          MAX_SOUND_SECONDS + ' segundos*, sem acelerar.',
       }, { quoted: msg });
-      await sendReaction(sock, msg, '❌');
-      return true;
     }
 
     const audio = await toOpusAudio(buffer, ext, Math.min(MAX_SOUND_SECONDS, duration));
@@ -574,7 +580,7 @@ async function handlePendingAudio(sock, msg, content, jid, author, senderJid, st
     console.error('[saudio] Falha ao anexar áudio:', error.message);
     clearPending(key);
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui processar esse áudio. Para tentar novamente, responda à imagem ou ao vídeo com */saudio* e envie outro áudio de até *10 segundos*.',
+      text: '❌ Não consegui processar esse áudio. Responda à imagem ou ao vídeo com */saudio* e envie outro arquivo de áudio válido.',
     }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
   }
@@ -665,8 +671,115 @@ async function handlePendingVisual(sock, msg, content, jid, author, senderJid, s
   return true;
 }
 
+function parseCutAudioSeconds(caption) {
+  const parts = String(caption || '').trim().split(/\s+/);
+  if (parts.length !== 2) return null;
+  const match = parts[1].match(/^(\d{1,3})(?:s|seg|segundos)?$/i);
+  if (!match) return null;
+  const seconds = Number(match[1]);
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > MAX_CUT_AUDIO_SECONDS) return null;
+  return seconds;
+}
+
+async function handleCutAudio(sock, msg, content, jid, caption) {
+  const targetSeconds = parseCutAudioSeconds(caption);
+  if (!targetSeconds) {
+    await sock.sendMessage(jid, {
+      text: '✂️ *COMO CORTAR UM ÁUDIO*\n\nResponda a um áudio com */cortaraudio <segundos>*.\nExemplo: */cortaraudio 30* mantém os primeiros 30 segundos.\n\nEscolha um valor entre *1 e ' + MAX_CUT_AUDIO_SECONDS + ' segundos*.',
+    }, { quoted: msg });
+    return;
+  }
+
+  if (isViewOnceMessage(msg?.message) || isViewOnceMessage(content)) {
+    await sock.sendMessage(jid, {
+      text: 'Não consigo cortar áudios de visualização única. Envie o áudio normalmente e responda a ele com */cortaraudio ' + targetSeconds + '*.',
+    }, { quoted: msg });
+    return;
+  }
+
+  let sourceMsg = msg;
+  let audioMessage = null;
+  const contextInfo = getMediaContextInfo(content);
+  const quotedRaw = contextInfo?.quotedMessage;
+
+  if (quotedRaw) {
+    if (isViewOnceMessage(quotedRaw)) {
+      await sock.sendMessage(jid, {
+        text: 'O áudio citado é de visualização única. Envie-o normalmente e tente novamente.',
+      }, { quoted: msg });
+      return;
+    }
+    const quotedAudio = getAudioFromMessage(quotedRaw);
+    if (quotedAudio.audio) {
+      audioMessage = quotedAudio.audio;
+      sourceMsg = buildQuotedMsg(jid, contextInfo, quotedAudio.media);
+    }
+  }
+
+  if (!audioMessage) {
+    const directAudio = getAudioFromMessage(content);
+    if (directAudio.audio) audioMessage = directAudio.audio;
+  }
+
+  if (!audioMessage) {
+    await sock.sendMessage(jid, {
+      text: 'Responda a um *áudio ou nota de voz* com */cortaraudio ' + targetSeconds + '*. Exemplo: */cortaraudio 30* para manter os primeiros 30 segundos.',
+    }, { quoted: msg });
+    return;
+  }
+
+  await sendReaction(sock, msg, '⏳');
+  try {
+    const downloaded = await downloadMediaMessage(
+      sourceMsg,
+      'buffer',
+      {},
+      { logger: { level: 'silent' }, reuploadRequest: sock.updateMediaMessage },
+    );
+    const buffer = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded || []);
+    if (!buffer.length) throw new Error('O áudio está vazio ou indisponível.');
+
+    const ext = detectExt(buffer, audioMessage.mimetype || '');
+    const duration = await getDuration(buffer, ext, audioMessage.seconds);
+    if (duration > MAX_CUT_SOURCE_SECONDS) {
+      await sock.sendMessage(jid, {
+        text: 'O áudio tem *' + Math.round(duration) + ' segundos*. Por segurança, o */cortaraudio* aceita originais de até *' + MAX_CUT_SOURCE_SECONDS + ' segundos*.',
+      }, { quoted: msg });
+      await sendReaction(sock, msg, '❌');
+      return;
+    }
+    if (duration <= targetSeconds + 0.05) {
+      await sock.sendMessage(jid, {
+        text: 'O áudio tem apenas *' + Math.round(duration) + ' segundos*, portanto já é menor ou igual ao corte solicitado de *' + targetSeconds + ' segundos*. Não há trecho para remover.',
+      }, { quoted: msg });
+      await sendReaction(sock, msg, '✅');
+      return;
+    }
+
+    const audio = await toOpusAudio(buffer, ext, targetSeconds);
+    const originalLabel = Math.round(duration);
+    await sock.sendMessage(jid, {
+      text: '✂️ *ÁUDIO CORTADO*\n\n⏱️ Duração original: *' + originalLabel + ' segundos*\n⏱️ Duração final: *' + targetSeconds + ' segundos*\n🎧 Mantive os primeiros *' + targetSeconds + ' segundos* do áudio.',
+    }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      audio: audio.buffer,
+      mimetype: audio.mimetype,
+      ptt: false,
+    }, { quoted: msg });
+    await sendReaction(sock, msg, '✅');
+  } catch (error) {
+    console.error('[cortaraudio] Falha ao cortar áudio:', error.message);
+    await sock.sendMessage(jid, {
+      text: '❌ Não consegui cortar esse áudio. Confirme se o arquivo está disponível e tente novamente.',
+    }, { quoted: msg }).catch(() => {});
+    await sendReaction(sock, msg, '❌');
+  }
+}
+
 module.exports = {
   handleVideoSoundSticker,
+  handleCutAudio,
+  parseCutAudioSeconds,
   handleSoundStickerImage,
   handlePendingAudio,
   handlePendingVisual,
