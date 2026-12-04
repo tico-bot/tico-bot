@@ -316,6 +316,7 @@ router.get('/grupos', async (req, res) => {
           antiLink:    cfg.antiLink    ?? false,
           boasVindas:  cfg.boasVindas  ?? true,
           xpAtivo:     cfg.xpAtivo     ?? false,
+          modoInterface: cfg.modoInterface === 'interativo' ? 'interativo' : 'tradicional',
         },
       };
     });
@@ -1263,6 +1264,7 @@ router.post('/admin/gold/transferir', adminAuth, async (req, res) => {
 // PATCH /api/admin/grupo/:jid/config
 // ─────────────────────────────────────────────────────────────────────────────
 const CAMPOS_CONFIG_BOOL    = ['xpAtivo', 'antiLink', 'boasVindas', 'botAtivo'];
+const MODOS_INTERFACE_VALIDOS = ['tradicional', 'interativo'];
 const PREFIXOS_VALIDOS      = ['!', '.', '/', ','];
 
 router.patch('/admin/grupo/:jid/config', adminAuth, async (req, res) => {
@@ -1275,11 +1277,16 @@ router.patch('/admin/grupo/:jid/config', adminAuth, async (req, res) => {
     if (!chaves.length) return res.status(400).json({ error: 'Nenhum campo enviado.' });
 
     const update = {};
+    const syncCampos = {};
     for (const campo of chaves) {
       if (campo === 'prefixo') {
         if (!PREFIXOS_VALIDOS.includes(campos[campo]))
           return res.status(400).json({ error: `Prefixo inválido. Use um de: ${PREFIXOS_VALIDOS.join(' ')}` });
         update['config.prefixo'] = campos[campo];
+      } else if (campo === 'modoInterface') {
+        if (!MODOS_INTERFACE_VALIDOS.includes(campos[campo]))
+          return res.status(400).json({ error: 'Modo de interface inválido. Use tradicional ou interativo.' });
+        syncCampos.modoInterface = campos[campo];
       } else if (CAMPOS_CONFIG_BOOL.includes(campo)) {
         if (typeof campos[campo] !== 'boolean')
           return res.status(400).json({ error: `"${campo}" deve ser true ou false.` });
@@ -1289,11 +1296,12 @@ router.patch('/admin/grupo/:jid/config', adminAuth, async (req, res) => {
       }
     }
 
-    await CarteiraGrupo.updateMany({ idGrupo: jid }, { $set: update });
+    if (Object.keys(update).length) {
+      await CarteiraGrupo.updateMany({ idGrupo: jid }, { $set: update });
+    }
 
-    // Sincroniza campos relevantes com GrupoConfig (fonte lida pelo bot.js)
+    // GrupoConfig é a fonte oficial das preferências lidas pelo roteador do bot.
     const GrupoConfig = require('../models/GrupoConfig');
-    const syncCampos = {};
     if ('config.botAtivo'   in update) syncCampos.botAtivo   = update['config.botAtivo'];
     if ('config.antiLink'   in update) syncCampos.antiLink   = update['config.antiLink'];
     if ('config.xpAtivo'    in update) syncCampos.xpAtivo    = update['config.xpAtivo'];
@@ -1303,7 +1311,7 @@ router.patch('/admin/grupo/:jid/config', adminAuth, async (req, res) => {
       await GrupoConfig.findOneAndUpdate(
         { idGrupo: jid },
         { $set: syncCampos },
-        { upsert: true }
+        { upsert: true, setDefaultsOnInsert: true, runValidators: true }
       );
       try { require('../router').invalidateGrupoConfigCache(jid); } catch {}
     }
