@@ -162,6 +162,12 @@ function enviarMensagemTico(sock, jid, conteudo, opcoes) {
   }
 
   const payload = { ...conteudo };
+  // Metadados de figurinhas são transportados por símbolos não enumeráveis.
+  // A cópia por spread perde esses campos e remove, por exemplo, o crédito "Feito por".
+  for (const simbolo of Object.getOwnPropertySymbols(conteudo)) {
+    const descriptor = Object.getOwnPropertyDescriptor(conteudo, simbolo);
+    if (descriptor) Object.defineProperty(payload, simbolo, descriptor);
+  }
   if (typeof payload.text === 'string') payload.text = montarCartaoTico(payload.text);
   if (typeof payload.caption === 'string') payload.caption = montarCartaoTico(payload.caption);
   return sock.sendMessage(jid, payload, opcoes);

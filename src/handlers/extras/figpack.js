@@ -3,6 +3,7 @@
 const pino = require('pino');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const StickerPack = require('../../models/StickerPack');
+const { createTicoStickerMessage } = require('../../utils/sticker-metadata');
 const { isAdmin } = require('../grupo/helpers');
 const { getAlternateSenderJids } = require('../../utils/identity');
 
@@ -116,7 +117,7 @@ async function handleFigEnviar(sock, msg, jid, args, P) {
   }
   // .buffer: o driver devolve Binary quando usamos lean()
   const buf = Buffer.isBuffer(item.webp) ? item.webp : Buffer.from(item.webp.buffer || item.webp);
-  await sock.sendMessage(jid, { sticker: buf }, { quoted: msg });
+  await sock.sendMessage(jid, createTicoStickerMessage(buf), { quoted: msg });
 }
 
 // !figremover <nome> — só admins

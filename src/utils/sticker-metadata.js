@@ -3,8 +3,10 @@
 const WebP = require('node-webpmux');
 
 const STICKER_PACK_ID = 'com.tico.whatsapp.stickers';
-const STICKER_PACK_NAME = 'Tico Bot';
-const STICKER_PACK_PUBLISHER = '+55 61 98327-0461';
+const STICKER_PACK_PHONE = '+55 61 98327-0461';
+// O WhatsApp exibe o nome do pacote em branco/negrito e o publicador em cinza.
+// O telefone fica junto do nome para receber a mesma cor; o publicador fica reservado ao crédito.
+const STICKER_PACK_NAME = 'Tico Bot · ' + STICKER_PACK_PHONE;
 const INSTALL_FLAG = Symbol.for('tico.stickerMetadata.installed');
 const STICKER_METADATA_OPTIONS = Symbol.for('tico.stickerMetadata.options');
 const MAX_STICKER_DESCRIPTION_LENGTH = 120;
@@ -20,7 +22,7 @@ function normalizeMetadataText(value, maxLength) {
 function createStickerExif(options = {}) {
   const description = normalizeMetadataText(options.description, MAX_STICKER_DESCRIPTION_LENGTH);
   const creatorName = normalizeMetadataText(options.creatorName, 48);
-  const publisherLines = [STICKER_PACK_PUBLISHER];
+  const publisherLines = [];
 
   if (description) publisherLines.push('Descrição: ' + description);
   if (creatorName) publisherLines.push('Feito por: ' + creatorName);
@@ -130,7 +132,7 @@ function installTicoStickerMetadata(sock) {
 module.exports = {
   STICKER_PACK_ID,
   STICKER_PACK_NAME,
-  STICKER_PACK_PUBLISHER,
+  STICKER_PACK_PHONE,
   createStickerExif,
   createTicoStickerMessage,
   addTicoStickerMetadata,

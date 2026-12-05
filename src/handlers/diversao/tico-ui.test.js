@@ -197,6 +197,22 @@ test('conteúdos sem texto ou legenda são encaminhados sem alteração', async 
   assert.deepEqual(chamada[1], payload);
 });
 
+test('enviarMensagemTico preserva metadados não enumeráveis das figurinhas', async () => {
+  let chamada;
+  const sock = { async sendMessage(...args) { chamada = args; return true; } };
+  const chaveMetadados = Symbol.for('tico.stickerMetadata.options');
+  const payload = { sticker: Buffer.from('sticker') };
+  Object.defineProperty(payload, chaveMetadados, {
+    enumerable: false,
+    value: { creatorName: 'Criador do teste' },
+  });
+
+  await enviarMensagemTico(sock, 'grupo@g.us', payload, {});
+
+  assert.deepEqual(chamada[1][chaveMetadados], { creatorName: 'Criador do teste' });
+  assert.equal(Object.prototype.propertyIsEnumerable.call(chamada[1], chaveMetadados), false);
+});
+
 test('converte títulos antigos decorados e remove emojis duplicados das extremidades', () => {
   const banco = montarCartaoTico('💼 ═══ BANCO Tico ═══ 💼\n\nSaldo: *500 Pratas*');
   assert.ok(banco.includes('💼 *BANCO Tico*'));

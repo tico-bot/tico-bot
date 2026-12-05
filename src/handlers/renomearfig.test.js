@@ -6,7 +6,7 @@ const sharp = require('sharp');
 const WebP = require('node-webpmux');
 const {
   STICKER_PACK_NAME,
-  STICKER_PACK_PUBLISHER,
+  STICKER_PACK_PHONE,
   installTicoStickerMetadata,
 } = require('../utils/sticker-metadata');
 const {
@@ -95,7 +95,7 @@ test('renomeia uma figurinha citada, mantendo o Tico, o telefone e adicionando d
 
   const metadata = await readStickerMetadata(sock.sent[0][1].sticker);
   assert.equal(metadata['sticker-pack-name'], STICKER_PACK_NAME);
-  assert.ok(metadata['sticker-pack-publisher'].includes(STICKER_PACK_PUBLISHER));
+  assert.ok(metadata['sticker-pack-name'].includes(STICKER_PACK_PHONE));
   assert.match(metadata['sticker-pack-publisher'], /Descrição: Minha figurinha especial/);
   assert.match(metadata['sticker-pack-publisher'], /Feito por: Fulano/);
   assert.deepEqual(sock.sent[1][1].react.text, '✅');

@@ -10,13 +10,16 @@ const sharp = require('sharp');
 const WebP = require('node-webpmux');
 const {
   STICKER_PACK_NAME,
-  STICKER_PACK_PUBLISHER,
+  STICKER_PACK_PHONE,
   addTicoStickerMetadata,
   createTicoStickerMessage,
   installTicoStickerMetadata,
 } = require('./sticker-metadata');
-test('usa Tico Bot como nome oficial do pacote de figurinhas', () => {
-  assert.equal(STICKER_PACK_NAME, 'Tico Bot');
+const { envolverSocketTico } = require('../handlers/diversao/tico-ui');
+test('exibe o nome e o telefone do Tico na linha branca do pacote', () => {
+  assert.equal(STICKER_PACK_NAME, 'Tico Bot · ' + STICKER_PACK_PHONE);
+  assert.ok(STICKER_PACK_NAME.includes('Tico Bot'));
+  assert.ok(STICKER_PACK_NAME.includes('+55 61 98327-0461'));
 });
 
 
@@ -45,7 +48,8 @@ test('adiciona nome e telefone do Tico a figurinhas WebP estáticas', async () =
 
   assert.equal(image.hasAnim, false);
   assert.equal(metadata['sticker-pack-name'], STICKER_PACK_NAME);
-  assert.equal(metadata['sticker-pack-publisher'], STICKER_PACK_PUBLISHER);
+  assert.ok(metadata['sticker-pack-name'].includes(STICKER_PACK_PHONE));
+  assert.equal(metadata['sticker-pack-publisher'], '');
   assert.ok(metadata['sticker-pack-id']);
   assert.deepEqual(metadata.emojis, []);
   assert.equal((await sharp(result).metadata()).format, 'webp');
@@ -82,7 +86,8 @@ test('adiciona nome e telefone do Tico a figurinhas WebP animadas sem perder os 
     assert.equal(image.hasAnim, true);
     assert.equal(image.frames.length, originalFrames);
     assert.equal(metadata['sticker-pack-name'], STICKER_PACK_NAME);
-    assert.equal(metadata['sticker-pack-publisher'], STICKER_PACK_PUBLISHER);
+    assert.ok(metadata['sticker-pack-name'].includes(STICKER_PACK_PHONE));
+    assert.equal(metadata['sticker-pack-publisher'], '');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -124,7 +129,8 @@ test('intercepta envios normais e sonoros sem alterar o payload de áudio ou as 
 
   const { metadata } = await extractMetadata(payload.sticker);
   assert.equal(metadata['sticker-pack-name'], STICKER_PACK_NAME);
-  assert.equal(metadata['sticker-pack-publisher'], STICKER_PACK_PUBLISHER);
+  assert.ok(metadata['sticker-pack-name'].includes(STICKER_PACK_PHONE));
+  assert.equal(metadata['sticker-pack-publisher'], '');
 
   const textPayload = { text: 'mensagem normal' };
   await sock.sendMessage('group@g.us', textPayload, options);
@@ -148,7 +154,7 @@ test('permite descrição e crédito sem remover nome ou telefone oficiais do Ti
 
   const metadata = (await extractMetadata(sock.sent[0][1].sticker)).metadata;
   assert.equal(metadata['sticker-pack-name'], STICKER_PACK_NAME);
-  assert.ok(metadata['sticker-pack-publisher'].includes(STICKER_PACK_PUBLISHER));
+  assert.ok(metadata['sticker-pack-name'].includes(STICKER_PACK_PHONE));
   assert.match(metadata['sticker-pack-publisher'], /Descrição: Minha descrição personalizada/);
   assert.match(metadata['sticker-pack-publisher'], /Feito por: Fulano/);
   assert.equal(Object.getOwnPropertySymbols(sock.sent[0][1]).length, 0);
@@ -176,13 +182,37 @@ test('preserva o áudio da figurinha sonora e adiciona o nome de quem a criou', 
   assert.match(metadata['sticker-pack-publisher'], /Feito por: Fulano/);
 });
 
+test('preserva o crédito do criador no envio sonoro através do cartão visual do Tico', async () => {
+  const source = await sharp({
+    create: { width: 128, height: 128, channels: 3, background: '#5577aa' },
+  }).webp().toBuffer();
+  const audio = { audio: Buffer.from('sound-sticker-audio'), seconds: 2, mimetype: 'audio/ogg' };
+  const sock = {
+    sent: [],
+    async sendMessage(...args) { this.sent.push(args); return true; },
+  };
+  installTicoStickerMetadata(sock);
+  const decoratedSock = envolverSocketTico(sock);
+
+  await decoratedSock.sendMessage('group@g.us', createTicoStickerMessage({
+    sticker: source,
+    stickerAudio: audio,
+  }, { creatorName: 'Criador do teste' }));
+
+  const payload = sock.sent[0][1];
+  assert.deepEqual(payload.stickerAudio, audio);
+  const metadata = (await extractMetadata(payload.sticker)).metadata;
+  assert.match(metadata['sticker-pack-publisher'], /Feito por: Criador do teste/);
+});
+
 test('mantém os metadados padrão quando não há renomeação', async () => {
   const source = await sharp({
     create: { width: 64, height: 64, channels: 3, background: '#336699' },
   }).webp().toBuffer();
   const metadata = (await extractMetadata(await addTicoStickerMetadata(source))).metadata;
   assert.equal(metadata['sticker-pack-name'], STICKER_PACK_NAME);
-  assert.equal(metadata['sticker-pack-publisher'], STICKER_PACK_PUBLISHER);
+  assert.ok(metadata['sticker-pack-name'].includes(STICKER_PACK_PHONE));
+  assert.equal(metadata['sticker-pack-publisher'], '');
 });
 
 test('preserva o envio caso o conteúdo não seja um WebP em buffer', async () => {
