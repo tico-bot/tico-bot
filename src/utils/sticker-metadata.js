@@ -30,7 +30,9 @@ function createStickerExif(options = {}) {
   const metadata = {
     'sticker-pack-id': STICKER_PACK_ID,
     'sticker-pack-name': STICKER_PACK_NAME,
-    'sticker-pack-publisher': publisherLines.join('\n'),
+    'sticker-pack-publisher': publisherLines.length > 0
+      ? '\n' + publisherLines.join('\n')
+      : '',
     emojis: [],
   };
 

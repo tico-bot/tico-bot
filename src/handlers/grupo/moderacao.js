@@ -81,6 +81,20 @@ function descreverFalhaRemocao(resultado) {
   return 'O WhatsApp retornou status ' + resultado.status + '.';
 }
 
+function descreverFalhaCargo(resultado, acao) {
+  const nomeAcao = acao === 'promote' ? 'promo\u00e7\u00e3o' : 'rebaixamento';
+  if (resultado.status === '403' || resultado.status === '401') {
+    return 'O WhatsApp recusou a ' + nomeAcao + ' (status ' + resultado.status + '). Verifique se o Tico Bot \u00e9 administrador e se o participante pode receber esta altera\u00e7\u00e3o.';
+  }
+  if (resultado.status === '404') {
+    return 'O participante n\u00e3o est\u00e1 mais no grupo ou n\u00e3o foi reconhecido pelo WhatsApp (status 404).';
+  }
+  if (resultado.status === 'sem confirma\u00e7\u00e3o') {
+    return 'O WhatsApp n\u00e3o confirmou a ' + nomeAcao + '.';
+  }
+  return 'O WhatsApp retornou status ' + resultado.status + ' ao tentar realizar a ' + nomeAcao + '.';
+}
+
 async function enviarMidiasBan(sock, jid, targetJid, legenda) {
   let videoEnviado = false;
   try {
@@ -541,29 +555,58 @@ async function handlePromoverRebaixar(sock, msg, content, jid, acao, botJid, con
           .map(p => p.id);
 
     if (alvos.length === 0) {
+      const descricao = acao === 'promote'
+        ? 'Todos os participantes eleg\u00edveis j\u00e1 s\u00e3o administradores.'
+        : 'N\u00e3o h\u00e1 outros administradores dispon\u00edveis para rebaixar.';
       await sock.sendMessage(jid, {
-        text: '⚠️ Nenhum membro disponível para esta ação.',
-      }, { quoted: msg }); return;
+        text: '\u2139\ufe0f *Nenhuma altera\u00e7\u00e3o necess\u00e1ria*\n\n' + descricao + '\n_O Tico e o autor do comando s\u00e3o preservados quando aplic\u00e1vel._',
+      }, { quoted: msg });
+      return;
     }
 
     await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
 
     let ok = 0, fail = 0;
+    const falhas = [];
     for (let i = 0; i < alvos.length; i += 5) {
-      const chunk = alvos.slice(i, i + 5);
+      const lote = alvos.slice(i, i + 5);
       try {
-        await sock.groupParticipantsUpdate(jid, chunk, acao);
-        ok += chunk.length;
-      } catch { fail += chunk.length; }
+        const resposta = await sock.groupParticipantsUpdate(jid, lote, acao);
+        const resultados = avaliarResultadoRemocao(resposta, lote);
+        for (const resultado of resultados) {
+          if (resultado.ok) ok++;
+          else {
+            fail++;
+            falhas.push(resultado);
+          }
+        }
+      } catch (err) {
+        for (const participante of lote) {
+          fail++;
+          falhas.push({ jid: participante, status: 'erro', erro: err?.message || 'Falha de comunica\u00e7\u00e3o com o WhatsApp.' });
+        }
+      }
       if (i + 5 < alvos.length) await new Promise(r => setTimeout(r, 800));
     }
 
-    const emoji = acao === 'promote' ? '⬆️' : '⬇️';
-    await sock.sendMessage(jid, {
-      text:
-        `${emoji} *@all ${acao === 'promote' ? 'promovidos' : 'rebaixados'}!*\n` +
-        `✔️ *${ok}*${fail > 0 ? `\n❌ Falhas: *${fail}*\n⚠️ Confira se o *Tico Bot é administrador* do grupo e pode promover/rebaixar participantes.` : ''}`,
-    }, { quoted: msg });
+    const promovendo = acao === 'promote';
+    const resumoFalhas = falhas.slice(0, 5).map(resultado =>
+      '\u2022 @' + normalizeJidBase(resultado.jid) + ': ' + (resultado.erro || descreverFalhaCargo(resultado, acao))
+    ).join('\n');
+    const maisFalhas = falhas.length > 5 ? '\n... e mais ' + (falhas.length - 5) + ' participante(s).' : '';
+    const linhas = [
+      (promovendo ? '\u{1F451} *PROMO\u00c7\u00c3O EM MASSA FINALIZADA*' : '\u{1F6E1}\ufe0f *REBAIXAMENTO EM MASSA FINALIZADO*'),
+      '',
+      (promovendo ? '\u2705 Promo\u00e7\u00f5es confirmadas: ' : '\u2705 Rebaixamentos confirmados: ') + '*' + ok + '*',
+      '\u26a0\ufe0f N\u00e3o confirmados: *' + fail + '*',
+      '',
+      promovendo
+        ? 'Foram considerados apenas participantes que ainda n\u00e3o eram administradores.'
+        : 'Foram considerados os outros administradores; quem executou o comando foi preservado.',
+      'O Tico Bot tamb\u00e9m foi exclu\u00eddo da opera\u00e7\u00e3o.',
+    ];
+    if (resumoFalhas) linhas.push('', '*Participantes sem confirma\u00e7\u00e3o*', resumoFalhas + maisFalhas);
+    await sock.sendMessage(jid, { text: linhas.join('\n') }, { quoted: msg });
     return;
   }
 
@@ -575,9 +618,13 @@ async function handlePromoverRebaixar(sock, msg, content, jid, acao, botJid, con
       prefixo: prefixoDoComando(textMsg, comando),
       titulo: acao === 'promote' ? 'PROMOVER UM PARTICIPANTE' : 'REBAIXAR UM ADMINISTRADOR',
       descricao: acao === 'promote' ? 'Conceda o cargo de administrador a uma pessoa.' : 'Retire o cargo de administrador de uma pessoa.',
-      formato: '@pessoa',
+      formato: '@pessoa ou @all',
       exemplos: ['@fulano', '@all'],
-      observacoes: ['Mencione a pessoa ou responda a uma mensagem dela.', 'O uso de @all aplica a ação aos participantes elegíveis e preserva o próprio remetente e o Tico.'],
+      observacoes: [
+        'Mencione a pessoa ou responda a uma mensagem dela.',
+        'O uso de @all aplica a a\u00e7\u00e3o aos participantes eleg\u00edveis e preserva o autor do comando e o Tico.',
+        'Apenas administradores podem executar o comando; o Tico s\u00f3 confirma as altera\u00e7\u00f5es aceites pelo WhatsApp.',
+      ],
     });
     return;
   }
@@ -594,18 +641,45 @@ async function handlePromoverRebaixar(sock, msg, content, jid, acao, botJid, con
     await sock.sendMessage(jid, { text: '🤡 Você não pode se rebaixar.' }, { quoted: msg }); return;
   }
 
+  const targetBase = normalizeJidBase(targetJid);
   try {
-    await sock.groupParticipantsUpdate(jid, [targetJid], acao);
-    const targetBase = normalizeJidBase(targetJid);
+    const resposta = await sock.groupParticipantsUpdate(jid, [targetJid], acao);
+    const [resultado] = avaliarResultadoRemocao(resposta, [targetJid]);
+    if (!resultado?.ok) {
+      const detalhe = descreverFalhaCargo(resultado || { status: 'sem confirma\u00e7\u00e3o' }, acao);
+      await sock.sendMessage(jid, {
+        text:
+          '\u26a0\ufe0f *N\u00e3o foi poss\u00edvel confirmar a altera\u00e7\u00e3o*\n\n' +
+          'Participante: @' + targetBase + '\n' + detalhe + '\n\n' +
+          '_Nenhuma mensagem de sucesso ser\u00e1 enviada sem confirma\u00e7\u00e3o do WhatsApp._',
+        mentions: [targetJid],
+      }, { quoted: msg });
+      return;
+    }
+
+    const promovendo = acao === 'promote';
     await sock.sendMessage(jid, {
-      text: acao === 'promote'
-        ? `⬆️ *@${targetBase}* foi promovido(a) a admin! 👑`
-        : `⬇️ *@${targetBase}* perdeu o admin! 📉`,
+      text: promovendo
+        ? '\u{1F451} *NOVO ADMINISTRADOR*\n\n' +
+          '@' + targetBase + ' foi promovido(a) a administrador(a) deste grupo.\n\n' +
+          'A partir de agora, esta pessoa passa a ter as permiss\u00f5es de administra\u00e7\u00e3o disponibilizadas pelo WhatsApp, incluindo a gest\u00e3o de participantes e de algumas configura\u00e7\u00f5es do grupo.\n\n' +
+          '_Use este cargo com responsabilidade!_'
+        : '\u{1F6E1}\ufe0f *CARGO DE ADMINISTRADOR REMOVIDO*\n\n' +
+          '@' + targetBase + ' deixou de ser administrador(a) deste grupo.\n\n' +
+          'A pessoa continua no grupo como participante, mas j\u00e1 n\u00e3o possui as permiss\u00f5es administrativas.\n\n' +
+          '_A altera\u00e7\u00e3o foi confirmada pelo WhatsApp._',
       mentions: [targetJid],
     }, { quoted: msg });
   } catch (err) {
     console.error('[handlePromoverRebaixar] Erro:', err.message);
-    await sock.sendMessage(jid, { text: '❌ Não consegui concluir a ação. O *Tico Bot precisa ser administrador do grupo* para promover ou rebaixar participantes.' }, { quoted: msg });
+    const status = String(err?.statusCode || err?.status || '');
+    const detalhe = status
+      ? descreverFalhaCargo({ status }, acao)
+      : 'Ocorreu um erro de comunica\u00e7\u00e3o com o WhatsApp. Verifique se o Tico Bot \u00e9 administrador e tente novamente.';
+    await sock.sendMessage(jid, {
+      text: '\u26a0\ufe0f *N\u00e3o consegui alterar o cargo de @' + targetBase + '.*\n' + detalhe,
+      mentions: [targetJid],
+    }, { quoted: msg });
   }
 }
 

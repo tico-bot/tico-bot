@@ -447,23 +447,37 @@ async function handleRanking(sock, msg, jid, msgCount = new Map(), contactNames 
 
 async function handleLinkGrupo(sock, msg, jid) {
   if (!jid.endsWith('@g.us')) {
-    await sock.sendMessage(jid, { text: '⚠️ Este comando só funciona em grupos.' }, { quoted: msg });
+    await sock.sendMessage(jid, { text: '\u26a0\ufe0f Este comando s\u00f3 funciona em grupos.' }, { quoted: msg });
     return;
   }
   if (!await checkAdmin(sock, msg, jid, 'linkgrupo')) return;
 
   try {
+    const metadata = await getGroupMetadataCached(sock, jid).catch(() => null);
+    const groupName = String(metadata?.subject || '').trim();
     const code = await sock.groupInviteCode(jid);
+    const groupLabel = groupName ? ' \u2014 ' + groupName : '';
+
     await sock.sendMessage(jid, {
       text:
-        `🔗 *Link de convite do grupo:*\n\n` +
-        `https://chat.whatsapp.com/${code}\n\n` +
-        `⚠️ _Compartilhe com cuidado! Qualquer pessoa com este link pode entrar no grupo._`,
+        '\u{1F517} *LINK DE CONVITE' + groupLabel + '*\n\n' +
+        'O convite do grupo est\u00e1 pronto! Compartilhe o link abaixo com as pessoas que deseja convidar:\n\n' +
+        'https://chat.whatsapp.com/' + code + '\n\n' +
+        '\u{1F4CC} *Como utilizar*\n' +
+        '\u2022 A pessoa deve abrir o link acima no WhatsApp.\n' +
+        '\u2022 Depois, poder\u00e1 visualizar o convite e escolher se deseja entrar no grupo.\n\n' +
+        '\u{1F512} *Aten\u00e7\u00e3o ao compartilhar*\n' +
+        '\u2022 Quem receber este link tamb\u00e9m poder\u00e1 encaminh\u00e1-lo para outras pessoas.\n' +
+        '\u2022 Evite publicar o convite em redes sociais ou locais p\u00fablicos se o grupo for privado.\n' +
+        '\u2022 Envie-o apenas a quem realmente deseja convidar.\n\n' +
+        '\u267b\ufe0f *Quer trocar o link?*\n' +
+        'Um administrador pode redefinir o link nas informa\u00e7\u00f5es do grupo. Ao fazer isso, o link atual deixa de funcionar e um novo convite \u00e9 gerado.\n\n' +
+        '_Convide com responsabilidade e ajude a manter o grupo organizado!_',
     }, { quoted: msg });
   } catch (err) {
     console.error('[handleLinkGrupo] Erro ao obter link:', err.message);
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui obter o link. O *Tico Bot precisa ser administrador do grupo* para gerar o convite.',
+      text: '\u26a0\ufe0f N\u00e3o consegui obter o link de convite. Verifique se o *Tico Bot \u00e9 administrador do grupo* e tente novamente.',
     }, { quoted: msg });
   }
 }

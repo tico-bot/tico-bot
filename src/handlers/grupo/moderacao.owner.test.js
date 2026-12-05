@@ -23,6 +23,7 @@ test('ADM+ pode promover mesmo sem ser participante ou administrador do grupo', 
     },
     async groupParticipantsUpdate(jid, jids, action) {
       updates.push({ jid, jids, action });
+      return jids.map(participant => ({ jid: participant, status: '200' }));
     },
     async sendMessage(_jid, payload) { replies.push(payload); },
   };
@@ -40,7 +41,7 @@ test('ADM+ pode promover mesmo sem ser participante ou administrador do grupo', 
   try {
     await handlePromoverRebaixar(sock, msg, content, group, 'promote', '5511777777777@s.whatsapp.net', {});
     assert.deepEqual(updates, [{ jid: group, jids: [target], action: 'promote' }]);
-    assert.match(replies.at(-1).text, /foi promovido\(a\) a admin/);
+    assert.match(replies.at(-1).text, /NOVO ADMINISTRADOR/);
   } finally {
     LidMapping.findOne = originalFindOne;
     LidMapping.find = originalFind;

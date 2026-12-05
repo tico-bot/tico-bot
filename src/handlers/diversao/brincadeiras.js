@@ -113,7 +113,77 @@ async function handleGay(sock, msg, content, jid, author, contactNames) {
   }, { quoted: msg });
 }
 
-// ─── !lesbica
+// /hetero e /hétero: brincadeira no mesmo formato do /gay.
+async function handleHetero(sock, msg, content, jid, author, contactNames) {
+  const contextInfo = content.extendedTextMessage?.contextInfo;
+  const senderJid = msg.key.participant || msg.key.remoteJid;
+  const { alvoJid, mentionedJid, nome } = await getAlvo(contextInfo, senderJid, contactNames, sock);
+  const pct = Math.floor(Math.random() * 101);
+  const display = mentionedJid ? nome : author;
+
+  const faixas = [
+    {
+      max: 11,
+      emoji: '\u{1F9CA}',
+      frases: [
+        '*' + display + '* est\u00e1 praticamente zerado no heter\u00f4metro. O radar nem ligou.',
+        'O Cupido procurou um sinal h\u00e9tero em *' + display + '* e voltou de m\u00e3os vazias.',
+      ],
+    },
+    {
+      max: 31,
+      emoji: '\u{1F9ED}',
+      frases: [
+        '*' + display + '* tem uma fa\u00edsca h\u00e9tero. Pequena, mas o sensor detectou.',
+        'Algum interesse apareceu, mas o heter\u00f4metro de *' + display + '* ainda est\u00e1 t\u00edmido.',
+      ],
+    },
+    {
+      max: 51,
+      emoji: '\u{1F495}',
+      frases: [
+        '*' + display + '* est\u00e1 no meio-termo: 50/50 e o Cupido pediu uma reuni\u00e3o.',
+        'O heter\u00f4metro de *' + display + '* ficou em cima do muro.',
+      ],
+    },
+    {
+      max: 71,
+      emoji: '\u{1F498}',
+      frases: [
+        'Mais da metade! O radar h\u00e9tero de *' + display + '* j\u00e1 est\u00e1 funcionando.',
+        '*' + display + '* est\u00e1 demonstrando uma tend\u00eancia h\u00e9tero bem consistente.',
+      ],
+    },
+    {
+      max: 91,
+      emoji: '\u{1F49E}',
+      frases: [
+        'Quase no topo! O Cupido j\u00e1 est\u00e1 a fazer hora extra por causa de *' + display + '*.',
+        'O heter\u00f4metro de *' + display + '* est\u00e1 quase a pedir certificado.',
+      ],
+    },
+    {
+      max: 101,
+      emoji: '\u{1F451}',
+      frases: [
+        '100% H\u00c9TERO! *' + display + '* zerou o heter\u00f4metro e o Cupido pode encerrar o expediente.',
+        'Pontua\u00e7\u00e3o m\u00e1xima! *' + display + '* est\u00e1 oficialmente no topo do heter\u00f4metro.',
+      ],
+    },
+  ];
+
+  const faixa = faixas.find(item => pct < item.max);
+  const frase = faixa.frases[Math.floor(Math.random() * faixa.frases.length)];
+  const barra = buildBar(pct);
+
+  await sock.sendMessage(jid, {
+    text: faixa.emoji + ' *HETER\u00d4METRO DE ' + display.toUpperCase() + '*\n\n' + barra + ' *' + pct + '%*\n\n_' + frase + '_',
+    mentions: mentionedJid ? [alvoJid] : [],
+  }, { quoted: msg });
+}
+
+
+// /lesbica
 async function handleLesbica(sock, msg, content, jid, author, contactNames) {
   const contextInfo = content.extendedTextMessage?.contextInfo;
   const senderJid   = msg.key.participant || msg.key.remoteJid;
@@ -3022,6 +3092,7 @@ async function handleMiniGame(sock, msg, jid, gameKey, author = 'Jogador', capti
 module.exports = {
   handleMiniGame,
   handleGay,
+  handleHetero,
   handleGado,
   handleLesbica,
   handleAura,

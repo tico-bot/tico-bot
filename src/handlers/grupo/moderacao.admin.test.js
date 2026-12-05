@@ -67,7 +67,7 @@ test('ADM comum pode usar /rebaixar', async () => {
   await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'demote', bot, {});
 
   assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'demote' }]);
-  assert.match(h.replies.at(-1).text, /perdeu o admin/);
+  assert.match(h.replies.at(-1).text, /CARGO DE ADMINISTRADOR REMOVIDO/);
 });
 
 test('ADM comum pode usar /mute e /desmute', async () => {
@@ -228,4 +228,77 @@ test('/ban em resposta resolve o PN quando a mensagem citada usa LID', async () 
   await handleBan(h.sock, h.msg, h.content, group, bot, {});
 
   assert.deepEqual(h.updates, [{ jid: group, jids: [targetPn], action: 'remove' }]);
+});
+
+
+test('/promover so anuncia sucesso depois da confirmacao do WhatsApp', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/promover @5511999999999';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
+
+  const resposta = h.replies.at(-1).text;
+  assert.match(resposta, /NOVO ADMINISTRADOR/);
+  assert.match(resposta, /permiss\u00f5es de administra\u00e7\u00e3o/);
+  assert.match(resposta, /@5511999999999/);
+});
+
+test('/rebaixar explica que a pessoa continua no grupo como participante', async () => {
+  const h = makeHarness([{ id: admin, admin: 'admin' }, { id: target, admin: 'admin' }]);
+  h.content.extendedTextMessage.text = '/rebaixar @5511999999999';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'demote', bot, {});
+
+  const resposta = h.replies.at(-1).text;
+  assert.match(resposta, /CARGO DE ADMINISTRADOR REMOVIDO/);
+  assert.match(resposta, /continua no grupo como participante/);
+  assert.match(resposta, /j\u00e1 n\u00e3o possui as permiss\u00f5es administrativas/);
+});
+
+test('/promover nao anuncia sucesso quando o WhatsApp recusa a alteracao', async () => {
+  const h = makeHarness(undefined, jids => jids.map(jid => ({ jid, status: '403' })));
+  h.content.extendedTextMessage.text = '/promover @5511999999999';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
+
+  const resposta = h.replies.at(-1).text;
+  assert.match(resposta, /N\u00e3o foi poss\u00edvel confirmar a altera\u00e7\u00e3o/);
+  assert.match(resposta, /status 403/);
+  assert.doesNotMatch(resposta, /NOVO ADMINISTRADOR/);
+});
+
+test('/promover @all apresenta contagens confirmadas e falhas reais', async () => {
+  const secondTarget = '5511222222222@s.whatsapp.net';
+  const h = makeHarness([
+    { id: admin, admin: 'admin' },
+    { id: target, admin: null },
+    { id: secondTarget, admin: null },
+  ], jids => jids.map((jid, index) => ({ jid, status: index === 0 ? '200' : '403' })));
+  h.content.extendedTextMessage.text = '/promover @all';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
+
+  const resposta = h.replies.at(-1).text;
+  assert.match(resposta, /PROMO\u00c7\u00c3O EM MASSA FINALIZADA/);
+  assert.match(resposta, /Promo\u00e7\u00f5es confirmadas: \*1\*/);
+  assert.match(resposta, /N\u00e3o confirmados: \*1\*/);
+  assert.match(resposta, /5511222222222.*status 403/);
+});
+
+
+test('/rebaixar @all preserves the command sender and Tico', async () => {
+  const secondAdmin = '5511222222222@s.whatsapp.net';
+  const h = makeHarness([
+    { id: admin, admin: 'admin' },
+    { id: target, admin: 'admin' },
+    { id: bot, admin: 'admin' },
+    { id: secondAdmin, admin: 'admin' },
+  ]);
+  h.content.extendedTextMessage.text = '/rebaixar @all';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'demote', bot, {});
+
+  assert.deepEqual(h.updates, [{ jid: group, jids: [target, secondAdmin], action: 'demote' }]);
+  assert.match(h.replies.at(-1).text, /REBAIXAMENTO EM MASSA FINALIZADO/);
+  assert.match(h.replies.at(-1).text, /Rebaixamentos confirmados: \*2\*/);
 });

@@ -1077,7 +1077,7 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleFecharAbrir(sock, msg, jid, true); return; }
   if (matchCmd(cmdWord, 'abrir'))
     { await grupoHandler.handleFecharAbrir(sock, msg, jid, false); return; }
-  if (matchCmd(cmdWord, 'linkgrupo'))
+  if (matchCmd(cmdWord, 'linkgrupo') || matchCmd(cmdWord, 'linkgp'))
     { await grupoHandler.handleLinkGrupo(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'regras') || matchCmd(cmdWord, 'regrasgrupo'))
     { await grupoHandler.handleRegras(sock, msg, jid); return; }
@@ -1635,6 +1635,7 @@ async function handleMessage(sock, msg) {
 
   // ── DIVERSÃO ──────────────────────────────────────────────────
   if (matchCmdStart(cmd, 'gay'))           { await diversaoHandler.handleGay(sock, msg, content, jid, author, contactNames); return; }
+  if (matchCmdStart(cmd, 'hetero') || matchCmdStart(cmd, 'hétero')) { await diversaoHandler.handleHetero(sock, msg, content, jid, author, contactNames); return; }
   if (matchCmdStart(cmd, 'sexo'))          { await diversaoHandler.handleSexo(sock, msg, content, jid, author, contactNames); return; }
   if (matchCmdStart(cmd, 'lesbica'))       { await diversaoHandler.handleLesbica(sock, msg, content, jid, author, contactNames); return; }
   if (matchCmdStart(cmd, 'aura'))          { await diversaoHandler.handleAura(sock, msg, content, jid, author, contactNames); return; }

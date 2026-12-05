@@ -11,6 +11,7 @@ const WebP = require('node-webpmux');
 const {
   STICKER_PACK_NAME,
   STICKER_PACK_PHONE,
+  createStickerExif,
   addTicoStickerMetadata,
   createTicoStickerMessage,
   installTicoStickerMetadata,
@@ -18,10 +19,26 @@ const {
 const { envolverSocketTico } = require('../handlers/diversao/tico-ui');
 test('exibe o nome e o telefone do Tico na linha branca do pacote', () => {
   assert.equal(STICKER_PACK_NAME, 'Tico Bot · ' + STICKER_PACK_PHONE);
+  assert.ok(STICKER_PACK_NAME.includes('Tico Bot · +55 61 98327-0461'));
+  assert.equal(STICKER_PACK_NAME.endsWith('·'), false);
   assert.ok(STICKER_PACK_NAME.includes('Tico Bot'));
   assert.ok(STICKER_PACK_NAME.includes('+55 61 98327-0461'));
 });
 
+
+test('coloca o credito do criador numa nova linha abaixo do nome e numero do Tico', () => {
+  const exif = createStickerExif({ creatorName: 'Criador do teste' });
+  const length = exif.readUIntLE(14, 4);
+  const metadata = JSON.parse(exif.subarray(22, 22 + length).toString('utf8'));
+  assert.equal(metadata['sticker-pack-publisher'], '\nFeito por: Criador do teste');
+});
+
+test('mantem descricao e credito em linhas separadas depois do nome e numero do Tico', () => {
+  const exif = createStickerExif({ description: 'Descricao da figurinha', creatorName: 'Criador do teste' });
+  const length = exif.readUIntLE(14, 4);
+  const metadata = JSON.parse(exif.subarray(22, 22 + length).toString('utf8'));
+  assert.equal(metadata['sticker-pack-publisher'], '\nDescri\u00e7\u00e3o: Descricao da figurinha\nFeito por: Criador do teste');
+});
 
 async function extractMetadata(buffer) {
   const image = new WebP.Image();
