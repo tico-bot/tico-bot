@@ -30,6 +30,7 @@ const {
 const { fetchBuffer } = require(path.join(__dirname, '..', 'fetchurl'));
 const { contarSticker: registrarSticker } = require(path.join(__dirname, '..', 'utils', 'persistence'));
 const { logError } = require(path.join(__dirname, '..', 'utils', 'logging'));
+const { createTicoStickerMessage } = require(path.join(__dirname, '..', 'utils', 'sticker-metadata'));
 const { enviarMenu } = require('./menus/helpers');
 const {
   VIDEO_STICKER_MAX_SECONDS,
@@ -79,6 +80,12 @@ function resolveFfmpegBin() {
 // ─── Logger (substituível externamente) ──────────────────────
 let logger = { level: 'silent' };
 function setLogger(newLogger) { logger = newLogger; }
+
+function createStickerMessage(sticker, msg, author) {
+  return createTicoStickerMessage(sticker, {
+    creatorName: author || msg?.pushName || 'Usuário',
+  });
+}
 
 // ═══════════════════════════════════════════════════════════════
 // ─── HELPER: detecta WebP animado pelo buffer ─────────────────
@@ -478,7 +485,7 @@ async function processMedia(sock, msg, content, jid, author, stickerCount) {
   if (senderJid) registrarSticker(senderJid, jid, stickerCount);
 
   try {
-    await sock.sendMessage(jid, { sticker });
+    await sock.sendMessage(jid, createStickerMessage(sticker, msg, author));
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
   } catch (e) {
     logError('processMedia', e, 'Falha ao enviar figurinha ao WhatsApp');
@@ -974,7 +981,7 @@ async function handleEstourar(sock, msg, content, jid) {
 // ─── !brat / !figtexto ────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleBrat(sock, msg, jid, caption, getPrefix, stickerCount) {
+async function handleBrat(sock, msg, jid, caption, getPrefix, stickerCount, author) {
   const P    = getPrefix(jid);
   const text = caption.replace(/^[!.,\/]brat\s*/i, '').trim();
 
@@ -991,7 +998,7 @@ async function handleBrat(sock, msg, jid, caption, getPrefix, stickerCount) {
     const sticker   = await convertBratSticker(text);
     const senderJid = msg.key.participant || msg.key.remoteJid;
     if (senderJid) registrarSticker(senderJid, jid, stickerCount);
-    await sock.sendMessage(jid, { sticker });
+    await sock.sendMessage(jid, createStickerMessage(sticker, msg, author));
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
     return true;
   } catch (err) {
@@ -1003,7 +1010,7 @@ async function handleBrat(sock, msg, jid, caption, getPrefix, stickerCount) {
 }
 
 // !figtexto
-async function handleFigtexto(sock, msg, jid, caption, getPrefix, stickerCount) {
+async function handleFigtexto(sock, msg, jid, caption, getPrefix, stickerCount, author) {
   const P    = getPrefix(jid);
   const text = caption.replace(/^[!.,\/]figtexto\s*/i, '').trim();
 
@@ -1020,7 +1027,7 @@ async function handleFigtexto(sock, msg, jid, caption, getPrefix, stickerCount) 
     const sticker   = await convertTextoSticker(text);
     const senderJid = msg.key.participant || msg.key.remoteJid;
     if (senderJid) registrarSticker(senderJid, jid, stickerCount);
-    await sock.sendMessage(jid, { sticker });
+    await sock.sendMessage(jid, createStickerMessage(sticker, msg, author));
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
     return true;
   } catch (err) {
@@ -1035,7 +1042,7 @@ async function handleFigtexto(sock, msg, jid, caption, getPrefix, stickerCount) 
 // ─── !attp / !attp2 / !attp3 ──────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, versao = 1) {
+async function handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, versao = 1, author) {
   const P = getPrefix(jid);
   const cmd = versao === 2 ? 'attp2' : versao === 3 ? 'attp3' : 'attp';
   const text = caption.replace(new RegExp(`^[!.,\\/]*${cmd}\\s*`, 'i'), '').trim();
@@ -1065,7 +1072,7 @@ async function handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, vers
   if (versao === 3) {
     try {
       const sticker = await convertAttp3Sticker(text);
-      await sock.sendMessage(jid, { sticker });
+      await sock.sendMessage(jid, createStickerMessage(sticker, msg, author));
       registerSticker();
       await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
       return true;
@@ -1085,7 +1092,7 @@ async function handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, vers
     if (!buf || buf.length < 100) throw new Error('Buffer inválido ou vazio');
     if (!isAnimatedWebp(buf)) throw new Error('A API não retornou um WebP animado válido');
 
-    await sock.sendMessage(jid, { sticker: buf });
+    await sock.sendMessage(jid, createStickerMessage(buf, msg, author));
     registerSticker();
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
     return true;
@@ -1095,7 +1102,7 @@ async function handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, vers
 
     try {
       const sticker = await convertAttp3Sticker(text);
-      await sock.sendMessage(jid, { sticker });
+      await sock.sendMessage(jid, createStickerMessage(sticker, msg, author));
       registerSticker();
       await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
       return true;
@@ -1114,7 +1121,7 @@ async function handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, vers
 // ─── !qc / !qc2 ───────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleQc(sock, msg, jid, caption, getPrefix, stickerCount, versao = 1) {
+async function handleQc(sock, msg, jid, caption, getPrefix, stickerCount, versao = 1, author) {
   const P   = getPrefix(jid);
   const cmd = versao === 2 ? 'qc2' : 'qc';
   const text = caption.replace(new RegExp(`^[!.,\\/]*${cmd}\\s*`, 'i'), '').trim();
@@ -1182,7 +1189,7 @@ async function handleQc(sock, msg, jid, caption, getPrefix, stickerCount, versao
     const sticker   = await convertImageToSticker(imgBuf);
     const senderJid = msg.key.participant || msg.key.remoteJid;
     if (senderJid) registrarSticker(senderJid, jid, stickerCount);
-    await sock.sendMessage(jid, { sticker });
+    await sock.sendMessage(jid, createStickerMessage(sticker, msg, author));
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
   } catch (err) {
     console.error(`[${cmd}] Erro ao gerar sticker:`, err.message);
@@ -1195,7 +1202,7 @@ async function handleQc(sock, msg, jid, caption, getPrefix, stickerCount, versao
 // ─── !emojimix ────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleEmojiMix(sock, msg, jid, caption, getPrefix, stickerCount) {
+async function handleEmojiMix(sock, msg, jid, caption, getPrefix, stickerCount, author) {
   const P     = getPrefix(jid);
   const args  = caption.replace(/^[!.,\/]*emojimix\s*/i, '').trim();
   const parts = args.split('+').map(s => s.trim()).filter(Boolean);
@@ -1254,7 +1261,7 @@ async function handleEmojiMix(sock, msg, jid, caption, getPrefix, stickerCount) 
     const sticker   = await convertImageToSticker(buf);
     const senderJid = msg.key.participant || msg.key.remoteJid;
     if (senderJid) registrarSticker(senderJid, jid, stickerCount);
-    await sock.sendMessage(jid, { sticker });
+    await sock.sendMessage(jid, createStickerMessage(sticker, msg, author));
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
   } catch (err) {
     console.error('[emojimix] Erro ao converter sticker:', err.message);
@@ -1267,7 +1274,7 @@ async function handleEmojiMix(sock, msg, jid, caption, getPrefix, stickerCount) 
 // ─── !emoji ───────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleEmoji(sock, msg, jid, caption, getPrefix, stickerCount) {
+async function handleEmoji(sock, msg, jid, caption, getPrefix, stickerCount, author) {
   const P    = getPrefix(jid);
   const args = caption.replace(/^[!.,\/]*emoji\s*/i, '').trim();
 
@@ -1316,7 +1323,7 @@ async function handleEmoji(sock, msg, jid, caption, getPrefix, stickerCount) {
     const sticker   = await convertImageToSticker(buf);
     const senderJid = msg.key.participant || msg.key.remoteJid;
     if (senderJid) registrarSticker(senderJid, jid, stickerCount);
-    await sock.sendMessage(jid, { sticker });
+    await sock.sendMessage(jid, createStickerMessage(sticker, msg, author));
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
   } catch (err) {
     console.error('[emoji] Erro:', err.message);
@@ -1331,7 +1338,7 @@ async function handleEmoji(sock, msg, jid, caption, getPrefix, stickerCount) {
 // ─── BUSCA DE FIGURINHAS (Tenor) ──────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function buscarFigurinha(sock, msg, jid, query, qtd, stickerCount) {
+async function buscarFigurinha(sock, msg, jid, query, qtd, stickerCount, author) {
   const limit     = Math.min(Math.max(parseInt(qtd) || 1, 1), 10);
   const senderJid = msg.key.participant || msg.key.remoteJid;
 
@@ -1398,7 +1405,7 @@ async function buscarFigurinha(sock, msg, jid, query, qtd, stickerCount) {
       }
 
       try {
-        await sock.sendMessage(jid, { sticker });
+        await sock.sendMessage(jid, createStickerMessage(sticker, msg, author));
         if (senderJid) registrarSticker(senderJid, jid, stickerCount);
         sent++;
         if (limit > 1) await new Promise(r => setTimeout(r, 600));
@@ -1421,15 +1428,15 @@ async function buscarFigurinha(sock, msg, jid, query, qtd, stickerCount) {
 
 // ─── Categorias predefinidas ──────────────────────────────────
 
-async function handleFigCategoria(sock, msg, jid, caption, cmd, query, stickerCount) {
+async function handleFigCategoria(sock, msg, jid, caption, cmd, query, stickerCount, author) {
   const rawQtd = caption.replace(new RegExp(`^[!.,\\/]*${cmd}\\s*`, 'i'), '').trim();
   const qtd    = rawQtd || '1';
-  await buscarFigurinha(sock, msg, jid, query, qtd, stickerCount);
+  await buscarFigurinha(sock, msg, jid, query, qtd, stickerCount, author);
 }
 
 // ─── Pesquisa livre ───────────────────────────────────────────
 
-async function handlePesquisaFig(sock, msg, jid, caption, getPrefix, stickerCount) {
+async function handlePesquisaFig(sock, msg, jid, caption, getPrefix, stickerCount, author) {
   const P     = getPrefix(jid);
   const query = caption.replace(/^[!.,\/]*pesquisafig\s*/i, '').trim();
 
@@ -1440,7 +1447,7 @@ async function handlePesquisaFig(sock, msg, jid, caption, getPrefix, stickerCoun
     return;
   }
 
-  await buscarFigurinha(sock, msg, jid, query, 1, stickerCount);
+  await buscarFigurinha(sock, msg, jid, query, 1, stickerCount, author);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1458,7 +1465,7 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
 🖼️ *CRIAR*
   ▸ ${P}s — imagem/vídeo → sticker
   ▸ ${P}f — alias do ${P}s
-  ▸ ${P}renomearfig <descrição> — respondendo a uma figurinha
+  ▸ ${P}renomearfig / ${P}renamefig <descrição> — respondendo a uma figurinha
   ▸ ${P}attp — texto animado
   ▸ ${P}attp2 — texto animado v2
   ▸ ${P}attp3 — texto animado colorido

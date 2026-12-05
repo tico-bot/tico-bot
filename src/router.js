@@ -1431,7 +1431,7 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'save') || matchCmdStart(cmd, 'save '))
     { await utilidadeHandler.handleSave(sock, msg, jid, caption); return; }
   if (matchCmdStart(cmd, 'saverec'))
-    { await utilidadeHandler.handleSaveRec(sock, msg, jid, caption); return; }
+    { await utilidadeHandler.handleSaveRec(sock, msg, jid, caption, author); return; }
   if (matchCmdStart(cmd, 'audio'))
     { await utilidadeHandler.handleAudioDownload(sock, msg, jid, caption); return; }
   const isPlayCommand = matchCmdStart(cmd, 'play ');
@@ -1467,7 +1467,10 @@ async function handleMessage(sock, msg) {
   }
 
   // ── FIGURINHAS ────────────────────────────────────────────────
-  if (matchCmd(cmdWord, 'renomearfig') || matchCmdStart(cmd, 'renomearfig ')) {
+  if (
+    matchCmd(cmdWord, 'renomearfig') || matchCmdStart(cmd, 'renomearfig ') ||
+    matchCmd(cmdWord, 'renamefig') || matchCmdStart(cmd, 'renamefig ')
+  ) {
     await renomearFigHandler.handleRenomearFig(sock, msg, content, jid, caption, author, stickerCount);
     return;
   }
@@ -1484,15 +1487,15 @@ async function handleMessage(sock, msg) {
 
   if (matchCmdStart(cmd, 'desfig'))       { await figurinhaHandler.handleDesfig(sock, msg, content, jid); return; }
   if (matchCmdStart(cmd, 'estourar'))     { await figurinhaHandler.handleEstourar(sock, msg, content, jid); return; }
-  if (matchCmdStart(cmd, 'brat '))        { await figurinhaHandler.handleBrat(sock, msg, jid, caption, getPrefix, stickerCount); return; }
-  if (matchCmdStart(cmd, 'figtexto '))    { await figurinhaHandler.handleFigtexto(sock, msg, jid, caption, getPrefix, stickerCount); return; }
-  if (matchCmd(cmdWord, 'attp') || matchCmdStart(cmd, 'attp '))   { await figurinhaHandler.handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, 1); return; }
-  if (matchCmd(cmdWord, 'attp2') || matchCmdStart(cmd, 'attp2 ')) { await figurinhaHandler.handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, 2); return; }
-  if (matchCmd(cmdWord, 'attp3') || matchCmdStart(cmd, 'attp3 ')) { await figurinhaHandler.handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, 3); return; }
-  if (matchCmdStart(cmd, 'qc '))          { await figurinhaHandler.handleQc(sock, msg, jid, caption, getPrefix, stickerCount, 1); return; }
-  if (matchCmdStart(cmd, 'qc2 '))         { await figurinhaHandler.handleQc(sock, msg, jid, caption, getPrefix, stickerCount, 2); return; }
-  if (matchCmdStart(cmd, 'emojimix'))     { await figurinhaHandler.handleEmojiMix(sock, msg, jid, caption, getPrefix, stickerCount); return; }
-  if (matchCmdStart(cmd, 'emoji'))        { await figurinhaHandler.handleEmoji(sock, msg, jid, caption, getPrefix, stickerCount); return; }
+  if (matchCmdStart(cmd, 'brat '))        { await figurinhaHandler.handleBrat(sock, msg, jid, caption, getPrefix, stickerCount, author); return; }
+  if (matchCmdStart(cmd, 'figtexto '))    { await figurinhaHandler.handleFigtexto(sock, msg, jid, caption, getPrefix, stickerCount, author); return; }
+  if (matchCmd(cmdWord, 'attp') || matchCmdStart(cmd, 'attp '))   { await figurinhaHandler.handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, 1, author); return; }
+  if (matchCmd(cmdWord, 'attp2') || matchCmdStart(cmd, 'attp2 ')) { await figurinhaHandler.handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, 2, author); return; }
+  if (matchCmd(cmdWord, 'attp3') || matchCmdStart(cmd, 'attp3 ')) { await figurinhaHandler.handleAttp(sock, msg, jid, caption, getPrefix, stickerCount, 3, author); return; }
+  if (matchCmdStart(cmd, 'qc '))          { await figurinhaHandler.handleQc(sock, msg, jid, caption, getPrefix, stickerCount, 1, author); return; }
+  if (matchCmdStart(cmd, 'qc2 '))         { await figurinhaHandler.handleQc(sock, msg, jid, caption, getPrefix, stickerCount, 2, author); return; }
+  if (matchCmdStart(cmd, 'emojimix'))     { await figurinhaHandler.handleEmojiMix(sock, msg, jid, caption, getPrefix, stickerCount, author); return; }
+  if (matchCmdStart(cmd, 'emoji'))        { await figurinhaHandler.handleEmoji(sock, msg, jid, caption, getPrefix, stickerCount, author); return; }
   if (matchCmdStart(cmd, 'toimg'))        { await figurinhaHandler.handleToImg(sock, msg, content, jid); return; }
   if (matchCmdStart(cmd, 'togif'))        { await figurinhaHandler.handleToGif(sock, msg, content, jid); return; }
   if (matchCmdStart(cmd, 'figemoji'))     { await figurinhaHandler.handleFigCategoria(sock, msg, jid, caption, 'figemoji',    'emoji meme',      stickerCount, author); return; }
@@ -1503,7 +1506,7 @@ async function handleMessage(sock, msg) {
   if (matchCmdStart(cmd, 'figengracada')) { await figurinhaHandler.handleFigCategoria(sock, msg, jid, caption, 'figengracada','funny laugh',     stickerCount, author); return; }
   if (matchCmdStart(cmd, 'figdesenho'))   { await figurinhaHandler.handleFigCategoria(sock, msg, jid, caption, 'figdesenho',  'cartoon sticker', stickerCount, author); return; }
   if (matchCmdStart(cmd, 'fig '))         { await figurinhaHandler.handleFigCategoria(sock, msg, jid, caption, 'fig',         'sticker',         stickerCount, author); return; }
-  if (matchCmdStart(cmd, 'pesquisafig'))  { await figurinhaHandler.handlePesquisaFig(sock, msg, jid, caption, getPrefix, stickerCount); return; }
+  if (matchCmdStart(cmd, 'pesquisafig'))  { await figurinhaHandler.handlePesquisaFig(sock, msg, jid, caption, getPrefix, stickerCount, author); return; }
 
   // ── RELACIONAMENTO ─────────────────────────────────────────────
   if (matchCmdStart(cmd, 'casar'))

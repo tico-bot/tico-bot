@@ -175,14 +175,14 @@ test('exige uma descrição e resposta directa a uma figurinha', async () => {
   const msg = makeMessage();
 
   const noDescription = await handleRenomearFig(
-    sock, msg, makeContent(true), jid, '/renomearfig', 'Fulano', new Map(),
+    sock, msg, makeContent(true), jid, '/renamefig', 'Fulano', new Map(),
     { async downloadMediaMessage() { throw new Error('não deveria baixar'); } },
   );
   assert.equal(noDescription, false);
   assert.match(sock.sent[0][1].text, /Minha descrição/);
 
   const noSticker = await handleRenomearFig(
-    sock, msg, makeContent(false), jid, '/renomearfig texto', 'Fulano', new Map(),
+    sock, msg, makeContent(false), jid, '/renamefig texto', 'Fulano', new Map(),
     { async downloadMediaMessage() { throw new Error('não deveria baixar'); } },
   );
   assert.equal(noSticker, false);

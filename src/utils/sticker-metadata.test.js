@@ -154,6 +154,28 @@ test('permite descrição e crédito sem remover nome ou telefone oficiais do Ti
   assert.equal(Object.getOwnPropertySymbols(sock.sent[0][1]).length, 0);
 });
 
+test('preserva o áudio da figurinha sonora e adiciona o nome de quem a criou', async () => {
+  const source = await sharp({
+    create: { width: 128, height: 128, channels: 3, background: '#55aa77' },
+  }).webp().toBuffer();
+  const audio = { audio: Buffer.from('sound-sticker-audio'), seconds: 2, mimetype: 'audio/ogg' };
+  const sock = {
+    sent: [],
+    async sendMessage(...args) { this.sent.push(args); return true; },
+  };
+  installTicoStickerMetadata(sock);
+
+  await sock.sendMessage('group@g.us', createTicoStickerMessage({
+    sticker: source,
+    stickerAudio: audio,
+  }, { creatorName: 'Fulano' }));
+
+  const payload = sock.sent[0][1];
+  assert.deepEqual(payload.stickerAudio, audio);
+  const metadata = (await extractMetadata(payload.sticker)).metadata;
+  assert.match(metadata['sticker-pack-publisher'], /Feito por: Fulano/);
+});
+
 test('mantém os metadados padrão quando não há renomeação', async () => {
   const source = await sharp({
     create: { width: 64, height: 64, channels: 3, background: '#336699' },

@@ -73,7 +73,12 @@ async function addTicoStickerMetadata(sticker, metadataOptions = {}) {
 }
 
 function createTicoStickerMessage(sticker, metadataOptions = {}) {
-  const content = { sticker };
+  const isMessagePayload = sticker &&
+    typeof sticker === 'object' &&
+    !Buffer.isBuffer(sticker) &&
+    !(sticker instanceof Uint8Array) &&
+    Object.prototype.hasOwnProperty.call(sticker, 'sticker');
+  const content = isMessagePayload ? { ...sticker } : { sticker };
   Object.defineProperty(content, STICKER_METADATA_OPTIONS, {
     configurable: false,
     enumerable: false,

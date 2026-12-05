@@ -14,6 +14,7 @@ const { localMediaCache } = require('./media-cache-local');
 const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../utils/identity');
 const { isVipGroupActive } = require('../tico-vip');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+const { createTicoStickerMessage } = require('../../utils/sticker-metadata');
 
 const PENDING_MUSIC_TTL_MS = 10 * 60 * 1000;
 const MAX_EXTERNAL_RESPONSE_HEADER_SIZE = 64 * 1024;
@@ -1495,7 +1496,7 @@ async function handlePinterest(sock, msg, jid, caption) {
 // ──────────────────────────────────────────────────────────────────────────────
 
 // !saverec
-async function handleSaveRec(sock, msg, jid, caption) {
+async function handleSaveRec(sock, msg, jid, caption, author) {
   const comandoSaveRec = String(caption || '').trim().split(/\s+/)[0] || '/saverec';
   let link = caption.replace(/^[!.,\/]*saverec\s*/i, '').trim();
   if (!link || !link.startsWith('http')) {
@@ -1600,7 +1601,9 @@ async function handleSaveRec(sock, msg, jid, caption) {
 
   try {
     const stickerBuffer = await convertVideoToSticker(buffer);
-    await sock.sendMessage(jid, { sticker: stickerBuffer }, { quoted: msg });
+    await sock.sendMessage(jid, createTicoStickerMessage(stickerBuffer, {
+      creatorName: author || msg?.pushName || 'Usuário',
+    }), { quoted: msg });
   } catch (e) { log.warn('sticker err:', e.message); }
 
   await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });

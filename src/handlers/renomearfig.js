@@ -28,7 +28,7 @@ function buildQuotedMessage(jid, contextInfo, quoted) {
 async function handleRenomearFig(sock, msg, content, jid, caption, author, stickerCount, dependencies = {}) {
   const description = String(caption || '')
     .trim()
-    .replace(/^[!.,/]*renomearfig\b/i, '')
+    .replace(/^[!.,/]*(?:renomearfig|renamefig)\b/i, '')
     .trim();
 
   if (!description) {

@@ -17,6 +17,7 @@ const {
 const { videoToStickerBuffer, isViewOnceMessage } = require('./figurinha');
 const { unwrapMessageContent } = require('../utils/message-content');
 const { contarSticker: registrarSticker } = require('../utils/persistence');
+const { createTicoStickerMessage } = require('../utils/sticker-metadata');
 
 const MAX_SOUND_SECONDS = 10;
 const MAX_CUT_AUDIO_SECONDS = 10 * 60;
@@ -280,15 +281,15 @@ function storePending(sock, jid, key, pending, expiredText) {
   pendingSoundStickers.set(key, pending);
 }
 
-async function sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount) {
-  await sock.sendMessage(jid, {
+async function sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount, creatorName = msg?.pushName) {
+  await sock.sendMessage(jid, createTicoStickerMessage({
     sticker,
     stickerAudio: {
       audio: audio.buffer,
       seconds: audio.seconds,
       mimetype: audio.mimetype,
     },
-  }, { quoted: msg });
+  }, { creatorName: creatorName || 'Usuário' }), { quoted: msg });
 
   if (senderJid) registrarSticker(senderJid, jid, stickerCount);
   await sendReaction(sock, msg, '✅');
@@ -352,7 +353,7 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
 
     const audio = await toOpusAudio(buffer, ext, visualSeconds, speed);
     const senderJid = msg.key.participant || msg.key.remoteJid;
-    await sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount);
+    await sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount, author);
   } catch (error) {
     console.error('[sa] Falha ao criar figurinha sonora:', error.message);
     const detail = /matches no streams|does not contain any stream|Stream map/i.test(error.stderr || error.message)
@@ -574,7 +575,7 @@ async function handlePendingAudio(sock, msg, content, jid, author, senderJid, st
     }
 
     const audio = await toOpusAudio(buffer, ext, Math.min(MAX_SOUND_SECONDS, duration));
-    await sendSoundSticker(sock, msg, jid, pending.sticker, audio, senderJid, stickerCount);
+    await sendSoundSticker(sock, msg, jid, pending.sticker, audio, senderJid, stickerCount, pending.author || author);
     clearPending(key);
   } catch (error) {
     console.error('[saudio] Falha ao anexar áudio:', error.message);
@@ -657,7 +658,7 @@ async function handlePendingVisual(sock, msg, content, jid, author, senderJid, s
       }
     }
 
-    await sendSoundSticker(sock, msg, jid, sticker, pending.audio, senderJid, stickerCount);
+    await sendSoundSticker(sock, msg, jid, sticker, pending.audio, senderJid, stickerCount, pending.author || author);
     clearPending(key);
   } catch (error) {
     console.error('[saudio] Falha ao preparar mídia após selecionar áudio:', error.message);
