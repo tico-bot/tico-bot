@@ -3,7 +3,6 @@
 const fs   = require('fs');
 const path = require('path');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const sharp = require('sharp');
 const GrupoConfig = require('../../models/GrupoConfig');
 const {
   resolveDisplayName,
@@ -476,19 +475,120 @@ async function reivindicarAcaoAntiFlood(jid, userJid, alternateJids = []) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// ─── BOAS-VINDAS (foto ou texto, persistido no MongoDB) ────────
+// ─── BOAS-VINDAS (vídeo com legenda, configuração no MongoDB) ─
 // ═══════════════════════════════════════════════════════════════
 
 const LIMITE_MSG_BOAS_VINDAS = 5000;
-const IMAGENS_BOAS_VINDAS_PADRAO = ['imagejoin.jpg', 'imagejoin2.jpg', 'imagejoin3.jpg'];
+
+const MENSAGEM_BOAS_VINDAS_PADRAO = [
+  '👋 *E AÍ, #numerodele#!* 😄',
+  '',
+  'Chega mais! Agora você faz parte do *#nomedogp#*! 🎉',
+  '',
+  'Queremos conhecer você! Se apresenta para a galera:',
+  '📸 Envie uma foto sua em *visualização única* (se estiver à vontade);',
+  '📝 Seu nome;',
+  '🎂 Sua idade;',
+  '📍 De onde você é (cidade/estado).',
+  '',
+  'Sem pressão: compartilhe apenas o que se sentir confortável. 💛',
+  'Bora interagir e aproveitar o grupo! 🤝',
+].join('\n');
+
+function obterEstadoBoasVindas(cfg) {
+  const habilitado = cfg?.boasVindas !== false;
+  if (!habilitado) {
+    return { ativo: false, foto: false, texto: false, legado: false };
+  }
+
+  const foto = cfg?.boasVindasFotoAtivo === true;
+  const legado = !foto &&
+    cfg?.bemVindoAtivo === true &&
+    cfg?.boasVindasTextoAtivo !== true;
+  const texto = !foto && !legado;
+
+  return { ativo: foto || texto || legado, foto, texto, legado };
+}
+
+function obterMensagemBoasVindas(cfg, tipo) {
+  const campo = tipo === 'foto' ? 'boasVindasFotoMensagem' : 'boasVindasTextoMensagem';
+  const personalizada = cfg?.[campo];
+  return typeof personalizada === 'string' && personalizada.trim()
+    ? personalizada
+    : MENSAGEM_BOAS_VINDAS_PADRAO;
+}
+
+let videoBoasVindasBuffer = null;
+let videoBoasVindasCarregado = false;
+
+function obterVideoBoasVindasBuffer() {
+  if (videoBoasVindasCarregado) return videoBoasVindasBuffer;
+  videoBoasVindasCarregado = true;
+
+  const caminho = path.join(__dirname, '..', '..', '..', 'Audio-Image', 'mensagemboasvindas.mp4');
+  try {
+    if (fs.existsSync(caminho)) {
+      videoBoasVindasBuffer = fs.readFileSync(caminho);
+    } else {
+      console.warn('[Boas-vindas] Vídeo padrão não encontrado:', caminho);
+    }
+  } catch (err) {
+    console.warn('[Boas-vindas] Não foi possível carregar o vídeo:', err.message);
+  }
+
+  return videoBoasVindasBuffer;
+}
+
+async function enviarBoasVindasComVideo(sock, jid, mensagem, { mentions = [], midiaPersonalizada = null } = {}) {
+  const opcoesMencao = mentions.length ? { mentions } : {};
+
+  // Uma mídia personalizada substitui integralmente o vídeo e a legenda padrão.
+  if (midiaPersonalizada?.buffer) {
+    const caption = String(mensagem || '');
+    if (midiaPersonalizada.tipo === 'image') {
+      await sock.sendMessage(jid, {
+        image: midiaPersonalizada.buffer,
+        ...(caption ? { caption } : {}),
+        ...opcoesMencao,
+      });
+      return;
+    }
+
+    await sock.sendMessage(jid, {
+      video: midiaPersonalizada.buffer,
+      mimetype: midiaPersonalizada.mimetype || 'video/mp4',
+      ...(caption ? { caption } : {}),
+      ...(midiaPersonalizada.gif ? { gifPlayback: true } : {}),
+      ...opcoesMencao,
+    });
+    return;
+  }
+
+  const video = obterVideoBoasVindasBuffer();
+  if (video) {
+    try {
+      await sock.sendMessage(jid, {
+        video,
+        mimetype: 'video/mp4',
+        caption: mensagem,
+        ...opcoesMencao,
+      });
+      return;
+    } catch (err) {
+      console.error('[Boas-vindas] Falha ao enviar o vídeo padrão; usando mensagem alternativa:', err.message);
+    }
+  }
+
+  await sock.sendMessage(jid, { text: mensagem, ...opcoesMencao });
+}
 
 function extrairArgumentosBoasVindas(caption, comando) {
   const texto = String(caption || '');
   const variantes = {
-    boasvindas: ['boasvindas', 'bv'],
-    boasvindastexto: ['boasvindastexto', 'bvtexto'],
-    legendaboasvindas: ['legendaboasvindas', 'legendabv'],
-    legendaboasvindastexto: ['legendaboasvindastexto', 'legendabvtexto'],
+    bv: ['bv', 'boasvindas'],
+    bvtexto: ['bvtexto', 'boasvindastexto'],
+    legendabv: ['legendabv', 'legendaboasvindas'],
+    legendabvtexto: ['legendabvtexto'],
   };
 
   for (const nome of (variantes[comando] || [comando])) {
@@ -509,7 +609,7 @@ function substituirMarcadoresBoasVindas(template, numero, nomeGrupo, descricao, 
 }
 
 async function handleToggleBoasVindas(sock, msg, jid, caption, tipo) {
-  const comando = tipo === 'foto' ? 'boasvindas' : 'boasvindastexto';
+  const comando = tipo === 'foto' ? 'bv' : 'bvtexto';
   if (!jid || !jid.endsWith('@g.us')) {
     await sock.sendMessage(jid, { text: '⚠️ Esse comando só funciona em grupos.' }, { quoted: msg });
     return;
@@ -521,24 +621,31 @@ async function handleToggleBoasVindas(sock, msg, jid, caption, tipo) {
   const campoAtivo = tipo === 'foto' ? 'boasVindasFotoAtivo' : 'boasVindasTextoAtivo';
   const campoOutro = tipo === 'foto' ? 'boasVindasTextoAtivo' : 'boasVindasFotoAtivo';
   const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
-  const estadoAtual = cfg?.[campoAtivo] === true;
+  const estadoBoasVindas = obterEstadoBoasVindas(cfg);
+  const estadoAtual = tipo === 'foto'
+    ? estadoBoasVindas.foto
+    : (estadoBoasVindas.texto || estadoBoasVindas.legado);
 
   if (['ajuda', 'help'].includes(argsLower)) {
     await sock.sendMessage(jid, {
       text:
         '👋 *BOAS-VINDAS DO TICO*\n\n' +
-        '1️⃣ *Com foto:* *!boasvindas* (alterna ativado/desativado)\n' +
-        '2️⃣ *Só texto:* *!boasvindastexto* (alterna ativado/desativado)\n\n' +
-        '📝 Configure a mensagem que será enviada:\n' +
-        '• *!legendaboasvindas [mensagem]* — modo com foto\n' +
-        '• *!legendaboasvindastexto [mensagem]* — modo só texto\n\n' +
-        '🖼️ Para trocar o fundo, envie uma foto e responda a ela com *!fundoboasvindas*.\n\n' +
+        '1️⃣ *Padrão:* o Tico envia o vídeo com a mensagem na legenda.\n' +
+        '*!bv on/off/status* - ativar ou desativar as boas-vindas.\n' +
+        '3️⃣ *!bvtexto on/off/status* — controlar o modo de texto compat?vel.\n\n' +
+        '📝 Personalize a legenda quando quiser:\n' +
+        '• *!legendabv [mensagem]* — legenda alternativa\n' +
+        '• *!legendabvtexto [mensagem]* — legenda personalizada\n\n' +
+        '🎨 Para substituir o padrão, envie uma imagem, vídeo ou GIF e responda com *!fundobv*. A mídia personalizada substitui o vídeo padrão.\n' +
+        '📝 Defina a legenda personalizada com *!legendabvtexto [mensagem]*.\n\n' +
+        'Para remover personalizacoes e voltar ao padrao, use *!bvpadrao*.\n\n' +
         '✨ *Marcadores:*\n' +
+        '• *{nome}* — nome de quem entrou\n' +
         '• *#numerodele#* — menciona quem entrou\n' +
         '• *#nomedogp#* — nome do grupo\n' +
         '• *#descrição#* — descrição do grupo\n\n' +
         '📌 *Exemplo:*\n' +
-        '*!legendaboasvindas E aí, #numerodele#! Seja bem-vindo(a) ao grupo #nomedogp#! Regras: #descrição#*\n\n' +
+        '*!legendabvtexto Olá, {nome}! Seja bem-vindo(a) ao #nomedogp#!*\n\n' +
         '⚠️ Em grupos muito movimentados, muitas entradas seguidas podem fazer o WhatsApp limitar ou bloquear o envio por spam. Use com moderação.',
     }, { quoted: msg });
     return;
@@ -546,8 +653,8 @@ async function handleToggleBoasVindas(sock, msg, jid, caption, tipo) {
 
   if (argsLower === 'status') {
     await sock.sendMessage(jid, {
-      text: '👋 Boas-vindas ' + (tipo === 'foto' ? 'com foto' : 'só texto') +
-        ' está ' + (estadoAtual ? '*ATIVADO* ✅' : '*DESATIVADO* ❌') + '.',
+      text: '👋 Boas-vindas em vídeo está ' +
+        (estadoAtual ? '*ATIVADO* ✅' : '*DESATIVADO* ❌') + '.',
     }, { quoted: msg });
     return;
   }
@@ -560,7 +667,7 @@ async function handleToggleBoasVindas(sock, msg, jid, caption, tipo) {
   } else if (!args) {
     novoEstado = !estadoAtual;
   } else {
-    const comandoUsado = tipo === 'foto' ? 'boasvindas' : 'boasvindastexto';
+    const comandoUsado = tipo === 'foto' ? 'bv' : 'bvtexto';
     await enviarAjudaTico(sock, msg, jid, {
       comando: comandoUsado,
       prefixo: prefixoDoComando(caption, comandoUsado),
@@ -568,17 +675,21 @@ async function handleToggleBoasVindas(sock, msg, jid, caption, tipo) {
       descricao: 'Controle o envio automático de boas-vindas neste grupo.',
       formato: 'on | off | status',
       exemplos: ['on', 'off', 'status'],
-      observacoes: ['Use o comando sem argumentos para alternar a configuração.', 'Com o modo ativado, personalize o texto com o comando de legenda correspondente.'],
-      relacionados: [prefixoDoComando(caption, comandoUsado) + (tipo === 'foto' ? 'legendaboasvindas <mensagem>' : 'legendaboasvindastexto <mensagem>')],
+      observacoes: ['O modo texto já fica ativo por padrão; use "off" para desativar as boas-vindas.', 'Use "on" para escolher o formato e personalize a mensagem com o comando de legenda correspondente.'],
+      relacionados: [prefixoDoComando(caption, comandoUsado) + (tipo === 'foto' ? 'legendabv <mensagem>' : 'legendabvtexto <mensagem>')],
     });
     return;
   }
 
-  const atualizacao = { [campoAtivo]: novoEstado, bemVindoAtivo: false };
-  // Os dois formatos são alternativas: ativar um desativa o outro para não duplicar saudações.
-  if (novoEstado) {
-    atualizacao[campoOutro] = false;
-  }
+  // Texto e foto são formatos alternativos. "off" desativa o sistema inteiro.
+  const atualizacao = novoEstado
+    ? { boasVindas: true, [campoAtivo]: true, [campoOutro]: false, bemVindoAtivo: false }
+    : {
+        boasVindas: false,
+        boasVindasFotoAtivo: false,
+        boasVindasTextoAtivo: false,
+        bemVindoAtivo: false,
+      };
 
   await GrupoConfig.findOneAndUpdate(
     { idGrupo: jid },
@@ -590,17 +701,18 @@ async function handleToggleBoasVindas(sock, msg, jid, caption, tipo) {
     const campoMensagem = tipo === 'foto' ? 'boasVindasFotoMensagem' : 'boasVindasTextoMensagem';
     const temMensagem = Boolean(cfg?.[campoMensagem] && cfg[campoMensagem].trim());
     const instrucao = tipo === 'foto'
-      ? '!legendaboasvindas [sua mensagem]'
-      : '!legendaboasvindastexto [sua mensagem]';
+      ? '!legendabv [sua mensagem]'
+      : '!legendabvtexto [sua mensagem]';
     await sock.sendMessage(jid, {
-      text: '✅ Boas-vindas ' + (tipo === 'foto' ? 'com foto' : 'só texto') + ' ativado!' +
-        (temMensagem ? '' : '\n\n⚠️ Agora configure o texto com:\n*' + instrucao + '*') +
-        (tipo === 'foto' ? '\n\n🖼️ Para definir a foto de fundo, responda a uma imagem com *!fundoboasvindas*.' : '') +
-        '\n\nUse o mesmo comando sem argumentos para desativar.',
+      text: '✅ Boas-vindas ativadas! O padrão usa somente o vídeo.' +
+        (temMensagem
+          ? ''
+          : '\n\n💬 O Tico usará a mensagem padrão até que um administrador personalize.\nPara trocar o texto: *' + instrucao + '*') +
+        '\n\nUse *off* para desativar as boas-vindas.',
     }, { quoted: msg });
   } else {
     await sock.sendMessage(jid, {
-      text: '❌ Boas-vindas ' + (tipo === 'foto' ? 'com foto' : 'só texto') + ' desativado.',
+      text: '❌ Boas-vindas automáticas desativadas neste grupo.\n\nUse *on* para ativar novamente.',
     }, { quoted: msg });
   }
 }
@@ -614,7 +726,7 @@ async function handleBoasVindasTexto(sock, msg, jid, caption) {
 }
 
 async function handleLegendaBoasVindas(sock, msg, jid, caption, tipo) {
-  const comando = tipo === 'foto' ? 'legendaboasvindas' : 'legendaboasvindastexto';
+  const comando = tipo === 'foto' ? 'legendabv' : 'legendabvtexto';
   if (!jid || !jid.endsWith('@g.us')) {
     await sock.sendMessage(jid, { text: '⚠️ Esse comando só funciona em grupos.' }, { quoted: msg });
     return;
@@ -626,12 +738,12 @@ async function handleLegendaBoasVindas(sock, msg, jid, caption, tipo) {
     await enviarAjudaTico(sock, msg, jid, {
       comando,
       prefixo: prefixoDoComando(caption, comando),
-      titulo: tipo === 'foto' ? 'PERSONALIZAR BOAS-VINDAS COM FOTO' : 'PERSONALIZAR BOAS-VINDAS EM TEXTO',
+      titulo: 'PERSONALIZAR A LEGENDA DO VÍDEO',
       descricao: 'Escreva a mensagem que o Tico enviará quando alguém entrar no grupo.',
       formato: '<sua mensagem>',
       exemplos: ['Olá, #numerodele#! Seja bem-vindo(a) ao #nomedogp#!'],
-      observacoes: ['Marcadores: #numerodele# menciona quem entrou; #nomedogp# mostra o nome do grupo; #descrição# insere a descrição.', 'O limite é de 5.000 caracteres.'],
-      relacionados: [prefixoDoComando(caption, comando) + 'fundoboasvindas (responda a uma foto)'],
+      observacoes: ['Marcadores: #numerodele# menciona quem entrou; #nomedogp# mostra o nome do grupo; #descrição# insere a descrição.', 'O limite é de 5.000 caracteres. Com mídia personalizada, essa legenda substitui a legenda padrão.'],
+      relacionados: [prefixoDoComando(caption, comando) + 'bv status'],
     });
     return;
   }
@@ -650,8 +762,7 @@ async function handleLegendaBoasVindas(sock, msg, jid, caption, tipo) {
   );
 
   await sock.sendMessage(jid, {
-    text: '✅ Mensagem de boas-vindas ' + (tipo === 'foto' ? 'com foto' : 'só texto') +
-      ' salva!\n\nPrévia do texto:\n' + mensagem,
+    text: '✅ Legenda das boas-vindas em vídeo salva!\n\nPrévia do texto:\n' + mensagem,
   }, { quoted: msg });
 }
 
@@ -671,68 +782,138 @@ function obterConteudoMensagem(msg) {
     {};
 }
 
+function criarAtualizacaoBoasVindasPadrao() {
+  return {
+    $unset: {
+      boasVindasFotoMensagem: 1,
+      boasVindasTextoMensagem: 1,
+      bemVindoMensagem: 1,
+      boasVindasFotoFundo: 1,
+      boasVindasMidia: 1,
+      boasVindasMidiaTipo: 1,
+      boasVindasMidiaMime: 1,
+    },
+    $set: { boasVindasMidiaGif: false },
+  };
+}
+
+async function handleRestaurarBoasVindasPadrao(sock, msg, jid) {
+  if (!jid || !jid.endsWith('@g.us')) {
+    await sock.sendMessage(jid, { text: '?? Esse comando s? funciona em grupos.' }, { quoted: msg });
+    return;
+  }
+  if (!await checkAdmin(sock, msg, jid, 'bvpadrao')) return;
+
+  try {
+    await GrupoConfig.findOneAndUpdate(
+      { idGrupo: jid },
+      criarAtualizacaoBoasVindasPadrao(),
+      { upsert: true }
+    );
+
+    await sock.sendMessage(jid, {
+      text: '*Boas-vindas padrao restauradas!*\n\nO Tico voltara a enviar o video padrao com a mensagem original. A midia e as legendas personalizadas foram removidas. O estado de ativacao das boas-vindas nao foi alterado.',
+    }, { quoted: msg });
+  } catch (err) {
+    console.error('[handleRestaurarBoasVindasPadrao] Erro:', err.message);
+    await sock.sendMessage(jid, {
+      text: 'Nao consegui restaurar as boas-vindas padrao: ' + err.message,
+    }, { quoted: msg });
+  }
+}
+
 async function handleFundoBoasVindas(sock, msg, jid) {
   if (!jid || !jid.endsWith('@g.us')) {
     await sock.sendMessage(jid, { text: '⚠️ Esse comando só funciona em grupos.' }, { quoted: msg });
     return;
   }
-  if (!await checkAdmin(sock, msg, jid, 'fundoboasvindas')) return;
+  if (!await checkAdmin(sock, msg, jid, 'fundobv')) return;
 
-  const conteudo = obterConteudoMensagem(msg);
+  const desembrulhar = value =>
+    value?.ephemeralMessage?.message ||
+    value?.viewOnceMessage?.message ||
+    value?.viewOnceMessageV2?.message ||
+    value || {};
+  const conteudo = desembrulhar(msg?.message);
   const contexto = conteudo.extendedTextMessage?.contextInfo ||
     conteudo.imageMessage?.contextInfo ||
-    conteudo.viewOnceMessage?.message?.imageMessage?.contextInfo;
-  const citado = contexto?.quotedMessage || {};
-  const imagem = conteudo.imageMessage ||
-    citado.imageMessage ||
-    citado.viewOnceMessage?.message?.imageMessage ||
-    citado.viewOnceMessageV2?.message?.imageMessage;
+    conteudo.videoMessage?.contextInfo;
+  const citado = desembrulhar(contexto?.quotedMessage);
+  const candidatos = [conteudo, citado];
+  let midia = null;
+  let tipo = null;
 
-  if (!imagem) {
-    const textoComando = msg?.message?.conversation || msg?.message?.extendedTextMessage?.text || '';
+  for (const candidato of candidatos) {
+    if (candidato.imageMessage) {
+      midia = candidato.imageMessage;
+      tipo = 'image';
+      break;
+    }
+    if (candidato.videoMessage) {
+      midia = candidato.videoMessage;
+      tipo = 'video';
+      break;
+    }
+  }
+
+  const textoComando = msg?.message?.conversation || msg?.message?.extendedTextMessage?.text || '';
+  if (!midia) {
     await enviarAjudaTico(sock, msg, jid, {
-      comando: 'fundoboasvindas',
-      prefixo: prefixoDoComando(textoComando, 'fundoboasvindas'),
-      titulo: 'DEFINIR A FOTO DE BOAS-VINDAS',
-      descricao: 'Escolha a imagem de fundo que acompanhará as mensagens de boas-vindas.',
-      formato: '(responder a uma foto)',
-      exemplos: ['envie uma foto ao grupo e responda a ela com o comando'],
-      observacoes: ['O Tico precisa conseguir baixar a imagem enviada.', 'A alteração afeta apenas o modo de boas-vindas com foto.'],
-      relacionados: [prefixoDoComando(textoComando, 'fundoboasvindas') + 'boasvindas on'],
+      comando: 'fundobv',
+      prefixo: prefixoDoComando(textoComando, 'fundobv'),
+      titulo: 'PERSONALIZAR A MÍDIA DAS BOAS-VINDAS',
+      descricao: 'Envie uma imagem, vídeo ou GIF e responda à mídia com este comando. Ela substituirá completamente o vídeo e a mensagem padrão.',
+      formato: '(responder a uma imagem, vídeo ou GIF)',
+      exemplos: ['envie a mídia ao grupo e responda a ela com !fundobv'],
+      observacoes: ['A legenda personalizada é configurada com !legendabvtexto.', 'A mídia personalizada substitui o vídeo e a legenda padrão; os dois não são enviados juntos.', 'Limite de 8 MB para armazenamento da mídia.'],
+      relacionados: [prefixoDoComando(textoComando, 'fundobv') + 'legendabvtexto <legenda>'],
     });
     return;
   }
 
   try {
-    const stream = await downloadContentFromMessage(imagem, 'image');
+    const stream = await downloadContentFromMessage(midia, tipo);
     const partes = [];
-    for await (const parte of stream) partes.push(Buffer.from(parte));
-    const original = Buffer.concat(partes);
-    if (!original.length) throw new Error('A imagem recebida está vazia.');
+    let tamanho = 0;
+    for await (const parte of stream) {
+      const chunk = Buffer.from(parte);
+      tamanho += chunk.length;
+      if (tamanho > 8 * 1024 * 1024) throw new Error('A mídia ultrapassa o limite de 8 MB.');
+      partes.push(chunk);
+    }
+    const buffer = Buffer.concat(partes);
+    if (!buffer.length) throw new Error('A mídia recebida está vazia.');
 
-    // Reduz e converte a imagem para evitar documentos enormes no MongoDB.
-    const fundo = await sharp(original)
-      .rotate()
-      .resize({ width: 1280, height: 1280, fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 80, mozjpeg: true })
-      .toBuffer();
-
-    if (fundo.length > 4 * 1024 * 1024) {
-      throw new Error('A foto ficou grande demais após a compressão. Tente uma foto menor.');
+    const mimetype = String(midia.mimetype || (tipo === 'image' ? 'image/jpeg' : 'video/mp4')).toLowerCase();
+    const gif = tipo === 'video' && (midia.gifPlayback === true || mimetype === 'image/gif');
+    if (tipo === 'image' && !mimetype.startsWith('image/')) {
+      throw new Error('O arquivo enviado não é uma imagem válida.');
+    }
+    if (tipo === 'video' && !mimetype.startsWith('video/') && !gif) {
+      throw new Error('O arquivo enviado não é um vídeo ou GIF compatível.');
     }
 
     await GrupoConfig.findOneAndUpdate(
       { idGrupo: jid },
-      { $set: { boasVindasFotoFundo: fundo.toString('base64') } },
+      {
+        $set: {
+          boasVindasMidia: buffer.toString('base64'),
+          boasVindasMidiaTipo: tipo,
+          boasVindasMidiaMime: mimetype,
+          boasVindasMidiaGif: gif,
+        },
+        $unset: { boasVindasFotoFundo: 1 },
+      },
       { upsert: true }
     );
+
     await sock.sendMessage(jid, {
-      text: '✅ Foto de fundo das boas-vindas atualizada! Ela será usada no modo com foto.',
+      text: '✅ Mídia personalizada salva! Ela substituirá o vídeo padrão. Configure a legenda com *!legendabvtexto <texto>*.',
     }, { quoted: msg });
   } catch (err) {
     console.error('[handleFundoBoasVindas] Erro:', err.message);
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui salvar essa foto. Tente responder a uma imagem comum (não figurinha) com *!fundoboasvindas*.',
+      text: '❌ Não consegui salvar essa mídia: ' + err.message,
     }, { quoted: msg });
   }
 }
@@ -740,13 +921,11 @@ async function handleFundoBoasVindas(sock, msg, jid) {
 async function processarBemVindo(sock, jid, novoMembro, nomeDisplay, participantAliases = []) {
   try {
     const cfg = await GrupoConfig.findOne({ idGrupo: jid })
-      .select('+boasVindasFotoFundo')
+      .select('+boasVindasFotoFundo +boasVindasMidia')
       .lean();
 
-    const modoFoto = cfg?.boasVindasFotoAtivo === true;
-    const modoTexto = cfg?.boasVindasTextoAtivo === true;
-    const modoLegado = !modoFoto && !modoTexto && cfg?.bemVindoAtivo === true;
-    if (!modoFoto && !modoTexto && !modoLegado) return;
+    const { ativo } = obterEstadoBoasVindas(cfg);
+    if (!ativo) return;
 
     const meta = await sock.groupMetadata(jid).catch(() => null);
     const idsParticipante = [...new Set([novoMembro, ...participantAliases]
@@ -756,7 +935,6 @@ async function processarBemVindo(sock, jid, novoMembro, nomeDisplay, participant
     const pnJid = idsParticipante.find(value => value.endsWith('@s.whatsapp.net'))
       || phoneInfo.pnJid
       || (normalizarJidUsuario(novoMembro)?.endsWith('@s.whatsapp.net') ? normalizarJidUsuario(novoMembro) : null);
-    // Dígitos de LID não são telefone. Só usamos @número quando há PN confirmado.
     const numero = pnJid ? extrairNumero(pnJid) : '';
     const mencoes = numero ? [pnJid] : [];
     const nomeResolvido = await resolveDisplayName(novoMembro, sock, {}, {
@@ -767,53 +945,34 @@ async function processarBemVindo(sock, jid, novoMembro, nomeDisplay, participant
     const nomeGrupo = meta?.subject || 'este grupo';
     const descricao = meta?.desc || 'Descrição não definida.';
 
-    if (modoLegado) {
-      const mensagemBase = cfg?.bemVindoMensagem || '👋 Bem-vindo(a) ao grupo, {nome}!';
-      const mensagem = substituirMarcadoresBoasVindas(mensagemBase, numero, nomeGrupo, descricao, nomeResolvido);
-      const audioImageDir = path.join(__dirname, '..', '..', '..', 'Audio-Image');
-      const nomeImagem = IMAGENS_BOAS_VINDAS_PADRAO[Math.floor(Math.random() * IMAGENS_BOAS_VINDAS_PADRAO.length)];
-      const caminhoImagem = path.join(audioImageDir, nomeImagem);
-      if (fs.existsSync(caminhoImagem)) {
-        await sock.sendMessage(jid, {
-          image: fs.readFileSync(caminhoImagem),
-          caption: mensagem,
-          ...(mencoes.length ? { mentions: mencoes } : {}),
-        });
-      } else {
-        await sock.sendMessage(jid, { text: mensagem, ...(mencoes.length ? { mentions: mencoes } : {}) });
-      }
-      return;
+    // Compatibilidade: uma imagem antiga salva como fundo passa a substituir o vídeo padrão.
+    const midiaPersonalizada = cfg?.boasVindasMidia
+      ? {
+          buffer: Buffer.from(cfg.boasVindasMidia, 'base64'),
+          tipo: cfg.boasVindasMidiaTipo || 'image',
+          mimetype: cfg.boasVindasMidiaMime || 'image/jpeg',
+          gif: cfg.boasVindasMidiaGif === true,
+        }
+      : cfg?.boasVindasFotoFundo
+        ? { buffer: Buffer.from(cfg.boasVindasFotoFundo, 'base64'), tipo: 'image', mimetype: 'image/jpeg' }
+        : null;
+
+    let mensagemBase;
+    if (midiaPersonalizada) {
+      // Mídia personalizada não herda a legenda padrão. Só usa legenda definida pelo administrador.
+      mensagemBase = cfg?.boasVindasTextoMensagem || cfg?.boasVindasFotoMensagem || cfg?.bemVindoMensagem || '';
+    } else {
+      mensagemBase = obterMensagemBoasVindas(cfg, 'texto');
     }
 
-    const mensagemBase = modoFoto ? cfg?.boasVindasFotoMensagem : cfg?.boasVindasTextoMensagem;
-    if (!mensagemBase || !mensagemBase.trim()) {
-      console.warn('[processarBemVindo] Boas-vindas ativas sem mensagem configurada para ' + jid + '.');
-      return;
-    }
-    const mensagem = substituirMarcadoresBoasVindas(mensagemBase, numero, nomeGrupo, descricao, nomeResolvido);
+    const mensagem = mensagemBase
+      ? substituirMarcadoresBoasVindas(mensagemBase, numero, nomeGrupo, descricao, nomeResolvido)
+      : '';
 
-    if (modoFoto) {
-      let imagemBuffer = null;
-      if (cfg?.boasVindasFotoFundo) {
-        imagemBuffer = Buffer.from(cfg.boasVindasFotoFundo, 'base64');
-      } else {
-        const audioImageDir = path.join(__dirname, '..', '..', '..', 'Audio-Image');
-        const nomeImagem = IMAGENS_BOAS_VINDAS_PADRAO[Math.floor(Math.random() * IMAGENS_BOAS_VINDAS_PADRAO.length)];
-        const caminhoImagem = path.join(audioImageDir, nomeImagem);
-        if (fs.existsSync(caminhoImagem)) imagemBuffer = fs.readFileSync(caminhoImagem);
-      }
-
-      if (imagemBuffer) {
-        await sock.sendMessage(jid, {
-          image: imagemBuffer,
-          caption: mensagem,
-          ...(mencoes.length ? { mentions: mencoes } : {}),
-        });
-        return;
-      }
-    }
-
-    await sock.sendMessage(jid, { text: mensagem, mentions: [novoMembro] });
+    await enviarBoasVindasComVideo(sock, jid, mensagem, {
+      mentions: mencoes,
+      midiaPersonalizada,
+    });
   } catch (e) {
     console.error('[processarBemVindo] Erro ao enviar:', e.message);
   }
@@ -932,8 +1091,15 @@ module.exports = {
   handleLegendaBoasVindasFoto,
   handleLegendaBoasVindasTexto,
   handleFundoBoasVindas,
+  handleRestaurarBoasVindasPadrao,
+  criarAtualizacaoBoasVindasPadrao,
   extrairArgumentosBoasVindas,
   substituirMarcadoresBoasVindas,
+  MENSAGEM_BOAS_VINDAS_PADRAO,
+  obterEstadoBoasVindas,
+  obterMensagemBoasVindas,
+  obterVideoBoasVindasBuffer,
+  enviarBoasVindasComVideo,
   processarBemVindo,
   handleBotToggle,
   handleFecharAbrir,

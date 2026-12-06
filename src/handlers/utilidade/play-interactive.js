@@ -142,13 +142,44 @@ function extractInteractiveCommand(rawContent) {
   return commandFromButtonLabel(content?.interactiveResponseMessage?.body?.text);
 }
 
+const APPEND_COMMAND_MAX_AGE_SECONDS = 10 * 60;
+const APPEND_COMMAND_PREFIXES = ['!', '.', '/', ',', '#'];
+
+function isRecentPrefixedCommand(message, nowSeconds = Date.now() / 1000) {
+  const content = unwrapMessageContent(message?.message) || {};
+  const text = [
+    content.conversation,
+    content.extendedTextMessage?.text,
+    content.imageMessage?.caption,
+    content.videoMessage?.caption,
+    content.documentMessage?.caption,
+  ].find(value => typeof value === 'string' && value.trim());
+
+  if (!text || !APPEND_COMMAND_PREFIXES.some(prefix => text.trimStart().startsWith(prefix))) {
+    return false;
+  }
+
+  const timestamp = Number(
+    message?.messageTimestamp?.toNumber?.() ?? message?.messageTimestamp
+  );
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return false;
+
+  const age = nowSeconds - timestamp;
+  return age >= -60 && age <= APPEND_COMMAND_MAX_AGE_SECONDS;
+}
+
 /**
- * Only recognised Tico button replies are admitted from non-notify upserts.
+ * Notify upserts are live. Append upserts can contain offline delivery/history,
+ * so only recent prefixed commands and recognised Tico interactive replies pass.
  */
-function shouldProcessInteractiveUpsert(type, messages) {
+function shouldProcessInteractiveUpsert(type, messages, nowSeconds = Date.now() / 1000) {
   if (type === 'notify') return true;
   if (!Array.isArray(messages)) return false;
-  return messages.some(msg => Boolean(extractInteractiveCommand(msg?.message)));
+
+  return messages.some(msg =>
+    Boolean(extractInteractiveCommand(msg?.message)) ||
+    (type === 'append' && isRecentPrefixedCommand(msg, nowSeconds))
+  );
 }
 
 function buildPlayInteractiveMessage(jid, userJid, { bodyText, imageMessage = null } = {}) {

@@ -23,6 +23,7 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   ▸ ${P}carta — enviar uma carta 💌
   ▸ ${P}mimo — dar um mimo 🎁
   ▸ ${P}beijo — mandar um beijo 😘
+  ▸ ${P}anel — presentear seu par com um anel 💍 (consome 1 Anel)
   _Os usos diários podem render XP e alguns exigem itens._
 
 💝 *MOMENTOS A DOIS*

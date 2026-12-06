@@ -2696,12 +2696,29 @@ async function handleSexo(sock, msg, content, jid, author, contactNames) {
   const faixa = faixas.find(f => pct < f.max);
   const frase = faixa.frases[Math.floor(Math.random() * faixa.frases.length)];
 
+  const mensagem =
+    `${faixa.emoji} *SEXÔMETRO* ${faixa.emoji}\n\n` +
+    `*${author}* 🔥 *${nomeAlvo}*\n\n` +
+    `${barra} *${pct}%*\n\n` +
+    `_${frase}_`;
+
+  if (pct > 60) {
+    try {
+      const videoPath = path.join(__dirname, '..', '..', '..', 'Audio-Image', 'comandosexo.mp4');
+      const video = fs.readFileSync(videoPath);
+      await sock.sendMessage(jid, {
+        video,
+        caption: mensagem,
+        mentions: [mentionedJid],
+      }, { quoted: msg });
+      return;
+    } catch (error) {
+      console.warn('[handleSexo] Não consegui enviar o vídeo comandosexo.mp4:', error.message);
+    }
+  }
+
   await sock.sendMessage(jid, {
-    text:
-      `${faixa.emoji} *SEXÔMETRO* ${faixa.emoji}\n\n` +
-      `*${author}* 🔥 *${nomeAlvo}*\n\n` +
-      `${barra} *${pct}%*\n\n` +
-      `_${frase}_`,
+    text: mensagem,
     mentions: [mentionedJid],
   }, { quoted: msg });
 }

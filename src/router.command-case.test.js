@@ -255,3 +255,35 @@ test('/cortaraudio encaminha o pedido e a duração ao handler de áudio', async
   assert.equal(calls[0][2].extendedTextMessage.contextInfo.stanzaId, 'audio-to-cut');
   assert.equal(calls[0][4], '/cortaraudio 30');
 });
+
+
+test('/splay encaminha a pesquisa e a figurinha citada ao handler de figurinhas sonoras', async () => {
+  const original = audioStickerHandler.handleYoutubeSoundSticker;
+  const calls = [];
+  const sock = { sendMessage: async () => ({}) };
+  const sender = '5511999999999@s.whatsapp.net';
+  audioStickerHandler.handleYoutubeSoundSticker = async (...args) => { calls.push(args); };
+
+  try {
+    const msg = {
+      key: { remoteJid: sender, fromMe: false, id: 'splay-route-test' },
+      message: {
+        extendedTextMessage: {
+          text: '/splay áudio de gemidão',
+          contextInfo: {
+            stanzaId: 'sticker-to-sound',
+            quotedMessage: { stickerMessage: { mimetype: 'image/webp' } },
+          },
+        },
+      },
+      pushName: 'Teste',
+    };
+    await router.handleMessage(sock, msg);
+  } finally {
+    audioStickerHandler.handleYoutubeSoundSticker = original;
+  }
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][2].extendedTextMessage.contextInfo.stanzaId, 'sticker-to-sound');
+  assert.equal(calls[0][6], '/splay áudio de gemidão');
+});

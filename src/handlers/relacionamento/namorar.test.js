@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const mongoose = require('mongoose');
 const LidMapping = require('../../models/LidMapping');
 const Usuario = require('../../models/Usuario');
@@ -177,6 +179,18 @@ test('permite pedir casamento imediatamente ao par autorizado, mesmo com namoro 
 
   assert.equal(pedidosPendentes.size, 0);
   assert.equal(relacionamentos.get(chave).tipo, 'casamento');
+
+  const imagensConfirmacao = ['casado.jpeg', 'imagemaceitarcasar.jpg'].map(nome =>
+    path.resolve(__dirname, '..', '..', '..', 'Audio-Image', nome)
+  );
+  for (const imagem of imagensConfirmacao) {
+    assert.ok(fs.existsSync(imagem), 'Imagem de confirmação deve existir: ' + imagem);
+  }
+  assert.ok(Buffer.isBuffer(replies.at(-1).image), 'a confirmação deve ser enviada como imagem');
+  assert.ok(
+    imagensConfirmacao.some(imagem => replies.at(-1).image.equals(fs.readFileSync(imagem))),
+    'a confirmação deve usar uma das duas imagens de casamento'
+  );
 });
 
 test('não libera casamento imediato quando apenas uma pessoa pertence ao par autorizado', async t => {

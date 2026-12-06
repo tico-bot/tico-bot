@@ -18,6 +18,7 @@ const { videoToStickerBuffer, isViewOnceMessage } = require('./figurinha');
 const { unwrapMessageContent } = require('../utils/message-content');
 const { contarSticker: registrarSticker } = require('../utils/persistence');
 const { createTicoStickerMessage } = require('../utils/sticker-metadata');
+const downloadsHandler = require('./utilidade/downloads');
 
 const MAX_SOUND_SECONDS = 10;
 const MAX_CUT_AUDIO_SECONDS = 10 * 60;
@@ -25,6 +26,21 @@ const MAX_CUT_SOURCE_SECONDS = 30 * 60;
 const VIDEO_SOUND_SECONDS = VIDEO_STICKER_MAX_SECONDS;
 const PENDING_TTL_MS = 2 * 60 * 1000;
 const pendingSoundStickers = new Map();
+
+function formatDurationLabel(durationSeconds) {
+  const totalSeconds = Math.max(0, Math.round(Number(durationSeconds) || 0));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const parts = [];
+
+  if (hours) parts.push(hours + (hours === 1 ? ' hora' : ' horas'));
+  if (minutes) parts.push(minutes + (minutes === 1 ? ' minuto' : ' minutos'));
+  if (seconds || !parts.length) parts.push(seconds + (seconds === 1 ? ' segundo' : ' segundos'));
+
+  if (parts.length < 2) return parts[0];
+  return parts.slice(0, -1).join(', ') + ' e ' + parts[parts.length - 1];
+}
 
 function getFfmpeg() {
   try {
@@ -42,6 +58,7 @@ function getFfmpeg() {
 }
 
 function detectExt(buffer, mimetype = '') {
+  if (mimetype.includes('gif') || (buffer.length >= 6 && /^GIF8[79]a$/.test(buffer.toString('ascii', 0, 6)))) return 'gif';
   if (mimetype.includes('webm') || (buffer[0] === 0x1A && buffer[1] === 0x45)) return 'webm';
   if (mimetype.includes('mpeg') || mimetype.includes('mp3')) return 'mp3';
   if (mimetype.includes('ogg')) return 'ogg';
@@ -116,8 +133,15 @@ function getImageVideoFromMessage(message) {
   const mimetype = String(document?.mimetype || '').toLowerCase();
 
   if (!image && !video && document) {
-    if (mimetype.startsWith('video/')) video = document;
+    if (mimetype.startsWith('video/') || mimetype === 'image/gif') video = document;
     else if (mimetype.startsWith('image/')) image = document;
+  }
+
+  // O WhatsApp pode representar GIFs como imageMessage ou documentMessage.
+  // Trata GIF animado como vídeo para preservar todos os frames.
+  if (image && String(image.mimetype || '').toLowerCase().includes('gif')) {
+    video = image;
+    image = null;
   }
 
   return { media, image, video };
@@ -166,6 +190,17 @@ async function getDuration(buffer, ext, hint = 0) {
         const duration = Number(result.stdout.trim());
         if (Number.isFinite(duration) && duration > 0) return duration;
       } catch { /* usa a duração do WhatsApp apenas como fallback */ }
+    }
+
+    // GIFs frequentemente não publicam format.duration no ffprobe.
+    // O Sharp informa o atraso de cada frame; a soma dá a duração real.
+    if (ext === 'gif') {
+      try {
+        const metadata = await sharp(buffer, { animated: true }).metadata();
+        const delays = Array.isArray(metadata.delay) ? metadata.delay : [];
+        const totalMilliseconds = delays.reduce((sum, delay) => sum + Number(delay || 0), 0);
+        if (totalMilliseconds > 0) return totalMilliseconds / 1000;
+      } catch { /* tenta a duração indicada pela mensagem como fallback */ }
     }
 
     if (Number.isFinite(known) && known > 0) return known;
@@ -682,6 +717,233 @@ function parseCutAudioSeconds(caption) {
   return seconds;
 }
 
+async function handleSplayVideoLink(sock, msg, jid, author, stickerCount, link) {
+  await sendReaction(sock, msg, '⏳');
+  try {
+    const result = await downloadsHandler.downloadVideoForSoundSticker(link, jid);
+    if (result?.errorText) {
+      await sock.sendMessage(jid, { text: result.errorText }, { quoted: msg });
+      await sendReaction(sock, msg, '❌');
+      return;
+    }
+
+    const videoBuffer = Buffer.isBuffer(result?.videoBuffer)
+      ? result.videoBuffer
+      : Buffer.from(result?.videoBuffer || []);
+    if (videoBuffer.length < 1000) throw new Error('A plataforma não entregou um vídeo válido.');
+
+    const ext = String(result?.ext || 'mp4').toLowerCase();
+    const duration = await getDuration(videoBuffer, ext, result?.meta?.duration);
+    if (duration > VIDEO_INPUT_MAX_SECONDS + 0.25) {
+      await sock.sendMessage(jid, {
+        text: '⏱️ O vídeo tem *' + formatDurationLabel(duration) + '*. O limite de entrada do */splay* é *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*.',
+      }, { quoted: msg });
+      await sendReaction(sock, msg, '❌');
+      return;
+    }
+
+    const audio = await toOpusAudio(videoBuffer, ext, Math.min(MAX_SOUND_SECONDS, duration));
+    const sticker = await videoToStickerBuffer(
+      videoBuffer,
+      ext,
+      duration,
+      VIDEO_SOUND_SECONDS,
+      async actualDuration => {
+        const notice = getVideoOnlyAccelerationNotice(actualDuration);
+        if (notice) await sock.sendMessage(jid, { text: notice }, { quoted: msg });
+      },
+    );
+    if (!sticker || sticker.length < 100) {
+      throw new Error('O vídeo não pôde ser convertido em figurinha animada.');
+    }
+
+    if (duration > MAX_SOUND_SECONDS + 0.05) {
+      const title = String(result?.meta?.title || 'Vídeo da rede social')
+        .replace(/[\r\n*_~]/g, ' ')
+        .slice(0, 100);
+      await sock.sendMessage(jid, {
+        text: '🎧 *ÁUDIO ENCONTRADO:* _' + title + '_\n\n✂️ O vídeo tem *' + formatDurationLabel(duration) +
+          '* de áudio. A figurinha sonora permite até *' + MAX_SOUND_SECONDS +
+          ' segundos*, então vou manter os primeiros *' + MAX_SOUND_SECONDS + ' segundos*.',
+      }, { quoted: msg });
+    }
+
+    const senderJid = msg.key.participant || msg.key.remoteJid;
+    await sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount, author);
+  } catch (error) {
+    console.error('[splay-link] Falha ao criar figurinha sonora pelo link:', error.message);
+    await sock.sendMessage(jid, {
+      text: '❌ Não consegui criar a figurinha sonora desse link. Verifique se o vídeo é público, contém áudio e respeita o limite de duração.',
+    }, { quoted: msg }).catch(() => {});
+    await sendReaction(sock, msg, '❌');
+  }
+}
+
+async function handleYoutubeSoundSticker(sock, msg, content, jid, author, stickerCount, caption) {
+  const query = String(caption || '').replace(/^[!.,\/]*splay\s*/i, '').trim();
+  if (!query) {
+    await sock.sendMessage(jid, {
+      text: `🎵 *FIGURINHA SONORA*
+
+Responda a uma *figurinha, imagem, vídeo ou GIF* com */splay <som>* para adicionar um áudio do YouTube.
+
+Ou envie */splay <link>* com um vídeo do TikTok, Instagram, YouTube, Facebook ou X/Twitter.
+
+O áudio é limitado aos primeiros *10 segundos*.`,
+    }, { quoted: msg });
+    return;
+  }
+  const isLinkInput = /^https?:\/\//i.test(query) || Boolean(downloadsHandler._getSplayPlatform?.(query));
+  if (isLinkInput) {
+    if (query.length > 2000) {
+      await sock.sendMessage(jid, { text: 'O link enviado é demasiado longo. Envie o endereço direto da publicação.' }, { quoted: msg });
+      return;
+    }
+    await handleSplayVideoLink(sock, msg, jid, author, stickerCount, query);
+    return;
+  }
+  if (query.length > 180) {
+    await sock.sendMessage(jid, { text: 'A pesquisa do */splay* deve ter até *180 caracteres*.' }, { quoted: msg });
+    return;
+  }
+
+  const contextInfo = getMediaContextInfo(content);
+  const quotedRaw = contextInfo?.quotedMessage;
+  if (!quotedRaw) {
+    await sock.sendMessage(jid, {
+      text: `🖼️ Para usar o */splay*, responda à *figurinha, imagem, vídeo ou GIF* com */splay <som>*.
+
+Ou envie */splay <link>* com um vídeo de uma das redes sociais suportadas.` ,
+    }, { quoted: msg });
+    return;
+  }
+  if (isViewOnceMessage(quotedRaw)) {
+    await sock.sendMessage(jid, { text: 'Não consigo usar mídias de visualização única no */splay*.' }, { quoted: msg });
+    return;
+  }
+
+  const quoted = unwrapStickerMediaMessage(quotedRaw);
+  const quotedMedia = getImageVideoFromMessage(quoted);
+  const isSticker = Boolean(quoted?.stickerMessage);
+  const isImage = Boolean(quotedMedia.image);
+  const isVideo = Boolean(quotedMedia.video);
+  if (!isSticker && !isImage && !isVideo) {
+    await sock.sendMessage(jid, {
+      text: 'A mensagem respondida não contém uma *figurinha, imagem, vídeo ou GIF*. Responda directamente à mídia e tente novamente.',
+    }, { quoted: msg });
+    return;
+  }
+
+  await sendReaction(sock, msg, '⏳');
+  try {
+    const sourceMedia = isSticker ? quoted : quotedMedia.media;
+    const sourceMsg = buildQuotedMsg(jid, contextInfo, sourceMedia);
+    const downloaded = await downloadMediaMessage(
+      sourceMsg,
+      'buffer',
+      {},
+      { logger: { level: 'silent' }, reuploadRequest: sock.updateMediaMessage },
+    );
+    const mediaBuffer = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded || []);
+    if (mediaBuffer.length < 12) throw new Error('A mídia respondida está vazia ou indisponível.');
+
+    let sticker;
+    if (isSticker) {
+      if (
+        mediaBuffer.toString('ascii', 0, 4) !== 'RIFF' ||
+        mediaBuffer.toString('ascii', 8, 12) !== 'WEBP'
+      ) {
+        throw new Error('A figurinha respondida não contém um WebP válido.');
+      }
+      sticker = mediaBuffer;
+    } else if (isVideo) {
+      const ext = detectExt(mediaBuffer, quotedMedia.video.mimetype || '');
+      const duration = await getDuration(mediaBuffer, ext, quotedMedia.video.seconds);
+      if (duration > VIDEO_INPUT_MAX_SECONDS + 0.25) {
+        await sock.sendMessage(jid, {
+          text: 'O vídeo/GIF tem *' + Math.ceil(duration) + ' segundos*. O limite de entrada do */splay* é *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*. Envie uma mídia mais curta.',
+        }, { quoted: msg });
+        await sendReaction(sock, msg, '❌');
+        return;
+      }
+      sticker = await videoToStickerBuffer(
+        mediaBuffer,
+        ext,
+        duration,
+        VIDEO_SOUND_SECONDS,
+        async actualDuration => {
+          const notice = getVideoOnlyAccelerationNotice(actualDuration);
+          if (notice) await sock.sendMessage(jid, { text: notice }, { quoted: msg });
+        },
+      );
+      if (!sticker || sticker.length < 12) {
+        throw new Error('O vídeo/GIF não pôde ser convertido em figurinha animada.');
+      }
+    } else {
+      try {
+        sticker = await convertImageToSticker(mediaBuffer);
+      } catch {
+        sticker = await sharp(mediaBuffer, { limitInputPixels: 16_000_000 })
+          .rotate()
+          .flatten({ background: { r: 255, g: 255, b: 255 } })
+          .resize(384, 384, { fit: 'fill' })
+          .webp({ quality: 85 })
+          .toBuffer();
+      }
+      if (!sticker || sticker.length < 12) {
+        throw new Error('A imagem não pôde ser convertida em figurinha.');
+      }
+    }
+
+    const result = await downloadsHandler.getYoutubeAudioForSticker(query, jid);
+    if (result?.errorText) {
+      await sock.sendMessage(jid, { text: result.errorText }, { quoted: msg });
+      await sendReaction(sock, msg, '❌');
+      return;
+    }
+    const audioBuffer = Buffer.isBuffer(result?.audioBuffer)
+      ? result.audioBuffer
+      : Buffer.from(result?.audioBuffer || []);
+    if (audioBuffer.length < 100) throw new Error('O YouTube não devolveu um áudio válido.');
+
+    const extension = String(result?.meta?.ext || 'mp3').toLowerCase();
+    const mimetype = extension === 'm4a' || extension === 'mp4'
+      ? 'audio/mp4'
+      : extension === 'ogg' || extension === 'opus'
+        ? 'audio/ogg'
+        : extension === 'webm'
+          ? 'audio/webm'
+          : 'audio/mpeg';
+    const audioExt = detectExt(audioBuffer, mimetype);
+    const duration = await getDuration(audioBuffer, audioExt, result?.meta?.duration);
+    if (duration > MAX_CUT_SOURCE_SECONDS) {
+      await sock.sendMessage(jid, {
+        text: 'O áudio encontrado tem *' + Math.ceil(duration) + ' segundos*. Por segurança, o */splay* aceita fontes de até *' + MAX_CUT_SOURCE_SECONDS + ' segundos*.',
+      }, { quoted: msg });
+      await sendReaction(sock, msg, '❌');
+      return;
+    }
+
+    const audioWasTrimmed = duration > MAX_SOUND_SECONDS + 0.05;
+    if (audioWasTrimmed) {
+      const title = String(result?.meta?.title || query).slice(0, 100);
+      await sock.sendMessage(jid, {
+        text: `🎧 *ÁUDIO ENCONTRADO:* _${title}_\n\n✂️ O áudio original tem *${formatDurationLabel(duration)}*. A figurinha sonora permite até *${MAX_SOUND_SECONDS} segundos*, então vou usar apenas os primeiros *${MAX_SOUND_SECONDS} segundos*.`,
+      }, { quoted: msg });
+    }
+
+    const audio = await toOpusAudio(audioBuffer, audioExt, Math.min(MAX_SOUND_SECONDS, duration));
+    const senderJid = msg.key.participant || msg.key.remoteJid;
+    await sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount, author);
+  } catch (error) {
+    console.error('[splay] Falha ao criar figurinha sonora do YouTube:', error.message);
+    await sock.sendMessage(jid, {
+      text: '❌ Não consegui criar a figurinha sonora. Verifique se o áudio está disponível no YouTube e tente outra pesquisa.',
+    }, { quoted: msg }).catch(() => {});
+    await sendReaction(sock, msg, '❌');
+  }
+}
+
 async function handleCutAudio(sock, msg, content, jid, caption) {
   const targetSeconds = parseCutAudioSeconds(caption);
   if (!targetSeconds) {
@@ -779,12 +1041,14 @@ async function handleCutAudio(sock, msg, content, jid, caption) {
 
 module.exports = {
   handleVideoSoundSticker,
+  handleYoutubeSoundSticker,
   handleCutAudio,
   parseCutAudioSeconds,
   handleSoundStickerImage,
   handlePendingAudio,
   handlePendingVisual,
   getDuration,
+  formatDurationLabel,
   getVideoSoundAccelerationNotice,
   getVideoOnlyAccelerationNotice,
 };

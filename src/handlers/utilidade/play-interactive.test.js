@@ -363,3 +363,45 @@ test('as respostas Native Flow de Quiz e compras também passam pelo filtro de u
     makeResponse('tico:shop:confirm:bad-token'),
   ]), false);
 });
+
+test('aceita comandos prefixados recentes recebidos como append (entrega offline)', () => {
+  const now = 1_800_000_000;
+  const message = {
+    message: { conversation: '/menu' },
+    messageTimestamp: now - 30,
+  };
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [message], now), true);
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [{
+    message: { extendedTextMessage: { text: '  !status' } },
+    messageTimestamp: now - 60,
+  }], now), true);
+});
+
+test('não reproduz comandos antigos nem texto comum no histórico append', () => {
+  const now = 1_800_000_000;
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [{
+    message: { conversation: '/menu' },
+    messageTimestamp: now - 601,
+  }], now), false);
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [{
+    message: { conversation: 'olá, tudo bem?' },
+    messageTimestamp: now - 10,
+  }], now), false);
+});
+
+test('não aceita comando append sem timestamp válido ou com data muito futura', () => {
+  const now = 1_800_000_000;
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [{
+    message: { conversation: '/menu' },
+  }], now), false);
+  assert.equal(shouldProcessPlayInteractiveUpsert('append', [{
+    message: { conversation: '/menu' },
+    messageTimestamp: now + 61,
+  }], now), false);
+});
+
+test('notify permanece aceito independentemente do timestamp', () => {
+  assert.equal(shouldProcessPlayInteractiveUpsert('notify', [{
+    message: { conversation: '/menu' },
+  }], 1_800_000_000), true);
+});

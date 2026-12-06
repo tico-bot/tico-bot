@@ -13,6 +13,7 @@ const {
   _parseYtDlpJson,
   _isYouTubeTarget,
   _getYtDlpUserError,
+  _getMusicNotFoundMessage,
   _findPendingMusicForMessage,
   _storePendingMusicForMessage,
   _createYoutubeCookieContext,
@@ -28,12 +29,62 @@ const {
   _listTikTokAudioFiles,
   _getQuotedVideoContext,
   _buildTikTokVideoArgs,
+  _getSplayPlatform,
+  _buildSplayVideoArgs,
 } = require('./downloads');
 
 const COOKIE_HEADER = '# Netscape HTTP Cookie File';
 const YOUTUBE_COOKIE = '.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\ttest-session-value';
 const TIKTOK_COOKIE = '.tiktok.com\tTRUE\t/\tTRUE\t1893456000\tsid_tt\ttest-tiktok-session';
 const X_COOKIE = '.x.com\tTRUE\t/\tTRUE\t1893456000\tauth_token\ttest-x-session';
+
+test('/splay reconhece links HTTPS das redes sociais autorizadas e rejeita domínios parecidos', () => {
+  assert.equal(_getSplayPlatform('https://www.tiktok.com/@user/video/123'), 'tiktok');
+  assert.equal(_getSplayPlatform('https://vm.tiktok.com/abc'), 'tiktok');
+  assert.equal(_getSplayPlatform('instagram.com/reel/abc'), 'instagram');
+  assert.equal(_getSplayPlatform('https://youtube.com/shorts/abc'), 'youtube');
+  assert.equal(_getSplayPlatform('https://youtu.be/abc'), 'youtube');
+  assert.equal(_getSplayPlatform('https://fb.watch/abc'), 'facebook');
+  assert.equal(_getSplayPlatform('https://m.facebook.com/reel/abc'), 'facebook');
+  assert.equal(_getSplayPlatform('https://x.com/user/status/123'), 'x');
+  assert.equal(_getSplayPlatform('https://mobile.twitter.com/user/status/123'), 'x');
+  assert.equal(_getSplayPlatform('http://instagram.com/reel/abc'), null);
+  assert.equal(_getSplayPlatform('https://instagram.com.evil.example/reel/abc'), null);
+  assert.equal(_getSplayPlatform('https://not-tiktok.com/video/123'), null);
+  assert.equal(_getSplayPlatform('https://youtube.com.evil.example/watch?v=123'), null);
+});
+
+test('/splay monta argumentos limitados para baixar vídeo com áudio das plataformas suportadas', () => {
+  const args = _buildSplayVideoArgs({
+    baseArgs: ['--print-json'],
+    cookieFilePath: 'C:\\\\temp\\\\social-cookies.txt',
+    outputPath: 'C:\\\\temp\\\\splay.%(ext)s',
+    link: 'https://www.tiktok.com/@user/video/123',
+  });
+
+  assert.ok(args.includes('--no-playlist'));
+  assert.ok(args.includes('--max-filesize'));
+  assert.equal(args[args.indexOf('--max-filesize') + 1], '80m');
+  assert.equal(args[args.indexOf('--match-filter') + 1], 'duration <= 35');
+  assert.equal(args[args.indexOf('--cookies') + 1], 'C:\\\\temp\\\\social-cookies.txt');
+  assert.equal(args.at(-1), 'https://www.tiktok.com/@user/video/123');
+
+  const xArgs = _buildSplayVideoArgs({
+    baseArgs: [],
+    cookieFilePath: 'C:\\\\temp\\\\x-cookies.txt',
+    outputPath: 'C:\\\\temp\\\\x.%(ext)s',
+    link: 'https://x.com/user/status/123',
+  });
+  assert.equal(xArgs[xArgs.indexOf('-f') + 1], 'bv*+ba/b');
+  assert.equal(xArgs[xArgs.indexOf('--cookies') + 1], 'C:\\\\temp\\\\x-cookies.txt');
+  assert.equal(xArgs.at(-1), 'https://x.com/user/status/123');
+
+  assert.throws(() => _buildSplayVideoArgs({
+    outputPath: 'out.%(ext)s',
+    link: 'https://evil.example/video',
+  }), /não suportado/);
+});
+
 
 test('valida cookies Netscape do Instagram e rejeita cookies de outros domínios', () => {
   const fixture = COOKIE_HEADER + '\n' + '.instagram.com\tTRUE\t/\tTRUE\t1893456000\tsessionid\ttest-session';
@@ -599,4 +650,14 @@ test('localiza somente ficheiros de áudio do gallery-dl e ordena-os pelo nome',
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+
+test('music-not-found message gives artist-search guidance and uses real line breaks', () => {
+  const message = _getMusicNotFoundMessage('voltei pra putaria');
+  assert.match(message, /N\u00c3O ENCONTREI ESSA M\u00daSICA/);
+  assert.match(message, /\"voltei pra putaria\"/);
+  assert.match(message, /t\u00edtulo junto com o nome do artista/);
+  assert.equal(message.split(String.fromCharCode(10)).length, 4);
+  assert.equal(message.includes(String.raw`\n`), false);
 });

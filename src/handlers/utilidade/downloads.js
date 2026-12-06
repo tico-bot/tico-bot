@@ -15,6 +15,7 @@ const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../u
 const { isVipGroupActive } = require('../tico-vip');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 const { createTicoStickerMessage } = require('../../utils/sticker-metadata');
+const { VIDEO_INPUT_MAX_SECONDS } = require('../../utils/video-sticker-speed');
 
 const PENDING_MUSIC_TTL_MS = 10 * 60 * 1000;
 const MAX_EXTERNAL_RESPONSE_HEADER_SIZE = 64 * 1024;
@@ -524,6 +525,76 @@ function buildXVideoArgs({ baseArgs = [], cookieFilePath = null, outputPath, lin
   return args;
 }
 
+const SPLAY_PLATFORM_DOMAINS = Object.freeze([
+  { platform: 'tiktok', domains: ['tiktok.com'] },
+  { platform: 'instagram', domains: ['instagram.com'] },
+  { platform: 'youtube', domains: ['youtube.com', 'youtu.be'] },
+  { platform: 'facebook', domains: ['facebook.com', 'fb.watch'] },
+  { platform: 'x', domains: ['x.com', 'twitter.com'] },
+]);
+
+function getSplayPlatform(input) {
+  try {
+    let value = String(input || '').trim();
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = 'https://' + value;
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    const host = url.hostname.toLowerCase();
+    return SPLAY_PLATFORM_DOMAINS.find(({ domains }) =>
+      domains.some(domain => host === domain || host.endsWith('.' + domain))
+    )?.platform || null;
+  } catch {
+    return null;
+  }
+}
+
+function buildSplayVideoArgs({ baseArgs = [], cookieFilePath = null, outputPath, link }) {
+  if (typeof outputPath !== 'string' || !outputPath.trim()) {
+    throw new TypeError('Caminho de saída do vídeo inválido.');
+  }
+  const platform = getSplayPlatform(link);
+  if (!platform) throw new TypeError('Link de vídeo não suportado pelo /splay.');
+
+  const args = [
+    ...baseArgs,
+    '--no-playlist',
+    '--no-warnings',
+    '--no-progress',
+    '--socket-timeout', '15',
+    '--retries', '1',
+    '--fragment-retries', '1',
+    '--max-filesize', '80m',
+    '--match-filter', 'duration <= ' + VIDEO_INPUT_MAX_SECONDS,
+  ];
+
+  if (platform === 'tiktok') {
+    args.push('--referer', 'https://www.tiktok.com/');
+    if (cookieFilePath) args.push('--cookies', cookieFilePath);
+  } else if (platform === 'instagram') {
+    args.push('--referer', 'https://www.instagram.com/');
+    if (cookieFilePath) args.push('--cookies', cookieFilePath);
+  } else if (platform === 'youtube') {
+    if (cookieFilePath) args.push('--cookies', cookieFilePath);
+  } else if (platform === 'facebook') {
+    args.push('--referer', 'https://www.facebook.com/');
+  }
+
+  if (platform === 'x') {
+    return buildXVideoArgs({ baseArgs: args, cookieFilePath, outputPath, link });
+  }
+
+  args.push(
+    '-f', 'bv*+ba/b',
+    '--merge-output-format', 'mp4',
+    '--print-json',
+    '-o', outputPath,
+    link,
+  );
+  return args;
+}
+
+
+
 async function ytDlp(ytdlp, args, timeout = 120000, options = {}) {
   if (!ytdlp) {
     log.warn('yt-dlp err: executável não encontrado; verifique o log de build do Render e a instalação do yt-dlp.');
@@ -985,6 +1056,16 @@ function parseYtDlpJson(stdout) {
     } catch {}
   }
   return null;
+}
+
+function getMusicNotFoundMessage(nome) {
+  const titulo = String(nome || '').trim();
+  return [
+    '\u{1F50E} *N\u00c3O ENCONTREI ESSA M\u00daSICA*',
+    'N\u00e3o localizei um \u00e1udio correspondente a *"' + titulo + '"*.',
+    '',
+    'Experimente pesquisar pelo t\u00edtulo junto com o nome do artista. Assim, o Tico consegue encontrar a faixa certa!',
+  ].join(String.fromCharCode(10));
 }
 
 function getYtDlpUserError(stderr, fallback, { cookiesProvided = false, retriedWithoutCookies = false } = {}) {
@@ -2508,12 +2589,13 @@ async function handleAudioDownload(sock, msg, jid, caption) {
 
 // ──────────────────────────────────────────────────────────────────────────────
 
-async function downloadYoutubeMusicWithCacheIdentity(nome, jid) {
+async function downloadYoutubeMusicWithCacheIdentity(nome, jid, options = {}) {
   const ytdlp = await getYtDlpPath();
   const { randomUUID } = require('crypto');
   const id = randomUUID();
   const outTemplate = playTmpPath(id, '.%(ext)s');
-  const searchTarget = `ytsearch1:${nome} official audio`;
+  const searchSuffix = options.searchSuffix === undefined ? ' official audio' : String(options.searchSuffix);
+  const searchTarget = `ytsearch1:${nome}${searchSuffix ? ' ' + searchSuffix.trim() : ''}`;
   const cookieContext = createYoutubeCookieContext(id);
   const cookiesProvided = cookieContext.cookieArgs.length > 0;
   let activeCookieArgs = [...cookieContext.cookieArgs];
@@ -2579,7 +2661,7 @@ async function downloadYoutubeMusicWithCacheIdentity(nome, jid) {
         result = {
           errorText: getYtDlpUserError(
             download.stderr,
-            '🔎 *NÃO ENCONTREI ESSA MÚSICA*\\nNão localizei uma faixa para *"' + nome + '"*. Tente acrescentar o nome do artista.',
+            getMusicNotFoundMessage(nome),
             { cookiesProvided, retriedWithoutCookies }
           ),
         };
@@ -2592,7 +2674,7 @@ async function downloadYoutubeMusicWithCacheIdentity(nome, jid) {
         .find(filePath => fs.existsSync(filePath)) || null;
       if (!finalPath) {
         result = {
-          errorText: `🔎 *MÚSICA NÃO LOCALIZADA*\\nNão encontrei um arquivo para *"${nome}"*. Tente informar também o artista.`,
+          errorText: getMusicNotFoundMessage(nome),
         };
         return;
       }
@@ -2665,6 +2747,128 @@ async function downloadYoutubeMusicWithCacheIdentity(nome, jid) {
     errorText: '❌ *NÃO CONSEGUI LOCALIZAR A MÚSICA*\\nTente novamente ou acrescente o nome do artista.',
   };
 }
+
+async function getYoutubeAudioForSticker(query, jid) {
+  const nome = String(query || '').trim();
+  if (!nome) return { errorText: 'Informe o som que deseja pesquisar no YouTube.' };
+
+  return localMediaCache.withQueryLock(nome, async () => {
+    const cached = await localMediaCache.getAudio(nome).catch(error => {
+      log.warn('[splay-cache] Não foi possível consultar o cache local:', error.message);
+      return null;
+    });
+    if (cached?.audioBuffer?.length) {
+      return {
+        audioBuffer: cached.audioBuffer,
+        meta: cached.meta || {},
+        cacheKey: cached.cacheKey || null,
+        fromCache: true,
+      };
+    }
+
+    // Diferente do /play, o /splay procura o som exactamente como foi pedido,
+    // sem acrescentar "official audio" à pesquisa (ex.: efeitos e memes sonoros).
+    return downloadYoutubeMusicWithCacheIdentity(nome, jid, { searchSuffix: '' });
+  });
+}
+
+async function downloadVideoForSoundSticker(input, jid) {
+  let rawLink = String(input || '').trim().replace(/^<|>$/g, '').replace(/[),.!?;]+$/g, '');
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(rawLink)) rawLink = 'https://' + rawLink;
+  const initialPlatform = getSplayPlatform(rawLink);
+  if (!initialPlatform) {
+    return {
+      errorText: '❌ *LINK NÃO SUPORTADO PELO /SPLAY*\\nUse um vídeo do TikTok, Instagram, YouTube, Facebook ou X/Twitter. O link precisa começar com https://.',
+    };
+  }
+
+  const id = crypto.randomUUID();
+  const outputTemplate = tmpPath(id, '_splay.%(ext)s');
+  let cookieContext = null;
+
+  try {
+    // Valida DNS/endereços públicos e segue apenas redirecionamentos HTTPS validados.
+    const link = await expandirUrl(rawLink);
+    const platform = getSplayPlatform(link);
+    if (!platform || platform !== initialPlatform) {
+      return {
+        errorText: '❌ O link redirecionou para um endereço que não pertence à mesma plataforma. Envie o link original da publicação.',
+      };
+    }
+
+    if (platform === 'tiktok') cookieContext = createTikTokCookieContext(id);
+    else if (platform === 'instagram') cookieContext = createInstagramCookieContext(id);
+    else if (platform === 'x') cookieContext = createXCookieContext(id);
+    else if (platform === 'youtube') cookieContext = createYoutubeCookieContext(id);
+
+    const ytdlp = await getYtDlpPath();
+    const args = buildSplayVideoArgs({
+      baseArgs: [...getYtDlpArgs(), '--print-json'],
+      cookieFilePath: cookieContext?.cookieFilePath || cookieContext?.cookieArgs?.[1] || null,
+      outputPath: outputTemplate,
+      link,
+    });
+    const result = await ytDlp(ytdlp, args, 180000, { groupId: jid });
+    const base = outputTemplate.replace('.%(ext)s', '');
+    const extensions = ['.mp4', '.mkv', '.webm', '.mov', '.m4v', '.flv', '.avi'];
+    const filePath = extensions.map(ext => base + ext).find(file => fs.existsSync(file));
+
+    if (!result.ok || !filePath) {
+      const diagnostic = String(result.stderr || result.stdout || '');
+      if (/does not pass filter|match.?filter|duration.*(?:long|greater|exceed|limit)|longer than/i.test(diagnostic)) {
+        return {
+          errorText: '⏱️ O vídeo precisa ter até *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*. Envie um link para um trecho mais curto.',
+        };
+      }
+      if (/login|cookie|authentication|sign in|checkpoint|private|HTTP Error 401|HTTP Error 403/i.test(diagnostic)) {
+        const label = platform === 'instagram' ? 'Instagram' : platform === 'tiktok' ? 'TikTok' : platform === 'x' ? 'X/Twitter' : platform === 'youtube' ? 'YouTube' : 'Facebook';
+        return {
+          errorText: '🔒 A publicação exige acesso ou login no *' + label + '*. Tente um vídeo público ou atualize os cookies dessa plataforma.',
+        };
+      }
+      if (/no video formats|requested format not available|no suitable formats|does not contain a video|no videos/i.test(diagnostic)) {
+        return {
+          errorText: '🎞️ Não encontrei um vídeo com áudio nesse link. O /splay aceita Reels, Shorts e publicações em vídeo, não imagens ou carrosséis.',
+        };
+      }
+      return {
+        errorText: '❌ Não consegui baixar esse vídeo. Confira se o link é público, válido e contém áudio.',
+      };
+    }
+
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size < 1000) {
+      return { errorText: '❌ A plataforma devolveu um vídeo vazio ou inválido.' };
+    }
+    if (stat.size > 80 * 1024 * 1024) {
+      return { errorText: '📦 O vídeo excede o limite de 80 MB do /splay. Tente uma publicação menor.' };
+    }
+
+    const meta = parseYtDlpJson(result.stdout);
+    return {
+      videoBuffer: fs.readFileSync(filePath),
+      ext: path.extname(filePath).slice(1).toLowerCase() || 'mp4',
+      meta: meta || {},
+      platform,
+      sourceUrl: link,
+    };
+  } catch (error) {
+    log.warn('[splay-link] Falha ao obter vídeo da rede social:', error.message);
+    return {
+      errorText: '❌ Não consegui acessar esse link. Verifique se a publicação está pública e tente novamente.',
+    };
+  } finally {
+    cookieContext?.cleanup?.();
+    const outputDir = path.dirname(outputTemplate);
+    const prefix = path.basename(outputTemplate).replace('.%(ext)s', '');
+    try {
+      for (const name of fs.readdirSync(outputDir)) {
+        if (name.startsWith(prefix)) safeDel(path.join(outputDir, name));
+      }
+    } catch { /* diretório temporário ainda não criado */ }
+  }
+}
+
 
 // !som (também atendido pelo alias !play, roteado aqui pelo router.js)
 async function handleSomInternal(sock, msg, jid, caption, getPrefix, pendingMusic, interfaceOptions = {}) {
@@ -3081,6 +3285,10 @@ module.exports = {
   handlePlayMp4:       safeHandler(handlePlayMp4),
   handlePlayDoc:       safeHandler(handlePlayDoc),
   handlePinterest:     safeHandler(handlePinterest),
+  getYoutubeAudioForSticker,
+  downloadVideoForSoundSticker,
+  _getSplayPlatform: getSplayPlatform,
+  _buildSplayVideoArgs: buildSplayVideoArgs,
   getYtDlpPath,
   getYtDlpArgs,
   _getPendingMusicKeys: getPendingMusicKeys,
@@ -3104,6 +3312,7 @@ module.exports = {
   _parseYtDlpJson: parseYtDlpJson,
   _isYouTubeTarget: isYouTubeTarget,
   _getYtDlpUserError: getYtDlpUserError,
+  _getMusicNotFoundMessage: getMusicNotFoundMessage,
   getFfmpegPath,
   getFfprobePath,
   limparTmpAntigos,

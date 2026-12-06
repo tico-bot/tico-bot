@@ -24,6 +24,7 @@ const {
   handleLegendaBoasVindasFoto,
   handleLegendaBoasVindasTexto,
   handleFundoBoasVindas,
+  handleRestaurarBoasVindasPadrao,
   processarBemVindo,
   handleBotToggle,
   handleFecharAbrir,
@@ -120,6 +121,7 @@ module.exports = {
   handleLegendaBoasVindasFoto,
   handleLegendaBoasVindasTexto,
   handleFundoBoasVindas,
+  handleRestaurarBoasVindasPadrao,
 
   // Comunicação
   handleAvisar,

@@ -1058,20 +1058,21 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleSlowMode(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'antiflood') || matchCmdStart(cmd, 'antiflood '))
     { await grupoHandler.handleAntiFlood(sock, msg, jid, caption); return; }
-  if (matchCmd(cmdWord, 'fundoboasvindas') || matchCmdStart(cmd, 'fundoboasvindas ') ||
-      matchCmd(cmdWord, 'fundobv') || matchCmdStart(cmd, 'fundobv '))
+  if (matchCmd(cmdWord, 'bvpadrao'))
+    { await grupoHandler.handleRestaurarBoasVindasPadrao(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'fundobv') || matchCmdStart(cmd, 'fundobv ') ||
+      matchCmd(cmdWord, 'fundoboasvindas') || matchCmdStart(cmd, 'fundoboasvindas '))
     { await grupoHandler.handleFundoBoasVindas(sock, msg, jid); return; }
-  if (matchCmd(cmdWord, 'legendaboasvindastexto') || matchCmdStart(cmd, 'legendaboasvindastexto ') ||
-      matchCmd(cmdWord, 'legendabvtexto') || matchCmdStart(cmd, 'legendabvtexto '))
+  if (matchCmd(cmdWord, 'legendabvtexto') || matchCmdStart(cmd, 'legendabvtexto '))
     { await grupoHandler.handleLegendaBoasVindasTexto(sock, msg, jid, caption); return; }
-  if (matchCmd(cmdWord, 'legendaboasvindas') || matchCmdStart(cmd, 'legendaboasvindas ') ||
-      matchCmd(cmdWord, 'legendabv') || matchCmdStart(cmd, 'legendabv '))
+  if (matchCmd(cmdWord, 'legendabv') || matchCmdStart(cmd, 'legendabv ') ||
+      matchCmd(cmdWord, 'legendaboasvindas') || matchCmdStart(cmd, 'legendaboasvindas '))
     { await grupoHandler.handleLegendaBoasVindasFoto(sock, msg, jid, caption); return; }
-  if (matchCmd(cmdWord, 'boasvindastexto') || matchCmdStart(cmd, 'boasvindastexto ') ||
-      matchCmd(cmdWord, 'bvtexto') || matchCmdStart(cmd, 'bvtexto '))
+  if (matchCmd(cmdWord, 'bvtexto') || matchCmdStart(cmd, 'bvtexto ') ||
+      matchCmd(cmdWord, 'boasvindastexto') || matchCmdStart(cmd, 'boasvindastexto '))
     { await grupoHandler.handleBoasVindasTexto(sock, msg, jid, caption); return; }
-  if (matchCmd(cmdWord, 'boasvindas') || matchCmdStart(cmd, 'boasvindas ') ||
-      matchCmd(cmdWord, 'bv') || matchCmdStart(cmd, 'bv '))
+  if (matchCmd(cmdWord, 'bv') || matchCmdStart(cmd, 'bv ') ||
+      matchCmd(cmdWord, 'boasvindas') || matchCmdStart(cmd, 'boasvindas '))
     { await grupoHandler.handleBoasVindasFoto(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'fechar'))
     { await grupoHandler.handleFecharAbrir(sock, msg, jid, true); return; }
@@ -1465,6 +1466,10 @@ async function handleMessage(sock, msg) {
     await audioStickerHandler.handleCutAudio(sock, msg, content, jid, caption);
     return;
   }
+  if (matchCmd(cmdWord, 'splay') || matchCmdStart(cmd, 'splay ')) {
+    await audioStickerHandler.handleYoutubeSoundSticker(sock, msg, content, jid, author, stickerCount, caption);
+    return;
+  }
 
   // ── FIGURINHAS ────────────────────────────────────────────────
   if (
@@ -1545,6 +1550,7 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'mimo'))             { await relacionamentoHandler.handleMimo(sock, msg, jid, author, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'beijo'))            { await relacionamentoHandler.handleBeijo(sock, msg, jid, author, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'abraco') || matchCmd(cmdWord, 'abraço')) { await relacionamentoHandler.handleAbraco(sock, msg, jid, author, senderJid, relacionamentos); return; }
+  if (matchCmd(cmdWord, 'anel'))             { await relacionamentoHandler.handleAnel(sock, msg, jid, author, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'presente'))         { await relacionamentoHandler.handlePresente(sock, msg, jid, author, senderJid, relacionamentos, caption); return; }
   if (matchCmd(cmdWord, 'jantar'))           { await relacionamentoHandler.handleJantar(sock, msg, jid, author, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'cinematel') || matchCmd(cmdWord, 'cinema'))

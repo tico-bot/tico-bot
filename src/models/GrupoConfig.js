@@ -44,6 +44,10 @@ const grupoConfigSchema = new mongoose.Schema(
     boasVindasTextoMensagem:{ type: String,  default: null, trim: true },
     // Base64 de JPEG comprimido; só é carregado explicitamente ao processar uma entrada.
     boasVindasFotoFundo:    { type: String, default: null, select: false },
+    boasVindasMidia:         { type: String, default: null, select: false },
+    boasVindasMidiaTipo:     { type: String, enum: ['image', 'video'], default: null },
+    boasVindasMidiaMime:     { type: String, default: null },
+    boasVindasMidiaGif:      { type: Boolean, default: false },
     // Campos legados mantidos para compatibilidade com registros antigos.
     bemVindoAtivo:    { type: Boolean, default: false },
     bemVindoMensagem: { type: String,  default: null,  trim: true },

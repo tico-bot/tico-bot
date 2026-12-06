@@ -169,9 +169,39 @@ function healSessionFromLog(line) {
   }
 }
 
+function reportBaileysReceiveError(line) {
+  let entry;
+  try { entry = JSON.parse(String(line)); } catch { return; }
+
+  const message = String(entry?.msg || '');
+  const error = entry?.err || entry?.error || {};
+  const detail = String(error?.message || error?.type || '');
+  const combined = (message + (detail ? ': ' + detail : '')).trim();
+
+  if (!/error in handling message|decrypt|bad mac|no session|session record|signal/i.test(combined)) {
+    return;
+  }
+
+  // Exibe apenas a descrição do erro; nunca serializa payloads, chaves ou nós do WhatsApp.
+  const safe = combined
+    .replace(/\b\d{5,}(?::\d+)?@(s\.whatsapp\.net|lid|g\.us|broadcast)\b/gi, '[JID]')
+    .replace(/\s+/g, ' ')
+    .slice(0, 320);
+
+  _err('[Baileys/Recepção] ' + safe);
+}
+
 const logger = pino(
   { level: 'error' },
-  { write: (line) => { try { healSessionFromLog(String(line)); } catch {} } }
+  {
+    write: (line) => {
+      try {
+        const content = String(line);
+        healSessionFromLog(content);
+        reportBaileysReceiveError(content);
+      } catch {}
+    },
+  }
 );
 
 // ─── Iniciar bot ───────────────────────────────────────────────────────────────

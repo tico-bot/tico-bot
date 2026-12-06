@@ -35,6 +35,26 @@ const { sameGroupParticipant, getGroupMetadataCached } = require('../grupo/helpe
 const { sendNativeFlowMenu } = require('../utilidade/play-interactive');
 const { escolherAvisoInterativo } = require('../utilidade/avisos-interativos');
 
+const IMAGENS_NAMORO = Object.freeze([
+  'imagecasal.jpg',
+  'imagecasal2.jpg',
+  'imagecasal3.jpg',
+  'imagecasal5.jpg',
+  'imagecasal6.jpg',
+]);
+const IMAGENS_CASAMENTO_CONFIRMADO = Object.freeze([
+  'casado.jpeg',
+  'imagemaceitarcasar.jpg',
+]);
+const IMAGENS_RECUSA_RELACIONAMENTO = Object.freeze([
+  'imagemcasalrecusar.jpeg',
+  'imagemcasalrecusar1.jpg',
+]);
+
+function escolherImagemAleatoria(imagens) {
+  return imagens[Math.floor(Math.random() * imagens.length)];
+}
+
 // ═══════════════════════════════════════════════════════════════
 // ─── ESTADO GLOBAL ────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
@@ -390,12 +410,13 @@ const ITEM_NECESSARIO = {
   cinema:   { key: 'almofada', nome: 'Almofada Casal 🛋️'         },
   viajar:   { key: 'garrafa',  nome: 'Garrafa Vinho Tinto 🍾'    },
   serenata: { key: 'vela',     nome: 'Vela Aromática 🕯️'         },
+  anel:     { key: 'anel',     nome: 'Anel 💍'                      },
 };
 
 const CARINHOS_SEM_ITEM = new Set(['abraco', 'beijo']);
 const CARINHOS_SEM_RELACIONAMENTO = new Set(['abraco']);
 
-async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, cmd, emoji, verbo, xpValor = 5) {
+async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, cmd, emoji, verbo, xpValor = 5, imagemNome = null, videoNome = null) {
   const senderJidNormalizado = normalizarJidUsuario(senderJid);
   const found = await findRelByJid(jid, senderJidNormalizado, relacionamentos, getAlternateSenderJids(msg));
   const P = prefixo(jid); // prefixo configurado no grupo
@@ -602,12 +623,34 @@ async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, 
     : '';
   const xpLabel = temRelacionamento ? 'Total do casal' : 'Seu total';
 
-  await sock.sendMessage(jid, {
-    text:
-      `💞 *${nomeRemetente}* ${verbo} para *${nomeParceiro}*! 💕\n\n` +
-      `💰 *+${ganho} XP*${bonusStr} | ${xpLabel}: *${xpAtual} XP*` +
-      inventarioStr,
-  }, { quoted: msg });
+  const mensagem =
+    `💞 *${nomeRemetente}* ${verbo} para *${nomeParceiro}*! 💕\n\n` +
+    `💰 *+${ganho} XP*${bonusStr} | ${xpLabel}: *${xpAtual} XP*` +
+    inventarioStr;
+
+  if (videoNome) {
+    try {
+      const videoPath = path.join(__dirname, '..', '..', '..', 'Audio-Image', videoNome);
+      const videoBuffer = fs.readFileSync(videoPath);
+      await sock.sendMessage(jid, { video: videoBuffer, caption: mensagem }, { quoted: msg });
+      return;
+    } catch (error) {
+      console.warn(`[handleCarinh:${cmd}] Não consegui enviar o vídeo ${videoNome}:`, error.message);
+    }
+  }
+
+  if (imagemNome) {
+    try {
+      const imagemPath = path.join(__dirname, '..', '..', '..', 'Audio-Image', imagemNome);
+      const imageBuffer = fs.readFileSync(imagemPath);
+      await sock.sendMessage(jid, { image: imageBuffer, caption: mensagem }, { quoted: msg });
+      return;
+    } catch (error) {
+      console.warn(`[handleCarinh:${cmd}] Não consegui enviar a imagem ${imagemNome}:`, error.message);
+    }
+  }
+
+  await sock.sendMessage(jid, { text: mensagem }, { quoted: msg });
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -832,7 +875,7 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
 
   const imagemNome = tipo === 'casamento'
     ? 'pedidocasamento.jpeg'
-    : ['imagecasal.jpg', 'imagecasal2.jpg', 'imagecasal3.jpg'][Math.floor(Math.random() * 3)];
+    : escolherImagemAleatoria(IMAGENS_NAMORO);
   const imagemPath = path.join(__dirname, '..', '..', '..', 'Audio-Image', imagemNome);
 
   try {
@@ -1015,9 +1058,9 @@ async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedido
   const idx     = tipo === 'namoro' ? [1, 3][Math.floor(Math.random() * 2)] : [0, 2][Math.floor(Math.random() * 2)];
   const caption = frases[idx] + '\n\n💪 *Ganhem XP juntos com os comandos! Um casal fraco não vira lenda!*';
 
-  const imagemNome = (tipo || 'casamento') === 'casamento'
-    ? 'casado.jpeg'
-    : ['imagecasal.jpg', 'imagecasal2.jpg', 'imagecasal3.jpg'][Math.floor(Math.random() * 3)];
+  const imagemNome = tipoFinal === 'casamento'
+    ? escolherImagemAleatoria(IMAGENS_CASAMENTO_CONFIRMADO)
+    : escolherImagemAleatoria(IMAGENS_NAMORO);
   const imagemPath = path.join(__dirname, '..', '..', '..', 'Audio-Image', imagemNome);
 
   try {
@@ -1059,7 +1102,8 @@ async function handleEuRecuso(sock, msg, jid, senderJid, pedidosPendentes, conta
   ];
 
   const caption = frases[Math.floor(Math.random() * frases.length)];
-  const imagemPath = path.join(__dirname, '..', '..', '..', 'Audio-Image', 'imagemcasalrecusar.jpeg');
+  const imagemNome = escolherImagemAleatoria(IMAGENS_RECUSA_RELACIONAMENTO);
+  const imagemPath = path.join(__dirname, '..', '..', '..', 'Audio-Image', imagemNome);
 
   try {
     const imageBuffer = fs.readFileSync(imagemPath);
@@ -1173,6 +1217,10 @@ module.exports = Object.assign(
     handleEuRecuso,
     handleRespostaPedidoInterativa,
     handleCancelarCasamento,
+    IMAGENS_NAMORO,
+    IMAGENS_CASAMENTO_CONFIRMADO,
+    IMAGENS_RECUSA_RELACIONAMENTO,
+    escolherImagemAleatoria,
   },
   relacionamentoExtra,
   relacionamentoFixar,

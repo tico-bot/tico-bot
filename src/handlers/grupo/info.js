@@ -111,9 +111,7 @@ async function handleGrupInfo(sock, msg, jid, contactNames = {}) {
   const floodCfg = cfgGrupo?.antiFloodAtivo
     ? `✅ *${cfgGrupo.antiFloodLimite} msgs/${cfgGrupo.antiFloodJanelaMs / 1000}s*`
     : '❌ Inativo';
-  const bvCfg    = (cfgGrupo?.boasVindasFotoAtivo || cfgGrupo?.boasVindasTextoAtivo || cfgGrupo?.bemVindoAtivo)
-    ? '✅ Ativo'
-    : '❌ Inativo';
+  const bvCfg    = cfgGrupo?.boasVindas === false ? '❌ Inativo' : '✅ Ativo';
   const antiLinkCfg = cfgGrupo?.antiLink ? '✅ Ativo' : '❌ Inativo';
 
   const muteCfg  = mutedCount(jid) > 0

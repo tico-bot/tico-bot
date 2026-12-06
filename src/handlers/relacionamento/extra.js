@@ -46,12 +46,13 @@ const CARINHOS = {
   handleMimo:     { cmd: 'mimo',     emoji: '🎁', verbo: 'deu um mimo especial para',                  xp: 15 },
   handleBeijo:    { cmd: 'beijo',    emoji: '💋', verbo: 'deu um beijo apaixonado em',                 xp: 8  },
   handleAbraco:   { cmd: 'abraco',   emoji: '🤗', verbo: 'deu um abraço aconchegante em',              xp: 5  },
+  handleAnel:     { cmd: 'anel',     emoji: '💍', verbo: 'deu um anel especial',                       xp: 25, imagem: 'imagemanel.jpg' },
   // Reaproveita a chave 'mimo' (item 'caixa' e cooldown compartilhado com !mimo).
   handlePresente: { cmd: 'mimo',     emoji: '🎁', verbo: 'deu um lindo presente para',                 xp: 15 },
   handleJantar:   { cmd: 'jantar',   emoji: '🍷', verbo: 'preparou um jantar romântico para',          xp: 20 },
   handleCinema:   { cmd: 'cinema',   emoji: '🛋️', verbo: 'levou para um cinema juntinhos',             xp: 15 },
   handleViajar:   { cmd: 'viajar',   emoji: '🍾', verbo: 'levará seu par para uma viagem inesquecível', xp: 25 },
-  handleSerenata: { cmd: 'serenata', emoji: '🕯️', verbo: 'fez uma linda serenata à luz de velas para',  xp: 20 },
+  handleSerenata: { cmd: 'serenata', emoji: '🕯️', verbo: 'fez uma linda serenata à luz de velas para',  xp: 20, video: 'anivercasado.mp4' },
 };
 
 // ═══════════════════════════════════════════════════════════════
@@ -180,7 +181,7 @@ async function handleCancelarPedido(sock, msg, jid, senderJid, pedidosPendentes)
 const handlersCarinho = {};
 for (const [nome, c] of Object.entries(CARINHOS)) {
   handlersCarinho[nome] = (sock, msg, jid, author, senderJid, relacionamentos) =>
-    handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, c.cmd, c.emoji, c.verbo, c.xp);
+    handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, c.cmd, c.emoji, c.verbo, c.xp, c.imagem || null, c.video || null);
 }
 
 // ═══════════════════════════════════════════════════════════════

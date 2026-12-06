@@ -225,6 +225,7 @@ test('sticker menu lists the sound-sticker commands and explains their duration 
   assert.match(menu, /▸ !desfig — sticker → imagem\/vídeo/);
   assert.match(menu, /▸ !sa — vídeo \+ som → figurinha sonora \(até 9s; acelera acima disso\)/);
   assert.match(menu, /▸ !saudio — imagem\/vídeo e áudio em qualquer ordem \(corta áudio longo para 10s; vídeo até 20s\)/);
+  assert.match(menu, /▸ !splay <som> — responde a figurinha\/imagem\/vídeo\/GIF e pesquisa áudio no YouTube \(10s\)/);
   assert.match(menu, /▸ !cortaraudio <segundos> — corta o áudio respondido/);
 });
 
@@ -243,7 +244,7 @@ test('main and category menus include key working commands', async () => {
   assert.match(main, /menujogos/);
   assert.match(main, /menubaixar/);
   assert.match(main, /desfig — transformar figurinha em imagem\/vídeo/);
-  assert.match(main, /sa \/ !saudio — figurinhas sonoras \(veja o menufig\)/);
+  assert.match(main, /sa \/ !saudio \/ !splay — figurinhas sonoras \(veja o menufig\)/);
   assert.match(main, /menufutebol/);
   assert.doesNotMatch(main, /Use o prefixo configurado neste grupo/);
   assert.match(main, /╔══════════════════════╗/);
