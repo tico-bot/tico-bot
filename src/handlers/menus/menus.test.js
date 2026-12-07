@@ -172,7 +172,6 @@ test('/menufilho nao exibe aviso de prefixo fixo', async () => {
 
   assert.match(menu, /\.tentarfilho/);
   assert.ok(menu.includes('.adotarfilho @pessoa — propor a adoção de alguém do grupo'));
-  assert.match(menu, /A pessoa marcada também precisa aceitar/);
   assert.match(menu, /adotarfilho aceitar — aprovar o pedido ou aceitar um convite/);
   assert.match(menu, /adotarfilho recusar — recusar o pedido ou o convite/);
   assert.match(menu, /adotarfilho cancelar — cancelar um pedido iniciado por você/);
@@ -309,13 +308,10 @@ test('main and category menus include key working commands', async () => {
     utilidade.handleMenuFilho(sock, msg, jid, getPrefix));
   assert.ok(family.includes('adotarfilho [nome] — adotar uma criança fictícia'));
   assert.ok(family.includes('adotarfilho @pessoa — propor a adoção de alguém do grupo'));
-  assert.ok(family.includes('o casal precisa aprovar o pedido'));
-  assert.ok(family.includes('A pessoa marcada também precisa aceitar'));
-  assert.ok(family.includes('até *15 minutos*'));
-  assert.ok(family.includes('a cada *6 horas*'));
-  assert.ok(family.includes('a cada *20 horas*'));
-  assert.ok(family.includes('após *24 horas*'));
   assert.match(family, /renomearfilho/);
+  assert.match(family, /ATRIBUTOS/);
+  assert.doesNotMatch(family, /COMO FUNCIONA/);
+  assert.doesNotMatch(family, /o casal precisa aprovar o pedido/);
 
   const familyAlternatePrefix = await renderMenu('filhos with alternate prefix', () =>
     utilidade.handleMenuFilho(sock, msg, jid, () => '#'));

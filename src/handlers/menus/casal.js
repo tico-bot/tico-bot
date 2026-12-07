@@ -76,17 +76,6 @@ async function handleMenuFilho(sock, msg, jid, getPrefix) {
   ▸ ${P}renomearfilho <nome> — renomear um filho
   • Se tiver mais de um: ${P}renomearfilho <número> <nome>
 
-📋 *COMO FUNCIONA*
-  • Limite de até *3 filhos por casal*, incluindo adoções.
-  • Na adoção de uma pessoa do grupo, o casal precisa aprovar o pedido.
-  • A pessoa marcada também precisa aceitar; ela pode recusar sem criar vínculo.
-  • O pedido inteiro expira em até *15 minutos*.
-  • Com o Modo República ativo, responsáveis com emprego elegível podem receber 48 horas de licença parental; a remuneração segue o salário apurado.
-  • Cada *7 dias* no sistema equivalem a 1 ano de idade.
-  • Os atributos diminuem a cada *6 horas*; se a felicidade chegar a zero, o filho pode adoecer.
-  • Cada filho pode receber cuidados novamente a cada *20 horas*.
-  • Se o casal estiver separado, a guarda alterna quando o sistema é consultado após *24 horas*. Se estiverem juntos, ambos podem cuidar.
-
 📊 *ATRIBUTOS*
   😊 Felicidade  •  🍽️ Fome
   😴 Sono        •  🎈 Alegria

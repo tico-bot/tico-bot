@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -431,5 +431,3 @@ module.exports = {
   classifyRecord,
   createMediaLibrary,
 };
-
-\n
