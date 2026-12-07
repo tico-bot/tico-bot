@@ -3,8 +3,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { createMediaLibrary } = require('./media-library');
 
 const DEFAULT_CACHE_ROOT = 'D:\\Media\\Tico\\Cache';
+const DEFAULT_LIBRARY_ROOT = 'D:\\Media\\Tico\\Biblioteca Musical';
 const DEFAULT_MAX_CACHE_BYTES = 30 * 1024 * 1024 * 1024;
 const INDEX_VERSION = 2;
 
@@ -25,36 +27,48 @@ function hash(value) {
 function sanitizeMeta(meta = {}) {
   const result = {};
   const strings = [
-    'id', 'title', 'uploader', 'channel', 'artist', 'album',
-    'webpage_url', 'upload_date', 'thumbnail',
+    'id', 'title', 'uploader', 'channel', 'artist', 'album', 'album_artist',
+    'creator', 'track', 'genre', 'webpage_url', 'upload_date', 'thumbnail',
   ];
   const numbers = [
     'duration', 'view_count', 'like_count', 'comment_count',
     'width', 'height', 'fps',
   ];
+  const arrays = ['artists', 'genres', 'categories', 'tags'];
 
   for (const field of strings) {
     if (typeof meta[field] === 'string' && meta[field].trim()) {
-      result[field] = meta[field].trim();
+      result[field] = meta[field].trim().slice(0, 500);
     }
   }
   for (const field of numbers) {
     const value = Number(meta[field]);
     if (Number.isFinite(value) && value >= 0) result[field] = value;
   }
-  if (Array.isArray(meta.tags)) {
-    result.tags = meta.tags.filter(tag => typeof tag === 'string').slice(0, 5);
+  for (const field of arrays) {
+    if (!Array.isArray(meta[field])) continue;
+    const limit = field === 'tags' ? 30 : 12;
+    result[field] = [...new Set(meta[field]
+      .filter(value => typeof value === 'string' && value.trim())
+      .map(value => value.trim().slice(0, 160)))].slice(0, limit);
   }
   return result;
 }
 
 function createLocalMediaCache({
   root = DEFAULT_CACHE_ROOT,
+  libraryRoot,
   enabled = process.platform === 'win32' && fs.existsSync('D:\\') &&
     !process.env.RENDER && !process.env.RENDER_SERVICE_ID,
   maxBytes = DEFAULT_MAX_CACHE_BYTES,
   now = Date.now,
+  onLibraryError,
 } = {}) {
+  const resolvedLibraryRoot = libraryRoot || (
+    path.resolve(root) === path.resolve(DEFAULT_CACHE_ROOT)
+      ? DEFAULT_LIBRARY_ROOT
+      : path.join(root, 'Biblioteca Musical')
+  );
   const paths = {
     root,
     audio: path.join(root, 'Audio'),
@@ -63,6 +77,12 @@ function createLocalMediaCache({
     metadata: path.join(root, 'Metadata'),
     temp: path.join(root, 'Temp'),
     index: path.join(root, 'index.json'),
+    library: resolvedLibraryRoot,
+  };
+  const mediaLibrary = createMediaLibrary({ root: resolvedLibraryRoot, enabled });
+  const reportLibraryError = error => {
+    if (typeof onLibraryError === 'function') onLibraryError(error);
+    else console.warn('[media-cache] Falha ao actualizar a biblioteca musical:', error.message);
   };
   let writeQueue = Promise.resolve();
   const queryLocks = new Map();
@@ -156,6 +176,11 @@ function createLocalMediaCache({
 
   async function removeRecordUnlocked(key, index) {
     const record = await readRecord(key);
+    try {
+      await mediaLibrary.remove(key);
+    } catch (error) {
+      reportLibraryError(error);
+    }
     for (const filePath of [
       mediaPath('audio', key),
       mediaPath('video', key),
@@ -264,7 +289,8 @@ function createLocalMediaCache({
 
     record.lastUsedAt = now();
     const normalizedAlias = normalizeQuery(queryAlias);
-    if (normalizedAlias && !(record.aliases || []).includes(normalizedAlias)) {
+    const aliasAdded = Boolean(normalizedAlias && !(record.aliases || []).includes(normalizedAlias));
+    if (aliasAdded) {
       record.aliases = [...new Set([...(record.aliases || []), normalizedAlias])];
       record.query = String(originalQuery || record.query || '').trim();
     }
@@ -274,6 +300,13 @@ function createLocalMediaCache({
         const index = await readIndexUnlocked();
         index.aliases[normalizedAlias] = key;
         await atomicWrite(paths.index, JSON.stringify(index, null, 2));
+      }
+      if (aliasAdded) {
+        try {
+          await mediaLibrary.upsert(record, audioFile);
+        } catch (error) {
+          reportLibraryError(error);
+        }
       }
     });
 
@@ -354,6 +387,11 @@ function createLocalMediaCache({
         index.sourceIds[sourceIdentity.trim()] = key;
       }
       await atomicWrite(paths.index, JSON.stringify(index, null, 2));
+      try {
+        await mediaLibrary.upsert(record, audioFile);
+      } catch (error) {
+        reportLibraryError(error);
+      }
       await pruneUnlocked();
       return { cacheKey: key };
     });
@@ -396,6 +434,24 @@ function createLocalMediaCache({
     });
   }
 
+  async function rebuildLibraryUnlocked() {
+    if (!enabled) return { total: 0, artists: 0, genres: 0 };
+    ensureDirectories();
+    let files = [];
+    try { files = await fs.promises.readdir(paths.metadata); } catch {}
+    const records = [];
+    for (const file of files.filter(name => name.endsWith('.json'))) {
+      const record = await readJson(path.join(paths.metadata, file));
+      if (!record || !isSafeKey(record.cacheKey)) continue;
+      const audioPath = mediaPath('audio', record.cacheKey);
+      try {
+        const stat = await fs.promises.stat(audioPath);
+        if (stat.isFile() && stat.size > 0) records.push({ record, audioPath });
+      } catch {}
+    }
+    return mediaLibrary.rebuild(records);
+  }
+
   function getTempPath(fileName) {
     if (!enabled) return null;
     ensureDirectories();
@@ -416,6 +472,12 @@ function createLocalMediaCache({
     getVideo,
     saveVideo,
     getTempPath,
+    rebuildLibrary: () => enabled
+      ? withWriteLock(rebuildLibraryUnlocked)
+      : Promise.resolve({ total: 0, artists: 0, genres: 0 }),
+    getLibraryStats: () => enabled
+      ? withWriteLock(() => mediaLibrary.stats())
+      : Promise.resolve({ total: 0, artists: 0, genres: 0 }),
     prune: () => enabled ? withWriteLock(pruneUnlocked) : Promise.resolve(false),
   };
 }
@@ -424,6 +486,7 @@ const localMediaCache = createLocalMediaCache();
 
 module.exports = {
   DEFAULT_CACHE_ROOT,
+  DEFAULT_LIBRARY_ROOT,
   DEFAULT_MAX_CACHE_BYTES,
   createLocalMediaCache,
   localMediaCache,

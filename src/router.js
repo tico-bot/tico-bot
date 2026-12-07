@@ -1472,6 +1472,11 @@ async function handleMessage(sock, msg) {
   }
 
   // ── FIGURINHAS ────────────────────────────────────────────────
+  if (matchCmd(cmdWord, 'roubarfig') || matchCmdStart(cmd, 'roubarfig ')) {
+    await renomearFigHandler.handleRoubarFig(sock, msg, content, jid, caption, author, stickerCount);
+    return;
+  }
+
   if (
     matchCmd(cmdWord, 'renomearfig') || matchCmdStart(cmd, 'renomearfig ') ||
     matchCmd(cmdWord, 'renamefig') || matchCmdStart(cmd, 'renamefig ')
@@ -1607,8 +1612,8 @@ async function handleMessage(sock, msg) {
 
   // ── JOGOS EXTRAS ──────────────────────────────────────────────
   if (matchCmd(cmdWord, 'forca'))     { await diversaoHandler.handleForca(sock, msg, jid, caption, getPrefix); return; }
-  if (matchCmd(cmdWord, 'letra'))     { await diversaoHandler.handleLetra(sock, msg, jid, caption); return; }
-  if (matchCmd(cmdWord, 'chutar'))    { await diversaoHandler.handleChutar(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'letra'))     { await diversaoHandler.handleLetra(sock, msg, jid, caption, getPrefix); return; }
+  if (matchCmd(cmdWord, 'chutar'))    { await diversaoHandler.handleChutar(sock, msg, jid, caption, getPrefix); return; }
   if (matchCmd(cmdWord, 'adivinha'))  { await diversaoHandler.handleAdivinha(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'palpite'))   { await diversaoHandler.handlePalpite(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'velha'))     { await diversaoHandler.handleVelha(sock, msg, content, jid, caption, getPrefix); return; }

@@ -5,6 +5,7 @@ const { buscarTabelaCBF } = require('./brasileirao-cbf');
 const { resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids } = require('../../utils/identity');
 const { logError } = require('../../utils/logging');
 const { CANTADAS_EXTRAS } = require('./cantadas');
+const MORTES_ADICIONAIS = require('./brincadeiras-mortes');
 const { EU_NUNCA } = require('./brincadeiras-eununca');
 const { VERDADES } = require('./brincadeiras-verdades');
 const { DESAFIOS } = require('./brincadeiras-desafios');
@@ -1146,45 +1147,63 @@ async function handleTiro(sock, msg, content, jid, author, contactNames) {
   }, { quoted: msg });
 }
 
+// 220 causas no total: 20 clássicas + 200 novas.
+const CAUSAS_MORTE = Object.freeze([
+  'escorregou numa casca de banana e foi de base 🍌',
+  'morreu de vergonha alheia assistindo o próprio histórico do YouTube 📱',
+  'foi vencido(a) num duelo de olhar com um pombo e perdeu 🐦',
+  'engasgou tentando explicar que não é burro(a) 🧠',
+  'foi derrubado(a) por um Roomba com raiva 🤖',
+  'overdose de meme ruim no grupo da família 💀',
+  'morreu esperando o Pix cair 🏦',
+  'pisou no Lego às 3 da manhã e o coração não aguentou 🧱',
+  'morreu de preguiça mesmo, literalmente 🦥',
+  'assistiu série até o sol nascer e o corpo desistiu 📺',
+  'morreu tentando entender a conta de luz 📄',
+  'foi atropelado(a) por carrinho de mercado descontrolado 🛒',
+  'morreu de tédio numa reunião que poderia ser e-mail 💼',
+  'tomou um susto com notificação de ex e parou o coração 📲',
+  'foi fulminado(a) por raio enquanto procurava sinal de internet 📶',
+  'morreu lendo briga política no Twitter 🐦',
+  'sufocou tentando abrir embalagem lacrada 📦',
+  'morreu de fome esperando a pizza chegar 🍕',
+  'foi eliminado(a) pelo próprio antivírus 🦠',
+  'morreu de susto quando o carregador chegou em 1% 🔋',
+  ...MORTES_ADICIONAIS,
+]);
+
 // ─── !morte
 async function handleMorte(sock, msg, content, jid, author, contactNames) {
   const contextInfo = content?.extendedTextMessage?.contextInfo;
   const senderJid = msg.key.participant || msg.key.remoteJid;
   const { alvoJid, mentionedJid, nome } = await getAlvo(contextInfo, senderJid, contactNames, sock);
-  const display = mentionedJid ? nome : author;
+  const display = String(mentionedJid ? nome : author || 'Alguém');
   const idade = Math.floor(Math.random() * 81) + 20;
-
-  const causas = [
-    'escorregou numa casca de banana e foi de base 🍌',
-    'morreu de vergonha alheia assistindo o próprio histórico do YouTube 📱',
-    'foi vencido(a) num duelo de olhar com um pombo e perdeu 🐦',
-    'engasgou tentando explicar que não é burro(a) 🧠',
-    'foi derrubado(a) por um Roomba com raiva 🤖',
-    'overdose de meme ruim no grupo da família 💀',
-    'morreu esperando o Pix cair 🏦',
-    'pisou no Lego às 3 da manhã e o coração não aguentou 🧱',
-    'morreu de preguiça mesmo, literalmente 🦥',
-    'assistiu série até o sol nascer e o corpo desistiu 📺',
-    'morreu tentando entender a conta de luz 📄',
-    'foi atropelado(a) por carrinho de mercado descontrolado 🛒',
-    'morreu de tédio numa reunião que poderia ser e-mail 💼',
-    'tomou um susto com notificação de ex e parou o coração 📲',
-    'foi fulminado(a) por raio enquanto procurava sinal de internet 📶',
-    'morreu lendo briga política no Twitter 🐦',
-    'sufocou tentando abrir embalagem lacrada 📦',
-    'morreu de fome esperando a pizza chegar 🍕',
-    'foi eliminado(a) pelo próprio antivírus 🦠',
-    'morreu de susto quando o carregador chegou em 1% 🔋',
-  ];
-
-  const causa = causas[Math.floor(Math.random() * causas.length)];
+  const causa = CAUSAS_MORTE[Math.floor(Math.random() * CAUSAS_MORTE.length)];
+  const idMencionado = mentionedJid
+    ? String(alvoJid).split('@')[0].split(':')[0]
+    : null;
+  const vitima = idMencionado
+    ? '@' + idMencionado + ' (' + display + ')'
+    : '*' + display + '*';
 
   await sock.sendMessage(jid, {
-    text:
-      `💀 *PREVISÃO DE MORTE* 💀\n\n` +
-      `*${display}* vai bater as botas aos *${idade} anos*\n\n` +
-      `⚰️ _Causa mortis: ${causa}_\n\n` +
-      `_Que Deus tenha misericórdia dessa alma perdida 🙏_`,
+    text: [
+      '╭━━━〔 🔮 DESTINO REVELADO 〕━━━╮',
+      '',
+      '💀 *PREVISÃO DE MORTE*',
+      '',
+      '👤 *Vítima:* ' + vitima,
+      '🎂 *Idade prevista:* ' + idade + ' anos',
+      '',
+      '⚰️ *CAUSA MORTIS*',
+      '_' + causa + '_',
+      '',
+      '📜 *LAUDO OFICIAL DO TICO*',
+      '_Uma previsão completamente aleatória, feita só para a brincadeira. Não leve a sério!_',
+      '',
+      '╰━━━━━━━━━━━━━━━━━━━━━━━━╯',
+    ].join('\n'),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -3107,6 +3126,8 @@ async function handleMiniGame(sock, msg, jid, gameKey, author = 'Jogador', capti
 }
 
 module.exports = {
+  MORTES_ADICIONAIS,
+  CAUSAS_MORTE,
   handleMiniGame,
   handleGay,
   handleHetero,

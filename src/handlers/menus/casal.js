@@ -64,9 +64,10 @@ async function handleMenuFilho(sock, msg, jid, getPrefix) {
   ▸ ${P}tentarfilho — tentar ter um filho biológico
   ▸ ${P}adotarfilho [nome] — adotar uma criança fictícia
   ▸ ${P}adotarfilho @pessoa — propor a adoção de alguém do grupo
-  ▸ ${P}adotarfilho aceitar <código> — aprovar o pedido do parceiro ou aceitar como pessoa marcada
-  ▸ ${P}adotarfilho recusar <código> — recusar a proposta ou o vínculo
-  ▸ ${P}adotarfilho cancelar <código> — cancelar um pedido iniciado por você
+  ▸ ${P}adotarfilho aceitar — aprovar o pedido ou aceitar um convite
+  ▸ ${P}adotarfilho recusar — recusar o pedido ou o convite
+  ▸ ${P}adotarfilho cancelar — cancelar um pedido iniciado por você
+  _Se houver vários convites, escolha o número indicado pelo Tico._
   ▸ ${P}filho — ver filhos e pais adotivos
   ▸ ${P}cuidarfilho — cuidar dos filhos
 

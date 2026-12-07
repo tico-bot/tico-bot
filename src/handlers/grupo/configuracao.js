@@ -599,6 +599,23 @@ function extrairArgumentosBoasVindas(caption, comando) {
   return texto.trim();
 }
 
+function obterMencaoBoasVindas(novoMembro, participantAliases = [], phoneInfo = {}) {
+  const ids = [...new Set([novoMembro, ...participantAliases]
+    .map(value => normalizarJidUsuario(value))
+    .filter(Boolean))];
+  const pnJid = normalizarJidUsuario(phoneInfo.pnJid) ||
+    ids.find(value => value.endsWith('@s.whatsapp.net'));
+  const lidJid = normalizarJidUsuario(phoneInfo.lidJid) ||
+    ids.find(value => value.endsWith('@lid'));
+  const jid = pnJid || lidJid || null;
+  const numero = jid ? extrairNumero(jid) : '';
+  return {
+    jid: numero ? jid : null,
+    numero,
+    mentions: numero ? [jid] : [],
+  };
+}
+
 function substituirMarcadoresBoasVindas(template, numero, nomeGrupo, descricao, nomeDisplay = '') {
   const mencao = numero ? '@' + numero : 'novo membro';
   return String(template || '')
@@ -932,11 +949,11 @@ async function processarBemVindo(sock, jid, novoMembro, nomeDisplay, participant
       .map(value => normalizarJidUsuario(value))
       .filter(Boolean))];
     const phoneInfo = await resolvePhoneAndJid(novoMembro, sock);
-    const pnJid = idsParticipante.find(value => value.endsWith('@s.whatsapp.net'))
-      || phoneInfo.pnJid
-      || (normalizarJidUsuario(novoMembro)?.endsWith('@s.whatsapp.net') ? normalizarJidUsuario(novoMembro) : null);
-    const numero = pnJid ? extrairNumero(pnJid) : '';
-    const mencoes = numero ? [pnJid] : [];
+    const { numero, mentions: mencoes } = obterMencaoBoasVindas(
+      novoMembro,
+      idsParticipante,
+      phoneInfo
+    );
     const nomeResolvido = await resolveDisplayName(novoMembro, sock, {}, {
       candidateJids: idsParticipante,
       preferredName: nomeDisplay,
@@ -1095,6 +1112,7 @@ module.exports = {
   criarAtualizacaoBoasVindasPadrao,
   extrairArgumentosBoasVindas,
   substituirMarcadoresBoasVindas,
+  obterMencaoBoasVindas,
   MENSAGEM_BOAS_VINDAS_PADRAO,
   obterEstadoBoasVindas,
   obterMensagemBoasVindas,

@@ -28,12 +28,15 @@ function buildQuotedMessage(jid, contextInfo, quoted) {
 async function handleRenomearFig(sock, msg, content, jid, caption, author, stickerCount, dependencies = {}) {
   const description = String(caption || '')
     .trim()
-    .replace(/^[!.,/]*(?:renomearfig|renamefig)\b/i, '')
+    .replace(/^[!.,/]*(?:renomearfig|renamefig|roubarfig)\b/i, '')
     .trim();
 
-  if (!description) {
+  const creatorOnly = dependencies.creatorOnly === true;
+  if ((!creatorOnly && !description) || (creatorOnly && description.length > 0)) {
     await sock.sendMessage(jid, {
-      text: '✏️ Responda a uma figurinha com:\n/renomearfig Minha descrição\n\nO nome e o número do Tico serão preservados. Também será incluído: Feito por: seu nome.',
+      text: creatorOnly
+        ? '🎭 Responda diretamente à figurinha com /roubarfig. A cópia manterá o pacote oficial do Tico e registrará seu nome em *Feito por:*.'
+        : '✏️ Responda a uma figurinha com:\n/renomearfig Minha descrição\n\nO nome e o número do Tico serão preservados. Também será incluído: Feito por: seu nome.',
     }, { quoted: msg });
     return false;
   }
@@ -54,7 +57,9 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
 
   if (!quotedContent || !quotedContent.stickerMessage) {
     await sock.sendMessage(jid, {
-      text: '⚠️ Responda directamente à *figurinha* com /renomearfig e a descrição desejada.',
+      text: creatorOnly
+        ? '⚠️ Responda diretamente à *figurinha* com /roubarfig. O comando precisa ser enviado como resposta à figurinha.'
+        : '⚠️ Responda directamente à *figurinha* com /renomearfig e a descrição desejada.',
     }, { quoted: msg });
     return false;
   }
@@ -122,16 +127,36 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
     return true;
   } catch (error) {
-    logError('handleRenomearFig', error, 'Falha ao actualizar os metadados da figurinha');
+    logError(
+      creatorOnly ? 'handleRoubarFig' : 'handleRenomearFig',
+      error,
+      creatorOnly ? 'Falha ao copiar a figurinha com o autor do comando' : 'Falha ao actualizar os metadados da figurinha',
+    );
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui renomear essa figurinha. Tente responder novamente a uma figurinha válida.',
+      text: creatorOnly
+        ? '❌ Não consegui copiar essa figurinha. Tente responder novamente a uma figurinha válida.'
+        : '❌ Não consegui renomear essa figurinha. Tente responder novamente a uma figurinha válida.',
     }, { quoted: msg });
     return false;
   }
+}
+
+async function handleRoubarFig(sock, msg, content, jid, caption, author, stickerCount, dependencies = {}) {
+  return handleRenomearFig(
+    sock,
+    msg,
+    content,
+    jid,
+    caption,
+    author,
+    stickerCount,
+    { ...dependencies, creatorOnly: true },
+  );
 }
 
 module.exports = {
   MAX_DESCRIPTION_LENGTH,
   buildQuotedMessage,
   handleRenomearFig,
+  handleRoubarFig,
 };

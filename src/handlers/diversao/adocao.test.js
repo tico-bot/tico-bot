@@ -10,7 +10,7 @@ const RepublicaLicenca = require('../../models/RepublicaLicenca');
 const social = require('../republica/social');
 const filhosHandler = require('./filhos');
 
-test('o pedido de adoção exige os dois responsáveis, prazo, código e criança', () => {
+test('o pedido de adoção mantém participantes, prazo e dados da criança', () => {
   const doc = new AdocaoSolicitacao({
     idGrupo: 'grupo@g.us',
     codigo: 'A1B2C3D4',
@@ -74,6 +74,48 @@ test('a adoção de uma pessoa do grupo aguarda o consentimento do adotado', () 
   assert.equal(pedido.validateSync(), undefined);
   assert.equal(pedido.adotadoUsuarioId, 'c@s.whatsapp.net');
   assert.equal(pedido.aguardandoAdotado, true);
+});
+
+test('a pessoa marcada identifica automaticamente seu único convite ativo', () => {
+  const agora = new Date('2026-12-06T12:00:00.000Z');
+  const pedidoAtivo = { _id: 'pedido-ativo', expiresAt: new Date(agora.getTime() + 60_000) };
+  const pedidoExpirado = { _id: 'pedido-expirado', expiresAt: new Date(agora.getTime() - 60_000) };
+
+  const resultado = filhosHandler._selecionarConviteAdocao(
+    [pedidoExpirado, pedidoAtivo],
+    '',
+    agora
+  );
+
+  assert.equal(resultado.pedido, pedidoAtivo);
+  assert.equal(resultado.ambiguo, false);
+});
+
+test('a pessoa marcada escolhe por número quando há mais de um convite ativo', () => {
+  const agora = new Date('2026-12-06T12:00:00.000Z');
+  const pedidos = [
+    { _id: 'pedido-1', expiresAt: new Date(agora.getTime() + 60_000) },
+    { _id: 'pedido-2', expiresAt: new Date(agora.getTime() + 120_000) },
+  ];
+
+  const semEscolha = filhosHandler._selecionarConviteAdocao(pedidos, '', agora);
+  const escolha = filhosHandler._selecionarConviteAdocao(pedidos, '2', agora);
+
+  assert.equal(semEscolha.pedido, null);
+  assert.equal(semEscolha.ambiguo, true);
+  assert.deepEqual(semEscolha.pedidos.map(pedido => pedido._id), ['pedido-1', 'pedido-2']);
+  assert.equal(escolha.pedido, pedidos[1]);
+  assert.equal(escolha.ambiguo, false);
+});
+
+test('um único convite expirado continua identificado para informar o prazo encerrado', () => {
+  const agora = new Date('2026-12-06T12:00:00.000Z');
+  const pedido = { _id: 'pedido-expirado', expiresAt: new Date(agora.getTime() - 60_000) };
+
+  const resultado = filhosHandler._selecionarConviteAdocao([pedido], '', agora);
+
+  assert.equal(resultado.pedido, pedido);
+  assert.equal(resultado.ambiguo, false);
 });
 
 test('a pessoa adotada usa identidade própria e emoji neutro', () => {

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   extrairArgumentosBoasVindas,
   substituirMarcadoresBoasVindas,
+  obterMencaoBoasVindas,
   MENSAGEM_BOAS_VINDAS_PADRAO,
   obterEstadoBoasVindas,
   obterMensagemBoasVindas,
@@ -39,6 +40,43 @@ test('substitui os marcadores de número, nome e descrição do grupo', () => {
     texto,
     'Oi @5511999999999! Bem-vindo ao Grupo Tico! Regras: Respeite todos'
   );
+});
+
+test('a saudação padrão marca o novo usuário usando PN ou LID', () => {
+  const pn = obterMencaoBoasVindas('5511999999999@s.whatsapp.net');
+  assert.deepEqual(pn, {
+    jid: '5511999999999@s.whatsapp.net',
+    numero: '5511999999999',
+    mentions: ['5511999999999@s.whatsapp.net'],
+  });
+
+  const lid = obterMencaoBoasVindas('123456789@lid', [], {
+    pnJid: null,
+    lidJid: '123456789@lid',
+    number: 'N/D',
+  });
+  assert.deepEqual(lid, {
+    jid: '123456789@lid',
+    numero: '123456789',
+    mentions: ['123456789@lid'],
+  });
+
+  const comAliasPn = obterMencaoBoasVindas(
+    '123456789@lid',
+    ['5511888888888@s.whatsapp.net', '123456789@lid'],
+    { pnJid: null, lidJid: '123456789@lid' }
+  );
+  assert.equal(comAliasPn.jid, '5511888888888@s.whatsapp.net');
+  assert.deepEqual(comAliasPn.mentions, ['5511888888888@s.whatsapp.net']);
+
+  const mensagem = substituirMarcadoresBoasVindas(
+    MENSAGEM_BOAS_VINDAS_PADRAO,
+    lid.numero,
+    'Grupo Tico',
+    ''
+  );
+  assert.ok(mensagem.startsWith('👋 *E AÍ, @123456789!*'));
+  assert.ok(lid.mentions.includes(lid.jid));
 });
 
 test('aceita a variante sem acento do marcador de descrição e o marcador legado {nome}', () => {

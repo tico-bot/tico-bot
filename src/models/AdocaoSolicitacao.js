@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 
 const adocaoSolicitacaoSchema = new mongoose.Schema({
   idGrupo: { type: String, required: true, index: true, trim: true, lowercase: true },
+  // Identificador interno legado; não é exibido nem solicitado nos comandos de adoção.
   codigo: { type: String, required: true, unique: true, uppercase: true, trim: true },
   solicitanteId: { type: String, required: true, index: true },
   parceiroId: { type: String, required: true, index: true },

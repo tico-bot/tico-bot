@@ -173,8 +173,10 @@ test('/menufilho nao exibe aviso de prefixo fixo', async () => {
   assert.match(menu, /\.tentarfilho/);
   assert.ok(menu.includes('.adotarfilho @pessoa — propor a adoção de alguém do grupo'));
   assert.match(menu, /A pessoa marcada também precisa aceitar/);
-  assert.match(menu, /aceitar <código>/);
-  assert.match(menu, /recusar <código>/);
+  assert.match(menu, /adotarfilho aceitar — aprovar o pedido ou aceitar um convite/);
+  assert.match(menu, /adotarfilho recusar — recusar o pedido ou o convite/);
+  assert.match(menu, /adotarfilho cancelar — cancelar um pedido iniciado por você/);
+  assert.doesNotMatch(menu, /código/i);
   assert.match(menu, /🔥 Tico 🔥/);
   assert.doesNotMatch(menu, /Use o prefixo configurado neste grupo/);
 });

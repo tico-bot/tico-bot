@@ -180,112 +180,303 @@ async function soGrupo(sock, msg, jid) {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const PALAVRAS = [
-  'computador', 'abacaxi', 'elefante', 'janela', 'bicicleta', 'chocolate',
-  'montanha', 'guitarra', 'foguete', 'biblioteca', 'tartaruga', 'girassol',
-  'sorvete', 'borboleta', 'telefone', 'futebol', 'dinossauro', 'castelo',
-  'pirata', 'vulcao', 'planeta', 'cachorro', 'escola', 'oceano', 'floresta',
-  'mochila', 'aventura', 'dragao', 'tesouro', 'microfone', 'helicoptero',
-  'caminhao', 'musica', 'churrasco', 'campeonato', 'programador',
-  'ventilador', 'geladeira', 'paraquedas', 'submarino', 'astronauta',
-  'trovao', 'panqueca', 'esmeralda', 'labirinto', 'carnaval',
+  { palavra: 'computador', categoria: 'Tecnologia', dica: 'É usado para trabalhar, estudar e jogar.' },
+  { palavra: 'bicicleta', categoria: 'Transportes', dica: 'Tem duas rodas e pode ser movida com pedais.' },
+  { palavra: 'helicóptero', categoria: 'Transportes', dica: 'Consegue voar e pousar sem precisar de uma pista longa.' },
+  { palavra: 'paraquedas', categoria: 'Aventura', dica: 'Ajuda uma pessoa a descer em segurança do céu.' },
+  { palavra: 'submarino', categoria: 'Transportes', dica: 'É um veículo que viaja debaixo da água.' },
+  { palavra: 'astronauta', categoria: 'Espaço', dica: 'Viaja para fora da atmosfera terrestre.' },
+  { palavra: 'dinossauro', categoria: 'Animais', dica: 'É um animal pré-histórico que já não existe.' },
+  { palavra: 'borboleta', categoria: 'Animais', dica: 'É um inseto com asas coloridas.' },
+  { palavra: 'tartaruga', categoria: 'Animais', dica: 'Carrega o próprio casco nas costas.' },
+  { palavra: 'elefante', categoria: 'Animais', dica: 'É um mamífero enorme com tromba.' },
+  { palavra: 'pinguim', categoria: 'Animais', dica: 'É uma ave que não voa e vive em regiões frias.' },
+  { palavra: 'girassol', categoria: 'Natureza', dica: 'É uma flor conhecida por acompanhar a luz do sol.' },
+  { palavra: 'abacaxi', categoria: 'Alimentos', dica: 'É uma fruta tropical com casca espinhosa.' },
+  { palavra: 'chocolate', categoria: 'Alimentos', dica: 'É feito a partir do cacau.' },
+  { palavra: 'panqueca', categoria: 'Alimentos', dica: 'É preparada em uma frigideira e pode ser doce ou salgada.' },
+  { palavra: 'churrasco', categoria: 'Alimentos', dica: 'É muito comum em reuniões feitas ao redor da brasa.' },
+  { palavra: 'brigadeiro', categoria: 'Alimentos', dica: 'É um doce brasileiro feito geralmente com chocolate e leite condensado.' },
+  { palavra: 'sorvete', categoria: 'Alimentos', dica: 'É uma sobremesa gelada.' },
+  { palavra: 'guitarra', categoria: 'Música', dica: 'É um instrumento de cordas muito usado no rock.' },
+  { palavra: 'microfone', categoria: 'Música', dica: 'Capta a voz para que outras pessoas possam ouvi-la.' },
+  { palavra: 'biblioteca', categoria: 'Lugares', dica: 'É um lugar onde podemos encontrar muitos livros.' },
+  { palavra: 'montanha', categoria: 'Natureza', dica: 'É uma grande elevação natural do terreno.' },
+  { palavra: 'vulcão', categoria: 'Natureza', dica: 'Pode expelir lava, cinzas e gases.' },
+  { palavra: 'oceano', categoria: 'Natureza', dica: 'É uma enorme extensão de água salgada.' },
+  { palavra: 'floresta', categoria: 'Natureza', dica: 'É uma grande área coberta por árvores e vegetação.' },
+  { palavra: 'esmeralda', categoria: 'Objetos', dica: 'É uma pedra preciosa geralmente verde.' },
+  { palavra: 'labirinto', categoria: 'Lugares', dica: 'Tem muitos caminhos e pode ser difícil encontrar a saída.' },
+  { palavra: 'geladeira', categoria: 'Objetos', dica: 'Ajuda a conservar alimentos em baixa temperatura.' },
+  { palavra: 'ventilador', categoria: 'Objetos', dica: 'Movimenta o ar para refrescar o ambiente.' },
+  { palavra: 'mochila', categoria: 'Objetos', dica: 'É carregada nas costas e guarda materiais.' },
+  { palavra: 'telefone', categoria: 'Tecnologia', dica: 'Permite conversar com alguém à distância.' },
+  { palavra: 'foguete', categoria: 'Espaço', dica: 'É lançado para viajar além da atmosfera.' },
+  { palavra: 'planeta', categoria: 'Espaço', dica: 'A Terra é um exemplo.' },
+  { palavra: 'castelo', categoria: 'Lugares', dica: 'É uma construção histórica que lembra reis e rainhas.' },
+  { palavra: 'carnaval', categoria: 'Cultura', dica: 'É uma festa popular com música, fantasias e desfiles.' },
+  { palavra: 'futebol', categoria: 'Esportes', dica: 'É disputado por duas equipes que tentam marcar gols.' },
+  { palavra: 'campeonato', categoria: 'Esportes', dica: 'É uma competição que reúne participantes em busca de um título.' },
+  { palavra: 'aventura', categoria: 'Entretenimento', dica: 'É uma experiência cheia de desafios e descobertas.' },
+  { palavra: 'tesouro', categoria: 'Mistérios', dica: 'Pode estar escondido e costuma ser muito valioso.' },
+  { palavra: 'pirata', categoria: 'Personagens', dica: 'É associado a navios, mapas e baús.' },
+  { palavra: 'dragão', categoria: 'Fantasia', dica: 'É uma criatura lendária que muitas vezes cospe fogo.' },
+  { palavra: 'cachorro', categoria: 'Animais', dica: 'É conhecido como o melhor amigo do ser humano.' },
+  { palavra: 'escola', categoria: 'Lugares', dica: 'É um lugar dedicado ao ensino e à aprendizagem.' },
+  { palavra: 'janela', categoria: 'Objetos', dica: 'Permite a entrada de luz e ar em um cômodo.' },
+  { palavra: 'música', categoria: 'Arte', dica: 'Pode combinar melodia, ritmo e harmonia.' },
+  { palavra: 'trovão', categoria: 'Natureza', dica: 'É o som que acompanha uma descarga elétrica na atmosfera.' },
+  { palavra: 'caminhão', categoria: 'Transportes', dica: 'É um veículo usado para transportar cargas.' },
 ];
 const MAX_ERROS = 6;
 const forcaState = new Map();
+const DESENHOS_FORCA = [
+  '  +---+\n  |   |\n      |\n      |\n      |\n=========',
+  '  +---+\n  |   |\n  O   |\n      |\n      |\n=========',
+  '  +---+\n  |   |\n  O   |\n  |   |\n      |\n=========',
+  '  +---+\n  |   |\n  O   |\n /|   |\n      |\n=========',
+  '  +---+\n  |   |\n  O   |\n /|\\  |\n      |\n=========',
+  '  +---+\n  |   |\n  O   |\n /|\\  |\n /    |\n=========',
+  '  +---+\n  |   |\n  O   |\n /|\\  |\n / \\  |\n=========',
+];
+
+function normalizarPalavraForca(valor) {
+  return String(valor || '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z]/g, '');
+}
+
+function criarEstadoForca(item) {
+  return {
+    palavra: item.palavra,
+    palavraNormalizada: normalizarPalavraForca(item.palavra),
+    categoria: item.categoria || 'Geral',
+    dica: item.dica || 'Não há dica disponível.',
+    dicaUsada: false,
+    acertos: new Set(),
+    letrasTentadas: new Set(),
+    erros: [],
+    chutes: [],
+    expira: Date.now() + TTL_MS,
+  };
+}
 
 function forcaTexto(g) {
-  const mask  = [...g.palavra].map(c => (g.acertos.has(c) ? c.toUpperCase() : '_')).join(' ');
-  const vidas = MAX_ERROS - g.erros.length;
-  return (
-    '```' + mask + '```\n\n' +
-    `Vidas: ${'❤️'.repeat(vidas)}${'🖤'.repeat(g.erros.length)}\n` +
-    `Erros: ${g.erros.map(e => e.toUpperCase()).join(', ') || '—'}`
-  );
+  const fence = String.fromCharCode(96).repeat(3);
+  const mascara = [...g.palavra].map(letra =>
+    g.acertos.has(normalizarPalavraForca(letra)) ? letra.toLocaleUpperCase('pt-BR') : '＿'
+  ).join(' ');
+  const vidas = Math.max(0, MAX_ERROS - g.erros.length);
+  const tentadas = [...g.letrasTentadas].map(letra => letra.toUpperCase()).join(', ') || '—';
+  const chutes = g.chutes.map(palavra => palavra.toLocaleUpperCase('pt-BR')).join(', ') || '—';
+
+  return [
+    fence,
+    DESENHOS_FORCA[g.erros.length] || DESENHOS_FORCA[MAX_ERROS],
+    '',
+    mascara,
+    fence,
+    '',
+    '❤️ *Chances restantes:* ' + vidas + '/' + MAX_ERROS,
+    '🔤 *Letras tentadas:* ' + tentadas,
+    '❌ *Palavras incorretas:* ' + chutes,
+  ].join('\n');
+}
+
+function forcaAjuda(P) {
+  return [
+    '🎯 *COMO JOGAR — FORCA*',
+    '',
+    'O grupo inteiro participa para descobrir a palavra secreta.',
+    '',
+    '🔤 *' + P + 'letra a* — tenta uma letra',
+    '🧩 *' + P + 'chutar palavra* — tenta resolver a palavra completa',
+    '💡 *' + P + 'forca dica* — revela uma dica (uma vez por partida)',
+    '📋 *' + P + 'forca status* — mostra o andamento',
+    '🛑 *' + P + 'forca parar* — encerra a partida',
+    '',
+    '⚠️ O grupo começa com *' + MAX_ERROS + ' chances*. Cada letra ou palavra incorreta consome uma chance.',
+    'Letras e palavras repetidas não retiram vidas. A dica pode ser revelada uma única vez por partida.',
+    'A partida termina quando a palavra é descoberta ou quando as chances acabam.',
+  ].join('\n');
+}
+
+function mensagemEstadoForca(g, P, titulo = '🎯 *FORCA — PARTIDA EM ANDAMENTO*') {
+  return [
+    titulo,
+    '🏷️ *Categoria:* ' + g.categoria,
+    '',
+    forcaTexto(g),
+    '',
+    '🎮 ' + P + 'letra _a_  •  ' + P + 'chutar _palavra_',
+    '💡 ' + P + 'forca dica  •  📋 ' + P + 'forca status',
+  ].join('\n');
 }
 
 async function handleForca(sock, msg, jid, caption, getPrefix) {
   if (!(await soGrupo(sock, msg, jid))) return;
   const P = pref(getPrefix, jid);
+  const comando = argsDe(caption).toLowerCase();
+  const g = ativo(forcaState, jid);
 
-  if (argsDe(caption).toLowerCase() === 'parar') {
-    const g = ativo(forcaState, jid);
-    if (!g) return reply(sock, msg, jid, '⚠️ Não há forca em andamento.');
-    forcaState.delete(jid);
-    return reply(sock, msg, jid, `🛑 Forca encerrada. A palavra era *${g.palavra.toUpperCase()}*.`);
+  if (comando === 'ajuda' || comando === 'help') {
+    return reply(sock, msg, jid, forcaAjuda(P));
   }
 
-  const g = ativo(forcaState, jid);
+  if (comando === 'parar' || comando === 'encerrar') {
+    if (!g) return reply(sock, msg, jid, 'ℹ️ Não existe uma partida de forca ativa neste grupo.');
+    forcaState.delete(jid);
+    return reply(sock, msg, jid, [
+      '🛑 *PARTIDA ENCERRADA*',
+      '',
+      'A palavra era *' + g.palavra.toLocaleUpperCase('pt-BR') + '*.',
+      'Outra partida pode começar quando o grupo quiser.',
+    ].join('\n'));
+  }
+
+  if (comando === 'dica') {
+    if (!g) return reply(sock, msg, jid, 'ℹ️ Não há partida ativa. Use *' + P + 'forca* para começar.');
+    if (g.dicaUsada) return reply(sock, msg, jid, '💡 A dica desta palavra já foi revelada:\n' + g.dica);
+    g.dicaUsada = true;
+    g.expira = Date.now() + TTL_MS;
+    return reply(sock, msg, jid, '💡 *DICA REVELADA!*\n\n' + g.dica + '\n\n' + forcaTexto(g));
+  }
+
+  if (comando && comando !== 'status') {
+    return reply(sock, msg, jid, forcaAjuda(P));
+  }
+  if (comando === 'status' && !g) {
+    return reply(sock, msg, jid, 'ℹ️ Não há partida ativa. Use *' + P + 'forca* para iniciar uma.');
+  }
   if (g) {
-    return reply(sock, msg, jid,
-      `🔤 *FORCA EM ANDAMENTO*\n\n${forcaTexto(g)}\n\n` +
-      `▸ ${P}letra _(a)_ — chutar uma letra\n▸ ${P}chutar _(palavra)_ — chutar a palavra`);
+    return reply(sock, msg, jid, mensagemEstadoForca(g, P,
+      comando === 'status' ? '📋 *STATUS DA FORCA*' : '🎯 *JÁ EXISTE UMA PARTIDA!*'));
   }
 
-  const novo = {
-    palavra: PALAVRAS[rand(0, PALAVRAS.length - 1)],
-    acertos: new Set(),
-    erros: [],
-    expira: Date.now() + TTL_MS,
-  };
+  const novo = criarEstadoForca(PALAVRAS[rand(0, PALAVRAS.length - 1)]);
   forcaState.set(jid, novo);
-
-  return reply(sock, msg, jid,
-    `🔤 *FORCA* — ${novo.palavra.length} letras\n\n${forcaTexto(novo)}\n\n` +
-    `▸ ${P}letra _(a)_ — chutar uma letra\n▸ ${P}chutar _(palavra)_ — chutar a palavra\n` +
-    `▸ ${P}forca parar — encerrar`);
+  return reply(sock, msg, jid, [
+    '🎯 *JOGO DA FORCA*',
+    '━━━━━━━━━━━━━━━━━━',
+    'O grupo inteiro participa para descobrir a palavra secreta.',
+    '',
+    '🏷️ *Categoria:* ' + novo.categoria,
+    '🔢 *Letras:* ' + [...novo.palavra].length,
+    '',
+    forcaTexto(novo),
+    '',
+    '🔤 ' + P + 'letra _a_ — tentar uma letra',
+    '🧩 ' + P + 'chutar _palavra_ — tentar a palavra completa',
+    '💡 ' + P + 'forca dica — pedir uma dica',
+    '',
+    '_Cada palpite ajuda o grupo. Boa sorte!_',
+  ].join('\n'));
 }
 
-async function handleLetra(sock, msg, jid, caption) {
+async function handleLetra(sock, msg, jid, caption, getPrefix) {
   if (!(await soGrupo(sock, msg, jid))) return;
+  const P = pref(getPrefix, jid);
   const g = ativo(forcaState, jid);
-  if (!g) return reply(sock, msg, jid, '⚠️ Não há forca em andamento. Use *forca* para começar.');
+  if (!g) return reply(sock, msg, jid, 'ℹ️ Não há partida ativa. Use *' + P + 'forca* para começar.');
 
-  const l = semAcento(argsDe(caption));
-  if (!/^[a-z]$/.test(l)) return reply(sock, msg, jid, '⚠️ Mande uma única letra. Ex: *letra a*');
-  if (g.acertos.has(l) || g.erros.includes(l)) return reply(sock, msg, jid, `⚠️ A letra *${l.toUpperCase()}* já foi tentada.`);
+  const l = normalizarPalavraForca(argsDe(caption));
+  if (l.length !== 1) {
+    return reply(sock, msg, jid, '⚠️ Envie somente uma letra. Exemplo: *' + P + 'letra a*');
+  }
+  if (g.letrasTentadas.has(l)) {
+    return reply(sock, msg, jid, '🔁 A letra *' + l.toUpperCase() + '* já foi tentada. Nenhuma chance foi perdida.');
+  }
 
+  g.letrasTentadas.add(l);
   g.expira = Date.now() + TTL_MS;
   const quem = sender(msg);
 
-  if (g.palavra.includes(l)) {
+  if (g.palavraNormalizada.includes(l)) {
     g.acertos.add(l);
-    if ([...new Set(g.palavra)].every(c => g.acertos.has(c))) {
+    if ([...new Set(g.palavraNormalizada)].every(letra => g.acertos.has(letra))) {
       forcaState.delete(jid);
-      return reply(sock, msg, jid,
-        `🎉 *@${num(quem)}* completou a palavra *${g.palavra.toUpperCase()}*! Vitória do grupo!`, [quem]);
+      return reply(sock, msg, jid, [
+        '🏆 *PALAVRA DESCOBERTA!*',
+        '',
+        '🎉 *@' + num(quem) + '* encontrou *' + g.palavra.toLocaleUpperCase('pt-BR') + '*!',
+        '🤝 O grupo venceu a partida em equipe!',
+      ].join('\n'), [quem]);
     }
-    return reply(sock, msg, jid, `✅ Tem a letra *${l.toUpperCase()}*!\n\n${forcaTexto(g)}`);
+    return reply(sock, msg, jid, [
+      '✅ *Boa! A letra ' + l.toUpperCase() + ' está na palavra.*',
+      '',
+      mensagemEstadoForca(g, P),
+    ].join('\n'));
   }
 
-  g.erros.push(l);
+  g.erros.push('letra:' + l);
   if (g.erros.length >= MAX_ERROS) {
     forcaState.delete(jid);
-    return reply(sock, msg, jid, `💀 Fim de jogo! A palavra era *${g.palavra.toUpperCase()}*.`);
+    return reply(sock, msg, jid, [
+      '💀 *FIM DE JOGO!*',
+      '',
+      forcaTexto(g),
+      '',
+      'A palavra era *' + g.palavra.toLocaleUpperCase('pt-BR') + '*.',
+      'As seis chances foram usadas. Tentem outra vez!',
+    ].join('\n'));
   }
-  return reply(sock, msg, jid, `❌ Não tem a letra *${l.toUpperCase()}*.\n\n${forcaTexto(g)}`);
+
+  return reply(sock, msg, jid, [
+    '❌ *A letra ' + l.toUpperCase() + ' não aparece na palavra.*',
+    '',
+    mensagemEstadoForca(g, P),
+  ].join('\n'));
 }
 
-async function handleChutar(sock, msg, jid, caption) {
+async function handleChutar(sock, msg, jid, caption, getPrefix) {
   if (!(await soGrupo(sock, msg, jid))) return;
+  const P = pref(getPrefix, jid);
   const g = ativo(forcaState, jid);
-  if (!g) return reply(sock, msg, jid, '⚠️ Não há forca em andamento. Use *forca* para começar.');
+  if (!g) return reply(sock, msg, jid, 'ℹ️ Não há partida ativa. Use *' + P + 'forca* para começar.');
 
-  const chute = semAcento(argsDe(caption));
-  if (!chute) return reply(sock, msg, jid, '⚠️ Use: *chutar (palavra)*');
+  const chuteOriginal = argsDe(caption);
+  const chute = normalizarPalavraForca(chuteOriginal);
+  if (!chute) {
+    return reply(sock, msg, jid, '⚠️ Digite uma palavra depois do comando. Exemplo: *' + P + 'chutar abacaxi*');
+  }
+  if (g.chutes.includes(chute)) {
+    return reply(sock, msg, jid, '🔁 Essa palavra já foi tentada. Nenhuma chance foi perdida.');
+  }
 
   g.expira = Date.now() + TTL_MS;
   const quem = sender(msg);
 
-  if (chute === g.palavra) {
+  if (chute === g.palavraNormalizada) {
     forcaState.delete(jid);
-    return reply(sock, msg, jid, dizer(F.forcaVitoria, num(quem), g.palavra.toUpperCase()), [quem]);
+    return reply(sock, msg, jid, [
+      '🏆 *PALAVRA DESCOBERTA!*',
+      '',
+      '🎉 *@' + num(quem) + '* resolveu o desafio: *' + g.palavra.toLocaleUpperCase('pt-BR') + '*!',
+      '🤝 Vitória de todo o grupo!',
+    ].join('\n'), [quem]);
   }
 
-  g.erros.push(`(${chute})`);
+  g.chutes.push(chute);
+  g.erros.push('palavra:' + chute);
   if (g.erros.length >= MAX_ERROS) {
     forcaState.delete(jid);
-    return reply(sock, msg, jid, dizer(F.forcaDerrota, g.palavra.toUpperCase()));
+    return reply(sock, msg, jid, [
+      '💀 *FIM DE JOGO!*',
+      '',
+      forcaTexto(g),
+      '',
+      'A palavra era *' + g.palavra.toLocaleUpperCase('pt-BR') + '*.',
+      'O grupo gastou todas as chances. Mais sorte na próxima!',
+    ].join('\n'));
   }
-  return reply(sock, msg, jid, `${dizer(F.chuteErrado, chute.toUpperCase())}\n\n${forcaTexto(g)}`);
+
+  return reply(sock, msg, jid, [
+    '❌ *' + chuteOriginal.toLocaleUpperCase('pt-BR') + '* não é a palavra secreta.',
+    '',
+    mensagemEstadoForca(g, P),
+  ].join('\n'));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -698,6 +889,12 @@ setInterval(() => {
 }, 60 * 1000).unref();
 
 module.exports = {
+  PALAVRAS,
+  MAX_ERROS,
+  forcaState,
+  normalizarPalavraForca,
+  criarEstadoForca,
+  forcaTexto,
   handleForca, handleLetra, handleChutar,
   handleAdivinha, handlePalpite,
   handleVelha, handleJogar,

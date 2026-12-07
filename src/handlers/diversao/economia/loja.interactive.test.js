@@ -2,7 +2,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { handleLoja } = require('./loja');
+const {
+  handleLoja,
+  CATEGORIAS_LOJA_INTERATIVA,
+  CATEGORIAS_LOJA_CASAL,
+} = require('./loja');
+const { ITENS_LOJA } = require('../../../config/economia');
 
 const GROUP = '120363000000000000@g.us';
 const USER = '5511888888888:3@s.whatsapp.net';
@@ -20,6 +25,20 @@ function criarSocket() {
     },
   };
 }
+
+test('lojacasal oferece a vela necessária para usar /serenata', () => {
+  assert.deepEqual(ITENS_LOJA.vela, {
+    nome: 'Vela Aromática',
+    preco: 90,
+    categoria: 'casal',
+  });
+  assert.ok(CATEGORIAS_LOJA_CASAL['🕯️ EXPERIÊNCIAS ROMÂNTICAS'].includes('vela'));
+  assert.ok(CATEGORIAS_LOJA_INTERATIVA.couple.itens.includes('vela'));
+
+  for (const key of CATEGORIAS_LOJA_INTERATIVA.couple.itens) {
+    assert.ok(ITENS_LOJA[key], 'item ' + key + ' precisa existir no catálogo de compras');
+  }
+});
 
 test('menu /loja interactivo apresenta apenas categorias e não realiza compras', async () => {
   const sock = criarSocket();

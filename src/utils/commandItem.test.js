@@ -61,6 +61,8 @@ test('os catálogos reais da loja e da pesca aceitam nomes apresentados com/sem 
   assert.equal(resolverChaveCatalogo('Isca Vulcânica', pesca), 'isca_vulcânica');
   assert.equal(resolverChaveCatalogo('isca vulcanica', pesca), 'isca_vulcânica');
   assert.equal(resolverChaveCatalogo('Ração Premium', ITENS_LOJA), 'racaopremium');
+  assert.equal(resolverChaveCatalogo('Vela Aromática', ITENS_LOJA), 'vela');
+  assert.equal(resolverChaveCatalogo('vela', ITENS_LOJA), 'vela');
 });
 
 

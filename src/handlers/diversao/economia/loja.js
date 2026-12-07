@@ -57,13 +57,20 @@ const CATEGORIAS_LOJA_INTERATIVA = Object.freeze({
   couple: {
     titulo: '💕 LOJA DE CASAL',
     descricao: 'Presentes românticos e acessórios para o casal.',
-    itens: ['flores', 'carta', 'morango', 'urso', 'caixa', 'anel', 'garrafa', 'perfume'],
+    itens: ['flores', 'carta', 'morango', 'urso', 'caixa', 'anel', 'garrafa', 'perfume', 'vela'],
   },
   tech: {
     titulo: '💻 LOJA DE TECNOLOGIA',
     descricao: 'Equipamentos e acessórios tecnológicos.',
     itens: ['notebook', 'pcgamerlegendario', 'celular', 'smartphonebasico', 'mousegamer', 'monitor24', 'fonesemfio', 'ssd1tb'],
   },
+});
+
+const CATEGORIAS_LOJA_CASAL = Object.freeze({
+  '🎁 PRESENTES ROMÂNTICOS': ['flores', 'carta', 'morango', 'urso', 'caixa'],
+  '💎 JOIAS': ['anel'],
+  '🍷 BEBIDAS E GOURMET': ['garrafa', 'perfume'],
+  '🕯️ EXPERIÊNCIAS ROMÂNTICAS': ['vela'],
 });
 
 const comprasInterativasPendentes = new Map();
@@ -483,11 +490,7 @@ async function handleLojaCasal(sock, msg, jid, getPrefix, interfaceOptions = {})
   const formatMoney = await getMoneyFormatter(msg);
   const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
   const currencyInfo = await moedaDaConta(msg);
-  const categorias = {
-    '🎁 PRESENTES ROMÂNTICOS': ['flores', 'carta', 'morango', 'urso', 'caixa'],
-    '💎 JOIAS':                ['anel'],
-    '🍷 BEBIDAS E GOURMET':    ['garrafa', 'perfume'],
-  };
+  const categorias = CATEGORIAS_LOJA_CASAL;
 
   let texto = `💕 ═══ LOJA DE CASAL ═══ 💕\n*ITENS DISPONÍVEIS:*\n`;
   for (const [cat, keys] of Object.entries(categorias)) {
@@ -785,6 +788,8 @@ async function handleInventario(sock, msg, jid) {
 }
 
 module.exports = {
+  CATEGORIAS_LOJA_INTERATIVA,
+  CATEGORIAS_LOJA_CASAL,
   handleGold,
   handleLoja,
   handleLojaFood,

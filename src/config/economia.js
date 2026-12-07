@@ -63,6 +63,7 @@ const ITENS_LOJA = {
   anel:     { nome: 'Anel',                  preco: 500, categoria: 'casal' },
   morango:  { nome: 'Morango com Chocolate', preco: 55,  categoria: 'casal' },
   perfume:  { nome: 'Perfume Premium',       preco: 150, categoria: 'casal' },
+  vela:     { nome: 'Vela Aromática',        preco: 90,  categoria: 'casal' },
   urso:     { nome: 'Ursinho de Pelúcia',    preco: 130, categoria: 'casal' },
   caixa:    { nome: 'Caixa Presente Luxo',   preco: 50,  categoria: 'casal' },
   garrafa:  { nome: 'Garrafa Vinho Tinto',   preco: 250, categoria: 'casal' },

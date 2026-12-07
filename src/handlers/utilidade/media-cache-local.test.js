@@ -50,6 +50,18 @@ test('guarda MP3, miniatura e metadados em pastas próprias e recupera pela pesq
     assert.ok(fs.existsSync(path.join(fixture.root, 'Metadata', saved.cacheKey + '.json')));
     assert.ok(fs.existsSync(path.join(fixture.root, 'index.json')));
 
+    const libraryRoot = path.join(fixture.root, 'Biblioteca Musical');
+    assert.ok(fs.existsSync(path.join(libraryRoot, 'Por Artista', 'Artista')));
+    assert.ok(fs.existsSync(path.join(libraryRoot, 'Por Gênero', 'Pop')));
+    assert.ok(fs.existsSync(path.join(libraryRoot, 'Por Gênero', 'Rock')));
+    assert.ok(fs.existsSync(path.join(libraryRoot, 'Catálogo', 'catalogo.csv')));
+    const linkedAudio = path.join(libraryRoot, 'Por Artista', 'Artista',
+      'Música de teste [' + saved.cacheKey.slice(0, 12) + '].mp3');
+    const cachedAudio = path.join(fixture.root, 'Audio', saved.cacheKey + '.mp3');
+    assert.equal(fs.statSync(linkedAudio).ino, fs.statSync(cachedAudio).ino,
+      'a biblioteca deve usar hard links em vez de duplicar o MP3');
+    assert.equal((await fixture.cache.getLibraryStats()).total, 1);
+
     const cached = await fixture.cache.getAudio('musica de teste');
     assert.deepEqual(cached.audioBuffer, audioBuffer);
     assert.deepEqual(cached.thumbnailBuffer, thumbnailBuffer);
@@ -57,6 +69,69 @@ test('guarda MP3, miniatura e metadados em pastas próprias e recupera pela pesq
     assert.equal(cached.meta.uploader, 'Artista');
     assert.equal(cached.meta.formats, undefined, 'não deve guardar a lista grande de formatos');
     assert.equal(cached.cacheKey, saved.cacheKey);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('identifica MC/DJ como artista e não confunde o nome de um artista com gênero musical', async () => {
+  const fixture = makeCache();
+  try {
+    const mc = await fixture.cache.saveAudio('Apaixonou Eu MC CJ', {
+      audioBuffer: Buffer.from('mc-audio'),
+      meta: {
+        id: 'mc-cj-id',
+        title: '(AUDIO 8D) Apaixonou Eu - MC CJ [USE FONES]',
+        uploader: 'Canal Aleatório',
+        tags: ['funk'],
+      },
+    });
+    const baco = await fixture.cache.saveAudio('Baco Exu do Blues Minha Faixa', {
+      audioBuffer: Buffer.from('baco-audio'),
+      meta: {
+        id: 'baco-id',
+        title: 'Baco Exu do Blues - Minha Faixa',
+        artist: 'Baco Exu do Blues',
+        tags: ['baco', 'exu do blues', 'baco exu do blues', 'rap', 'hip hop'],
+      },
+    });
+    const catalog = JSON.parse(fs.readFileSync(
+      path.join(fixture.root, 'Biblioteca Musical', 'Catálogo', 'catalogo.json'),
+      'utf8'
+    ));
+    const mcEntry = catalog.entries.find(entry => entry.cacheKey === mc.cacheKey);
+    const bacoEntry = catalog.entries.find(entry => entry.cacheKey === baco.cacheKey);
+
+    assert.equal(mcEntry.artist, 'MC CJ');
+    assert.equal(mcEntry.title, 'Apaixonou Eu');
+    assert.deepEqual(bacoEntry.genres, ['Rap / Hip-hop']);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('reconstrói as pastas e o catálogo a partir dos metadados do cache', async () => {
+  const fixture = makeCache();
+  try {
+    const saved = await fixture.cache.saveAudio('Sertanejo Teste', {
+      audioBuffer: Buffer.from('audio-rebuild'),
+      meta: {
+        id: 'rebuild-id',
+        title: 'Artista Teste - Sertanejo Teste',
+        tags: ['sertanejo', 'música brasileira'],
+      },
+    });
+    const libraryRoot = path.join(fixture.root, 'Biblioteca Musical');
+    fs.rmSync(libraryRoot, { recursive: true, force: true });
+
+    const stats = await fixture.cache.rebuildLibrary();
+    assert.equal(stats.total, 1);
+    assert.equal(stats.genres, 1);
+    assert.ok(fs.existsSync(path.join(libraryRoot, 'Por Artista', 'Artista Teste')));
+    assert.ok(fs.existsSync(path.join(libraryRoot, 'Por Gênero', 'Sertanejo')));
+    assert.ok(fs.existsSync(path.join(libraryRoot, 'Catálogo', 'catalogo.json')));
+    assert.ok(fs.existsSync(path.join(libraryRoot, 'Por Artista', 'Artista Teste',
+      'Sertanejo Teste [' + saved.cacheKey.slice(0, 12) + '].mp3')));
   } finally {
     fixture.cleanup();
   }
@@ -85,17 +160,23 @@ test('remove o item menos utilizado quando o limite de espaço é excedido', asy
   try {
     await fixture.cache.saveAudio('faixa antiga', {
       audioBuffer: Buffer.from('1234'),
-      meta: { id: 'old-id', title: 'Antiga' },
+      meta: { id: 'old-id', title: 'Antiga', artist: 'Artista Antiga' },
     });
     clock = 200;
     await fixture.cache.saveAudio('faixa recente', {
       audioBuffer: Buffer.from('5678'),
-      meta: { id: 'new-id', title: 'Recente' },
+      meta: { id: 'new-id', title: 'Recente', artist: 'Artista Recente' },
     });
 
     assert.equal(await fixture.cache.getAudio('faixa antiga'), null);
     assert.equal(await fixture.cache.getAudioBySourceId('old-id'), null);
     assert.deepEqual((await fixture.cache.getAudio('faixa recente')).audioBuffer, Buffer.from('5678'));
+    assert.equal((await fixture.cache.getLibraryStats()).total, 1, 'a biblioteca também deve remover a faixa expirada');
+    assert.equal(
+      fs.existsSync(path.join(fixture.root, 'Biblioteca Musical', 'Por Artista', 'Artista Antiga')),
+      false,
+      'pastas de artista que ficaram vazias devem ser removidas'
+    );
     assert.ok(await fixture.cache.getAudioBySourceId('new-id'));
   } finally {
     fixture.cleanup();

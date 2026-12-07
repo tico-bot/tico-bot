@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const sharp = require('sharp');
 const WebP = require('node-webpmux');
 const {
@@ -11,6 +13,7 @@ const {
 } = require('../utils/sticker-metadata');
 const {
   handleRenomearFig,
+  handleRoubarFig,
   MAX_DESCRIPTION_LENGTH,
 } = require('./renomearfig');
 
@@ -205,6 +208,72 @@ test('recusa descrições acima de 120 caracteres sem baixar a mídia', async ()
 
   assert.equal(result, false);
   assert.match(sock.sent[0][1].text, /120 caracteres/);
+});
+
+test('/roubarfig copia a figurinha e registra o autor do comando sem descrição adicional', async () => {
+  const sock = makeSocket();
+  const msg = makeMessage();
+  msg.pushName = 'Nome original da mensagem';
+  const content = makeContent(true);
+  const sourceSticker = await createSticker();
+  let downloaderCalled = false;
+
+  const result = await handleRoubarFig(
+    sock,
+    msg,
+    content,
+    jid,
+    '/roubarfig',
+    'Pessoa que usou o comando',
+    new Map(),
+    {
+      async downloadMediaMessage(quotedMsg, mode) {
+        downloaderCalled = true;
+        assert.equal(mode, 'buffer');
+        assert.equal(quotedMsg.key.id, 'quoted-sticker-1');
+        return sourceSticker;
+      },
+    },
+  );
+
+  assert.equal(result, true);
+  assert.equal(downloaderCalled, true);
+  assert.equal(sock.sent.length, 2);
+
+  const payload = sock.sent[0][1];
+  assert.ok(Buffer.isBuffer(payload.sticker));
+  const metadata = await readStickerMetadata(payload.sticker);
+  assert.equal(metadata['sticker-pack-name'], STICKER_PACK_NAME);
+  assert.ok(metadata['sticker-pack-name'].includes(STICKER_PACK_PHONE));
+  assert.doesNotMatch(metadata['sticker-pack-publisher'], /Descrição:/);
+  assert.match(metadata['sticker-pack-publisher'], /Feito por: Pessoa que usou o comando/);
+  assert.doesNotMatch(metadata['sticker-pack-publisher'], /Nome original da mensagem/);
+  assert.equal(sock.sent[1][1].react.text, '✅');
+});
+
+test('/roubarfig informa que deve responder diretamente a uma figurinha', async () => {
+  const sock = makeSocket();
+  const result = await handleRoubarFig(
+    sock,
+    makeMessage(),
+    makeContent(false),
+    jid,
+    '/roubarfig',
+    'Pessoa Teste',
+    new Map(),
+    { async downloadMediaMessage() { throw new Error('não deveria baixar'); } },
+  );
+
+  assert.equal(result, false);
+  assert.match(sock.sent[0][1].text, /Responda diretamente à \*figurinha\*/);
+});
+
+test('router e menu de figurinhas documentam o /roubarfig', () => {
+  const router = fs.readFileSync(path.join(__dirname, '../router.js'), 'utf8');
+  const menu = fs.readFileSync(path.join(__dirname, 'figurinha.js'), 'utf8');
+
+  assert.match(router, /matchCmd\(cmdWord, 'roubarfig'\)[\s\S]{0,180}handleRoubarFig/);
+  assert.match(menu, /\$\{P\}roubarfig — responde a uma figurinha/);
 });
 
 test('não envia dados inválidos como figurinha', async () => {
