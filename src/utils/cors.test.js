@@ -27,8 +27,8 @@ test('a safe default allowlist is used when CORS_ORIGINS and NODE_ENV are missin
 });
 
 test('legacy SITE_ORIGINS remains supported alongside CORS_ORIGINS', () => {
-  assert.deepEqual(resolveOrigins({ SITE_ORIGINS: 'https://old.example, https://other.example/' }), ['https://old.example', 'https://other.example']);
-  assert.deepEqual(resolveOrigins({ CORS_ORIGINS: 'https://current.example', SITE_ORIGINS: 'https://old.example' }), ['https://current.example', 'https://old.example']);
+  assert.deepEqual(resolveOrigins({ SITE_ORIGINS: 'https://old.example, https://other.example/' }), ['https://tico-bot.github.io', 'https://old.example', 'https://other.example']);
+  assert.deepEqual(resolveOrigins({ CORS_ORIGINS: 'https://current.example', SITE_ORIGINS: 'https://old.example' }), ['https://tico-bot.github.io', 'https://current.example', 'https://old.example']);
 });
 
 test('unapproved browser preflight is rejected, while explicit production origins are honoured', () => {

@@ -8,6 +8,10 @@ services:
     envVars:
       - key: ZECA_API_URL
         value: https://zeca-jvic.onrender.com
+      - key: PUBLIC_API_URL
+        value: https://tico-bot-6jpn.onrender.com/api
+      - key: CORS_ORIGINS
+        value: https://tico-bot.github.io
       - key: WHATSAPP_LINK_SECRET
         sync: false
       - key: MONGO_URI

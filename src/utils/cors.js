@@ -11,8 +11,9 @@ function resolveOrigins(env = process.env) {
     .map(value => value.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
-  // Never fall back to reflecting every origin simply because a deployment omitted NODE_ENV.
-  return [...new Set(configured.length ? configured : DEFAULT_PRODUCTION_ORIGINS)];
+  // GitHub Pages is always allowed. Merging it with environment overrides prevents a
+  // stale dashboard variable from blocking the only supported production frontend.
+  return [...new Set([...DEFAULT_PRODUCTION_ORIGINS, ...configured])];
 }
 
 function createCorsMiddleware(env = process.env) {

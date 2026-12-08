@@ -78,7 +78,7 @@ test('no Render, usa RENDER_EXTERNAL_URL sem iniciar cloudflared', async () => {
     delete process.env.RENDER_EXTERNAL_HOSTNAME;
     delete process.env.PUBLIC_API_URL;
 
-    assert.equal(await getPublicApiUrl(), 'https://tico-bot.onrender.com/api');
+    assert.equal(await getPublicApiUrl(), 'https://tico-bot-6jpn.onrender.com/api');
   } finally {
     if (previous.render === undefined) delete process.env.RENDER;
     else process.env.RENDER = previous.render;
@@ -91,7 +91,7 @@ test('no Render, usa RENDER_EXTERNAL_URL sem iniciar cloudflared', async () => {
   }
 });
 
-test('no Render, aceita RENDER_EXTERNAL_HOSTNAME como fallback', async () => {
+test('no Render, ignora hostname legado suspenso e usa a API atual', async () => {
   const previous = {
     render: process.env.RENDER,
     externalUrl: process.env.RENDER_EXTERNAL_URL,
@@ -105,7 +105,7 @@ test('no Render, aceita RENDER_EXTERNAL_HOSTNAME como fallback', async () => {
     process.env.RENDER_EXTERNAL_HOSTNAME = 'tico-bot.onrender.com';
     delete process.env.PUBLIC_API_URL;
 
-    assert.equal(await getPublicApiUrl(), 'https://tico-bot.onrender.com/api');
+    assert.equal(await getPublicApiUrl(), 'https://tico-bot-6jpn.onrender.com/api');
   } finally {
     if (previous.render === undefined) delete process.env.RENDER;
     else process.env.RENDER = previous.render;
@@ -118,7 +118,7 @@ test('no Render, aceita RENDER_EXTERNAL_HOSTNAME como fallback', async () => {
   }
 });
 
-test('no Render sem URL pública, devolve erro de configuração sem tentar cloudflared', async () => {
+test('no Render sem URL pública, usa o endpoint atual conhecido sem iniciar cloudflared', async () => {
   const previous = {
     render: process.env.RENDER,
     externalUrl: process.env.RENDER_EXTERNAL_URL,
@@ -132,7 +132,7 @@ test('no Render sem URL pública, devolve erro de configuração sem tentar clou
     delete process.env.RENDER_EXTERNAL_HOSTNAME;
     delete process.env.PUBLIC_API_URL;
 
-    await assert.rejects(getPublicApiUrl(), error => error.code === 'PUBLIC_API_URL_MISSING');
+    assert.equal(await getPublicApiUrl(), 'https://tico-bot-6jpn.onrender.com/api');
   } finally {
     if (previous.render === undefined) delete process.env.RENDER;
     else process.env.RENDER = previous.render;

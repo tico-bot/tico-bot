@@ -7,6 +7,8 @@ const path = require('node:path');
 
 const TUNNEL_DOMAIN = '.trycloudflare.com';
 const START_TIMEOUT_MS = 30_000;
+const DEFAULT_RENDER_API_URL = 'https://tico-bot-6jpn.onrender.com/api';
+const SUSPENDED_RENDER_HOSTS = new Set(['tico-bot.onrender.com']);
 
 let tunnelProcess = null;
 let tunnelUrl = null;
@@ -194,22 +196,30 @@ async function getPublicApiUrl() {
   // URL explícita pode ser de um domínio próprio, de um Quick Tunnel ou de outro
   // endpoint HTTPS público configurado pelo administrador.
   const configured = normaliseConfiguredApiUrl(process.env.PUBLIC_API_URL);
-  if (configured) return configured;
+  if (configured) {
+    const hostname = new URL(configured).hostname;
+    if (!SUSPENDED_RENDER_HOSTS.has(hostname)) return configured;
+  }
 
   // Serviços Web do Render já recebem HTTPS público pelo proxy da plataforma.
   // Não iniciar cloudflared no Render: o próprio serviço atende /api.
   if (String(process.env.RENDER || '').toLowerCase() === 'true') {
-    const renderUrl = normaliseRenderExternalUrl(process.env.RENDER_EXTERNAL_URL)
-      || normaliseRenderExternalUrl(
+    const renderUrl = normaliseRenderExternalUrl(process.env.RENDER_EXTERNAL_URL);
+    if (renderUrl) {
+      const hostname = new URL(renderUrl).hostname;
+      if (!SUSPENDED_RENDER_HOSTS.has(hostname)) return renderUrl;
+    }
+    const hostnameUrl = normaliseRenderExternalUrl(
         process.env.RENDER_EXTERNAL_HOSTNAME
           ? `https://${process.env.RENDER_EXTERNAL_HOSTNAME}`
           : ''
       );
-    if (renderUrl) return renderUrl;
+    if (hostnameUrl) {
+      const hostname = new URL(hostnameUrl).hostname;
+      if (!SUSPENDED_RENDER_HOSTS.has(hostname)) return hostnameUrl;
+    }
 
-    const error = new Error('O Render foi detectado, mas não informou uma URL pública válida para a API do Tico.');
-    error.code = 'PUBLIC_API_URL_MISSING';
-    throw error;
+    return DEFAULT_RENDER_API_URL;
   }
 
   const url = await startQuickTunnel();
