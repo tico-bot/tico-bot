@@ -10,9 +10,9 @@ const { montarCartaoTico } = require('./diversao/tico-ui');
 
 const ADMIN_PHONE = '5565993354137';
 const ADMIN_JID = ADMIN_PHONE + '@s.whatsapp.net';
-// Chave Pix do tipo telefone, em formato internacional para copiar no banco.
-const PIX_PHONE_KEY = '+' + ADMIN_PHONE;
-const PIX_PHONE_DISPLAY = '+55 65 99335-4137';
+// Chave Pix aleatória usada exclusivamente para recebimentos.
+const PIX_RANDOM_KEY = '0b885308-773f-4c89-aa86-e0269f6a3575';
+const PIX_KEY_DISPLAY = PIX_RANDOM_KEY;
 const INVITE_INTENT_TTL_MS = 48 * 60 * 60 * 1000;
 const REMINDER_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -107,7 +107,7 @@ async function sendExpiredInviteNotice(sock, jid, requestId, msg) {
 
 function getConfiguredPixKey(plan) {
   if (!PLANS[plan]) return { key: null, reason: 'PLANO_INVALIDO' };
-  return { key: PIX_PHONE_KEY, reason: null };
+  return { key: PIX_RANDOM_KEY, reason: null };
 }
 
 function addOneCalendarMonth(value) {
@@ -636,10 +636,10 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
     'Plano: *' + config.label + '*',
     'Valor: *' + formatMoney(config.amountCents) + '*' + (config.monthly ? ' por mês' : ' — pagamento único'),
     '',
-    '📲 *CHAVE PIX — TELEFONE*',
-    'Tipo de chave: *Telefone*',
-    'Destinatário: *' + PIX_PHONE_DISPLAY + '*',
-    'A chave completa será enviada em uma mensagem separada para facilitar a cópia.',
+    '📲 *CHAVE PIX — ALEATÓRIA*',
+    'Tipo de chave: *Aleatória*',
+    'Chave: *' + PIX_KEY_DISPLAY + '*',
+    'A chave também será enviada em uma mensagem separada para facilitar a cópia.',
     '',
     '1. Abra o aplicativo do seu banco e escolha PIX.',
     '2. Selecione pagamento por chave e cole a chave enviada pelo Tico.',
@@ -1630,7 +1630,7 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
 }
 
 module.exports = {
-  ADMIN_PHONE, ADMIN_JID, PIX_PHONE_KEY, PIX_PHONE_DISPLAY, PLANS, ADMIN_COMMANDS, USER_COMMANDS,
+  ADMIN_PHONE, ADMIN_JID, PIX_RANDOM_KEY, PIX_KEY_DISPLAY, PLANS, ADMIN_COMMANDS, USER_COMMANDS,
   formatMoney, extractGroupInviteCode, extractGroupInviteDetails, parseGroupInviteExpiration,
   getConfiguredPixKey, addOneCalendarMonth, parseCommand, buildIdentity,
   isAuthorizedAdminSender, planFromInput, paymentStatusLabel,

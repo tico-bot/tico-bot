@@ -4,6 +4,8 @@ const path = require('path');
 const { resolveDisplayName } = require('../../utils/identity');
 const { logError } = require('../../utils/logging');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
+const { FOFOCAS_EXTRA } = require('../diversao/brincadeiras-extra');
+const { montarCartaoJogo } = require('../diversao/cartao-jogo');
 
 async function safeReact(sock, jid, msgKey, emoji) {
   try {
@@ -244,11 +246,19 @@ async function handleSayFofoca(sock, msg, content, jid, author, contactNames) {
     `📱 Babado: *${nomeAlvo}* stalkeou a foto antiga de alguém e curtiu sem querer sem perceber! 😂`,
     `🔥 Rumores dizem que *${nomeAlvo}* tá preparando uma surpresa secreta pro grupo...`,
     `💃 Boato: *${nomeAlvo}* treina dancinhas do TikTok na frente do espelho todo dia quando ninguém tá olhando!`,
+    ...FOFOCAS_EXTRA.map(frase => frase.replaceAll('{nome}', nomeAlvo)),
   ];
 
   const fofoca = fofocas[Math.floor(Math.random() * fofocas.length)];
   await sock.sendMessage(jid, {
-    text: `📢 ═══ *FOFOCA DO DIA* ═══ 📢\n\n${fofoca}\n\n_Contado por: ${author}_ 🤫`,
+    text: montarCartaoJogo('📢 *FOFOCA DO DIA*', [
+      `👤 *Alvo da fofoca:* ${nomeAlvo}`,
+      '',
+      fofoca,
+      '',
+      '_História inventada para a brincadeira; não representa informação real._',
+      `🗣️ *Narrador:* ${author}`,
+    ], { cabecalho: true }),
     mentions: [targetJid],
   }, { quoted: msg });
 }

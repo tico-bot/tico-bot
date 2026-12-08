@@ -25,6 +25,19 @@ function calcularMensagensPerfil({ usuarios = [], fallback = 0, contadorLocal = 
   return Math.max(calcularTotalMensagens({ usuarios, fallback }), contar(contadorLocal));
 }
 
+/**
+ * Mensagens do usuário dentro de um grupo. As carteiras PN/LID do mesmo grupo
+ * são fontes alternativas da mesma contagem; o contador em memória recupera
+ * eventos recentes que ainda não chegaram ao MongoDB.
+ */
+function calcularMensagensGrupoPerfil({ carteiras = [], contadorLocal = 0 } = {}) {
+  return calcularTotalAcumulado({
+    carteiras,
+    campo: 'mensagens',
+    fallback: contadorLocal,
+  });
+}
+
 function somarCampo(registros, campo) {
   return (Array.isArray(registros) ? registros : []).reduce(
     (total, registro) => total + contar(registro?.[campo]),
@@ -75,4 +88,4 @@ function somarContagensIdentidades(mapa, identidades, normalizarJid, campo = nul
   return total;
 }
 
-module.exports = { calcularTotalMensagens, calcularMensagensPerfil, calcularTotalAcumulado, somarContagensIdentidades };
+module.exports = { calcularTotalMensagens, calcularMensagensPerfil, calcularMensagensGrupoPerfil, calcularTotalAcumulado, somarContagensIdentidades };

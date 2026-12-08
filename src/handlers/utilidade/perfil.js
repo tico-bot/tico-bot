@@ -8,7 +8,7 @@ const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'Cartei
 const { ACESSORIOS_CASAL } = require('../diversao/acessoriosCasal');
 
 const { resolveUsuarioInfo, resolveDisplayName } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
-const { calcularMensagensPerfil, somarContagensIdentidades } = require(path.join(__dirname, '..', '..', 'utils', 'message-count'));
+const { calcularMensagensPerfil, calcularMensagensGrupoPerfil, somarContagensIdentidades } = require(path.join(__dirname, '..', '..', 'utils', 'message-count'));
 const { countGroupCounter, listGroupCounters } = require(path.join(__dirname, '..', '..', 'utils', 'group-activity'));
 const { normalizarJid, resolveIdentityAliases } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { getCarteira, formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
@@ -120,15 +120,34 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     console.warn('⚠️ Não foi possível consolidar mensagens PN/LID no perfil:', err.message);
   }
   const perfilPorGrupo = jid.endsWith('@g.us');
-  // Os contadores legados são globais e não guardam o grupo de origem. Em grupos,
-  // usamos apenas contadores com chave (grupo, usuário) para não misturar chats.
-  const msgsRec = perfilPorGrupo
+  // O contador local dá resposta imediata; a carteira Mongo recupera mensagens
+  // mesmo depois de reinicializações, sem misturar a atividade de outros grupos.
+  const mensagensGrupoLocais = perfilPorGrupo
     ? countGroupCounter(groupMsgCount, jid, identities, normalizarJid)
+    : 0;
+  let msgsRec = perfilPorGrupo
+    ? mensagensGrupoLocais
     : calcularMensagensPerfil({
         usuarios: usuariosEquivalentes,
         fallback: userData?.mensagens,
         contadorLocal: findCount(msgCount, 'count'),
       });
+
+  if (perfilPorGrupo) {
+    try {
+      const carteirasMensagens = await CarteiraGrupo.find({
+        idGrupo: jid,
+        idWhatsApp: { $in: [...identities] },
+      }).select('idWhatsApp idGrupo mensagens').lean();
+
+      msgsRec = calcularMensagensGrupoPerfil({
+        carteiras: carteirasMensagens,
+        contadorLocal: mensagensGrupoLocais,
+      });
+    } catch (error) {
+      logError('handlePerfil', error, 'Falha ao recuperar mensagens persistidas do grupo');
+    }
+  }
   const cmdsRec = perfilPorGrupo
     ? countGroupCounter(groupCmdCount, jid, identities, normalizarJid)
     : findCount(cmdCount);

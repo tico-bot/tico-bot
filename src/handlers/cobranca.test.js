@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const billing = require('./cobranca');
 
 function pixKey() {
-  return billing.PIX_PHONE_KEY;
+  return billing.PIX_RANDOM_KEY;
 }
 
 test('identifica somente links do host oficial de convite de grupos WhatsApp', () => {
@@ -16,12 +16,12 @@ test('identifica somente links do host oficial de convite de grupos WhatsApp', (
   assert.equal(billing.extractGroupInviteCode('https://example.com/chat.whatsapp.com/AbCdEf_123456'), null);
 });
 
-test('usa a mesma chave Pix telefônica nos três tipos de cobrança', () => {
-  assert.equal(billing.PIX_PHONE_KEY, '+5565993354137');
-  assert.equal(billing.PIX_PHONE_DISPLAY, '+55 65 99335-4137');
+test('usa a mesma chave Pix aleatória nos três tipos de cobrança', () => {
+  assert.equal(billing.PIX_RANDOM_KEY, '0b885308-773f-4c89-aa86-e0269f6a3575');
+  assert.equal(billing.PIX_KEY_DISPLAY, '0b885308-773f-4c89-aa86-e0269f6a3575');
   for (const plan of ['basic', 'support', 'transfer']) {
     assert.deepEqual(billing.getConfiguredPixKey(plan), {
-      key: '+5565993354137',
+      key: '0b885308-773f-4c89-aa86-e0269f6a3575',
       reason: null,
     });
   }
@@ -512,7 +512,7 @@ test('/pagamentos reconhece o telefone administrativo no JID privado mesmo quand
   assert.match(sent[0][1].text, /não há pagamentos aguardando conferência/i);
 });
 
-test('gera solicitação usando a chave Pix telefônica sem depender dos antigos códigos de ambiente', async () => {
+test('gera solicitação usando a chave Pix aleatória sem depender dos antigos códigos de ambiente', async () => {
   const original = process.env.TICO_PIX_BASIC;
   delete process.env.TICO_PIX_BASIC;
   let consumed = 0;
@@ -539,9 +539,10 @@ test('gera solicitação usando a chave Pix telefônica sem depender dos antigos
     assert.equal(handled, true);
     assert.equal(created, 1);
     assert.equal(consumed, 1);
-    assert.match(sent[0][1].text, /CHAVE PIX.*TELEFONE/);
-    assert.match(sent[0][1].text, /\+55 65 99335-4137/);
-    assert.equal(sent[1][1].text, '+5565993354137');
+    assert.ok(sent[0][1].text.includes('CHAVE PIX — ALEATÓRIA'));
+    assert.ok(sent[0][1].text.includes('0b885308-773f-4c89-aa86-e0269f6a3575'));
+    assert.doesNotMatch(sent[0][1].text, /5565993354137|99335-4137/);
+    assert.equal(sent[1][1].text, '0b885308-773f-4c89-aa86-e0269f6a3575');
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_BASIC;
     else process.env.TICO_PIX_BASIC = original;
@@ -582,7 +583,7 @@ test('vencimento marca a mensalidade como expirada e retira o bot do grupo', asy
 });
 
 
-test('cria solicitação com valor correto e envia a chave Pix telefônica', async () => {
+test('cria solicitação com valor correto e envia a chave Pix aleatória', async () => {
   const original = process.env.TICO_PIX_BASIC;
   process.env.TICO_PIX_BASIC = pixKey();
   let created = null;
@@ -621,7 +622,9 @@ test('cria solicitação com valor correto e envia a chave Pix telefônica', asy
     assert.equal(consumed, 1);
     assert.equal(sent.length, 2);
     assert.match(sent[0][1].text, /R\$\s*4,99/);
-    assert.ok(sent[0][1].text.includes(billing.PIX_PHONE_DISPLAY), 'a mensagem principal deve exibir a chave Pix telefônica formatada');
+    assert.ok(sent[0][1].text.includes(billing.PIX_KEY_DISPLAY), 'a mensagem principal deve exibir a chave Pix aleatória');
+    assert.ok(sent[0][1].text.includes('Tipo de chave: *Aleatória*'));
+    assert.doesNotMatch(sent[0][1].text, /5565993354137|99335-4137/);
     assert.match(sent[0][1].text, new RegExp(created.requestId));
     assert.match(sent[0][1].text, /paguei/);
     assert.ok(sent[0][1].text.includes('/cancelarpagamento ' + created.requestId));
@@ -706,7 +709,9 @@ test('Tico VIP também envia a chave Pix isolada sem removê-la da mensagem prin
 
     assert.equal(handled, true);
     assert.equal(sent.length, 2);
-    assert.ok(sent[0][1].text.includes(billing.PIX_PHONE_DISPLAY), 'a mensagem principal deve exibir a chave Pix formatada');
+    assert.ok(sent[0][1].text.includes(billing.PIX_KEY_DISPLAY), 'a mensagem principal deve exibir a chave Pix aleatória');
+    assert.ok(sent[0][1].text.includes('Tipo de chave: *Aleatória*'));
+    assert.doesNotMatch(sent[0][1].text, /5565993354137|99335-4137/);
     assert.ok(sent[0][1].text.includes('/cancelarpagamento ' + sent[0][1].text.match(/TK-[A-F0-9]{8}/)?.[0]));
     assert.equal(sent[1][1].text, payload, 'a segunda mensagem deve conter somente a chave Pix copiável');
   } finally {

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { calcularTotalMensagens, calcularMensagensPerfil, calcularTotalAcumulado, somarContagensIdentidades } = require('./message-count');
+const { calcularTotalMensagens, calcularMensagensPerfil, calcularMensagensGrupoPerfil, calcularTotalAcumulado, somarContagensIdentidades } = require('./message-count');
 const { normalizarJid } = require('./jid');
 
 test('consolida contagens divididas entre perfis PN e LID sem somar duas fontes duplicadas', () => {
@@ -47,6 +47,34 @@ test('perfil usa o contador local quando o registro salvo no Mongo é zero', () 
     fallback: 0,
     contadorLocal: 73,
   }), 73);
+});
+
+test('perfil de grupo recupera a mensagem persistida mesmo quando o contador local está vazio', () => {
+  assert.equal(calcularMensagensGrupoPerfil({
+    carteiras: [{
+      idWhatsApp: '5511999999999@s.whatsapp.net',
+      idGrupo: '120363000000000001@g.us',
+      mensagens: 1,
+    }],
+    contadorLocal: 0,
+  }), 1);
+});
+
+test('perfil de grupo não soma duas carteiras PN/LID da mesma pessoa no mesmo grupo', () => {
+  assert.equal(calcularMensagensGrupoPerfil({
+    carteiras: [
+      { idWhatsApp: '5511999999999@s.whatsapp.net', idGrupo: 'grupo-a@g.us', mensagens: 1 },
+      { idWhatsApp: '123456789@lid', idGrupo: 'grupo-a@g.us', mensagens: 1 },
+    ],
+    contadorLocal: 0,
+  }), 1);
+});
+
+test('perfil de grupo preserva o contador local quando o Mongo ainda está desatualizado', () => {
+  assert.equal(calcularMensagensGrupoPerfil({
+    carteiras: [{ idWhatsApp: '5511999999999@s.whatsapp.net', idGrupo: 'grupo-a@g.us', mensagens: 1 }],
+    contadorLocal: 2,
+  }), 2);
 });
 
 test('quiz points recover from PN/LID user docs and group wallets when primary user is zero', () => {

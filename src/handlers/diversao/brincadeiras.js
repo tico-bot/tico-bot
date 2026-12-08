@@ -9,12 +9,45 @@ const MORTES_ADICIONAIS = require('./brincadeiras-mortes');
 const { EU_NUNCA } = require('./brincadeiras-eununca');
 const { VERDADES } = require('./brincadeiras-verdades');
 const { DESAFIOS } = require('./brincadeiras-desafios');
+const {
+  PODRE_EXTRA,
+  FRANGO_EXTRA,
+  FORTUNAS_EXTRA,
+  SORTE_EXTRA,
+  MIMICAS_EXTRA,
+  PREVISOES_EXTRA,
+  SEGREDOS_EXTRA,
+} = require('./brincadeiras-extra');
+const { ANIMAIS_EXTRA } = require('./brincadeiras-animais-extra');
+const { montarCartaoJogo } = require('./cartao-jogo');
+const { TIROS_EXTRA } = require('./tiro-extra');
+const {
+  FALTAS_EXTRA,
+  BATER_FALTA_EXTRA,
+  PPT_EXTRA,
+  OITO_BALL_EXTRA,
+  DADO_EXTRA,
+  MOEDA_EXTRA,
+} = require('./brincadeiras-futebol-extra');
 
 async function getAlvo(contextInfo, senderJid, contactNames, sock) {
   const mentionedJid = contextInfo?.mentionedJid?.[0] || null;
   const alvoJid = mentionedJid || senderJid;
   const nome = await resolveDisplayName(alvoJid, sock, contactNames);
   return { alvoJid, mentionedJid, nome };
+}
+
+function isGroupChat(jid) {
+  return typeof jid === 'string' && jid.endsWith('@g.us');
+}
+
+async function avisarSeSomenteGrupo(sock, msg, jid, comando, motivo) {
+  if (isGroupChat(jid)) return false;
+
+  await sock.sendMessage(jid, {
+    text: `👥 *${comando} — disponível apenas em grupos*\n\n${motivo}\n\nAdicione o Tico a um grupo e use o comando lá para começar a brincadeira.`,
+  }, { quoted: msg });
+  return true;
 }
 
 function buildBar(pct, emoji = '🟩') {
@@ -319,9 +352,16 @@ async function handleDado(sock, msg, jid, caption) {
     return;
   }
   const resultado = Math.floor(Math.random() * lados) + 1;
-  const label = lados !== 6 ? ` (D${lados})` : '';
+  const comentario = DADO_EXTRA[Math.floor(Math.random() * DADO_EXTRA.length)]
+    .replaceAll('{resultado}', String(resultado))
+    .replaceAll('{lados}', String(lados));
   await sock.sendMessage(jid, {
-    text: `🎲 Você rolou${label}: *${resultado}*`,
+    text: montarCartaoJogo('🎲 *RESULTADO DO DADO*', [
+      `🎯 *Dado utilizado:* D${lados}`,
+      `🏆 *Resultado:* ${resultado}`,
+      '',
+      comentario,
+    ]),
   }, { quoted: msg });
 }
 
@@ -419,8 +459,18 @@ async function handleBucetudo(sock, msg, content, jid, author, contactNames) {
 
 // ─── !moeda
 async function handleMoeda(sock, msg, jid) {
-  const resultado = Math.random() < 0.5 ? '🟡 Cara' : '⚪ Coroa';
-  await sock.sendMessage(jid, { text: `🪙 Resultado: *${resultado}*` }, { quoted: msg });
+  const caiuCara = Math.random() < 0.5;
+  const resultado = caiuCara ? '🟡 Cara' : '⚪ Coroa';
+  const banco = caiuCara ? MOEDA_EXTRA.cara : MOEDA_EXTRA.coroa;
+  const comentario = banco[Math.floor(Math.random() * banco.length)];
+
+  await sock.sendMessage(jid, {
+    text: montarCartaoJogo('🪙 *CARA OU COROA*', [
+      `🎯 *Resultado:* ${resultado}`,
+      '',
+      comentario,
+    ]),
+  }, { quoted: msg });
 }
 
 // ─── !8ball
@@ -470,12 +520,28 @@ async function handle8ball(sock, msg, jid, caption) {
     '❌ Nem com muita fé isso vai funcionar.',
   ];
 
-  const resp = respostas[Math.floor(Math.random() * respostas.length)];
-  await sock.sendMessage(jid, { text: `🎱 *${resp}*` }, { quoted: msg });
+  const bancoCompleto = [
+    ...respostas,
+    ...OITO_BALL_EXTRA.sim,
+    ...OITO_BALL_EXTRA.talvez,
+    ...OITO_BALL_EXTRA.nao,
+  ];
+  const resp = bancoCompleto[Math.floor(Math.random() * bancoCompleto.length)];
+  await sock.sendMessage(jid, {
+    text: montarCartaoJogo('🎱 *BOLA 8 MÁGICA*', [
+      `❓ *Pergunta:* ${caption.trim()}`,
+      '',
+      `🔮 *Resposta:* ${resp}`,
+      '',
+      '_Resposta aleatória para entretenimento; não use como orientação para decisões importantes._',
+    ]),
+  }, { quoted: msg });
 }
 
 // ─── !ship
 async function handleShip(sock, msg, content, jid, contactNames) {
+  if (await avisarSeSomenteGrupo(sock, msg, jid, '/ship', 'Esta brincadeira precisa de duas pessoas diferentes marcadas na mesma mensagem.')) return;
+
   const contextInfo = content?.extendedTextMessage?.contextInfo;
   const mencionados = contextInfo?.mentionedJid || [];
 
@@ -871,6 +937,8 @@ async function handleElogio(sock, msg, content, jid, author, contactNames) {
 
 // ─── !crush ──────────────────────────────────────────────────────────────────
 async function handleCrush(sock, msg, content, jid, author, contactNames) {
+  if (await avisarSeSomenteGrupo(sock, msg, jid, '/crush', 'É necessário marcar outra pessoa para calcular a compatibilidade do crush.')) return;
+
   const contextInfo  = content?.extendedTextMessage?.contextInfo;
   const mentionedJid = contextInfo?.mentionedJid?.[0] || null;
 
@@ -1138,11 +1206,33 @@ async function handleTiro(sock, msg, content, jid, author, contactNames) {
   const { alvoJid, mentionedJid, nome } = await getAlvo(contextInfo, senderJid, contactNames, sock);
   const display = mentionedJid ? nome : author;
   const acertou = Math.random() < 0.5;
+  const alternativas = acertou
+    ? [
+      `*${author}* acertou *${display}* com uma pontaria impressionante! 🎯`,
+      ...TIROS_EXTRA.acertos.map(frase =>
+        frase.replaceAll('{atirador}', author).replaceAll('{alvo}', display)
+      ),
+    ]
+    : [
+      `*${author}* atirou em *${display}* e errou completamente! 😂`,
+      ...TIROS_EXTRA.erros.map(frase =>
+        frase.replaceAll('{atirador}', author).replaceAll('{alvo}', display)
+      ),
+    ];
+  const resultado = alternativas[Math.floor(Math.random() * alternativas.length)];
 
   await sock.sendMessage(jid, {
-    text: acertou
-      ? `🔫 *PANG!*\n\n*${author}* atirou em *${display}* e... *ACERTOU!* 💀\n\n_Que pontaria! 🎯_`
-      : `🔫 *PANG!*\n\n*${author}* atirou em *${display}* e... *ERROU!* 😂\n\n_Péssima pontaria! Vai treinar mais! 😅_`,
+    text: montarCartaoJogo(
+      acertou ? '🎯 *TIRO CERTEIRO!*' : '💨 *TIRO ERRADO!*',
+      [
+        `👤 *Atirador:* ${author}`,
+        `🎯 *Alvo:* ${display}`,
+        '',
+        resultado,
+        '',
+        '_Resultado fictício de uma brincadeira de pontaria. Só zoeira!_',
+      ]
+    ),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -1235,6 +1325,8 @@ async function handleRoletaRussa(sock, msg, content, jid, author) {
 
 // ─── !roletarussa2 (com menção)
 async function handleRoletaRussa2(sock, msg, content, jid, author, contactNames) {
+  if (await avisarSeSomenteGrupo(sock, msg, jid, '/roletarussa2', 'Esta versão coloca você e outra pessoa marcada na mesma rodada.')) return;
+
   const contextInfo  = content?.extendedTextMessage?.contextInfo;
   const mentionedJid = contextInfo?.mentionedJid?.[0] || null;
 
@@ -1268,12 +1360,7 @@ async function handleRoletaRussa2(sock, msg, content, jid, author, contactNames)
 
 // ─── !roletarussa3 (grupo inteiro)
 async function handleRoletaRussa3(sock, msg, jid, author, senderJid) {
-  if (!jid?.endsWith('@g.us')) {
-    await sock.sendMessage(jid, {
-      text: '⚠️ Só funciona em grupos!',
-    }, { quoted: msg });
-    return;
-  }
+  if (await avisarSeSomenteGrupo(sock, msg, jid, '/roletarussa3', 'Esta versão sorteia um participante aleatório entre os membros do grupo.')) return;
 
   try {
     const meta    = await sock.groupMetadata(jid);
@@ -1327,17 +1414,26 @@ async function handleFalta(sock, msg, content, jid) {
     'Falta de compromisso!',
     'Falta de caráter!',
     'Falta de bom senso!',
+    ...FALTAS_EXTRA,
   ];
 
   const falta = faltas[Math.floor(Math.random() * faltas.length)];
 
   await sock.sendMessage(jid, {
-    text: `🟨 *CARTÃO AMARELO* 🟨\n\n⚽ _${falta}_\n\n_O árbitro não perdoa!_ 😤`,
+    text: montarCartaoJogo('🟨 *CARTÃO AMARELO*', [
+      '⚽ *Infração identificada:*',
+      `_${falta}_`,
+      '',
+      '🧑‍⚖️ *Decisão do árbitro:* advertência aplicada!',
+      '_A próxima infração pode render outro cartão._',
+    ]),
   }, { quoted: msg });
 }
 
 // ─── !baterfalta
 async function handleBaterFalta(sock, msg, content, jid, author, contactNames) {
+  if (await avisarSeSomenteGrupo(sock, msg, jid, '/baterfalta', 'A cobrança precisa de outra pessoa marcada para representar quem está na barreira.')) return;
+
   const contextInfo = content?.extendedTextMessage?.contextInfo;
   const mentionedJid = contextInfo?.mentionedJid?.[0] || null;
 
@@ -1353,32 +1449,41 @@ async function handleBaterFalta(sock, msg, content, jid, author, contactNames) {
   const resultados = [
     // ⚽ Gol
     {
+      tipo: 'gol',
+      titulo: '⚽ *GOL!*',
       chance: 0.33,
       frases: [
         `⚽ *GOL!* *${author}* bateu colocado no ângulo e o goleiro nem viu! 🥅🔥\n\n_${nomeAlvo} ficou plantado olhando a bola entrar._`,
         `⚽ *GOLAÇO!* *${author}* cobrou no cantinho e não teve defesa! 🏆\n\n_${nomeAlvo} jogou o boné no chão de raiva._`,
         `⚽ *GOL DE PLACA!* *${author}* mandou uma bomba no ângulo! 🔥\n\n_${nomeAlvo} nem se mexeu. Humilhação total._`,
         `⚽ *GOL!* *${author}* enganou a barreira e mandou rasteiro! 🥅\n\n_${nomeAlvo} mergulhou pro lado errado. Clássico._`,
+        ...BATER_FALTA_EXTRA.gol.map(frase => frase.replaceAll('{cobrador}', author).replaceAll('{alvo}', nomeAlvo)),
       ],
     },
     // 😬 Trave
     {
+      tipo: 'trave',
+      titulo: '😬 *NA TRAVE!*',
       chance: 0.66,
       frases: [
         `😬 *NA TRAVE!* *${author}* bateu e a bola beijou o poste! Que azar! 😩\n\n_${nomeAlvo} suspirou de alívio e agradeceu aos céus._`,
         `😬 *TRAVESSÃO!* *${author}* levantou a bola e acertou em cheio na madeira! 😤\n\n_${nomeAlvo} saiu correndo antes do rebote._`,
         `😬 *NA TRAVE E SAIU!* Que crueldade com *${author}*! 😭\n\n_${nomeAlvo} riu na cara dura._`,
         `😬 *QUASE!* *${author}* bateu colocado mas a trave salvou *${nomeAlvo}*! 😱\n\n_Milímetros de diferença. A vida é cruel._`,
+        ...BATER_FALTA_EXTRA.trave.map(frase => frase.replaceAll('{cobrador}', author).replaceAll('{alvo}', nomeAlvo)),
       ],
     },
     // 🙈 Fora
     {
+      tipo: 'fora',
+      titulo: '🙈 *PRA FORA!*',
       chance: 1.01,
       frases: [
         `🙈 *PRA FORA!* *${author}* bateu e a bola foi parar no estacionamento! 😂\n\n_${nomeAlvo} saiu rindo e nem olhou pra trás._`,
         `🙈 *NAS ARQUIBANCADAS!* *${author}* chutou com tanta força que a bola sumiu! 🚀\n\n_${nomeAlvo} perguntou se precisava de ajuda._`,
         `🙈 *QUE HORROR!* *${author}* escorregou na hora de bater e mandou no corner! 😭\n\n_${nomeAlvo} bateu palma com pena._`,
         `🙈 *MANDOU PRO UNIVERSO!* *${author}* arrancou o chute e errou o alvo por 3 metros! 🌌\n\n_${nomeAlvo} tirou foto pra mandar no grupo._`,
+        ...BATER_FALTA_EXTRA.fora.map(frase => frase.replaceAll('{cobrador}', author).replaceAll('{alvo}', nomeAlvo)),
       ],
     },
   ];
@@ -1388,30 +1493,36 @@ async function handleBaterFalta(sock, msg, content, jid, author, contactNames) {
   const texto = resultado.frases[Math.floor(Math.random() * resultado.frases.length)];
 
   await sock.sendMessage(jid, {
-    text: `⚽ *BATER FALTA* ⚽\n\n${texto}`,
+    text: montarCartaoJogo('⚽ *COBRANÇA DE FALTA*', [
+      `👤 *Cobrador:* ${author}`,
+      `🧤 *Na barreira:* ${nomeAlvo}`,
+      '',
+      resultado.titulo,
+      texto,
+      '',
+      '_Narração fictícia para a brincadeira. O placar oficial continua intacto._',
+    ]),
     mentions: [mentionedJid],
   }, { quoted: msg });
 }
 
 // ─── !eununca
 async function handleEuNunca(sock, msg, content, jid) {
-  const frases = EU_NUNCA;
-
-  const frase = frases[Math.floor(Math.random() * frases.length)];
-
-  const reacoes = [
-    '👆 Quem já fez, bebe! 🍺',
-    '🍹 Quem já fez isso toma um gole!',
-    '😂 Quem se identificou, bebe dobrado!',
-    '🫵 Tô te olhando... bebe!',
-    '🍻 Quem já fez levanta a mão... e bebe!',
-    '🫣 Olha nos olhos e diz que nunca fez. Vai. Eu espero.',
-    '😈 Mentiroso(a) bebe dois!',
-    '🤡 Tá me enganando? Bebe logo!',
-    '💀 Quem fez e não admite, bebe três!',
-    '👀 O grupo inteiro sabe quem fez. Bebe.',
+  const frase = EU_NUNCA[Math.floor(Math.random() * EU_NUNCA.length)];
+  const reacoesGrupo = [
+    '👆 Quem já fez, levanta a mão!',
+    '😂 Quem se identificou pode contar a história, se quiser.',
+    '🫣 Olhem uns para os outros: alguém vai admitir?',
+    '😈 Quem nunca fez ganha esta rodada!',
+    '👀 O grupo inteiro está tentando descobrir quem já fez.',
   ];
-
+  const reacoesPrivado = [
+    '📝 Pense se você já fez isso e marque um ponto para si.',
+    '🤔 Responda com sinceridade: já fez ou nunca fez?',
+    '🙈 Pode admitir para si mesmo; esta rodada é individual.',
+    '🎯 Se já aconteceu, conte a história aqui na conversa, se sentir vontade.',
+  ];
+  const reacoes = isGroupChat(jid) ? reacoesGrupo : reacoesPrivado;
   const reacao = reacoes[Math.floor(Math.random() * reacoes.length)];
 
   await sock.sendMessage(jid, {
@@ -1428,11 +1539,26 @@ async function handleAnagrama(sock, msg, jid, caption) {
     return;
   }
 
-  const palavra = caption.trim().toLowerCase().replace(/\s+/g, '');
-  const embaralhada = palavra.split('').sort(() => Math.random() - 0.5).join('').toUpperCase();
+  const palavra = caption.trim().toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  if (palavra.length < 2 || palavra.length > 30) {
+    await sock.sendMessage(jid, {
+      text: '⚠️ Use uma palavra com 2 a 30 caracteres, sem espaços ou símbolos.',
+    }, { quoted: msg });
+    return;
+  }
+
+  const letras = Array.from(palavra);
+  for (let i = letras.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [letras[i], letras[j]] = [letras[j], letras[i]];
+  }
+  if (letras.join('') === palavra && letras.length > 1) {
+    [letras[0], letras[1]] = [letras[1], letras[0]];
+  }
+  const embaralhada = letras.join(' ').toUpperCase();
 
   await sock.sendMessage(jid, {
-    text: `🔤 *ANAGRAMA*\n\nPalavra original: *${palavra.toUpperCase()}*\nEmbaralhada: *${embaralhada}*\n\n_Consegue descobrir de volta?_ 🤔`,
+    text: `🔤 *ANAGRAMA*\n\n🔀 *${embaralhada}*\n\n_Qual é a palavra original?_\n\n🔒 *Gabarito:* ||${palavra.toUpperCase()}||`,
   }, { quoted: msg });
 }
 
@@ -1457,18 +1583,21 @@ async function handlePpt(sock, msg, jid, caption) {
       '🤝 *EMPATE!* Sincronizados demais. Assustador.',
       '🤝 *EMPATE!* Nenhum de nós dois tem criatividade hoje.',
       '🤝 *EMPATE!* O universo não quis decidir agora.',
+      ...PPT_EXTRA.empate,
     ],
     vitoria: [
       '🏆 *VOCÊ GANHOU!* Tá me humilhando? Parabéns. 😤',
       '🏆 *VOCÊ GANHOU!* Sorte de iniciante. Tô de olho em você. 👀',
       '🏆 *VOCÊ GANHOU!* Dessa vez foi. Da próxima não escapa. 😤',
       '🏆 *VOCÊ GANHOU!* Aceito a derrota com desonra total. 💀',
+      ...PPT_EXTRA.vitoria,
     ],
     derrota: [
       '💀 *VOCÊ PERDEU!* Isso foi constrangedor. Tenta de novo! 😂',
       '💀 *VOCÊ PERDEU!* Previsível demais! Li sua mente. 🧠',
       '💀 *VOCÊ PERDEU!* Até eu fiquei com dó. Vai de novo! 😬',
       '💀 *VOCÊ PERDEU!* Não era difícil... mas conseguiu errar. 😂',
+      ...PPT_EXTRA.derrota,
     ],
   };
 
@@ -1488,7 +1617,12 @@ async function handlePpt(sock, msg, jid, caption) {
   const resultado = resultados[tipo][Math.floor(Math.random() * resultados[tipo].length)];
 
   await sock.sendMessage(jid, {
-    text: `✂️ *PEDRA, PAPEL E TESOURA* 🪨\n\nVocê: ${emojis[jogador]} *${jogador.toUpperCase()}*\nBot: ${emojis[bot]} *${bot.toUpperCase()}*\n\n${resultado}`,
+    text: montarCartaoJogo('✂️ *PEDRA, PAPEL E TESOURA*', [
+      `👤 *Sua escolha:* ${emojis[jogador]} ${jogador.toUpperCase()}`,
+      `🤖 *Escolha do Tico:* ${emojis[bot]} ${bot.toUpperCase()}`,
+      '',
+      resultado,
+    ]),
   }, { quoted: msg });
 }
 
@@ -1526,7 +1660,7 @@ async function handleConfissao(sock, msg, jid) {
     'Confesse algo que você faz escondido e teria vergonha de admitir publicamente.',
     'O que você fez de errado e nunca pediu desculpas? Chegou a hora.',
     'Qual foi a última vez que você fez algo e torceu pra ninguém descobrir?',
-    'Confesse: você já julgou alguém do grupo injustamente? O que pensou?',
+    'Confesse: você já julgou alguém injustamente? O que pensou?',
     'Qual é o hábito mais vergonhoso que você tem e não consegue largar?',
     'Confesse algo que você faz em casa que jamais faria na frente de outras pessoas.',
     'Qual foi a situação mais constrangedora da sua vida? Detalhes.',
@@ -1536,12 +1670,17 @@ async function handleConfissao(sock, msg, jid) {
 
   const confissao = confissoes[Math.floor(Math.random() * confissoes.length)];
 
-  const encerramentos = [
+  const encerramentos = isGroupChat(jid) ? [
     '💬 Responda aqui, sem julgamentos!',
-    '👀 O grupo inteiro tá esperando...',
-    '🫣 Pode falar. O que acontece no grupo, fica no grupo.',
+    '👀 O grupo inteiro está esperando...',
+    '🫣 Pode falar. Respeitem a privacidade de quem participar.',
     '😈 Coragem. É agora ou nunca.',
-    '🤐 Solte essa verdade. Tá pesando, né?',
+    '🤐 Solte essa verdade, se se sentir à vontade.',
+  ] : [
+    '💬 Responda aqui, sem julgamentos!',
+    '🫣 Esta rodada é individual: responda apenas o que quiser.',
+    '😈 Coragem. É agora ou nunca — mas você pode passar.',
+    '🤐 Pode contar aqui, se se sentir à vontade.',
   ];
 
   const encerramento = encerramentos[Math.floor(Math.random() * encerramentos.length)];
@@ -1611,12 +1750,19 @@ async function handlePodre(sock, msg, jid, author, content, contactNames) {
     `A podridão de *${display}* foi catalogada pela ciência. Material raro. 🔬`,
     `*${display}* podre desde sempre, mas hoje bateu recorde pessoal. Parabéns. 🎊`,
     `Nem a maldição consegue chegar perto de *${display}*. Muito podre. 😈`,
+    ...PODRE_EXTRA.map(frase => frase.replaceAll('{nome}', display)),
   ];
 
   const insulto = insultos[Math.floor(Math.random() * insultos.length)];
 
   await sock.sendMessage(jid, {
-    text: `🤢 *VOCÊ É PODRE, ${display.toUpperCase()}!* 🤢\n\n${insulto}\n\n_Só brincadeira... ou não! 😂_`,
+    text: montarCartaoJogo('🤢 *TESTE DE PODRIDÃO*', [
+      `👤 *Alvo:* ${display}`,
+      '',
+      insulto,
+      '',
+      '_Resultado aleatório, criado apenas para a brincadeira._',
+    ]),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -1692,12 +1838,35 @@ async function handleFrango(sock, msg, jid, author, content, contactNames) {
     },
   ];
 
+  faixas.forEach((faixaAtual, indice) => {
+    faixaAtual.frases.push(...FRANGO_EXTRA[indice].map(frase => frase.replaceAll('{nome}', display)));
+  });
+
   const faixa = faixas.find(f => pct < f.max);
   const frase = faixa.frases[Math.floor(Math.random() * faixa.frases.length)];
   const barra = buildBar(pct, '🟨');
+  const niveis = [
+    'CORAGEM LENDÁRIA',
+    'POUCA FRANGUICE',
+    'CORAGEM EQUILIBRADA',
+    'FRANGUICE ELEVADA',
+    'FRANGO EM ALERTA',
+    '100% FRANGO',
+  ];
+  const classificacao = niveis[faixas.indexOf(faixa)];
 
   await sock.sendMessage(jid, {
-    text: `${faixa.emoji} *FRANGUÍMETRO DE ${display.toUpperCase()}*\n\n${barra} *${pct}%*\n\n_${frase}_`,
+    text: montarCartaoJogo('🐔 *FRANGUÍMETRO*', [
+      `👤 *Participante:* ${display}`,
+      '',
+      `${faixa.emoji} *Índice de franguice:* ${pct}%`,
+      barra,
+      `🏷️ *Classificação:* ${classificacao}`,
+      '',
+      `_${frase}_`,
+      '',
+      '_Medição aleatória para diversão. Não leve o resultado a sério._',
+    ]),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -1772,6 +1941,11 @@ async function handleFortuna(sock, msg, jid, author, content, contactNames) {
     { emoji: '🔑', texto: `*${display}* vai encontrar a resposta que procura onde menos espera. Preste atenção.` },
   ];
 
+  fortunas.push(...FORTUNAS_EXTRA.map(item => ({
+    emoji: item.emoji,
+    texto: item.texto.replaceAll('{nome}', display),
+  })));
+
   const { emoji, texto } = fortunas[Math.floor(Math.random() * fortunas.length)];
 
   const encerramentos = [
@@ -1784,14 +1958,23 @@ async function handleFortuna(sock, msg, jid, author, content, contactNames) {
   const encerramento = encerramentos[Math.floor(Math.random() * encerramentos.length)];
 
   await sock.sendMessage(jid, {
-    text: `🥠 *BISCOITO DA FORTUNA DE ${display.toUpperCase()}* 🥠\n\n${emoji} _${texto}_\n\n${encerramento}`,
+    text: montarCartaoJogo('🥠 *BISCOITO DA FORTUNA*', [
+      `👤 *Destinatário:* ${display}`,
+      '',
+      `${emoji} _${texto}_`,
+      '',
+      encerramento,
+      '_Mensagem aleatória para entretenimento; não é uma previsão real._',
+    ]),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
 
 // ─── !compatibilidade
 async function handleCompatibilidade(sock, msg, content, jid, author, contactNames) {
-  const contextInfo = content.extendedTextMessage?.contextInfo;
+  if (await avisarSeSomenteGrupo(sock, msg, jid, '/compatibilidade', 'A análise compara você com outra pessoa marcada na conversa.')) return;
+
+  const contextInfo = content?.extendedTextMessage?.contextInfo;
   const mentionedJid = contextInfo?.mentionedJid?.[0] || null;
 
   if (!mentionedJid) {
@@ -2617,6 +2800,8 @@ async function handleCuzudo(sock, msg, content, jid, author, contactNames) {
 
 // ─── !sexo
 async function handleSexo(sock, msg, content, jid, author, contactNames) {
+  if (await avisarSeSomenteGrupo(sock, msg, jid, '/sexo', 'Esta brincadeira compara você com outra pessoa marcada na conversa.')) return;
+
   const contextInfo  = content?.extendedTextMessage?.contextInfo;
   const mentionedJid = contextInfo?.mentionedJid?.[0] || null;
 
@@ -3049,15 +3234,80 @@ async function handleWorldCupKnockout(sock, msg, jid) {
 const MINI_GAMES = {
   sorte: {
     titulo: '🍀 TESTE DA SORTE',
-    gerar: () => { const n = 1 + Math.floor(Math.random() * 100); return `Sua sorte hoje está em *${n}%* ${n >= 80 ? '✨ O universo está do seu lado!' : n >= 45 ? '🙂 Pode ser um bom dia, mas não vacile.' : '🫣 Melhor não apostar tudo hoje.'}`; },
+    cartaoTico: true,
+    gerar: () => {
+      const n = 1 + Math.floor(Math.random() * 100);
+      const faixa = n >= 80 ? 'alta' : n >= 45 ? 'media' : 'baixa';
+      const mensagensOriginais = {
+        alta: '✨ O universo está do seu lado!',
+        media: '🙂 Pode ser um bom dia, mas não vacile.',
+        baixa: '🫣 Melhor não apostar tudo hoje.',
+      };
+      const alternativas = [mensagensOriginais[faixa], ...SORTE_EXTRA[faixa]];
+      const interpretacao = alternativas[Math.floor(Math.random() * alternativas.length)];
+      const classificacoes = {
+        alta: 'MARÉ DE SORTE',
+        media: 'SORTE MODERADA',
+        baixa: 'DIA DE CAUTELA',
+      };
+      return [
+        `🎲 *Índice sorteado:* ${n}%`,
+        `🏷️ *Faixa:* ${classificacoes[faixa]}`,
+        '',
+        '✨ *Interpretação:*',
+        interpretacao,
+        '',
+        '_Resultado aleatório, apenas para entretenimento._',
+      ].join('\n');
+    },
   },
   mimica: {
     titulo: '🎭 MÍMICA RELÂMPAGO',
-    gerar: () => { const itens = ['um pinguim tentando voar', 'um robô sem bateria', 'uma galinha atravessando a rua', 'um zumbi dançando', 'alguém pisando em LEGO', 'um gato derrubando um copo', 'um goleiro defendendo pênalti', 'um alienígena usando elevador', 'um bebê descobrindo limão', 'um turista perdido']; return `Faça a mímica sem falar e deixe o grupo adivinhar:\n\n👉 *${itens[Math.floor(Math.random()*itens.length)]}*`; },
+    cartaoTico: true,
+    somenteGrupo: true,
+    comando: '/mimica',
+    gerar: () => {
+      const itens = [
+        'um pinguim tentando voar', 'um robô sem bateria', 'uma galinha atravessando a rua',
+        'um zumbi dançando', 'alguém pisando em LEGO', 'um gato derrubando um copo',
+        'um goleiro defendendo pênalti', 'um alienígena usando elevador',
+        'um bebê descobrindo limão', 'um turista perdido',
+        ...MIMICAS_EXTRA,
+      ];
+      const desafio = itens[Math.floor(Math.random() * itens.length)];
+      return [
+        '🎬 *DESAFIO SORTEADO:*',
+        `👉 *${desafio}*`,
+        '',
+        '📋 *Como jogar:*',
+        'Faça a mímica sem falar e deixe o grupo adivinhar.',
+      ].join('\n');
+    },
   },
   animal: {
     titulo: '🐾 QUAL É O ANIMAL?',
-    gerar: () => { const itens = [['Tenho uma tromba enorme e orelhas grandes.','Elefante'],['Sou conhecido por mudar de cor.','Camaleão'],['Durmo de cabeça para baixo.','Morcego'],['Tenho três corações.','Polvo'],['Sou o animal terrestre mais rápido.','Guepardo'],['Carrego minha casa nas costas e ando devagar.','Caracol'],['Sou um mamífero que põe ovos e tenho bico.','Ornitorrinco'],['Posso regenerar partes do meu corpo.','Axolote']]; const x=itens[Math.floor(Math.random()*itens.length)]; return `❓ *${x[0]}*\n\nResponda no grupo! (Gabarito: ||${x[1]}||)`; },
+    cartaoTico: true,
+    gerar: (nome, caption, { isGroup } = {}) => {
+      const itens = [
+        ['Tenho uma tromba enorme e orelhas grandes.', 'Elefante'],
+        ['Sou conhecido por mudar de cor.', 'Camaleão'],
+        ['Durmo de cabeça para baixo.', 'Morcego'],
+        ['Tenho três corações.', 'Polvo'],
+        ['Sou o animal terrestre mais rápido.', 'Guepardo'],
+        ['Carrego minha casa nas costas e ando devagar.', 'Caracol'],
+        ['Sou um mamífero que põe ovos e tenho bico.', 'Ornitorrinco'],
+        ['Posso regenerar partes do meu corpo.', 'Axolote'],
+        ...ANIMAIS_EXTRA.map(([animal, pista]) => [pista, animal]),
+      ];
+      const x = itens[Math.floor(Math.random() * itens.length)];
+      return [
+        '🔍 *PISTA:*',
+        `_${x[0]}_`,
+        '',
+        isGroup ? '💬 Enviem seus palpites no grupo!' : '🤔 Tente adivinhar antes de abrir o gabarito.',
+        `🔒 *Gabarito:* ||${x[1]}||`,
+      ].join('\n');
+    },
   },
   superpoder: {
     titulo: '🦸 SEU SUPERPODER',
@@ -3073,11 +3323,55 @@ const MINI_GAMES = {
   },
   previsao: {
     titulo: '🔮 PREVISÃO DO FUTURO',
-    gerar: () => { const p=['você vai rir de algo totalmente aleatório','uma mensagem inesperada vai chegar','você encontrará algo que achava perdido','um lanche delicioso cruzará seu caminho','alguém vai lembrar de você hoje','uma pequena sorte vai melhorar seu dia','você vai adiar uma tarefa e se arrepender','seu próximo meme será certeiro','uma boa ideia aparecerá no banho','você precisará escolher entre dormir e continuar online']; return `🔮 As estrelas dizem que *${p[Math.floor(Math.random()*p.length)]}*.\n\n_Lembrete: é só uma brincadeira, não uma previsão real._`; },
+    cartaoTico: true,
+    gerar: () => {
+      const p = [
+        'você vai rir de algo totalmente aleatório', 'uma mensagem inesperada vai chegar',
+        'você encontrará algo que achava perdido', 'um lanche delicioso cruzará seu caminho',
+        'alguém vai lembrar de você hoje', 'uma pequena sorte vai melhorar seu dia',
+        'você vai adiar uma tarefa e se arrepender', 'seu próximo meme será certeiro',
+        'uma boa ideia aparecerá no banho', 'você precisará escolher entre dormir e continuar online',
+        ...PREVISOES_EXTRA,
+      ];
+      const mensagem = p[Math.floor(Math.random() * p.length)];
+      return [
+        '✨ *MENSAGEM DO DESTINO:*',
+        `_${mensagem}_`,
+        '',
+        '_Conteúdo fictício e aleatório, apenas para diversão._',
+      ].join('\n');
+    },
   },
   segredo: {
     titulo: '🤫 SEGREDO ALEATÓRIO',
-    gerar: () => { const p=['alguém aqui ensaia discussões no banho','tem gente que diz “tô chegando” sem ter saído de casa','alguém já abriu a geladeira três vezes esperando novidade','uma pessoa daqui responde mentalmente e esquece de digitar','tem alguém que lê a mensagem pela notificação e finge que não viu','alguém já riu de uma piada antes de entender','uma pessoa daqui promete dormir cedo e perde para os vídeos']; return `🚨 *SEGREDO 100% INVENTADO:* ${p[Math.floor(Math.random()*p.length)]}.\n_Não é sobre ninguém específico — só zoeira!_`; },
+    cartaoTico: true,
+    gerar: (nome, caption, { isGroup } = {}) => {
+      const p = isGroup ? [
+        'alguém aqui ensaia discussões no banho',
+        'tem gente que diz “tô chegando” sem ter saído de casa',
+        'alguém já abriu a geladeira três vezes esperando novidade',
+        'uma pessoa daqui responde mentalmente e esquece de digitar',
+        'tem alguém que lê a mensagem pela notificação e finge que não viu',
+        'alguém já riu de uma piada antes de entender',
+        'uma pessoa daqui promete dormir cedo e perde para os vídeos',
+        ...SEGREDOS_EXTRA,
+      ] : [
+        'você ensaia discussões no banho',
+        'você já disse “tô chegando” sem ter saído de casa',
+        'você já abriu a geladeira três vezes esperando novidade',
+        'você responde mentalmente e esquece de digitar',
+        'você já leu uma mensagem pela notificação e fingiu que não viu',
+        'você já riu de uma piada antes de entender',
+        'você promete dormir cedo e perde para os vídeos',
+      ];
+      const segredo = p[Math.floor(Math.random() * p.length)];
+      return [
+        '🚨 *REVELAÇÃO FICTÍCIA:*',
+        `${segredo}.`,
+        '',
+        '_Segredo inventado para a brincadeira; não é uma informação real sobre ninguém._',
+      ].join('\n');
+    },
   },
   detetive: {
     titulo: '🕵️ CASO DO DETETIVE',
@@ -3085,11 +3379,11 @@ const MINI_GAMES = {
   },
   sobrevivencia: {
     titulo: '🏝️ DESAFIO DE SOBREVIVÊNCIA',
-    gerar: () => { const c=[['uma ilha deserta','um canivete, uma garrafa de água e um cobertor'],['um apocalipse zumbi','uma mochila, um rádio e um pacote de bolacha'],['um planeta alienígena','um mapa, uma lanterna e um comunicador quebrado'],['uma floresta à noite','uma bússola, uma corda e fósforos']]; const x=c[Math.floor(Math.random()*c.length)]; return `🏝️ Você acordou em *${x[0]}*. Pode levar só um item: *${x[1]}*.\n\nQual você escolheria? Defenda sua escolha no grupo!`; },
+    gerar: (nome, caption, { isGroup } = {}) => { const c=[['uma ilha deserta','um canivete, uma garrafa de água e um cobertor'],['um apocalipse zumbi','uma mochila, um rádio e um pacote de bolacha'],['um planeta alienígena','um mapa, uma lanterna e um comunicador quebrado'],['uma floresta à noite','uma bússola, uma corda e fósforos']]; const x=c[Math.floor(Math.random()*c.length)]; return `🏝️ Você acordou em *${x[0]}*. Pode levar só um item: *${x[1]}*.\n\n${isGroup ? 'Qual você escolheria? Defenda sua escolha para o grupo!' : 'Qual item você escolheria? Explique sua estratégia aqui na conversa.'}`; },
   },
   campeonato: {
     titulo: '🏆 CAMPEONATO IMPROVÁVEL',
-    gerar: () => { const a=['um pato','um ninja sonolento','um robô aspirador','um hamster atleta','um avô de chinelo','um polvo cozinheiro','um pombo executivo']; const b=['uma corrida de carrinho de mercado','uma competição de dança','um campeonato de esconde-esconde','uma batalha de karaokê','uma disputa de pedra-papel-tesoura','uma prova de culinária']; return `🏆 Na final de *${b[Math.floor(Math.random()*b.length)]}*, quem vence?\n🥇 ${a[Math.floor(Math.random()*a.length)]}\n🆚 ${a[Math.floor(Math.random()*a.length)]}\n\nO grupo decide!`; },
+    gerar: (nome, caption, { isGroup } = {}) => { const a=['um pato','um ninja sonolento','um robô aspirador','um hamster atleta','um avô de chinelo','um polvo cozinheiro','um pombo executivo']; const b=['uma corrida de carrinho de mercado','uma competição de dança','um campeonato de esconde-esconde','uma batalha de karaokê','uma disputa de pedra-papel-tesoura','uma prova de culinária']; let primeiro=a[Math.floor(Math.random()*a.length)]; let segundo=a[Math.floor(Math.random()*a.length)]; while(segundo===primeiro) segundo=a[Math.floor(Math.random()*a.length)]; return `🏆 Na final de *${b[Math.floor(Math.random()*b.length)]}*, quem vence?\n🥇 ${primeiro}\n🆚 ${segundo}\n\n${isGroup ? 'O grupo decide!' : 'Qual dos dois você escolheria como vencedor?'}`; },
   },
   dilema: {
     titulo: '⚖️ DILEMA IMPOSSÍVEL',
@@ -3105,7 +3399,7 @@ const MINI_GAMES = {
   },
   numero: {
     titulo: '🔢 ADIVINHE O NÚMERO',
-    gerar: () => { const n=1+Math.floor(Math.random()*20); const dicas=[`é ${n%2===0?'par':'ímpar'}`,`está entre ${Math.max(1,n-3)} e ${Math.min(20,n+3)}`]; return `Pensei em um número de *1 a 20*.\nDica: ele ${dicas[Math.floor(Math.random()*dicas.length)]}.\n\nCada pessoa manda um palpite no grupo! (Resposta: ||${n}||)`; },
+    gerar: (nome, caption, { isGroup } = {}) => { const n=1+Math.floor(Math.random()*20); const dicas=[`é ${n%2===0?'par':'ímpar'}`,`está entre ${Math.max(1,n-3)} e ${Math.min(20,n+3)}`]; return `Pensei em um número de *1 a 20*.\nDica: ele ${dicas[Math.floor(Math.random()*dicas.length)]}.\n\n${isGroup ? 'Cada pessoa pode mandar um palpite no grupo!' : 'Tente adivinhar antes de abrir o gabarito.'}\n🔒 *Resposta:* ||${n}||`; },
   },
 };
 
@@ -3115,10 +3409,22 @@ async function handleMiniGame(sock, msg, jid, gameKey, author = 'Jogador', capti
     await sock.sendMessage(jid, { text: '❌ Esse mini-jogo não existe. Confira o comando em !menujogos.' }, { quoted: msg });
     return;
   }
+  if (game.somenteGrupo && await avisarSeSomenteGrupo(
+    sock,
+    msg,
+    jid,
+    game.comando || `/${gameKey}`,
+    'A mímica precisa de outras pessoas para assistir e tentar adivinhar a encenação.'
+  )) return;
+
   const nome = String(author || 'Jogador').replace(/[*_`]/g, '').slice(0, 40);
+  const isGroup = isGroupChat(jid);
   try {
-    const resultado = game.gerar(nome, caption);
-    await sock.sendMessage(jid, { text: `╭─ ${game.titulo} ─╮\n\n${resultado}\n\n╰──────────────╯` }, { quoted: msg });
+    const resultado = game.gerar(nome, caption, { isGroup });
+    const texto = game.cartaoTico
+      ? montarCartaoJogo(game.titulo, resultado)
+      : `╭─ ${game.titulo} ─╮\n\n${resultado}\n\n╰──────────────╯`;
+    await sock.sendMessage(jid, { text: texto }, { quoted: msg });
   } catch (err) {
     console.error(`[mini-game:${gameKey}]`, err);
     await sock.sendMessage(jid, { text: '⚠️ Não consegui iniciar esse jogo agora. Tente novamente.' }, { quoted: msg });

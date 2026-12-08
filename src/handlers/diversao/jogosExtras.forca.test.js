@@ -4,8 +4,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   MAX_ERROS,
+  PALAVRAS,
+  normalizarPalavraForca,
   forcaState,
   criarEstadoForca,
+  desenhoForca,
   handleForca,
   handleLetra,
   handleChutar,
@@ -39,6 +42,17 @@ function iniciarEstado(palavra = 'vulcão') {
   return estado;
 }
 
+test('o catálogo possui 347 desafios únicos, todos com categoria e dica', () => {
+  assert.equal(PALAVRAS.length, 347);
+  const palavrasNormalizadas = PALAVRAS.map(item => normalizarPalavraForca(item.palavra));
+  assert.equal(new Set(palavrasNormalizadas).size, PALAVRAS.length);
+  for (const item of PALAVRAS) {
+    assert.ok(item.categoria, 'categoria ausente em ' + item.palavra);
+    assert.ok(item.dica, 'dica ausente em ' + item.palavra);
+    assert.match(normalizarPalavraForca(item.palavra), /^[a-z]+$/);
+  }
+});
+
 test('inicia uma partida coletiva com categoria, desenho, chances e instruções', async () => {
   const { sock, msg, mensagens } = criarContexto();
   forcaState.delete(GROUP);
@@ -49,8 +63,27 @@ test('inicia uma partida coletiva com categoria, desenho, chances e instruções
   assert.match(mensagens[0].payload.text, /JOGO DA FORCA/);
   assert.match(mensagens[0].payload.text, /Categoria:/);
   assert.match(mensagens[0].payload.text, /Chances restantes:\* 6\/6/);
-  assert.match(mensagens[0].payload.text, /\+---\+/);
+  assert.match(mensagens[0].payload.text, /┌──────┐/);
+  assert.match(mensagens[0].payload.text, /└─────────/);
+  assert.doesNotMatch(mensagens[0].payload.text, /◯/);
   assert.match(mensagens[0].payload.text, /!forca dica/);
+});
+
+test('a estrutura aparece completa desde o início e o boneco ganha uma parte por erro', () => {
+  const inicial = desenhoForca(0);
+  assert.match(inicial, /┌──────┐/);
+  assert.match(inicial, /└─────────/);
+  assert.doesNotMatch(inicial, /◯/);
+
+  assert.match(desenhoForca(1), /◯/);
+  assert.match(desenhoForca(2), /│      │/);
+  assert.match(desenhoForca(3), /╱│/);
+  assert.match(desenhoForca(4), /╱│╲/);
+  const pernasComUmErro = desenhoForca(5).split('\n')[5];
+  assert.match(pernasComUmErro, /╱/);
+  assert.doesNotMatch(pernasComUmErro, /╲/);
+  assert.match(desenhoForca(6).split('\n')[5], /╱ ╲/);
+  assert.equal(desenhoForca(99), desenhoForca(6));
 });
 
 test('ajuda e status mostram comandos e o andamento sem reiniciar a partida', async () => {
@@ -147,7 +180,8 @@ test('seis erros desenham a forca completa, revelam a palavra e encerram o jogo'
   assert.equal(forcaState.has(GROUP), false);
   assert.match(mensagens.at(-1).payload.text, /FIM DE JOGO/);
   assert.match(mensagens.at(-1).payload.text, /A palavra era \*SOL\*/);
-  assert.match(mensagens.at(-1).payload.text, /\/ \\.*\|/);
+  assert.match(mensagens.at(-1).payload.text, /╱│╲/);
+  assert.match(mensagens.at(-1).payload.text, /╱ ╲/);
 });
 
 test('forca parar encerra a partida e informa a palavra secreta', async () => {
