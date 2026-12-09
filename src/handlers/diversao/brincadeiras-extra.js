@@ -474,5 +474,3 @@ module.exports = {
   PREVISOES_EXTRA,
   SEGREDOS_EXTRA,
 };
-
-\n
