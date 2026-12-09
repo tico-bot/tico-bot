@@ -18,17 +18,21 @@ function runMiddleware(env, { origin, method = 'GET' } = {}) {
 }
 
 test('a safe default allowlist is used when CORS_ORIGINS and NODE_ENV are missing', () => {
-  assert.deepEqual(resolveOrigins({}), ['https://tico-bot.github.io']);
+  assert.deepEqual(resolveOrigins({}), ['https://tico-bot.github.io', 'http://localhost:4173', 'http://127.0.0.1:4173']);
   const allowed = runMiddleware({}, { origin: 'https://tico-bot.github.io' });
   assert.equal(allowed.headers['access-control-allow-origin'], 'https://tico-bot.github.io');
+  const preview = runMiddleware({}, { origin: 'http://localhost:4173' });
+  assert.equal(preview.headers['access-control-allow-origin'], 'http://localhost:4173');
+  const previewIp = runMiddleware({}, { origin: 'http://127.0.0.1:4173' });
+  assert.equal(previewIp.headers['access-control-allow-origin'], 'http://127.0.0.1:4173');
   const rejected = runMiddleware({}, { origin: 'https://attacker.example' });
   assert.equal(rejected.headers['access-control-allow-origin'], undefined);
   assert.equal(rejected.nextCalls, 1, 'CORS is not an authorisation substitute for non-browser clients');
 });
 
 test('legacy SITE_ORIGINS remains supported alongside CORS_ORIGINS', () => {
-  assert.deepEqual(resolveOrigins({ SITE_ORIGINS: 'https://old.example, https://other.example/' }), ['https://tico-bot.github.io', 'https://old.example', 'https://other.example']);
-  assert.deepEqual(resolveOrigins({ CORS_ORIGINS: 'https://current.example', SITE_ORIGINS: 'https://old.example' }), ['https://tico-bot.github.io', 'https://current.example', 'https://old.example']);
+  assert.deepEqual(resolveOrigins({ SITE_ORIGINS: 'https://old.example, https://other.example/' }), ['https://tico-bot.github.io', 'http://localhost:4173', 'http://127.0.0.1:4173', 'https://old.example', 'https://other.example']);
+  assert.deepEqual(resolveOrigins({ CORS_ORIGINS: 'https://current.example', SITE_ORIGINS: 'https://old.example' }), ['https://tico-bot.github.io', 'http://localhost:4173', 'http://127.0.0.1:4173', 'https://current.example', 'https://old.example']);
 });
 
 test('unapproved browser preflight is rejected, while explicit production origins are honoured', () => {

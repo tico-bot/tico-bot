@@ -1,6 +1,7 @@
 'use strict';
 
 const DEFAULT_PRODUCTION_ORIGINS = ['https://tico-bot.github.io'];
+const DEFAULT_LOCAL_PREVIEW_ORIGINS = ['http://localhost:4173', 'http://127.0.0.1:4173'];
 const ALLOWED_HEADERS = 'Content-Type, Authorization, x-contas-key, x-contas-token';
 const METHODS = 'GET, POST, PATCH, PUT, DELETE, OPTIONS';
 
@@ -13,7 +14,7 @@ function resolveOrigins(env = process.env) {
 
   // GitHub Pages is always allowed. Merging it with environment overrides prevents a
   // stale dashboard variable from blocking the only supported production frontend.
-  return [...new Set([...DEFAULT_PRODUCTION_ORIGINS, ...configured])];
+  return [...new Set([...DEFAULT_PRODUCTION_ORIGINS, ...DEFAULT_LOCAL_PREVIEW_ORIGINS, ...configured])];
 }
 
 function createCorsMiddleware(env = process.env) {
