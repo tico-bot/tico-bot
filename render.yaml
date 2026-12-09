@@ -2,7 +2,7 @@ services:
   - type: web
     name: tico-bot
     runtime: node
-    buildCommand: npm run build
+    buildCommand: npm run check && npm run build
     startCommand: node --max-http-header-size=65536 src/bot.js
     autoDeployTrigger: off
     envVars:
