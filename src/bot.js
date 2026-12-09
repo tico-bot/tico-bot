@@ -490,6 +490,17 @@ app.use(require('./utils/cors').corsMiddleware);
 
 app.use(express.json({ limit: '1mb' }));
 
+const { createInternalBotRouter } = require('./routes/internal-bot');
+app.use('/internal/bot', createInternalBotRouter({
+  getBotSock,
+  synchronizeGroups: async sock => {
+    const { rodarAtualizacao } = require('./scripts/atualizarGrupos');
+    await rodarAtualizacao(sock);
+  },
+  invalidateGroupConfigCache: jid => require('./router').invalidateGrupoConfigCache(jid),
+  setWelcome: (jid, text) => require('./handlers/grupo').setBemVindo(jid, text),
+}));
+
 app.get('/', (req, res) => res.send('Bot Online!'));
 
 try {

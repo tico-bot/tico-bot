@@ -16,3 +16,5 @@ services:
         sync: false
       - key: MONGO_URI
         sync: false
+      - key: BOT_BRIDGE_SECRET
+        sync: false
