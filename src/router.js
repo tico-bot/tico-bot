@@ -479,6 +479,45 @@ async function handleMessage(sock, msg) {
     return;
   }
 
+  // ── BLOQUEIO DE FIGURINHAS POR GRUPO ──────────────────────────
+  // Figurinhas são permitidas por padrão; somente hashes banidos recebem consequência.
+  if (isGroup && await grupoHandler.moderarFigurinhaBanida(sock, msg, content, jid)) return;
+
+  // Gestão das figurinhas e da consequência permanece disponível com os comandos gerais desligados.
+  if (matchPrefixCmd(caption, 'rmfig', jid)) {
+    await grupoHandler.handleFigBanir(sock, msg, content, jid, getPrefix(jid));
+    return;
+  }
+  if (matchPrefixCmd(caption, 'permfig', jid)) {
+    await grupoHandler.handleFigDesbanir(
+      sock, msg, content, jid, extractPrefixArgs(caption, 'permfig', jid), getPrefix(jid),
+    );
+    return;
+  }
+  if (matchPrefixCmd(caption, 'fig', jid)) {
+    const acaoFigurinhas = extractPrefixArgs(caption, 'fig', jid).trim().toLowerCase();
+    if (acaoFigurinhas === 'off' || acaoFigurinhas === 'on') {
+      await grupoHandler.configurarSistemaFigurinhas(
+        sock, msg, jid, acaoFigurinhas === 'on', getPrefix(jid),
+      );
+      return;
+    }
+  }
+  if (matchPrefixCmd(caption, 'figadv', jid)) {
+    await grupoHandler.configurarConsequencia(sock, msg, jid, 'advertencia', getPrefix(jid));
+    return;
+  }
+  if (matchPrefixCmd(caption, 'figban', jid)) {
+    await grupoHandler.configurarConsequencia(sock, msg, jid, 'banimento', getPrefix(jid));
+    return;
+  }
+  if (matchPrefixCmd(caption, 'figbanidas', jid)) {
+    await grupoHandler.handleFigBanidas(
+      sock, msg, jid, extractPrefixArgs(caption, 'figbanidas', jid), getPrefix(jid), modoInterfaceAtual,
+    );
+    return;
+  }
+
   if (cfgGrupo?.botAtivo === false) {
     // O Anti-Link continua prioritário mesmo com os comandos do Tico desligados.
     const bloqueadaPeloAntiLink = await handleAntiLinkMessage(

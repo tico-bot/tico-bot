@@ -1,0 +1,268 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const GrupoConfig = require('../../models/GrupoConfig');
+const Usuario = require('../../models/Usuario');
+const {
+  MODOS,
+  obterModoConsequencia,
+  sistemaFigurinhasAtivo,
+  configurarSistemaFigurinhas,
+  configurarConsequencia,
+  aplicarConsequenciaFigurinha,
+} = require('./figurinha-consequencia');
+
+const GRUPO_A = '120363111111111111@g.us';
+const GRUPO_B = '120363222222222222@g.us';
+const ADMIN = '5511888888888@s.whatsapp.net';
+const MEMBRO = '5511999999999@s.whatsapp.net';
+const BOT = '5511777777777@s.whatsapp.net';
+
+function mockarBanco() {
+  const configs = new Map();
+  const warnings = new Map();
+  const originais = {
+    configFindOne: GrupoConfig.findOne,
+    configFindOneAndUpdate: GrupoConfig.findOneAndUpdate,
+    usuarioFindOneAndUpdate: Usuario.findOneAndUpdate,
+    usuarioUpdateOne: Usuario.updateOne,
+  };
+
+  GrupoConfig.findOne = filtro => ({
+    select() { return this; },
+    lean: async () => configs.get(filtro.idGrupo) || null,
+  });
+  GrupoConfig.findOneAndUpdate = async (filtro, update) => {
+    const atual = configs.get(filtro.idGrupo) || {
+      idGrupo: filtro.idGrupo,
+      figurinhaBanidaConsequencia: MODOS.ADVERTENCIA,
+      figurinhaBanidaAtiva: true,
+    };
+    Object.assign(atual, update.$set || {});
+    configs.set(filtro.idGrupo, atual);
+    return atual;
+  };
+  Usuario.findOneAndUpdate = async (filtro, update) => {
+    const atual = warnings.get(filtro.idWhatsApp) || {};
+    const campo = Object.keys(update.$inc || {})[0];
+    const chave = campo?.replace(/^warnings\./u, '');
+    if (chave) atual[chave] = Number(atual[chave] || 0) + Number(update.$inc[campo] || 0);
+    warnings.set(filtro.idWhatsApp, atual);
+    return { warnings: { ...atual } };
+  };
+  Usuario.updateOne = async (filtro, update) => {
+    const atual = warnings.get(filtro.idWhatsApp) || {};
+    for (const campo of Object.keys(update.$unset || {})) {
+      delete atual[campo.replace(/^warnings\./u, '')];
+    }
+    warnings.set(filtro.idWhatsApp, atual);
+    return { modifiedCount: 1 };
+  };
+
+  return {
+    configs,
+    warnings,
+    restaurar() {
+      GrupoConfig.findOne = originais.configFindOne;
+      GrupoConfig.findOneAndUpdate = originais.configFindOneAndUpdate;
+      Usuario.findOneAndUpdate = originais.usuarioFindOneAndUpdate;
+      Usuario.updateOne = originais.usuarioUpdateOne;
+    },
+  };
+}
+
+function criarContexto({ grupo = GRUPO_A, remetente = ADMIN, admin = true, sucessoRemocao = true } = {}) {
+  const msg = {
+    key: { remoteJid: grupo, participant: remetente, id: 'mensagem-teste' },
+    pushName: 'Participante de teste',
+    message: { extendedTextMessage: { text: '!figadv' } },
+  };
+  const mensagens = [];
+  const remocoes = [];
+  const sock = {
+    user: { id: BOT },
+    async groupMetadata() {
+      return {
+        participants: [{
+          id: remetente,
+          ...(admin ? { admin: 'admin' } : {}),
+        }],
+      };
+    },
+    async sendMessage(jid, payload, options) {
+      mensagens.push({ jid, payload, options });
+    },
+    async groupParticipantsUpdate(jid, participantes, acao) {
+      remocoes.push({ jid, participantes, acao });
+      return [{ jid: participantes[0], status: sucessoRemocao ? '200' : '403' }];
+    },
+    getName() { return 'Participante de teste'; },
+  };
+  global._groupMetadataCache?.delete(grupo);
+  return { msg, sock, mensagens, remocoes };
+}
+
+test('fiscalização fica activa por padrão e continua activa em registos antigos sem o campo', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  assert.equal(await sistemaFigurinhasAtivo(GRUPO_A), true);
+  banco.configs.set(GRUPO_A, { idGrupo: GRUPO_A });
+  assert.equal(await sistemaFigurinhasAtivo(GRUPO_A), true);
+});
+
+test('fig off e fig on guardam o estado separadamente por grupo', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  const a = criarContexto({ grupo: GRUPO_A });
+  const b = criarContexto({ grupo: GRUPO_B });
+
+  await configurarSistemaFigurinhas(a.sock, a.msg, GRUPO_A, false, '!');
+  assert.equal(await sistemaFigurinhasAtivo(GRUPO_A), false);
+  assert.equal(await sistemaFigurinhasAtivo(GRUPO_B), true);
+  assert.match(a.mensagens.at(-1).payload.text, /DESACTIVADA/u);
+
+  await configurarSistemaFigurinhas(a.sock, a.msg, GRUPO_A, true, '!');
+  assert.equal(await sistemaFigurinhasAtivo(GRUPO_A), true);
+  assert.match(a.mensagens.at(-1).payload.text, /ACTIVADA/u);
+});
+
+test('membro comum não pode desligar a fiscalização', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  const h = criarContexto({ remetente: MEMBRO, admin: false });
+
+  await configurarSistemaFigurinhas(h.sock, h.msg, GRUPO_A, false, '!');
+  assert.equal(await sistemaFigurinhasAtivo(GRUPO_A), true);
+  assert.match(h.mensagens.at(-1).payload.text, /ACESSO NÃO AUTORIZADO/u);
+});
+
+test('falha ao guardar o estado não confirma que a fiscalização foi desligada', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  const h = criarContexto();
+  GrupoConfig.findOneAndUpdate = async () => { throw new Error('Mongo indisponível'); };
+
+  await configurarSistemaFigurinhas(h.sock, h.msg, GRUPO_A, false, '!');
+
+  assert.equal(await sistemaFigurinhasAtivo(GRUPO_A), true);
+  assert.match(h.mensagens.at(-1).payload.text, /FALHA NA CONFIGURAÇÃO/u);
+});
+
+test('consequência começa em advertência quando o grupo ainda não tem configuração', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  assert.equal(await obterModoConsequencia(GRUPO_A), MODOS.ADVERTENCIA);
+});
+
+test('figadv e figban guardam modos independentes para cada grupo', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  const a = criarContexto({ grupo: GRUPO_A });
+  const b = criarContexto({ grupo: GRUPO_B });
+
+  await configurarConsequencia(a.sock, a.msg, GRUPO_A, MODOS.BANIMENTO, '!');
+  assert.equal(await obterModoConsequencia(GRUPO_A), MODOS.BANIMENTO);
+  assert.equal(await obterModoConsequencia(GRUPO_B), MODOS.ADVERTENCIA);
+
+  await configurarConsequencia(a.sock, a.msg, GRUPO_A, MODOS.ADVERTENCIA, '!');
+  assert.equal(await obterModoConsequencia(GRUPO_A), MODOS.ADVERTENCIA);
+  assert.match(a.mensagens.at(-1).payload.text, /ADVERTÊNCIA ACTIVADO/u);
+  assert.equal(b.mensagens.length, 0);
+});
+
+test('somente administradores podem alterar a consequência', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  const h = criarContexto({ remetente: MEMBRO, admin: false });
+
+  await configurarConsequencia(h.sock, h.msg, GRUPO_A, MODOS.BANIMENTO, '!');
+  assert.equal(await obterModoConsequencia(GRUPO_A), MODOS.ADVERTENCIA);
+  assert.match(h.mensagens.at(-1).payload.text, /ACESSO NÃO AUTORIZADO/u);
+});
+
+test('falha ao guardar modo é comunicada sem confirmar a alteração', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  const h = criarContexto();
+  GrupoConfig.findOneAndUpdate = async () => { throw new Error('Mongo indisponível'); };
+
+  await configurarConsequencia(h.sock, h.msg, GRUPO_A, MODOS.BANIMENTO, '!');
+
+  assert.equal(banco.configs.has(GRUPO_A), false);
+  assert.match(h.mensagens.at(-1).payload.text, /FALHA NA CONFIGURAÇÃO/u);
+});
+
+test('modo de advertência incrementa a contagem por grupo sem remover na primeira ocorrência', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  const h = criarContexto({ remetente: MEMBRO, admin: false });
+
+  const resultado = await aplicarConsequenciaFigurinha(h.sock, h.msg, GRUPO_A);
+  const chave = GRUPO_A.replace(/\./g, '_');
+
+  assert.equal(resultado.modo, MODOS.ADVERTENCIA);
+  assert.equal(resultado.advertencias, 1);
+  assert.equal(h.remocoes.length, 0);
+  assert.equal(banco.warnings.get(MEMBRO)[chave], 1);
+  assert.match(h.mensagens.at(-1).payload.text, /PRIMEIRA ADVERTÊNCIA/u);
+});
+
+test('terceira advertência remove o participante e limpa apenas o contador daquele grupo', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  const h = criarContexto({ remetente: MEMBRO, admin: false });
+  const chaveA = GRUPO_A.replace(/\./g, '_');
+  const chaveB = GRUPO_B.replace(/\./g, '_');
+  banco.warnings.set(MEMBRO, { [chaveA]: 2, [chaveB]: 1 });
+
+  const resultado = await aplicarConsequenciaFigurinha(h.sock, h.msg, GRUPO_A);
+
+  assert.equal(resultado.advertencias, 3);
+  assert.equal(resultado.removido, true);
+  assert.deepEqual(h.remocoes, [{ jid: GRUPO_A, participantes: [MEMBRO], acao: 'remove' }]);
+  assert.equal(banco.warnings.get(MEMBRO)[chaveA], undefined);
+  assert.equal(banco.warnings.get(MEMBRO)[chaveB], 1);
+  assert.match(h.mensagens.at(-1).payload.text, /LIMITE DE ADVERTÊNCIAS ATINGIDO/u);
+});
+
+test('se o WhatsApp recusar a remoção na terceira advertência, mantém o contador', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  const h = criarContexto({ remetente: MEMBRO, admin: false, sucessoRemocao: false });
+  const chave = GRUPO_A.replace(/\./g, '_');
+  banco.warnings.set(MEMBRO, { [chave]: 2 });
+
+  const resultado = await aplicarConsequenciaFigurinha(h.sock, h.msg, GRUPO_A);
+
+  assert.equal(resultado.removido, false);
+  assert.equal(banco.warnings.get(MEMBRO)[chave], 3);
+  assert.match(h.mensagens.at(-1).payload.text, /FALHA|ADVERTÊNCIAS ATINGIDO/u);
+});
+
+test('modo de banimento remove imediatamente sem criar advertência', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  banco.configs.set(GRUPO_A, { idGrupo: GRUPO_A, figurinhaBanidaConsequencia: MODOS.BANIMENTO });
+  const h = criarContexto({ remetente: MEMBRO, admin: false });
+
+  const resultado = await aplicarConsequenciaFigurinha(h.sock, h.msg, GRUPO_A);
+
+  assert.equal(resultado.modo, MODOS.BANIMENTO);
+  assert.equal(resultado.removido, true);
+  assert.equal(h.remocoes.length, 1);
+  assert.equal(banco.warnings.has(MEMBRO), false);
+  assert.match(h.mensagens.at(-1).payload.text, /PARTICIPANTE BANIDO/u);
+});
+
+test('banimento imediato só é confirmado quando o WhatsApp retorna sucesso', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  banco.configs.set(GRUPO_A, { idGrupo: GRUPO_A, figurinhaBanidaConsequencia: MODOS.BANIMENTO });
+  const h = criarContexto({ remetente: MEMBRO, admin: false, sucessoRemocao: false });
+
+  const resultado = await aplicarConsequenciaFigurinha(h.sock, h.msg, GRUPO_A);
+
+  assert.equal(resultado.removido, false);
+  assert.match(h.mensagens.at(-1).payload.text, /FALHA NO BANIMENTO/u);
+});

@@ -147,14 +147,17 @@ function formatarCartaoTicoOrnamentado(titulo, linhas = [], opcoes = {}) {
     ...opcoes,
     margemLargura: 0,
   }).split(/\r?\n/u);
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const ornamentoPersonalizado = typeof opcoes.ornamento === 'string' && opcoes.ornamento.trim();
+  const ornamento = ornamentoPersonalizado
+    ? opcoes.ornamento.trim()
+    : '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
   const linhaTitulo = `┋✦ ${String(titulo || '').trim()} ✦`;
   const molduraBase = `┏┉${ornamento}┉┓`;
-  const extensao = Math.ceil(Math.max(
+  const extensao = ornamentoPersonalizado ? 0 : Math.ceil(Math.max(
     0,
     stringWidth(linhaTitulo) - stringWidth(molduraBase)
   ) / 2);
-  const margem = '┉'.repeat(1 + extensao);
+  const margem = ornamentoPersonalizado ? '┉' : '┉'.repeat(1 + extensao);
   const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
   const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
 

@@ -30,6 +30,12 @@ function commandFromButtonId(value) {
   const activityDecision = id.match(/^tico:atividade:(remover|manter):([1-9][0-9]{0,4})$/);
   if (activityDecision) return '/' + activityDecision[1] + ' ' + activityDecision[2];
 
+  if (id === 'tico:figban:list') return '/figbanidas';
+  const figurinhaDesbanir = id.match(/^tico:figban:desbanir:([a-f0-9]{8})$/);
+  if (figurinhaDesbanir) return '/permfig ' + figurinhaDesbanir[1];
+  const paginaFigurinhasBanidas = id.match(/^tico:figban:pagina:([1-9][0-9]{0,5})$/);
+  if (paginaFigurinhasBanidas) return '/figbanidas ' + paginaFigurinhasBanidas[1];
+
   const menuCategory = id.match(/^tico:menu:category:(stickers|admin|games|economy|pets|relationships|tools|downloads|football)$/);
   if (menuCategory) return '/menu categoria ' + menuCategory[1];
 

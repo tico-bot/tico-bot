@@ -66,6 +66,8 @@ const {
 const segurancaHandler = require('./seguranca');
 const fotoHandler = require('./foto');
 const solicitacoesHandler = require('./solicitacoes');
+const figurinhaBanidasHandler = require('./figurinha-banidas');
+const figurinhaConsequenciaHandler = require('./figurinha-consequencia');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── !menuadm ─────────────────────────────────────────────────
@@ -81,6 +83,8 @@ async function handleMenuAdm(sock, msg, jid, getPrefix) {
 
 module.exports = {
   // Moderação de membros
+  ...figurinhaBanidasHandler,
+  ...figurinhaConsequenciaHandler,
   handleBan,
   handleMute,
   handleDesmute,

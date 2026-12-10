@@ -73,6 +73,35 @@ test('modo de interface começa tradicional por padrão', () => {
   assert.equal(config.modoInterface, 'tradicional');
 });
 
+test('fiscalização de figurinhas banidas começa activa por padrão', () => {
+  const config = new GrupoConfig({ idGrupo: '120363000000000000@g.us' });
+  assert.equal(config.figurinhaBanidaAtiva, true);
+});
+
+test('fiscalização de figurinhas pode ser desligada sem alterar a consequência', () => {
+  const config = new GrupoConfig({
+    idGrupo: '120363000000000000@g.us',
+    figurinhaBanidaAtiva: false,
+    figurinhaBanidaConsequencia: 'banimento',
+  });
+  assert.equal(config.figurinhaBanidaAtiva, false);
+  assert.equal(config.figurinhaBanidaConsequencia, 'banimento');
+});
+
+test('consequência de figurinha banida começa em advertência por padrão', () => {
+  const config = new GrupoConfig({ idGrupo: '120363000000000000@g.us' });
+  assert.equal(config.figurinhaBanidaConsequencia, 'advertencia');
+});
+
+test('consequência de figurinha aceita apenas advertência ou banimento', () => {
+  const advertencia = new GrupoConfig({ idGrupo: '120363000000000000@g.us', figurinhaBanidaConsequencia: 'advertencia' });
+  const banimento = new GrupoConfig({ idGrupo: '120363000000000000@g.us', figurinhaBanidaConsequencia: 'banimento' });
+  const invalida = new GrupoConfig({ idGrupo: '120363000000000000@g.us', figurinhaBanidaConsequencia: 'silenciar' });
+  assert.equal(advertencia.validateSync(), undefined);
+  assert.equal(banimento.validateSync(), undefined);
+  assert.ok(invalida.validateSync()?.errors?.figurinhaBanidaConsequencia);
+});
+
 test('modo de interface aceita somente tradicional ou interativo', () => {
   const interativo = new GrupoConfig({ idGrupo: '120363000000000000@g.us', modoInterface: 'interativo' });
   const tradicional = new GrupoConfig({ idGrupo: '120363000000000000@g.us', modoInterface: 'tradicional' });

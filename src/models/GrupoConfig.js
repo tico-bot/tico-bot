@@ -21,6 +21,8 @@ const grupoConfigSchema = new mongoose.Schema(
     linksPermitidos:   { type: [String], default: [] },
     admsPermissao:     { type: [String], default: [] },
     autoSticker:       { type: Boolean, default: false },
+    figurinhaBanidaAtiva: { type: Boolean, default: true },
+    figurinhaBanidaConsequencia: { type: String, enum: ['advertencia', 'banimento'], default: 'advertencia' },
     slowModeAtivo:     { type: Boolean, default: false },
     slowModeSegundos:  { type: Number,  default: 30,  min: 1, max: 3600 },
     antiFloodAtivo:    { type: Boolean, default: false },
