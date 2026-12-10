@@ -22,6 +22,8 @@ const { ANIMAIS_EXTRA } = require('./brincadeiras-animais-extra');
 const { montarCartaoJogo } = require('./cartao-jogo');
 const { TIROS_EXTRA } = require('./tiro-extra');
 const { formatarClassificacaoBrasileirao } = require('./brasileirao-format');
+const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
+const { FRASES_TAPA } = require('./tapa-frases');
 const { enviarMensagemSemCartao } = require('./tico-ui');
 const {
   FALTAS_EXTRA,
@@ -37,6 +39,55 @@ async function getAlvo(contextInfo, senderJid, contactNames, sock) {
   const alvoJid = mentionedJid || senderJid;
   const nome = await resolveDisplayName(alvoJid, sock, contactNames);
   return { alvoJid, mentionedJid, nome };
+}
+
+const VIDEO_TAPA_PATH = path.resolve(__dirname, '../../../Audio-Image/tapa.mp4');
+
+async function handleTapa(sock, msg, content, jid, author, contactNames = {}) {
+  const contextInfo = content?.extendedTextMessage?.contextInfo;
+  const mentionedJid = contextInfo?.mentionedJid?.find(value =>
+    typeof value === 'string' && value.includes('@')
+  ) || null;
+  const repliedJid = contextInfo?.quotedMessage && typeof contextInfo.participant === 'string'
+    ? contextInfo.participant
+    : null;
+  const alvoJid = mentionedJid || repliedJid;
+
+  if (!alvoJid) {
+    await sock.sendMessage(jid, {
+      text: [
+        '⚠️ *COMO USAR O /TAPA*',
+        '',
+        'Responda à mensagem de alguém com */tapa* ou marque a pessoa na mensagem.',
+        '',
+        '*Exemplos:*',
+        '• Responda à mensagem: /tapa',
+        '• Marque alguém: /tapa @pessoa',
+      ].join('\n'),
+    }, { quoted: msg });
+    return;
+  }
+
+  const nomeAutor = String(author || 'Alguém').replace(/[*_]/g, '').trim() || 'Alguém';
+  const reacao = FRASES_TAPA[Math.floor(Math.random() * FRASES_TAPA.length)];
+  const idMencionado = String(alvoJid).split('@')[0].split(':')[0];
+
+  const caption = formatarCartaoTicoOrnamentado('👋 TAPA', [
+    '🥊 *' + nomeAutor + '* deu um tapa em @' + idMencionado + '!',
+    '',
+    reacao,
+  ]);
+
+  if (!fs.existsSync(VIDEO_TAPA_PATH)) {
+    throw new Error('[tapa] Vídeo não encontrado: ' + VIDEO_TAPA_PATH);
+  }
+
+  await sock.sendMessage(jid, {
+    video: fs.readFileSync(VIDEO_TAPA_PATH),
+    mimetype: 'video/mp4',
+    caption,
+    mentions: [alvoJid],
+  }, { quoted: msg });
 }
 
 function isGroupChat(jid) {
@@ -1422,7 +1473,7 @@ async function handleFalta(sock, msg, content, jid) {
   const falta = faltas[Math.floor(Math.random() * faltas.length)];
 
   await sock.sendMessage(jid, {
-    text: montarCartaoJogo('🟨 *CARTÃO AMARELO*', [
+    text: formatarCartaoTicoOrnamentado('🟨 CARTÃO AMARELO', [
       '⚽ *Infração identificada:*',
       `_${falta}_`,
       '',
@@ -1441,7 +1492,7 @@ async function handleBaterFalta(sock, msg, content, jid, author, contactNames) {
 
   if (!mentionedJid) {
     await sock.sendMessage(jid, {
-      text: '⚠️ Marca quem tá na barreira!\nExemplo: *!baterfalta @fulano*',
+      text: formatarCartaoTicoOrnamentado('⚠️ MARQUE QUEM ESTÁ NA BARREIRA', ['Para cobrar a falta, marque a pessoa que vai representar a barreira.', '', 'Exemplo: *!baterfalta @fulano*']),
     }, { quoted: msg });
     return;
   }
@@ -1495,7 +1546,7 @@ async function handleBaterFalta(sock, msg, content, jid, author, contactNames) {
   const texto = resultado.frases[Math.floor(Math.random() * resultado.frases.length)];
 
   await sock.sendMessage(jid, {
-    text: montarCartaoJogo('⚽ *COBRANÇA DE FALTA*', [
+    text: formatarCartaoTicoOrnamentado('⚽ COBRANÇA DE FALTA', [
       `👤 *Cobrador:* ${author}`,
       `🧤 *Na barreira:* ${nomeAlvo}`,
       '',
@@ -3037,6 +3088,12 @@ async function handleWorldCup(sock, msg, jid, args = []) {
   return handleWorldCupKnockout(sock, msg, jid);
 }
 
+function formatarCartaoCopa(titulo, linhas = []) {
+  const corpo = (Array.isArray(linhas) ? linhas : [linhas])
+    .filter(linha => !/^━{3,}$/u.test(String(linha ?? '').trim()));
+  return formatarCartaoTicoOrnamentado(titulo, corpo);
+}
+
 async function handleWorldCupGroups(sock, msg, jid) {
   await sock.sendMessage(jid, {
     text: '⏳ Buscando dados da Copa 2026...',
@@ -3054,34 +3111,37 @@ async function handleWorldCupGroups(sock, msg, jid) {
 
     if (!data?.standings) throw new Error('Sem dados');
 
-    let texto = `⚽ *COPA DO MUNDO 2026* ⚽\n🇺🇸🇨🇦🇲🇽 EUA • Canadá • México\n\n`;
+    const linhas = ['🇺🇸🇨🇦🇲🇽 EUA • Canadá • México'];
 
     for (const grupo of data.standings) {
-      const letra = grupo.group.replace('GROUP_', '');
-      texto += `━━━━━━━━━━━━━━━━━━━━\n`;
-      texto += `🔷 *GRUPO ${letra}*\n`;
-      texto += `━━━━━━━━━━━━━━━━━━━━\n`;
+      const letra = String(grupo.group || '').replace('GROUP_', '');
+      linhas.push('', '🔷 *GRUPO ' + letra + '*');
 
-      for (const row of grupo.table) {
+      for (const row of grupo.table || []) {
         const saldo = row.goalsFor - row.goalsAgainst;
-        const saldoStr = saldo >= 0 ? `+${saldo}` : `${saldo}`;
-        const medal = ['🥇','🥈','🥉','4️⃣'][row.position - 1] ?? `${row.position}.`;
+        const saldoStr = saldo >= 0 ? '+' + saldo : String(saldo);
+        const medal = ['🥇', '🥈', '🥉', '4️⃣'][row.position - 1] ?? String(row.position) + '.';
 
-        texto += `${medal} *${row.team.name}*\n`;
-        texto += `   ${row.playedGames}J • ${row.won}V ${row.draw}E ${row.lost}D • ${row.goalsFor}:${row.goalsAgainst} (${saldoStr}) • *${row.points}pts*\n`;
+        linhas.push(
+          medal + ' *' + row.team.name + '*',
+          '   ' + row.playedGames + 'J • ' + row.won + 'V ' + row.draw + 'E ' +
+            row.lost + 'D • ' + row.goalsFor + ':' + row.goalsAgainst +
+            ' (' + saldoStr + ') • *' + row.points + 'pts*'
+        );
       }
-
-      texto += `\n`;
     }
 
-    texto += `🔄 _${new Date().toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' })}_`;
-
-    await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+    linhas.push('', '🔄 _' + new Date().toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }) + '_');
+    await sock.sendMessage(jid, {
+      text: formatarCartaoCopa('⚽ COPA DO MUNDO 2026', linhas),
+    }, { quoted: msg });
 
   } catch (err) {
     console.error('[worldcup-groups] Erro ao buscar dados:', err.message);
     await sock.sendMessage(jid, {
-      text: '❌ Não foi possível buscar os dados da Copa agora. Tente novamente em instantes!',
+      text: formatarCartaoCopa('❌ FALHA AO CONSULTAR A COPA', [
+        'Não foi possível buscar os dados da Copa agora. Tente novamente em instantes!',
+      ]),
     }, { quoted: msg });
   }
 }
@@ -3164,7 +3224,9 @@ async function handleWorldCupKnockout(sock, msg, jid) {
 
     if (jogosMataMata.length === 0) {
       await sock.sendMessage(jid, {
-        text: '⚽ O mata-mata ainda não começou — ainda estamos na fase de grupos! Use *!worldcup* pra ver a classificação.',
+        text: formatarCartaoCopa('⚽ MATA-MATA AINDA NÃO INICIADO', [
+          'A Copa ainda está na fase de grupos. Use *!worldcup grupos* para ver a classificação.',
+        ]),
       }, { quoted: msg });
       return;
     }
@@ -3178,25 +3240,25 @@ async function handleWorldCupKnockout(sock, msg, jid) {
       (a, b) => (STAGE_PRIORITY[a] ?? 99) - (STAGE_PRIORITY[b] ?? 99)
     );
 
-    let texto = `⚽ *COPA DO MUNDO 2026 — MATA-MATA* ⚽\n\n`;
-
+    const linhas = [];
     for (const stage of stagesEncontrados) {
-      const jogos = porFase[stage];
-      texto += `━━━━━━━━━━━━━━━━━━━━\n${labelFor(stage)}\n━━━━━━━━━━━━━━━━━━━━\n`;
-      for (const jogo of jogos) {
-        texto += `${formatMatchLine(jogo)}\n`;
+      linhas.push('', labelFor(stage));
+      for (const jogo of porFase[stage]) {
+        linhas.push(formatMatchLine(jogo));
       }
-      texto += `\n`;
     }
 
-    texto += `🔄 _${new Date().toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' })}_`;
-
-    await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+    linhas.push('', '🔄 _' + new Date().toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }) + '_');
+    await sock.sendMessage(jid, {
+      text: formatarCartaoCopa('⚽ COPA DO MUNDO 2026 — MATA-MATA', linhas),
+    }, { quoted: msg });
 
   } catch (err) {
     console.error('[worldcup-knockout] Erro ao buscar dados:', err.message);
     await sock.sendMessage(jid, {
-      text: '❌ Não foi possível buscar os dados do mata-mata agora. Tente novamente em instantes!',
+      text: formatarCartaoCopa('❌ FALHA AO CONSULTAR MATA-MATA', [
+        'Não foi possível buscar os dados do mata-mata agora. Tente novamente em instantes!',
+      ]),
     }, { quoted: msg });
   }
 }
@@ -3403,6 +3465,7 @@ module.exports = {
   MORTES_ADICIONAIS,
   CAUSAS_MORTE,
   handleMiniGame,
+  handleTapa,
   handleGay,
   handleHetero,
   handleGado,

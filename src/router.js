@@ -43,6 +43,7 @@ const CarteiraGrupo = require(path.join(__dirname, 'models', 'CarteiraGrupo'));
 // ─── Handlers ─────────────────────────────────────────────────────────────
 const menuHandler           = require('./handlers/menus');
 const figurinhaHandler      = require('./handlers/figurinha');
+const gifHandler             = require('./handlers/gif');
 const renomearFigHandler    = require('./handlers/renomearfig');
 const audioStickerHandler   = require('./handlers/audio-sticker');
 const diversaoHandler       = require('./handlers/diversao');
@@ -61,6 +62,7 @@ const downloadsHandler      = require('./handlers/utilidade/downloads');
 const botPingHandler         = require('./handlers/extras/ping');
 const pinnedHandler         = require('./handlers/diversao/pinned');
 const pescaHandler          = require('./handlers/diversao/pesca');
+const atividadeSemanalHandler = require('./handlers/grupo/atividade-semanal');
 
 // ─── Cache de GrupoConfig (evita query no Mongo a cada mensagem) ──────────
 const _grupoConfigCache = new Map();  // jid → { data, ts }
@@ -478,8 +480,21 @@ async function handleMessage(sock, msg) {
   }
 
   if (cfgGrupo?.botAtivo === false) {
-    // /bot off desativa comandos e demais recursos, mas nunca a proteção Anti-Link.
-    await handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo);
+    // O Anti-Link continua prioritário mesmo com os comandos do Tico desligados.
+    const bloqueadaPeloAntiLink = await handleAntiLinkMessage(
+      sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo,
+    );
+    if (!bloqueadaPeloAntiLink && isGroup && senderJid && mensagemContavel && cfgGrupo?.atividadeSemanalAtiva === true) {
+      try {
+        const resultadoAtividade = await atividadeSemanalHandler.processarMensagemAtividade({
+          sock, jid, senderJid, alternateJids: senderAlternateJids,
+          content, author, enabled: true,
+        });
+        if (resultadoAtividade?.violacao) return;
+      } catch (error) {
+        logError('AtividadeAntiFlood', error, 'Falha na fiscalização com /bot off');
+      }
+    }
     return;
   }
 
@@ -534,8 +549,19 @@ async function handleMessage(sock, msg) {
     }
   }
 
-  // ── Anti-Flood ───────────────────────────────────────────────
-  if (isGroup) {
+  // ── Anti-Flood integrado à actividade semanal ─────────────────
+  // Quando activo, substitui o Anti-Flood genérico para evitar duas punições.
+  if (isGroup && senderJid && mensagemContavel && cfgGrupo?.atividadeSemanalAtiva === true) {
+    try {
+      const resultadoAtividade = await atividadeSemanalHandler.processarMensagemAtividade({
+        sock, jid, senderJid, alternateJids: senderAlternateJids,
+        content, author, enabled: true,
+      });
+      if (resultadoAtividade?.violacao) return;
+    } catch (error) {
+      logError('AtividadeAntiFlood', error, 'Falha ao fiscalizar actividade semanal');
+    }
+  } else if (isGroup) {
     try {
       const flood = await grupoHandler.verificarAntiFlood(sock, jid, senderJid, botJid, senderAlternateJids);
       if (flood) {
@@ -824,6 +850,20 @@ async function handleMessage(sock, msg) {
     const { handleEquiparAcessorio } = require(path.join(__dirname, 'handlers', 'diversao', 'acessoriosCasal'));
     const tratado = await handleEquiparAcessorio(sock, msg, jid, senderJid, itemKey);
     if (tratado) return;
+  }
+
+  // ── ACTIVIDADE SEMANAL E DECISÕES ADMINISTRATIVAS ────────────────
+  const comandoDecisaoAtividade = matchCmd(cmdWord, 'remover') || matchCmd(cmdWord, 'manter');
+  if (matchCmd(cmdWord, 'atividade') || matchCmd(cmdWord, 'actividade') || comandoDecisaoAtividade) {
+    const argumentos = caption.trim().split(/\s+/u).slice(1).join(' ');
+    const argumentosAtividade = comandoDecisaoAtividade
+      ? cmdWord.replace(/^[^a-z0-9]+/iu, '').toLowerCase() + (argumentos ? ' ' + argumentos : '')
+      : argumentos;
+    await atividadeSemanalHandler.handleAtividade(
+      sock, msg, jid, senderJid, argumentosAtividade,
+      getPrefix(jid), contactNames, modoInterfaceAtual,
+    );
+    return;
   }
 
   // ── PERFIL ────────────────────────────────────────────────────
@@ -1160,7 +1200,11 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'rankprata') || matchCmd(cmdWord, 'rankgold'))
     { await handleRankGold(sock, msg, jid, contactNames); return; }
   if (matchCmd(cmdWord, 'garimpar') || matchCmd(cmdWord, 'minerar') || matchCmd(cmdWord, 'explorar') || matchCmd(cmdWord, 'pesquisar'))
-    { await diversaoHandler.handleGarimpar(sock, msg, jid, getPrefix); return; }
+    {
+      const tituloResultado = matchCmd(cmdWord, 'minerar') ? '⛏️ MINERAR' : undefined;
+      await diversaoHandler.handleGarimpar(sock, msg, jid, getPrefix, { tituloResultado });
+      return;
+    }
   if (matchCmd(cmdWord, 'minerios') || matchCmd(cmdWord, 'minérios') || matchCmd(cmdWord, 'catalogominerios'))
     { await diversaoHandler.handleMinerios(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'emprestimo') || matchCmdStart(cmd, 'emprestimo '))
@@ -1479,6 +1523,7 @@ async function handleMessage(sock, msg) {
   }
 
   // ── FIGURINHAS ────────────────────────────────────────────────
+  if (matchCmd(cmdWord, 'gif')) { await gifHandler.handleGif(sock, msg, content, jid); return; }
   if (matchCmd(cmdWord, 'roubarfig') || matchCmdStart(cmd, 'roubarfig ')) {
     await renomearFigHandler.handleRoubarFig(sock, msg, content, jid, caption, author, stickerCount);
     return;
@@ -1652,6 +1697,7 @@ async function handleMessage(sock, msg) {
   if (matchCmdStart(cmd, 'numero'))         { await diversaoHandler.handleNumero(sock, msg, jid, caption, getPrefix, author); return; }
 
   // ── DIVERSÃO ──────────────────────────────────────────────────
+  if (matchCmdStart(cmd, 'tapa'))          { await diversaoHandler.handleTapa(sock, msg, content, jid, author, contactNames); return; }
   if (matchCmdStart(cmd, 'gay'))           { await diversaoHandler.handleGay(sock, msg, content, jid, author, contactNames); return; }
   if (matchCmdStart(cmd, 'hetero') || matchCmdStart(cmd, 'hétero')) { await diversaoHandler.handleHetero(sock, msg, content, jid, author, contactNames); return; }
   if (matchCmdStart(cmd, 'sexo'))          { await diversaoHandler.handleSexo(sock, msg, content, jid, author, contactNames); return; }

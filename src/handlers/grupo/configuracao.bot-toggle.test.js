@@ -57,10 +57,9 @@ function socket() {
 function assertCabecalhoCompacto(texto, titulo) {
   const linhas = texto.split(/\r?\n/u);
   const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margemMinima = 7;
-  const molduraBase = `┏${'┉'.repeat(margemMinima)}${ornamento}${'┉'.repeat(margemMinima)}┓`;
+  const molduraBase = `┏┉${ornamento}┉┓`;
   const extensao = Math.ceil(Math.max(0, stringWidth(titulo) - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(margemMinima + extensao);
+  const margem = '┉'.repeat(1 + extensao);
   const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
   const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
 

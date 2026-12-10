@@ -330,6 +330,10 @@ test('mapeia as novas listas e confirmações para comandos internos limitados',
       nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }) },
     },
   });
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:atividade:remover:1')), '/remover 1');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:atividade:manter:12')), '/manter 12');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:atividade:remover:0')), '');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:atividade:manter:100000')), '');
   assert.equal(extractPlayInteractiveCommand(resposta('tico:quiz:answer:c')), '/quizresposta C');
   assert.equal(extractPlayInteractiveCommand(resposta('tico:shop:category:pets')), '/ticoloja-categoria pets 1');
   assert.equal(extractPlayInteractiveCommand(resposta('tico:shop:category:tech:2')), '/ticoloja-categoria tech 2');

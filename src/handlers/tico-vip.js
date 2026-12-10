@@ -24,6 +24,7 @@ const CONFIG_FIELDS = [
   'slowModeAtivo', 'slowModeSegundos', 'antiFloodAtivo', 'antiFloodLimite', 'antiFloodJanelaMs',
   'sistemaAniversario', 'sistemaPet', 'sistemaGold', 'medievalAtivo', 'republicaAtivo',
   'botAtivo', 'xpAtivo', 'rankingSemanal',
+  'atividadeSemanalAtiva', 'atividadeMinimaSemanal',
   'boasVindasFotoAtivo', 'boasVindasTextoAtivo',
   'boasVindasFotoMensagem', 'boasVindasTextoMensagem', 'boasVindasFotoFundo',
   'bemVindoAtivo', 'bemVindoMensagem', 'boasVindas',

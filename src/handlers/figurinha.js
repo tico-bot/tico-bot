@@ -1478,9 +1478,10 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
   ▸ ${P}emoji <emoji>
 
 🔄 *CONVERTER*
+  ▸ ${P}gif — vídeo → GIF (envie com o comando ou responda ao vídeo)
   ▸ ${P}desfig — sticker → imagem/vídeo
   ▸ ${P}toimg — alias do ${P}desfig
-  ▸ ${P}togif — sticker → GIF
+  ▸ ${P}togif — sticker animado → vídeo em loop
 
 🔊 *ÁUDIO*
   ▸ ${P}sa — vídeo + som → figurinha sonora (até 9s; acelera acima disso)

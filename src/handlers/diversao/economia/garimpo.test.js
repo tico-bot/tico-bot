@@ -15,7 +15,9 @@ function assertCabecalhoAlinhado(texto, titulo, { compacto = false } = {}) {
 
   if (compacto) {
     const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-    const margem = '┉'.repeat(7);
+    const larguraBase = stringWidth(`┏┉${ornamento}┉┓`);
+    const extensao = Math.ceil(Math.max(0, stringWidth(titulo) - larguraBase) / 2);
+    const margem = '┉'.repeat(1 + extensao);
     assert.equal(molduraSuperior, `┏${margem}${ornamento}${margem}┓`);
     assert.equal(molduraInferior, `┗${margem}${ornamento}${margem}┛`);
     assert.equal(stringWidth(linhas[linhas.length - 1]), stringWidth(molduraSuperior));
@@ -26,7 +28,7 @@ function assertCabecalhoAlinhado(texto, titulo, { compacto = false } = {}) {
   assert.doesNotMatch(texto, /═══ GARIMPO ═══|RESPOSTA/u);
 }
 
-test('resultado de /garimpar e /minerar usa cabeçalho Tico alinhado', () => {
+test('resultado padrão de /garimpar mantém o cabeçalho Tico alinhado', () => {
   const texto = _helpers.criarMensagemResultadoGarimpo({
     narrativa: 'A caverna revelou uma formação brilhante.',
     fala: { personagem: 'Geólogo', texto: 'Uma descoberta rara!' },
@@ -56,6 +58,31 @@ test('resultado de /garimpar e /minerar usa cabeçalho Tico alinhado', () => {
     '50.000 pratas',
     '15 minutos',
   ]) assert.ok(texto.includes(trecho), 'resultado deve preservar: ' + trecho);
+});
+
+test('/minerar usa o cabeçalho aprovado no formato compacto', () => {
+  const titulo = '⛏️ MINERAR';
+  const texto = _helpers.criarMensagemResultadoGarimpo({
+    titulo,
+    minerio: { nome: '💎 Diamante Negro' },
+    raridadeTxt: '🌟 LENDÁRIO!',
+    goldFinal: 100,
+    brutoFormatado: '100 pratas',
+    impostoFormatado: '',
+    liquidoFormatado: '100 pratas',
+    xpFinal: 25,
+    saldoFormatado: '500 pratas',
+  });
+
+  assertCabecalhoAlinhado(texto, '┋✦ ⛏️ MINERAR ✦', { compacto: true });
+  assert.equal(
+    texto.split(/\r?\n/u)[0],
+    '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓',
+  );
+  assert.equal(
+    texto.split(/\r?\n/u)[2],
+    '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛',
+  );
 });
 
 test('resultado de evento que destrói o minério mantém o cabeçalho alinhado', () => {

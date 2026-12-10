@@ -153,8 +153,14 @@ test('permite consultar /status quando o remetente LID tem um PN parceiro distin
   assert.ok(replies[0].text.startsWith('┏'), 'o /status deve começar com a moldura superior do cartão');
   assert.equal(replies[0].text.split('\n')[1], '┋✦ 💕 STATUS DO RELACIONAMENTO 💕 ✦');
   const [topBorder, heading, bottomBorder] = replies[0].text.split('\n');
-  assert.ok(stringWidth(topBorder) >= stringWidth(heading) + 8, 'as molduras precisam de margem extra para o título com emojis');
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const molduraBase = `┏┉${ornamento}┉┓`;
+  const extensao = Math.ceil(Math.max(0, stringWidth(heading) - stringWidth(molduraBase)) / 2);
+  const margem = '┉'.repeat(1 + extensao);
+  assert.equal(topBorder, `┏${margem}${ornamento}${margem}┓`);
+  assert.equal(bottomBorder, `┗${margem}${ornamento}${margem}┛`);
   assert.equal(stringWidth(topBorder), stringWidth(bottomBorder));
+  assert.equal(stringWidth(topBorder), stringWidth(replies[0].text.split('\n').at(-1)));
   assert.match(replies[0].text, /\n┗.*┛\n/);
   assert.doesNotMatch(replies[0].text, /RESPOSTA/);
   assert.match(replies[0].text, /STATUS DO RELACIONAMENTO/);

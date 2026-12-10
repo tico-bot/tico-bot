@@ -17,7 +17,7 @@ const {
 
 // brincadeiras
 const {
-  handleMiniGame, handleGay, handleHetero, handleSexo, handleLesbica, handleAura,
+  handleMiniGame, handleTapa, handleGay, handleHetero, handleSexo, handleLesbica, handleAura,
   handleDado, handleMoeda, handle8ball, handleShip, handleRolar,
   handleXingar, handleElogio, handleCrush, handleCantada, handleSafadeza,
   handleTiro, handleMorte, handleRoletaRussa, handleRoletaRussa2, handleRoletaRussa3,
@@ -134,6 +134,7 @@ async function initializePersistedData() {
 
 module.exports = {
   handleMiniGame,
+  handleTapa,
   handleNumero,
   // ── Brincadeiras (34 funções) ──────────────────────────────────────────────
   handleGay,

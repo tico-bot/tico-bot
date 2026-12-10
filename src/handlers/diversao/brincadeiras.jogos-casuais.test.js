@@ -61,7 +61,7 @@ async function comAleatorios(valores, executar) {
 
 function validarCartao(texto, titulo) {
   assert.ok(texto.includes(titulo));
-  assert.ok(texto.endsWith('━━━━━━━━━━━━━━━━━━━━━━━━'));
+  assert.match(texto, /(?:^|\n)(?:┋━+|━{24})$/u);
   assert.doesNotMatch(texto, /╔══════════════════════╗|🔥 Tico 🔥/);
 }
 

@@ -36,6 +36,8 @@ const grupoConfigSchema = new mongoose.Schema(
     botAtivo:           { type: Boolean, default: true  },
     xpAtivo:            { type: Boolean, default: false },
     rankingSemanal:     { type: Boolean, default: false },
+    atividadeSemanalAtiva: { type: Boolean, default: false },
+    atividadeMinimaSemanal: { type: Number, default: 100, min: 1, max: 10000 },
 
     // ── Boas-vindas por grupo ────────────────────────────────────
     boasVindasFotoAtivo:    { type: Boolean, default: false },

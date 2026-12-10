@@ -9,6 +9,28 @@ test('sistema de XP/níveis começa desativado por padrão', () => {
   assert.equal(config.xpAtivo, false);
 });
 
+test('fiscalização de atividade semanal começa desativada e com meta de 100 mensagens', () => {
+  const config = new GrupoConfig({ idGrupo: '120363000000000000@g.us' });
+  assert.equal(config.atividadeSemanalAtiva, false);
+  assert.equal(config.atividadeMinimaSemanal, 100);
+});
+
+test('meta semanal aceita apenas valores entre 1 e 10.000', () => {
+  const invalida = new GrupoConfig({ idGrupo: '120363000000000000@g.us', atividadeMinimaSemanal: 10_001 });
+  const valida = new GrupoConfig({ idGrupo: '120363000000000000@g.us', atividadeMinimaSemanal: 250 });
+  assert.ok(invalida.validateSync()?.errors?.atividadeMinimaSemanal);
+  assert.equal(valida.validateSync(), undefined);
+});
+
+test('actividade semanal guarda apenas a activação e a meta; Anti-Flood usa regras fixas', () => {
+  const config = new GrupoConfig({ idGrupo: '120363000000000000@g.us' });
+  assert.equal(config.atividadeSemanalAtiva, false);
+  assert.equal(config.atividadeMinimaSemanal, 100);
+  assert.equal(config.atividadeLimiteFigurinhas, undefined);
+  assert.equal(config.atividadeJanelaFigurinhasMinutos, undefined);
+  assert.equal(config.atividadeJanelaRepeticaoSegundos, undefined);
+});
+
 test('configuração de XP explicitamente ativada é mantida como ativa', () => {
   const config = new GrupoConfig({ idGrupo: '120363000000000000@g.us', xpAtivo: true });
   assert.equal(config.xpAtivo, true);

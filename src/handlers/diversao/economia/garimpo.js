@@ -53,7 +53,10 @@ function formatarTempo(ms) {
 function formatarCartaoGarimpoCompacto(titulo, linhas) {
   const saida = formatarCartaoTico(titulo, linhas, { margemLargura: 0 }).split(/\r?\n/u);
   const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margem = '┉'.repeat(7);
+  const linhaTitulo = `┋✦ ${String(titulo || '').trim()} ✦`;
+  const molduraBase = `┏┉${ornamento}┉┓`;
+  const extensao = Math.ceil(Math.max(0, stringWidth(linhaTitulo) - stringWidth(molduraBase)) / 2);
+  const margem = '┉'.repeat(1 + extensao);
   const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
   const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
 
@@ -73,6 +76,7 @@ function msgCooldown(restante, prefix = '!') {
 }
 
 function criarMensagemResultadoGarimpo({
+  titulo = '⛏️ GARIMPO CONCLUÍDO ⛏️',
   narrativa,
   fala,
   minerio,
@@ -107,7 +111,7 @@ function criarMensagemResultadoGarimpo({
     '⏰ Próximo garimpo em: *15 minutos*',
   );
 
-  return formatarCartaoGarimpoCompacto('⛏️ GARIMPO CONCLUÍDO ⛏️', linhas);
+  return formatarCartaoGarimpoCompacto(titulo, linhas);
 }
 
 const garimpoCache = new Map();
@@ -120,8 +124,9 @@ async function handleMinerios(sock, msg, jid, getPrefix) {
   await enviarMensagemSemCartao(sock, jid, { text: texto }, { quoted: msg });
 }
 
-async function handleGarimpar(sock, msg, jid, getPrefix) {
+async function handleGarimpar(sock, msg, jid, getPrefix, opcoes = {}) {
   const prefix = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
+  const tituloResultado = opcoes?.tituloResultado || '⛏️ GARIMPO CONCLUÍDO ⛏️';
   const userIdRaw = getSenderJid(msg);
   const userId    = normalizarJidUsuario(userIdRaw);
   const agora     = Date.now();
@@ -259,6 +264,7 @@ async function handleGarimpar(sock, msg, jid, getPrefix) {
         ? localMinorUnitsToBrlCents(goldFinal, carteira)
         : goldPago;
       const textoResultado = criarMensagemResultadoGarimpo({
+        titulo: tituloResultado,
         narrativa,
         fala,
         minerio,

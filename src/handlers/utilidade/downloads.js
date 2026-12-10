@@ -1,7 +1,6 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('node:crypto');
-const stringWidth = require('string-width');
 const axios = require('axios');
 const dns = require('node:dns').promises;
 const https = require('node:https');
@@ -15,7 +14,7 @@ const { localMediaCache } = require('./media-cache-local');
 const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../utils/identity');
 const { isVipGroupActive } = require('../tico-vip');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
-const { formatarCartaoTico } = require('../../utils/mensagens');
+const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 const { createTicoStickerMessage } = require('../../utils/sticker-metadata');
 const { embedMp3Metadata, buildTicoDocumentFileName } = require('../../utils/mp3-metadata');
 const { VIDEO_INPUT_MAX_SECONDS } = require('../../utils/video-sticker-speed');
@@ -2119,42 +2118,7 @@ async function handleTiktok(sock, msg, jid, caption, getPrefix) {
   // O próprio download já devolve os metadados; evita uma segunda chamada ao TikTok.
   const meta = parseYtDlpJson(dlStdout);
 
-  const buildTiktokCaption = (meta, fileSizeBytes) => {
-    const titulo   = meta?.title || meta?.description?.slice(0, 100) || '—';
-    const autor    = meta?.uploader || meta?.creator || meta?.uploader_id || '—';
-    const durSec   = meta?.duration || 0;
-    const durStr   = durSec ? `${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}` : '—';
-    const views    = meta?.view_count    ? Number(meta.view_count).toLocaleString('pt-BR')    : null;
-    const likes    = meta?.like_count    ? Number(meta.like_count).toLocaleString('pt-BR')    : null;
-    const comments = meta?.comment_count ? Number(meta.comment_count).toLocaleString('pt-BR') : null;
-    const shares   = meta?.repost_count  ? Number(meta.repost_count).toLocaleString('pt-BR')  : null;
-    const tags     = meta?.tags?.length  ? meta.tags.slice(0, 5).map(t => `#${t}`).join(' ')  : null;
-    const width    = meta?.width         ? `${meta.width}x${meta.height}`                      : null;
-    const fps      = meta?.fps           ? `${meta.fps} fps`                                   : null;
-    const fileSize = fileSizeBytes       ? `${(fileSizeBytes / 1024 / 1024).toFixed(1)} MB`   : null;
-    const uploadDate = meta?.upload_date
-      ? `${meta.upload_date.slice(6,8)}/${meta.upload_date.slice(4,6)}/${meta.upload_date.slice(0,4)}`
-      : null;
-
-    let txt = '📥 *VÍDEO DO TIKTOK BAIXADO*\n\n📍 *Plataforma:* TikTok\n';
-    txt += `📌 *Título:* ${titulo}\n`;
-    txt += `👤 *Criador:* @${autor}\n`;
-    txt += `⏱️ *Duração:* ${durStr}\n`;
-    if (uploadDate) txt += `📅 *Postado em:* ${uploadDate}\n`;
-    if (width)      txt += `🎞️ *Resolução:* ${width}\n`;
-    if (fps)        txt += `⚡ *FPS:* ${fps}\n`;
-    if (fileSize)   txt += `💾 *Tamanho:* ${fileSize}\n`;
-    txt += `\n`;
-    if (views)    txt += `👁️ *Views:* ${views}\n`;
-    if (likes)    txt += `❤️ *Curtidas:* ${likes}\n`;
-    if (comments) txt += `💬 *Comentários:* ${comments}\n`;
-    if (shares)   txt += `🔁 *Compartilhamentos:* ${shares}\n`;
-    if (tags)     txt += `\n🏷️ *Tags:* ${tags}\n`;
-    txt += `\n🔗 ${link}`;
-    return txt;
-  };
-
-  const finalCaption = buildTiktokCaption(meta, videoBuffer.length);
+  const finalCaption = buildTiktokCaption(meta, videoBuffer.length, link);
 
   await sock.sendMessage(jid, { video: videoBuffer, mimetype: 'video/mp4', caption: finalCaption }, { quoted: msg });
   await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
@@ -2879,21 +2843,7 @@ function formatarResultadoPlay(texto) {
     linhas.shift();
   }
 
-  const saida = formatarCartaoTico(
-    '🎧 MÚSICA ENCONTRADA',
-    linhas,
-    { margemLargura: 0 }
-  ).split(/\r?\n/u);
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margem = '┉'.repeat(7);
-  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
-  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
-
-  saida[0] = molduraSuperior;
-  saida[2] = molduraInferior;
-  saida[saida.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1))}`;
-
-  return saida.join('\n');
+  return formatarCartaoTicoOrnamentado('🎧 MÚSICA ENCONTRADA', linhas);
 }
 
 // !som (também atendido pelo alias !play, roteado aqui pelo router.js)
@@ -3367,4 +3317,5 @@ module.exports = {
   _buildTikTokPhotoAudioArgs: buildTikTokPhotoAudioArgs,
   _listTikTokAudioFiles: listTikTokAudioFiles,
   _buildTikTokVideoArgs: buildTikTokVideoArgs,
+  _buildTikTokCaption: buildTiktokCaption,
 };

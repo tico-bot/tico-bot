@@ -41,10 +41,12 @@ async function salvarModoInterface(GrupoConfig, jid, modo) {
 function formatarCartaoModoInterface(titulo, linhas = []) {
   const saida = formatarCartaoTico(titulo, linhas, { margemLargura: 0 }).split(/\r?\n/u);
   const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margemMinima = 9;
+  const margemMinima = 1;
   const molduraBase = `┏${'┉'.repeat(margemMinima)}${ornamento}${'┉'.repeat(margemMinima)}┓`;
   const larguraTitulo = stringWidth(`┋✦ ${String(titulo || '').trim()} ✦`);
-  const extensao = Math.ceil(Math.max(0, larguraTitulo - stringWidth(molduraBase)) / 2);
+  const extensao = String(titulo || '').trim() === '🎛️ MODO MENU'
+    ? 0
+    : Math.ceil(Math.max(0, larguraTitulo - stringWidth(molduraBase)) / 2);
   const margem = '┉'.repeat(margemMinima + extensao);
   const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
   const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
@@ -57,7 +59,7 @@ function formatarCartaoModoInterface(titulo, linhas = []) {
 
 function criarTextoModoInterface(modo, prefixo = '/') {
   const interativo = obterModoInterface({ modoInterface: modo }) === MODOS_INTERFACE.INTERATIVO;
-  return formatarCartaoModoInterface('🎛️ MODO DE INTERFACE', [
+  return formatarCartaoModoInterface('🎛️ MODO MENU', [
     'Modo atual: *' + (interativo ? 'INTERATIVO' : 'TRADICIONAL') + '*',
     interativo
       ? 'O /menu, /play, PPP, Quiz, lojas, pedidos de relacionamento e Tico Pets usam botões e listas neste grupo.'

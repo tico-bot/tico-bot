@@ -4,7 +4,9 @@
 // Em desenvolvimento usa localhost; em produção configure FUTEBOL_API_URL.
 const DEFAULT_API_URL = 'https://brasileirao-api-dczc.onrender.com';
 const TIME_ZONE = 'America/Cuiaba';
+
 const { enviarMenuComandos } = require('./menus/helpers');
+const { formatarCartaoTicoOrnamentado } = require('../utils/mensagens');
 const API_TIMEOUT_MS = 10000;
 
 function getApiBaseUrl() {
@@ -167,9 +169,8 @@ function formatInternationalStandings(data, code) {
   const normalizedCode = String(code).toUpperCase();
   const isLeagueTable = ['PL', 'PD', 'BL1', 'SA', 'FL1', 'PPL', 'DED'].includes(normalizedCode);
   const isChampionsLeaguePhase = normalizedCode === 'CL' && standings.some((item) => item?.stage === 'LEAGUE_STAGE');
+  const titulo = '🌍 ' + String(competition.name || normalizedCode).toUpperCase() + season;
   const lines = [
-    '🌍 *' + (competition.name || normalizedCode) + season + '* ⚽',
-    '━━━━━━━━━━━━━━━━━━',
     '🏆 *CLASSIFICAÇÃO ATUAL*',
     '',
     '*POS. CLUBE — PTS | J | V | E | D | GP | GC | SG*',
@@ -192,8 +193,7 @@ function formatInternationalStandings(data, code) {
     for (const row of table) {
       if (total >= 48) {
         lines.push('', '… classificação abreviada para caber na mensagem.');
-        lines.push('━━━━━━━━━━━━━━━━━━');
-        return lines.join('\n');
+        return formatarCartaoFutebol(titulo, lines);
       }
       const team = row.team || {};
       const name = String(team.shortName || team.name || 'Clube').slice(0, 24);
@@ -221,14 +221,25 @@ function formatInternationalStandings(data, code) {
     '━━━━━━━━━━━━━━━━━━',
     '🔄 _Consultado em ' + new Date().toLocaleString('pt-BR', { timeZone: TIME_ZONE }) + '_'
   );
-  return lines.join('\n');
+  return formatarCartaoFutebol(titulo, lines);
 }
 
-function formatMatches(data) {
+function formatMatches(data, filtros = {}) {
   const matches = Array.isArray(data?.matches) ? data.matches : [];
-  if (!matches.length) return '📅 Não encontrei jogos nesse filtro e período. Tente outra data ou competição.';
+  const periodo = filtros.dateFrom && filtros.dateTo
+    ? '📆 Período: ' + filtros.dateFrom + ' a ' + filtros.dateTo
+    : null;
+  const filtroCompeticao = filtros.code ? '🏆 Filtro: ' + filtros.code : null;
+  const rodape = [periodo, filtroCompeticao].filter(Boolean);
+  if (!matches.length) {
+    return formatarCartaoFutebol('⚠️ JOGOS NÃO ENCONTRADOS', [
+      'Não encontrei jogos nesse filtro e período. Tente outra data ou competição.',
+      ...rodape,
+    ]);
+  }
   const competitionName = matches.find((match) => match.competition?.name)?.competition?.name;
-  const lines = ['⚽ *JOGOS — ' + (competitionName || 'FUTEBOL').toUpperCase() + '*', '━━━━━━━━━━━━━━━━━━'];
+  const titulo = '⚽ JOGOS — ' + (competitionName || filtros.code || 'FUTEBOL').toUpperCase();
+  const lines = [];
   const orderedMatches = matches.slice().sort((a, b) => {
     const dateA = Date.parse(a?.utcDate || '') || 0;
     const dateB = Date.parse(b?.utcDate || '') || 0;
@@ -279,8 +290,8 @@ function formatMatches(data) {
       (details.length ? ' · ' + details.join(' · ') : ''), home + ' ' + score + ' ' + away);
   }
   if (matches.length > 35) lines.push('', '… e mais ' + (matches.length - 35) + ' partidas.');
-  lines.push('━━━━━━━━━━━━━━━━━━');
-  return lines.join('\n');
+  lines.push(...rodape);
+  return formatarCartaoFutebol(titulo, lines);
 }
 
 const FOOTBALL_LEAGUE_ALIASES = Object.freeze({
@@ -316,8 +327,22 @@ function resolveFootballAlias(rawCommand, prefixes = ['!', '.', '/', ',']) {
   return code ? { code, action: wantsMatches ? 'matches' : 'standings' } : null;
 }
 
+function formatarCartaoFutebol(titulo, linhas = []) {
+  const corpo = (Array.isArray(linhas) ? linhas : [linhas])
+    .filter((linha) => !/^━{3,}$/u.test(String(linha ?? '').trim()));
+  return formatarCartaoTicoOrnamentado(titulo, corpo);
+}
+
 async function send(sock, msg, jid, text) {
   await sock.sendMessage(jid, { text }, { quoted: msg });
+}
+
+async function sendCard(sock, msg, jid, titulo, linhas = []) {
+  return send(sock, msg, jid, formatarCartaoFutebol(titulo, linhas));
+}
+
+async function sendWarning(sock, msg, jid, titulo, mensagem) {
+  return sendCard(sock, msg, jid, titulo, [mensagem]);
 }
 
 function helpText(prefix = '!') {
@@ -379,23 +404,27 @@ async function handleCompetition(sock, msg, jid, args = []) {
       const data = await requestApi('/api/futebol/competitions');
       const items = Array.isArray(data) ? data : [];
       const list = items.map((item) => '• *' + item.code + '* — ' + item.name).join('\n');
-      return send(sock, msg, jid, '🌍 *COMPETIÇÕES DISPONÍVEIS*\n━━━━━━━━━━━━━━━━━━\n' +
-        (list || 'Nenhuma competição no catálogo.') + '\n\nUse *!campeonato PL* para ver detalhes.');
+      return sendCard(sock, msg, jid, '🌍 COMPETIÇÕES DISPONÍVEIS', [
+        list || 'Nenhuma competição no catálogo.',
+        '',
+        'Use *!campeonato PL* para ver detalhes.',
+      ]);
     }
     const data = await requestApi('/api/futebol/competitions/' + encodeURIComponent(code));
     const season = data.currentSeason || {};
     const lines = [
-      '🌍 *' + (data.name || code) + '*',
       data.area?.name ? '📍 Região: ' + data.area.name : null,
       data.type ? '🏆 Tipo: ' + data.type : null,
       season.startDate ? '📅 Temporada: ' + season.startDate + ' a ' + (season.endDate || '?') : null,
       season.currentMatchday ? '🔢 Rodada atual: ' + season.currentMatchday : null,
       data.lastUpdated ? '🔄 Atualizado: ' + displayDate(data.lastUpdated) : null,
-      '\nTabela: *!classificacao ' + code + '*\nJogos: *!jogos ' + code + '*'
+      'Tabela: *!classificacao ' + code + '*',
+      'Jogos: *!jogos ' + code + '*'
     ].filter(Boolean);
-    return send(sock, msg, jid, lines.join('\n'));
+    return sendCard(sock, msg, jid, '🏆 ' + String(data.name || code).toUpperCase(), lines);
   } catch (error) {
-    return send(sock, msg, jid, '❌ Não consegui consultar a competição. Confirme o código com *!campeonato* e verifique a cobertura da chave.\n_' + error.message + '_');
+    return sendWarning(sock, msg, jid, '❌ FALHA AO CONSULTAR COMPETIÇÃO',
+      'Não consegui consultar a competição. Confirme o código com *!campeonato* e verifique a cobertura da chave.\n_' + error.message + '_');
   }
 }
 
@@ -422,7 +451,8 @@ function parseGameArgs(args = []) {
 async function handleMatches(sock, msg, jid, args = []) {
   const filters = parseGameArgs(args);
   if (!validDate(filters.dateFrom) || !validDate(filters.dateTo) || filters.dateFrom > filters.dateTo) {
-    return send(sock, msg, jid, '⚠️ Data inválida. Use *!jogos PL 2026-10-28 2026-10-29* (formato AAAA-MM-DD).');
+    return sendWarning(sock, msg, jid, '⚠️ PERÍODO INVÁLIDO',
+      'Use *!jogos PL 2026-10-28 2026-10-29* (formato AAAA-MM-DD).');
   }
   const params = new URLSearchParams({
     dateFrom: filters.dateFrom, dateTo: filters.dateTo, limit: '35'
@@ -430,10 +460,10 @@ async function handleMatches(sock, msg, jid, args = []) {
   if (filters.code) params.set('competitions', filters.code);
   try {
     const data = await requestApi('/api/futebol/matches?' + params.toString());
-    return send(sock, msg, jid, formatMatches(data) + '\n📆 Período: ' + filters.dateFrom + ' a ' + filters.dateTo +
-      (filters.code ? '\n🏆 Filtro: ' + filters.code : ''));
+    return send(sock, msg, jid, formatMatches(data, filters));
   } catch (error) {
-    return send(sock, msg, jid, '❌ Não consegui buscar as partidas.\n_' + error.message + '_');
+    return sendWarning(sock, msg, jid, '❌ FALHA AO BUSCAR JOGOS',
+      'Não consegui buscar as partidas.\n_' + error.message + '_');
   }
 }
 
@@ -441,10 +471,8 @@ async function handleMatches(sock, msg, jid, args = []) {
 function formatBrazilianRound(data, division) {
   const rounds = Array.isArray(data?.rounds) ? data.rounds : [];
   if (!rounds.length) return null;
-  const lines = [
-    '⚽ *BRASILEIRÃO SÉRIE ' + division + ' — RODADA ATUAL*',
-    '━━━━━━━━━━━━━━━━━━'
-  ];
+  const titulo = '⚽ BRASILEIRÃO SÉRIE ' + division + ' — RODADA ATUAL';
+  const lines = [];
   let total = 0;
   for (const round of rounds) {
     const matches = Array.isArray(round?.matches) ? round.matches : [];
@@ -453,8 +481,7 @@ function formatBrazilianRound(data, division) {
     for (const match of matches) {
       if (total >= 24) {
         lines.push('', '… lista abreviada para caber na mensagem.');
-        lines.push('━━━━━━━━━━━━━━━━━━');
-        return lines.join('\n');
+        return formatarCartaoFutebol(titulo, lines);
       }
       const home = match.homeTeam?.shortName || match.homeTeam?.name || 'A definir';
       const away = match.awayTeam?.shortName || match.awayTeam?.name || 'A definir';
@@ -475,22 +502,25 @@ function formatBrazilianRound(data, division) {
     }
   }
   if (!total) return null;
-  lines.push('', '━━━━━━━━━━━━━━━━━━', '🔄 _Consultado em ' +
+  lines.push('', '🔄 _Consultado em ' +
     new Date().toLocaleString('pt-BR', { timeZone: TIME_ZONE }) + '_');
-  return lines.join('\n');
+  return formatarCartaoFutebol(titulo, lines);
 }
 
 async function handleBrazilianRound(sock, msg, jid, args = []) {
   const division = String(args[0] || 'A').replace(/^s[eé]rie\s*/i, '').toUpperCase();
   const group = String(args[1] || '').trim();
   if (!['A', 'B', 'C', 'D'].includes(division)) {
-    return send(sock, msg, jid, '⚠️ Use *!rodada A*, *!rodada B*, *!rodada C* ou *!rodada D A1*.');
+    return sendWarning(sock, msg, jid, '⚠️ SÉRIE INVÁLIDA',
+      'Use *!rodada A*, *!rodada B*, *!rodada C* ou *!rodada D A1*.');
   }
   if (division === 'D' && !group) {
-    return send(sock, msg, jid, '⚽ A Série D é dividida em grupos. Use *!rodada D A1* (ou outro grupo).');
+    return sendWarning(sock, msg, jid, '⚽ RODADA DA SÉRIE D',
+      'A Série D é dividida em grupos. Use *!rodada D A1* (ou outro grupo).');
   }
   if (division !== 'D' && group) {
-    return send(sock, msg, jid, 'ℹ️ Para filtrar por grupo, use a Série D: *!rodada D A1*.');
+    return sendWarning(sock, msg, jid, 'ℹ️ FILTRO POR GRUPO',
+      'Para filtrar por grupo, use a Série D: *!rodada D A1*.');
   }
   try {
     const suffix = group ? '?group=' + encodeURIComponent(group) : '';
@@ -500,43 +530,51 @@ async function handleBrazilianRound(sock, msg, jid, args = []) {
     return send(sock, msg, jid, text);
   } catch (error) {
     if (division === 'D' && group && error.code === 'GROUP_NOT_FOUND') {
-      return send(sock, msg, jid,
-        'ℹ️ A fonte atual da API não disponibiliza o calendário de partidas da Série D por grupo. ' +
+      return sendWarning(sock, msg, jid, 'ℹ️ CALENDÁRIO DA SÉRIE D INDISPONÍVEL',
+        'A fonte atual da API não disponibiliza o calendário de partidas da Série D por grupo. ' +
         'A classificação do grupo continua disponível em *!brasileirao D ' + group + '*.');
     }
-    return send(sock, msg, jid, '❌ Não consegui carregar a rodada da Série ' + division +
+    return sendWarning(sock, msg, jid, '❌ FALHA AO CARREGAR RODADA',
+      'Não consegui carregar a rodada da Série ' + division +
       '. Confira se a API está online e se o grupo foi informado corretamente.\n_' + error.message + '_');
   }
 }
 
 async function handleClassification(sock, msg, jid, args = []) {
   const code = String(args[0] || '').trim().toUpperCase();
-  if (!code) return send(sock, msg, jid, '⚠️ Informe a competição. Exemplo: *!classificacao PL*. Use *!campeonato* para ver os códigos.');
+  if (!code) return sendWarning(sock, msg, jid, '⚠️ COMPETIÇÃO NÃO INFORMADA',
+    'Informe a competição. Exemplo: *!classificacao PL*. Use *!campeonato* para ver os códigos.');
   try {
     const data = await requestApi('/api/futebol/competitions/' + encodeURIComponent(code) + '/standings');
     const text = formatInternationalStandings(data, code);
     if (!text) throw apiError('Não há classificação disponível para essa competição neste momento.', 'STANDINGS_UNAVAILABLE');
     return send(sock, msg, jid, text);
   } catch (error) {
-    return send(sock, msg, jid, '❌ Não consegui carregar a classificação de *' + code + '*. O provedor pode não oferecer tabelas para essa competição.\n_' + error.message + '_');
+    return sendWarning(sock, msg, jid, '❌ FALHA AO CARREGAR CLASSIFICAÇÃO',
+      'Não consegui carregar a classificação de *' + code + '*. O provedor pode não oferecer tabelas para essa competição.\n_' + error.message + '_');
   }
 }
 
 async function handleTeams(sock, msg, jid, args = []) {
   const code = String(args[0] || '').trim().toUpperCase();
-  if (!code) return send(sock, msg, jid, '⚠️ Informe a competição. Exemplo: *!clubes PL*. Use *!campeonato* para ver os códigos.');
+  if (!code) return sendWarning(sock, msg, jid, '⚠️ COMPETIÇÃO NÃO INFORMADA',
+    'Informe a competição. Exemplo: *!clubes PL*. Use *!campeonato* para ver os códigos.');
   try {
     const data = await requestApi('/api/futebol/competitions/' + encodeURIComponent(code) + '/teams');
     const teams = Array.isArray(data?.teams) ? data.teams : [];
-    if (!teams.length) return send(sock, msg, jid, 'Não encontrei clubes para essa competição.');
+    if (!teams.length) return sendWarning(sock, msg, jid, '⚠️ CLUBES NÃO ENCONTRADOS',
+      'Não encontrei clubes para essa competição.');
     const list = teams.slice(0, 40).map((team, index) =>
       (index + 1) + '. *' + (team.shortName || team.name || 'Clube') + '*' +
       (team.area?.name ? ' — ' + team.area.name : '')
     ).join('\n');
-    return send(sock, msg, jid, '👥 *CLUBES — ' + (data.competition?.name || code) + '*\n━━━━━━━━━━━━━━━━━━\n' +
-      list + (teams.length > 40 ? '\n… ' + (teams.length - 40) + ' clubes omitidos.' : ''));
+    return sendCard(sock, msg, jid, '👥 CLUBES — ' + String(data.competition?.name || code).toUpperCase(), [
+      list,
+      ...(teams.length > 40 ? ['… ' + (teams.length - 40) + ' clubes omitidos.'] : []),
+    ]);
   } catch (error) {
-    return send(sock, msg, jid, '❌ Não consegui carregar os clubes dessa competição.\n_' + error.message + '_');
+    return sendWarning(sock, msg, jid, '❌ FALHA AO CARREGAR CLUBES',
+      'Não consegui carregar os clubes dessa competição.\n_' + error.message + '_');
   }
 }
 
@@ -544,27 +582,29 @@ async function handleScorers(sock, msg, jid, args = []) {
   const code = String(args[0] || '').trim().toUpperCase();
   const n = Number(args[1] || 10);
   const limit = Number.isInteger(n) && n >= 1 && n <= 20 ? n : 10;
-  if (!code) return send(sock, msg, jid, '⚠️ Informe a competição. Exemplo: *!artilheiros PL 10*.');
+  if (!code) return sendWarning(sock, msg, jid, '⚠️ COMPETIÇÃO NÃO INFORMADA',
+    'Informe a competição. Exemplo: *!artilheiros PL 10*.');
   try {
     const data = await requestApi('/api/futebol/competitions/' + encodeURIComponent(code) + '/scorers?limit=' + limit);
     const scorers = Array.isArray(data?.scorers) ? data.scorers : [];
-    if (!scorers.length) return send(sock, msg, jid, 'Não há dados de artilheiros disponíveis para essa competição.');
+    if (!scorers.length) return sendWarning(sock, msg, jid, '⚠️ ARTILHEIROS INDISPONÍVEIS',
+      'Não há dados de artilheiros disponíveis para essa competição.');
     const list = scorers.slice(0, limit).map((item, index) => {
       const player = item.player || {};
       const team = item.team?.shortName || item.team?.name || 'Time não informado';
       const assists = item.assists === null || item.assists === undefined ? '' : ' • ' + item.assists + ' assist.';
       return (index + 1) + '. *' + (player.name || 'Jogador') + '* — *' + (item.goals ?? 0) + ' gols*\n   ⚽ ' + team + assists;
     }).join('\n');
-    return send(sock, msg, jid, '🥇 *ARTILHEIROS — ' + (data.competition?.name || code) +
-      '*\n━━━━━━━━━━━━━━━━━━\n' + list);
+    return sendCard(sock, msg, jid, '🥇 ARTILHEIROS — ' + String(data.competition?.name || code).toUpperCase(), [list]);
   } catch (error) {
-    return send(sock, msg, jid, '❌ Não consegui carregar os artilheiros. A consulta depende da cobertura do provedor.\n_' + error.message + '_');
+    return sendWarning(sock, msg, jid, '❌ FALHA AO CARREGAR ARTILHEIROS',
+      'Não consegui carregar os artilheiros. A consulta depende da cobertura do provedor.\n_' + error.message + '_');
   }
 }
 
 module.exports = {
   getApiBaseUrl, requestApi, directFootballDataPath, validDate, parseGameArgs,
-  formatInternationalStandings, formatMatches, helpText, resolveFootballAlias,
+  formatInternationalStandings, formatMatches, formatarCartaoFutebol, helpText, resolveFootballAlias,
   handleFutebol, handleCompetition, handleClassification, handleMatches,
   handleTeams, handleScorers, formatBrazilianRound, handleBrazilianRound
 };

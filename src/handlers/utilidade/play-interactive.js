@@ -27,6 +27,9 @@ function commandFromButtonId(value) {
   if (id === 'tico:menu:support:vip') return '/menuvip';
   if (id === 'tico:menu:support:plans') return '/planos';
 
+  const activityDecision = id.match(/^tico:atividade:(remover|manter):([1-9][0-9]{0,4})$/);
+  if (activityDecision) return '/' + activityDecision[1] + ' ' + activityDecision[2];
+
   const menuCategory = id.match(/^tico:menu:category:(stickers|admin|games|economy|pets|relationships|tools|downloads|football)$/);
   if (menuCategory) return '/menu categoria ' + menuCategory[1];
 

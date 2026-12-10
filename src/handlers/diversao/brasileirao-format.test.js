@@ -10,8 +10,14 @@ function verificarCabecalho(texto, titulo) {
   assert.ok(superior.startsWith('┏'));
   assert.equal(cabecalho, titulo);
   assert.ok(inferior.startsWith('┗'));
-  assert.ok(stringWidth(superior) >= stringWidth(cabecalho) + 8);
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const molduraBase = `┏┉${ornamento}┉┓`;
+  const extensao = Math.ceil(Math.max(0, stringWidth(cabecalho) - stringWidth(molduraBase)) / 2);
+  const margem = '┉'.repeat(1 + extensao);
+  assert.equal(superior, `┏${margem}${ornamento}${margem}┓`);
+  assert.equal(inferior, `┗${margem}${ornamento}${margem}┛`);
   assert.equal(stringWidth(superior), stringWidth(inferior));
+  assert.equal(stringWidth(superior), stringWidth(texto.split(/\r?\n/u).at(-1)));
   assert.doesNotMatch(texto, /╔════════|RESPOSTA/u);
 }
 

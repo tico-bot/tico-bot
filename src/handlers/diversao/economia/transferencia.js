@@ -9,7 +9,7 @@ const Usuario = require(path.join(__dirname, '..', '..', '..', 'models', 'Usuari
 const { resolverItemKey } = require('./_shared');
 const { ITENS_LOJA } = require(path.join(__dirname, '..', '..', '..', 'config', 'economia'));
 const { logError } = require(path.join(__dirname, '..', '..', '..', 'utils', 'logging'));
-const { formatarCartaoTico } = require('../../../utils/mensagens');
+const { formatarCartaoTicoOrnamentado } = require('../../../utils/mensagens');
 const { enviarMensagemSemCartao } = require('../tico-ui');
 
 function mensagemErroTransferencia(error) {
@@ -39,11 +39,11 @@ function criarMensagemConfirmacaoPix({ quantia, resultado, targetJid, userId }) 
   const carteiraRemetente = resultado?.de;
 
   return {
-    text: formatarCartaoTico('✅ TRANSFERÊNCIA REALIZADA ✅', [
+    text: formatarCartaoTicoOrnamentado('✅ TRANSFERÊNCIA REALIZADA ✅', [
       `💸 *Valor:* *${formatarSaldo(quantia, carteiraRemetente)}*`,
       `👤 *Destinatário:* *@${numeroPura}*`,
       `💰 *Novo saldo:* *${formatarSaldo(saldoFinalRemetente, carteiraRemetente)}*`,
-    ], { margemLargura: 8 }),
+    ]),
     mentions: [targetJid, userId].filter(Boolean),
   };
 }
@@ -58,12 +58,39 @@ function criarMensagemConfirmacaoDoacao({ quantia, resultado, destinatarioJid })
   const numeroDestinatario = getNumeroPuro(destinatarioJid);
   const carteiraRemetente = resultado?.de;
   return {
-    text:
-      `🎉 *DOAÇÃO ANÔNIMA DE PRATA!* 🎉\n\n` +
-      `🎁 Um membro do grupo doou *${formatarSaldo(quantia, carteiraRemetente)}* para *@${numeroDestinatario}*!\n\n` +
+    text: formatarCartaoTicoOrnamentado('🎁 DOAÇÃO ANÔNIMA DE PRATA', [
+      `Um membro do grupo doou *${formatarSaldo(quantia, carteiraRemetente)}* para *@${numeroDestinatario}*!`,
       `💰 Novo saldo do doador: *${formatarSaldo(carteiraRemetente?.gold ?? 0, carteiraRemetente)}*`,
+    ]),
     mentions: destinatarioJid ? [destinatarioJid] : [],
   };
+}
+
+function criarMensagemResumoPixMulti({
+  enviados,
+  falhas,
+  transferenciasRestritas,
+  quantiaPorPessoa,
+  carteiraFinal,
+}) {
+  const status = obterStatusPixMulti(enviados, falhas);
+  const titulo = status === 'success'
+    ? '✅ PIX MÚLTIPLO CONCLUÍDO'
+    : status === 'partial'
+      ? '⚠️ PIX MÚLTIPLO PARCIAL'
+      : '❌ PIX MÚLTIPLO NÃO CONCLUÍDO';
+  const linhas = [
+    `🎁 *${enviados}* pessoa(s) receberam *${quantiaPorPessoa} Prata* cada!`,
+    `💸 Total distribuído: *${enviados * quantiaPorPessoa} Prata*`,
+    `💰 Seu novo saldo: *${formatarNumeroBR(carteiraFinal?.gold ?? 0)}* Prata`,
+  ];
+
+  if (falhas > 0) linhas.push(`⚠️ ${falhas} transferência(s) não foram concluídas.`);
+  if (transferenciasRestritas) {
+    linhas.push('Algumas transferências exigiam que ambas as contas estivessem vinculadas ao app.');
+  }
+
+  return formatarCartaoTicoOrnamentado(titulo, linhas);
 }
 
 /**
@@ -294,14 +321,15 @@ async function handlePixMulti(sock, msg, jid, caption) {
 
   const carteiraFinal = await getCarteira(userId, jid);
 
+  const textoResumo = criarMensagemResumoPixMulti({
+    enviados,
+    falhas,
+    transferenciasRestritas,
+    quantiaPorPessoa,
+    carteiraFinal,
+  });
   await sock.sendMessage(jid, {
-    text:
-      `${obterStatusPixMulti(enviados, falhas) === 'success' ? '✅ *PIX MÚLTIPLO CONCLUÍDO!*' : obterStatusPixMulti(enviados, falhas) === 'partial' ? '⚠️ *PIX MÚLTIPLO PARCIALMENTE CONCLUÍDO*' : '❌ *PIX MÚLTIPLO NÃO CONCLUÍDO*'}\n\n` +
-      `🎁 *${enviados}* pessoa(s) receberam *${quantiaPorPessoa} Prata* cada!\n` +
-      `💸 Total distribuído: *${enviados * quantiaPorPessoa} Prata*\n` +
-      `💰 Seu novo saldo: *${formatarNumeroBR(carteiraFinal?.gold ?? 0)}* Prata` +
-      (falhas > 0 ? `\n\n⚠️ ${falhas} transferência(s) não foram concluídas.` : '') +
-      (transferenciasRestritas ? '\nAlgumas transferências exigiam que ambas as contas estivessem vinculadas ao app.' : ''),
+    text: textoResumo,
     mentions: mentionsList,
   }, { quoted: msg });
 }
@@ -534,5 +562,6 @@ module.exports = {
   handlePixDoar,
   criarMensagemConfirmacaoDoacao,
   obterStatusPixMulti,
+  criarMensagemResumoPixMulti,
   handleGive,
 };

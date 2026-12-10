@@ -142,6 +142,29 @@ function formatarCartaoTico(titulo, linhas = [], { icone = '✦', categoria = 'T
   return saida.join('\n');
 }
 
+function formatarCartaoTicoOrnamentado(titulo, linhas = [], opcoes = {}) {
+  const saida = formatarCartaoTico(titulo, linhas, {
+    ...opcoes,
+    margemLargura: 0,
+  }).split(/\r?\n/u);
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const linhaTitulo = `┋✦ ${String(titulo || '').trim()} ✦`;
+  const molduraBase = `┏┉${ornamento}┉┓`;
+  const extensao = Math.ceil(Math.max(
+    0,
+    stringWidth(linhaTitulo) - stringWidth(molduraBase)
+  ) / 2);
+  const margem = '┉'.repeat(1 + extensao);
+  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
+  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
+
+  saida[0] = molduraSuperior;
+  saida[2] = molduraInferior;
+  saida[saida.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1))}`;
+
+  return saida.join('\n');
+}
+
 function formatarFeedbackTico(texto, tipo = 'info') {
   const simbolos = { sucesso: '✓', erro: '✕', aviso: '!', info: '✦' };
   const valor = String(texto ?? '').trim();
@@ -224,6 +247,7 @@ module.exports = {
   detectarCategoria,
   devePreservarConteudoOriginal,
   formatarCartaoTico,
+  formatarCartaoTicoOrnamentado,
   formatarFeedbackTico,
   formatarMensagemGeral,
   jaEstaFormatada,

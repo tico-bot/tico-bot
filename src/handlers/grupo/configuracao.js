@@ -3,7 +3,6 @@
 const fs   = require('fs');
 const path = require('path');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const stringWidth = require('string-width');
 const GrupoConfig = require('../../models/GrupoConfig');
 const {
   resolveDisplayName,
@@ -15,7 +14,7 @@ const {
 const { isOwnerIdentity } = require('../extras/_shared');
 const { criarEstadoRateLimitGrupo, escolherChaveParticipante } = require('../../utils/group-rate-limits');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
-const { formatarCartaoTico } = require('../../utils/mensagens');
+const { formatarCartaoTico, formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 
 const {
   somenteGrupo,
@@ -1024,21 +1023,7 @@ async function handleFecharAbrir(sock, msg, jid, fechar) {
 // ═══════════════════════════════════════════════════════════════
 
 function formatarCartaoControleBot(titulo, linhas = []) {
-  const saida = formatarCartaoTico(titulo, linhas, { margemLargura: 0 }).split(/\r?\n/u);
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margemMinima = 7;
-  const molduraBase = `┏${'┉'.repeat(margemMinima)}${ornamento}${'┉'.repeat(margemMinima)}┓`;
-  const larguraTitulo = stringWidth(`┋✦ ${String(titulo || '').trim()} ✦`);
-  const extensao = Math.ceil(Math.max(0, larguraTitulo - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(margemMinima + extensao);
-  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
-  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
-
-  saida[0] = molduraSuperior;
-  saida[2] = molduraInferior;
-  saida[saida.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1))}`;
-
-  return saida.join('\n');
+  return formatarCartaoTicoOrnamentado(titulo, linhas);
 }
 
 async function handleBotToggle(sock, msg, jid, args, isAdminUser) {

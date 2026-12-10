@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const stringWidth = require('string-width');
 const {
   formatarCartaoTico,
+  formatarCartaoTicoOrnamentado,
   formatarFeedbackTico,
   formatarMensagemGeral,
 } = require('./mensagens');
@@ -73,6 +74,30 @@ test('cabeçalho de categoria também participa do cálculo da largura', () => {
   assert.equal(stringWidth(linhas[4]), stringWidth(linhas[0]));
   assert.equal(stringWidth(linhas[6]), stringWidth(linhas[0]));
   assert.equal(stringWidth(linhas.at(-1)), stringWidth(linhas[0]));
+});
+
+test('cabeçalho ornamentado usa uma marca de cada lado e cresce apenas quando necessário', () => {
+  const curto = formatarCartaoTicoOrnamentado('⛏️ MINERAR', ['Resultado.']);
+  const curtoLinhas = curto.split(/\r?\n/u);
+  assert.equal(curtoLinhas[0], '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓');
+  assert.equal(curtoLinhas[1], '┋✦ ⛏️ MINERAR ✦');
+  assert.equal(curtoLinhas[2], '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛');
+  assert.equal(stringWidth(curtoLinhas[0]), stringWidth(curtoLinhas.at(-1)));
+
+  const longoTitulo = '⚠️ UMA CONFIGURAÇÃO TEMPORARIAMENTE INDISPONÍVEL';
+  const longo = formatarCartaoTicoOrnamentado(longoTitulo, ['Tente novamente.']);
+  const longoLinhas = longo.split(/\r?\n/u);
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const linhaTitulo = `┋✦ ${longoTitulo} ✦`;
+  const extensao = Math.ceil(Math.max(
+    0,
+    stringWidth(linhaTitulo) - stringWidth(`┏┉${ornamento}┉┓`)
+  ) / 2);
+  const margem = '┉'.repeat(1 + extensao);
+  assert.equal(longoLinhas[0], `┏${margem}${ornamento}${margem}┓`);
+  assert.equal(longoLinhas[1], linhaTitulo);
+  assert.equal(longoLinhas[2], `┗${margem}${ornamento}${margem}┛`);
+  assert.equal(stringWidth(longoLinhas[0]), stringWidth(longoLinhas.at(-1)));
 });
 
 test('feedback curto usa prefixo discreto sem criar cartão grande', () => {

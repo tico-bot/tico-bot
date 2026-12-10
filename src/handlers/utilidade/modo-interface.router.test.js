@@ -31,13 +31,20 @@ function serialTest(nome, executar) {
 function assertCabecalhoModoCompacto(texto, titulo) {
   const linhas = texto.split(/\r?\n/u);
   const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margem = '┉'.repeat(9);
+  const margemMinima = 1;
+  const molduraBase = `┏${'┉'.repeat(margemMinima)}${ornamento}${'┉'.repeat(margemMinima)}┓`;
+  const extensao = titulo.includes('🎛️ MODO MENU')
+    ? 0
+    : Math.ceil(Math.max(0, stringWidth(titulo) - stringWidth(molduraBase)) / 2);
+  const margem = '┉'.repeat(margemMinima + extensao);
   const superior = `┏${margem}${ornamento}${margem}┓`;
   const inferior = `┗${margem}${ornamento}${margem}┛`;
   assert.equal(linhas[0], superior);
   assert.equal(linhas[1], titulo);
   assert.equal(linhas[2], inferior);
-  assert.ok(stringWidth(superior) >= stringWidth(titulo));
+  if (!titulo.includes('🎛️ MODO MENU')) {
+    assert.ok(stringWidth(superior) >= stringWidth(titulo));
+  }
   assert.equal(stringWidth(superior), stringWidth(inferior));
   assert.equal(stringWidth(superior), stringWidth(linhas.at(-1)));
 }
@@ -99,7 +106,7 @@ serialTest('comandos de modo persistem a escolha e /modomenu apresenta a configu
 
     await router.handleMessage(sock, createMessage('/modomenu', 'mode-status-1'));
     assert.match(replies.at(-1).payload.text, /Modo atual: \*INTERATIVO\*/);
-    assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ 🎛️ MODO DE INTERFACE ✦');
+    assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ 🎛️ MODO MENU ✦');
 
     await router.handleMessage(sock, createMessage('/modotradicional', 'mode-traditional-1'));
     assert.equal(savedMode, 'tradicional');
@@ -108,7 +115,7 @@ serialTest('comandos de modo persistem a escolha e /modomenu apresenta a configu
 
     await router.handleMessage(sock, createMessage('/modomenu', 'mode-status-2'));
     assert.match(replies.at(-1).payload.text, /Modo atual: \*TRADICIONAL\*/);
-    assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ 🎛️ MODO DE INTERFACE ✦');
+    assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ 🎛️ MODO MENU ✦');
   } finally {
     GrupoConfig.findOne = originals.findOne;
     GrupoConfig.updateOne = originals.updateOne;

@@ -57,10 +57,9 @@ function mockModels(t, {
 function assertCabecalhoModeracao(texto, titulo) {
   const linhas = texto.split(/\r?\n/u);
   const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margemMinima = 9;
-  const molduraBase = `┏${'┉'.repeat(margemMinima)}${ornamento}${'┉'.repeat(margemMinima)}┓`;
-  const extensao = Math.ceil(Math.max(0, stringWidth(titulo) - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(margemMinima + extensao);
+  const molduraBase = `┏┉${ornamento}┉┓`;
+  const extensao = Math.ceil(Math.max(0, stringWidth(`┋✦ ${titulo} ✦`) - stringWidth(molduraBase)) / 2);
+  const margem = '┉'.repeat(1 + extensao);
   const superior = `┏${margem}${ornamento}${margem}┓`;
   const inferior = `┗${margem}${ornamento}${margem}┛`;
 

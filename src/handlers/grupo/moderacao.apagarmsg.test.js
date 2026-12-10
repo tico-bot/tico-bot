@@ -41,10 +41,10 @@ function makeHarness({ replyToMessage = false, deletionError = null } = {}) {
 function assertCabecalho(texto, titulo) {
   const linhas = texto.split(/\r?\n/u);
   const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const molduraBase = `┏${'┉'.repeat(9)}${ornamento}${'┉'.repeat(9)}┓`;
+  const molduraBase = `┏┉${ornamento}┉┓`;
   const linhaTitulo = `┋✦ ${titulo} ✦`;
   const extensao = Math.ceil(Math.max(0, stringWidth(linhaTitulo) - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(9 + extensao);
+  const margem = '┉'.repeat(1 + extensao);
   const superior = `┏${margem}${ornamento}${margem}┓`;
   const inferior = `┗${margem}${ornamento}${margem}┛`;
 

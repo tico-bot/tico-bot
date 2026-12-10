@@ -22,8 +22,7 @@ const {
 } = require('./helpers');
 const { getAlternateSenderJids } = require('../../utils/identity');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
-const stringWidth = require('string-width');
-const { formatarCartaoTico } = require('../../utils/mensagens');
+const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 
 const BAN_IMAGE_PATH = path.join(__dirname, '..', '..', '..', 'Audio-Image', 'imageban.jpg');
 const BAN_VIDEO_PATH = path.join(__dirname, '..', '..', '..', 'Audio-Image', 'ban.mp4');
@@ -690,20 +689,7 @@ async function handlePromoverRebaixar(sock, msg, content, jid, acao, botJid, con
 // ═══════════════════════════════════════════════════════════════
 
 function formatarCartaoModeracao(titulo, linhas = []) {
-  const saida = formatarCartaoTico(titulo, linhas, { margemLargura: 0 }).split(/\r?\n/u);
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margemMinima = 9;
-  const molduraBase = `┏${'┉'.repeat(margemMinima)}${ornamento}${'┉'.repeat(margemMinima)}┓`;
-  const larguraTitulo = stringWidth(`┋✦ ${String(titulo || '').trim()} ✦`);
-  const extensao = Math.ceil(Math.max(0, larguraTitulo - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(margemMinima + extensao);
-  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
-  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
-
-  saida[0] = molduraSuperior;
-  saida[2] = molduraInferior;
-  saida[saida.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1))}`;
-  return saida.join('\n');
+  return formatarCartaoTicoOrnamentado(titulo, linhas);
 }
 
 async function enviarAjudaModeracao(sock, msg, jid, opcoes, tituloCartao) {

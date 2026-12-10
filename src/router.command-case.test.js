@@ -8,6 +8,7 @@ const downloadsHandler = require('./handlers/utilidade/downloads');
 const pingHandler = require('./handlers/extras/ping');
 const menusHandler = require('./handlers/menus');
 const audioStickerHandler = require('./handlers/audio-sticker');
+const atividadeSemanalHandler = require('./handlers/grupo/atividade-semanal');
 
 test('/ping encaminha para o novo cartão de diagnóstico', async () => {
   const original = pingHandler.handleBotPing;
@@ -159,6 +160,46 @@ test('play interactive button replies dispatch to the existing handlers', async 
     }
   } finally {
     for (const [method, originalHandler] of originals) utilidadeHandler[method] = originalHandler;
+  }
+});
+
+
+test('/remover N e /manter N encaminham a decisão numérica, inclusive pelo menu interativo', async () => {
+  const original = atividadeSemanalHandler.handleAtividade;
+  const chamadas = [];
+  const sock = { sendMessage: async () => ({}) };
+  const sender = '5511999999999@s.whatsapp.net';
+  atividadeSemanalHandler.handleAtividade = async (...args) => { chamadas.push(args); };
+
+  try {
+    const comandos = [
+      {
+        key: { remoteJid: sender, fromMe: false, id: 'atividade-remover-1' },
+        message: { conversation: '/remover 1' },
+        pushName: 'Admin de teste',
+      },
+      {
+        key: { remoteJid: sender, fromMe: false, id: 'atividade-manter-2' },
+        message: {
+          interactiveResponseMessage: {
+            nativeFlowResponseMessage: {
+              paramsJson: JSON.stringify({ id: 'tico:atividade:manter:2' }),
+            },
+          },
+        },
+        pushName: 'Admin de teste',
+      },
+    ];
+
+    for (const msg of comandos) await router.handleMessage(sock, msg);
+
+    assert.equal(chamadas.length, 2);
+    assert.equal(chamadas[0][4], 'remover 1');
+    assert.equal(chamadas[1][4], 'manter 2');
+    assert.equal(chamadas[0][7], 'interativo');
+    assert.equal(chamadas[1][7], 'interativo');
+  } finally {
+    atividadeSemanalHandler.handleAtividade = original;
   }
 });
 

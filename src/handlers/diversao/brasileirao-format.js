@@ -1,6 +1,6 @@
 'use strict';
 
-const { formatarCartaoTico } = require('../../utils/mensagens');
+const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 
 function numeroSeguro(...valores) {
   for (const valor of valores) {
@@ -121,7 +121,7 @@ function formatarClassificacaoBrasileirao({
 
   const temporadaFormatada = formatarTemporada(temporada);
   const temporadaTexto = temporadaFormatada ? ' · ' + temporadaFormatada : '';
-  return formatarCartaoTico('🇧🇷 BRASILEIRÃO ' + serie + temporadaTexto, linhas);
+  return formatarCartaoTicoOrnamentado('🇧🇷 BRASILEIRÃO ' + serie + temporadaTexto, linhas);
 }
 
 module.exports = { formatarClassificacaoBrasileirao };

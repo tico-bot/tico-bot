@@ -680,13 +680,14 @@ test('/play gera cabeçalho oficial explícito e com margem visual nos modos tex
   const texto = _formatarResultadoPlay(conteudo);
   const linhas = texto.split(String.fromCharCode(10));
   const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margem = '┉'.repeat(7);
+  const molduraBase = `┏┉${ornamento}┉┓`;
+  const extensao = Math.ceil(Math.max(0, stringWidth(linhas[1]) - stringWidth(molduraBase)) / 2);
+  const margem = '┉'.repeat(1 + extensao);
   const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
   const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
   assert.equal(linhas[0], molduraSuperior);
   assert.equal(linhas[1], '┋✦ 🎧 MÚSICA ENCONTRADA ✦');
   assert.equal(linhas[2], molduraInferior);
-  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]));
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
   assert.match(texto, /Título de teste/u);

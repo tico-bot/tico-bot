@@ -8,7 +8,7 @@ const { getNivelInfo }  = require(path.join(__dirname, '..', '..', 'utils', 'lev
 const { normalizarJid, normalizarJidUsuario, resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { bloqueadoPorVinculo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira', 'vinculo'));
 const { alterarGold, getCarteira, formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
-const { formatarCartaoTico } = require('../../utils/mensagens');
+const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 
 // ═══════════════════════════════════════════════════════════════
@@ -320,7 +320,7 @@ async function handleStatus(sock, msg, jid, senderJid, relacionamentos) {
   const tipoEmoji = r.tipo === 'namoro' ? '💕' : '💍';
   const nivelInfo = infoNivel(xp);
 
-  const texto = formatarCartaoTico(
+  const texto = formatarCartaoTicoOrnamentado(
     `${tipoEmoji} STATUS DO RELACIONAMENTO ${tipoEmoji}`,
     [
       '👤 *Parceiro(a):* *' + nomeParceiro + '*',
@@ -329,8 +329,7 @@ async function handleStatus(sock, msg, jid, senderJid, relacionamentos) {
       `🏅 *Nível do Casal:* Nível ${nivelInfo.nivel} (${nivelInfo.titulo})`,
       '',
       '💪 _Continuem trocando carinhos diariamente para subir de nível!_',
-    ],
-    { margemLargura: 8 }
+    ]
   );
 
   // O cartão já está formatado; envia sem passar pelo formatador geral novamente.

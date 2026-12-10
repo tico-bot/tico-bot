@@ -293,7 +293,7 @@ test('menufig mantém comandos de stickers, conversão e áudio sem descrições
     '!s', '!f', '!roubarfig', '!renomearfig', '!renamefig <descrição>',
     '!attp', '!attp2', '!attp3', '!brat <texto>', '!figtexto <texto>',
     '!qc <texto>', '!qc2 <texto>', '!emojimix <emoji+emoji>', '!emoji <emoji>',
-    '!desfig', '!toimg', '!togif', '!sa', '!saudio', '!splay <som>',
+    '!gif', '!desfig', '!toimg', '!togif', '!sa', '!saudio', '!splay <som>',
     '!cortaraudio <segundos>', '!estourar', '!fig <tema>', '!figemoji',
     '!figroblox', '!figmeme', '!figcoreana', '!figraiva',
     '!figengracada', '!figdesenho', '!pesquisafig',

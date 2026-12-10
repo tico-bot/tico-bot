@@ -10,7 +10,7 @@ const router = fs.readFileSync(path.join(__dirname, 'router.js'), 'utf8');
 test('/minerar encaminha para o mesmo handler e sistema de /garimpar', () => {
   assert.match(
     router,
-    /matchCmd\(cmdWord, 'garimpar'\)[\s\S]*?matchCmd\(cmdWord, 'minerar'\)[\s\S]*?handleGarimpar\(sock, msg, jid, getPrefix\)/
+    /matchCmd\(cmdWord, 'garimpar'\)[\s\S]*?matchCmd\(cmdWord, 'minerar'\)[\s\S]*?tituloResultado[\s\S]*?handleGarimpar\(sock, msg, jid, getPrefix, \{ tituloResultado \}\)/
   );
 });
 

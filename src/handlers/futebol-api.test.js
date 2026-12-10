@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const stringWidth = require('string-width');
 const {
   validDate,
   parseGameArgs,
@@ -13,6 +14,22 @@ const {
   directFootballDataPath,
   resolveFootballAlias
 } = require('./futebol-api');
+
+function assertCabecalhoFutebol(texto, titulo) {
+  const linhas = texto.split(/\r?\n/u);
+  const linhaTitulo = `┋✦ ${titulo} ✦`;
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const molduraBase = `┏┉${ornamento}┉┓`;
+  const extensao = Math.ceil(Math.max(0, stringWidth(linhaTitulo) - stringWidth(molduraBase)) / 2);
+  const margem = '┉'.repeat(1 + extensao);
+
+  assert.equal(linhas[0], `┏${margem}${ornamento}${margem}┓`);
+  assert.equal(linhas[1], linhaTitulo);
+  assert.equal(linhas[2], `┗${margem}${ornamento}${margem}┛`);
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+  assert.doesNotMatch(texto, /╔════════|RESPOSTA/u);
+}
 
 test('validDate accepts valid ISO dates and rejects invalid calendar dates', () => {
   assert.equal(validDate('2026-10-28'), true);
@@ -42,7 +59,8 @@ test('international standings format club stats as a readable WhatsApp table', (
       }]
     }]
   }, 'PL');
-  assert.match(text, /Premier League/);
+  assertCabecalhoFutebol(text, '🌍 PREMIER LEAGUE 2026');
+  assert.match(text, /PREMIER LEAGUE/);
   assert.match(text, /Arsenal/);
   assert.match(text, /24 pts/);
   assert.doesNotMatch(text, /Matchday/);
@@ -77,7 +95,8 @@ test('league standings label the top four correctly, show season range and goal 
     }]
   }, 'PL');
 
-  assert.match(text, /Premier League 2026\/27/);
+  assert.match(text, /PREMIER LEAGUE 2026\/27/);
+  assertCabecalhoFutebol(text, '🌍 PREMIER LEAGUE 2026/27');
   assert.ok(text.indexOf('TOP 4 DA TABELA') < text.indexOf('1. Man City'));
   assert.ok(text.indexOf('4. Liverpool') < text.indexOf('DEMAIS POSIÇÕES'));
   assert.ok(text.indexOf('DEMAIS POSIÇÕES') < text.indexOf('5. Chelsea'));
@@ -112,7 +131,8 @@ test('Champions League league phase marks direct qualification, play-offs and el
     }]
   }, 'CL');
 
-  assert.match(text, /UEFA Champions League 2026\/27/);
+  assert.match(text, /UEFA CHAMPIONS LEAGUE 2026\/27/);
+  assertCabecalhoFutebol(text, '🌍 UEFA CHAMPIONS LEAGUE 2026/27');
   assert.ok(text.indexOf('VAGA DIRETA AOS OITAVOS') < text.indexOf('1. Paris'));
   assert.ok(text.indexOf('8. Barcelona') < text.indexOf('ZONA DE PLAY-OFFS'));
   assert.ok(text.indexOf('ZONA DE PLAY-OFFS') < text.indexOf('9. Como'));
@@ -143,6 +163,7 @@ test('standings formatter excludes HOME and AWAY splits when the overall TOTAL t
 
 test('match formatter handles scheduled matches and empty schedules', () => {
   const empty = formatMatches({ matches: [] });
+  assertCabecalhoFutebol(empty, '⚠️ JOGOS NÃO ENCONTRADOS');
   assert.match(empty, /Não encontrei jogos/);
   const text = formatMatches({
     matches: [{
@@ -158,6 +179,7 @@ test('match formatter handles scheduled matches and empty schedules', () => {
   });
   assert.match(text, /Arsenal/);
   assert.match(text, /2 × 1/);
+  assertCabecalhoFutebol(text, '⚽ JOGOS — PREMIER LEAGUE');
   assert.match(text, /PREMIER LEAGUE/);
   assert.match(text, /Rodada 9/);
 });
@@ -211,6 +233,7 @@ test('Brazilian round formatter presents matches and score safely', () => {
       }]
     }]
   }, 'A');
+  assertCabecalhoFutebol(text, '⚽ BRASILEIRÃO SÉRIE A — RODADA ATUAL');
   assert.match(text, /SÉRIE A/);
   assert.match(text, /FLU vs INT/);
   assert.match(text, /28\/10\/2026 às 19:30/);

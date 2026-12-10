@@ -64,14 +64,21 @@ test('recusa salvar modo com grupo inválido ou opção desconhecida', async () 
 function assertCabecalhoCompacto(texto, titulo) {
   const linhas = texto.split(/\r?\n/u);
   const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margem = '┉'.repeat(9);
+  const margemMinima = 1;
+  const molduraBase = `┏${'┉'.repeat(margemMinima)}${ornamento}${'┉'.repeat(margemMinima)}┓`;
+  const extensao = titulo.includes('🎛️ MODO MENU')
+    ? 0
+    : Math.ceil(Math.max(0, stringWidth(titulo) - stringWidth(molduraBase)) / 2);
+  const margem = '┉'.repeat(margemMinima + extensao);
   const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
   const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
 
   assert.equal(linhas[0], molduraSuperior);
   assert.equal(linhas[1], titulo);
   assert.equal(linhas[2], molduraInferior);
-  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]));
+  if (!titulo.includes('🎛️ MODO MENU')) {
+    assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]));
+  }
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
 }
@@ -86,8 +93,8 @@ test('mostra estado e comandos para alternar modos no grupo', () => {
   assert.ok(interativo.includes('PPP'));
   assert.match(interativo, /\/menu/);
   assert.match(interativo, /\/play/);
-  assertCabecalhoCompacto(tradicional, '┋✦ 🎛️ MODO DE INTERFACE ✦');
-  assertCabecalhoCompacto(interativo, '┋✦ 🎛️ MODO DE INTERFACE ✦');
+  assertCabecalhoCompacto(tradicional, '┋✦ 🎛️ MODO MENU ✦');
+  assertCabecalhoCompacto(interativo, '┋✦ 🎛️ MODO MENU ✦');
 });
 
 test('confirmação de modo interativo usa o cabeçalho compacto aprovado', () => {

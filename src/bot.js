@@ -51,6 +51,7 @@ const { handleMessage, setBotJid, contactNames } = require('./router');
 const republicaScheduler = require('./handlers/republica');
 const { processarBemVindo }       = require('./handlers/grupo');
 const { shouldProcessInteractiveUpsert } = require('./handlers/utilidade/play-interactive');
+const atividadeSemanalHandler = require('./handlers/grupo/atividade-semanal');
 
 const { initPetScheduler, registerActiveGroup, initFilhosScheduler } = require('./handlers/diversao');
 const { initQuizRankingScheduler }                                   = require('./handlers/quizRanking');
@@ -275,6 +276,9 @@ async function startBot() {
   sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
     if (action === 'add') {
       for (const p of participants) {
+        await atividadeSemanalHandler.registrarEntradaGrupo(id, p).catch(error => {
+          console.error('[AtividadeSemanal] Falha ao registar entrada de participante:', error?.message || error);
+        });
         const participantIds = obterJidsParticipante(p);
         const participantJid = participantIds.find(value => value.endsWith('@s.whatsapp.net'))
           || participantIds[0];
@@ -295,6 +299,9 @@ async function startBot() {
         console.log(`🚪 Bot foi removido ou saiu do grupo ${id}. Limpando dados do ranking e integrantes do grupo...`);
         const CarteiraGrupo = require('./models/CarteiraGrupo');
         const GrupoConfig   = require('./models/GrupoConfig');
+        await atividadeSemanalHandler.limparGrupoAtividade(id).catch(error => {
+          console.error('[AtividadeSemanal] Falha ao limpar dados do grupo:', error?.message || error);
+        });
         await CarteiraGrupo.deleteMany({ idGrupo: id });
         await GrupoConfig.deleteOne({ idGrupo: id });
       } else {
@@ -312,6 +319,9 @@ async function startBot() {
         // A camada central expande somente vínculos PN/LID confirmados e variantes
         // telefónicas brasileiras; nunca fabrica PN a partir dos dígitos de um LID.
         const targetJids = [...new Set(participants.flatMap(obterJidsParticipante))];
+        await atividadeSemanalHandler.registrarSaidaGrupo(id, participants).catch(error => {
+          console.error('[AtividadeSemanal] Falha ao registar saída de participante:', error?.message || error);
+        });
         const setJids = await resolveIdentityAliases(targetJids, { includeBrazilianVariants: true });
 
         const deletados = await CarteiraGrupo.deleteMany({
@@ -430,6 +440,7 @@ async function startBot() {
         }
 
         initPetScheduler(sock);
+        atividadeSemanalHandler.iniciarAgendadorAtividade(sock);
         initQuizRankingScheduler(sock, new Set());
         initFilhosScheduler();
         iniciarAgendadorAvisosEmprego(sock);
