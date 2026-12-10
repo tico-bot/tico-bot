@@ -20,6 +20,7 @@ helpers.isAdmin = async () => adminActual;
 const {
   processarMensagemAtividade,
   escolherIdentidade,
+  montarCartao,
 } = require('./atividade-semanal.servico');
 
 function criarHarness({ eventos = [], admin = false, botAdmin = true } = {}) {
@@ -92,6 +93,13 @@ function criarHarness({ eventos = [], admin = false, botAdmin = true } = {}) {
   };
 }
 
+test('cartões da actividade usam sempre a moldura compacta', () => {
+  const linhas = montarCartao('TESTE DE ACTIVIDADE', ['Mensagem de teste.']).split('\n');
+  assert.equal(linhas[0], '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓');
+  assert.equal(linhas[1], '┋✦ TESTE DE ACTIVIDADE ✦');
+  assert.equal(linhas[2], '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛');
+  assert.ok(linhas.includes('┋• Mensagem de teste.'));
+});
 test('prefere a identidade PN quando a mensagem também contém o alias LID', () => {
   assert.equal(escolherIdentidade([lid, pn]), pn);
 });

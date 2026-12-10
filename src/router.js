@@ -854,11 +854,20 @@ async function handleMessage(sock, msg) {
 
   // ── ACTIVIDADE SEMANAL E DECISÕES ADMINISTRATIVAS ────────────────
   const comandoDecisaoAtividade = matchCmd(cmdWord, 'remover') || matchCmd(cmdWord, 'manter');
-  if (matchCmd(cmdWord, 'atividade') || matchCmd(cmdWord, 'actividade') || comandoDecisaoAtividade) {
+  const comandoPendenciaAtividade = matchCmd(cmdWord, 'atvpendente');
+  const comandoVerificarAtividade = matchCmd(cmdWord, 'atvverificar') || matchCmd(cmdWord, 'atverificar');
+  const comandoMetaAtividade = matchCmd(cmdWord, 'atvmeta');
+  if (matchCmd(cmdWord, 'atividade') || matchCmd(cmdWord, 'actividade') || comandoDecisaoAtividade || comandoPendenciaAtividade || comandoVerificarAtividade || comandoMetaAtividade) {
     const argumentos = caption.trim().split(/\s+/u).slice(1).join(' ');
-    const argumentosAtividade = comandoDecisaoAtividade
-      ? cmdWord.replace(/^[^a-z0-9]+/iu, '').toLowerCase() + (argumentos ? ' ' + argumentos : '')
-      : argumentos;
+    const argumentosAtividade = comandoPendenciaAtividade
+      ? 'pendente' + (argumentos ? ' ' + argumentos : '')
+      : comandoVerificarAtividade
+        ? 'verificar' + (argumentos ? ' ' + argumentos : '')
+        : comandoMetaAtividade
+          ? 'meta' + (argumentos ? ' ' + argumentos : '')
+          : comandoDecisaoAtividade
+        ? cmdWord.replace(/^[^a-z0-9]+/iu, '').toLowerCase() + (argumentos ? ' ' + argumentos : '')
+        : argumentos;
     await atividadeSemanalHandler.handleAtividade(
       sock, msg, jid, senderJid, argumentosAtividade,
       getPrefix(jid), contactNames, modoInterfaceAtual,

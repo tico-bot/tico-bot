@@ -85,7 +85,7 @@ async function enviarPedidoDecisao(sock, idGrupo, metadata, semanaId, meta, pend
     'Confiram a numeração e decidam individualmente:',
     '┋• */remover NÚMERO* — aprovar a remoção.',
     '┋• */manter NÚMERO* — manter a pessoa no grupo.',
-    '┋• */atividade pendentes* — consultar os números ainda em aberto.',
+    '┋• */atvpendente* — consultar os números ainda em aberto.',
     '┋',
     'Nenhuma remoção por meta semanal será feita sem aprovação explícita.',
     'Administradores:',
@@ -181,7 +181,7 @@ async function decidirRemocaoSemanal(sock, idGrupo, numeroInformado, decisao, ad
   if (!pedido) {
     await enviarCartao(sock, idGrupo, 'ℹ️ PARTICIPANTE NÃO ENCONTRADO', [
       'Não existe uma decisão pendente para o número *' + numero + '* neste grupo.',
-      'Use */atividade pendentes* para consultar a lista actual.',
+      'Use */atvpendente* para consultar a lista actual.',
     ]);
     return { naoEncontrado: true };
   }
@@ -225,7 +225,7 @@ async function decidirRemocaoSemanal(sock, idGrupo, numeroInformado, decisao, ad
   if (!reservado) {
     await enviarCartao(sock, idGrupo, '⚠️ DECISÃO EM CONFLITO', [
       'Outro administrador já respondeu ao número *' + numero + '*.',
-      'Consulte */atividade pendentes* para actualizar a lista.',
+      'Consulte */atvpendente* para actualizar a lista.',
     ]);
     return { conflito: true };
   }
@@ -345,7 +345,7 @@ async function decidirRemocaoSemanal(sock, idGrupo, numeroInformado, decisao, ad
     });
     await enviarCartao(sock, idGrupo, '⚠️ REMOÇÃO NÃO CONCLUÍDA', [
       'Ocorreu um erro ao executar a decisão. *' + pendencia.nome + '* não foi declarado como removido.',
-      '┋• A decisão continua pendente; consulte */atividade pendentes*.',
+      '┋• A decisão continua pendente; consulte */atvpendente*.',
     ]);
     return { falha: true };
   }

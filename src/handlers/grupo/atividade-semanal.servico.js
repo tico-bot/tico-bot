@@ -56,11 +56,17 @@ function formatarBarra(valor, meta, largura = 10) {
   return '█'.repeat(preenchido) + '░'.repeat(largura - preenchido);
 }
 
+const MOLDURA_CARTAO_ATIVIDADE_SUPERIOR = '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓';
+const MOLDURA_CARTAO_ATIVIDADE_INFERIOR = '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛';
+
 function montarCartao(titulo, linhas) {
   const corpo = (Array.isArray(linhas) ? linhas : [linhas]).map(linha =>
     String(linha ?? '').replace(/^┋/u, ''),
   );
-  return formatarCartaoTicoOrnamentado(titulo, corpo);
+  const cartao = formatarCartaoTicoOrnamentado(titulo, corpo).split('\n');
+  cartao[0] = MOLDURA_CARTAO_ATIVIDADE_SUPERIOR;
+  cartao[2] = MOLDURA_CARTAO_ATIVIDADE_INFERIOR;
+  return cartao.join('\n');
 }
 
 async function enviarCartao(sock, jid, titulo, linhas, msg = null) {

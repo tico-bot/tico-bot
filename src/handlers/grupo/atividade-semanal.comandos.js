@@ -31,6 +31,110 @@ const {
 
 const MAX_LINHAS_RANKING = 10;
 const MAX_LINHAS_VERIFICACAO = 15;
+const ORNAMENTO_ATIVIDADE = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+const MOLDURA_ATIVIDADE_SUPERIOR = '┏┉' + ORNAMENTO_ATIVIDADE + '┉┓';
+const MOLDURA_ATIVIDADE_INFERIOR = '┗┉' + ORNAMENTO_ATIVIDADE + '┉┛';
+const MOLDURA_ATIVIDADE_ADM_INFERIOR = '┣┉' + ORNAMENTO_ATIVIDADE + '┉┛';
+
+function montarMensagemAtividadeAtivada(meta, totalParticipantes) {
+  return [
+    '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓',
+    '┋✦ ✅ ACTIVIDADE SEMANAL ACTIVADA ✦',
+    '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛',
+    '┋• A fiscalização semanal foi activada neste grupo.',
+    '┋• Meta: ' + formatarNumero(meta) + ' mensagens válidas',
+    '┋• Participantes reconhecidos: ' + formatarNumero(totalParticipantes),
+    '┋• Tolerância inicial: um ciclo semanal completo.',
+    '┋• Fiscalização: domingo, às 20h.',
+    '┋',
+    '┋• No encerramento semanal, os administradores serão mencionados e decidirão individualmente quem deve ser removido por não atingir a meta.',
+    '┋',
+    '┋• Anti-Flood rígido activo: seis mensagens em cinco segundos, três repetições exactas em trinta segundos ou mais de oito figurinhas em dez minutos provocam remoção imediata.',
+    '┋• Não há advertência prévia. Administradores são isentos.',
+    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join('\n');
+}
+
+function montarSecaoAtividade(titulo, linhas) {
+  return [
+    MOLDURA_ATIVIDADE_SUPERIOR,
+    '┋✦ ' + titulo + ' ✦',
+    MOLDURA_ATIVIDADE_INFERIOR,
+    ...linhas,
+  ].join('\n');
+}
+
+function montarPainelPendenciasAtividade(prefix, pendencias) {
+  const cabecalho = [
+    MOLDURA_ATIVIDADE_SUPERIOR,
+    '┋✦﹝🛡️ ADM﹞',
+    MOLDURA_ATIVIDADE_ADM_INFERIOR,
+  ].join('\n');
+  const linhasPendentes = pendencias.length
+    ? pendencias.slice(0, MAX_LINHAS_VERIFICACAO).map(item =>
+      '┋⟡ *' + item.numero + '.* ' + item.nome + ' — *' +
+      formatarNumero(item.mensagens) + '/' + formatarNumero(item.meta) + '*',
+    )
+    : ['┋⟡ Nenhuma decisão pendente.'];
+
+  if (pendencias.length > MAX_LINHAS_VERIFICACAO) {
+    linhasPendentes.push('┋⟡ +' + formatarNumero(pendencias.length - MAX_LINHAS_VERIFICACAO));
+  }
+
+  const secoes = [
+    cabecalho,
+    '',
+    montarSecaoAtividade('DECISÕES PENDENTES', linhasPendentes),
+  ];
+
+  if (pendencias.length) {
+    secoes.push(
+      '',
+      montarSecaoAtividade('COMANDOS', [
+        '┋⟡ ' + prefix + 'remover NÚMERO',
+        '┋⟡ ' + prefix + 'manter NÚMERO',
+      ]),
+    );
+  }
+
+  return secoes.join('\n');
+}
+
+async function enviarPainelPendenciasAtividade(sock, jid, prefix, pendencias, msg) {
+  const opcoes = msg ? { quoted: msg } : undefined;
+  return sock.sendMessage(
+    jid,
+    { text: montarPainelPendenciasAtividade(prefix, pendencias) },
+    opcoes,
+  );
+}
+
+function montarPainelComandosAtividade(prefix) {
+  const cabecalho = [
+    MOLDURA_ATIVIDADE_SUPERIOR,
+    '┋✦﹝🛡️ ADM﹞',
+    MOLDURA_ATIVIDADE_ADM_INFERIOR,
+  ].join('\n');
+
+  return [
+    cabecalho,
+    '',
+    montarSecaoAtividade('CONSULTA', [
+      '┋⟡ ' + prefix + 'atividade',
+      '┋⟡ ' + prefix + 'atividade ranking',
+    ]),
+    '',
+    montarSecaoAtividade('ADMINISTRAÇÃO', [
+      '┋⟡ ' + prefix + 'atvverificar',
+      '┋⟡ ' + prefix + 'atividade on',
+      '┋⟡ ' + prefix + 'atividade off',
+      '┋⟡ ' + prefix + 'atvmeta 100',
+      '┋⟡ ' + prefix + 'atvpendente',
+      '┋⟡ ' + prefix + 'remover',
+      '┋⟡ ' + prefix + 'manter',
+    ]),
+  ].join('\n');
+}
 
 async function obterNomeParticipante(participante, sock) {
   const identidades = identidadesDoParticipante(participante);
@@ -118,7 +222,7 @@ async function handleAtividade(sock, msg, jid, senderJid, args = '', prefix = '/
     return;
   }
 
-  if (['verificar', 'on', 'off', 'meta', 'pendentes', 'remover', 'manter'].includes(acao)) {
+  if (['verificar', 'on', 'off', 'meta', 'pendente', 'pendentes', 'remover', 'manter'].includes(acao)) {
     const autorizado = await isAdmin(sock, jid, senderJid, getAlternateSenderJids(msg));
     if (!autorizado) {
       await enviarCartao(sock, jid, '⛔ PERMISSÃO NECESSÁRIA', [
@@ -134,27 +238,10 @@ async function handleAtividade(sock, msg, jid, senderJid, args = '', prefix = '/
     return;
   }
 
-  if (acao === 'pendentes') {
+  if (acao === 'pendente' || acao === 'pendentes') {
     const pendencias = await listarDecisoesPendentes(jid);
-    if (!pendencias.length) {
-      await enviarCartao(sock, jid, '✅ REVISÃO SEMANAL', [
-        'Não há decisões de remoção pendentes neste grupo.',
-      ], msg);
-      return;
-    }
-    const linhas = pendencias.slice(0, MAX_LINHAS_VERIFICACAO).map(item =>
-      '┋' + item.numero + ' - *' + item.nome + '* — *' + formatarNumero(item.mensagens) + '/' +
-      formatarNumero(item.meta) + '* mensagens',
-    );
-    if (pendencias.length > MAX_LINHAS_VERIFICACAO) {
-      linhas.push('┋', '┋E mais *' + (pendencias.length - MAX_LINHAS_VERIFICACAO) + '* decisão(ões).');
-    }
-    linhas.push(
-      '┋',
-      'Use */remover NÚMERO* para aprovar a remoção ou */manter NÚMERO* para manter a pessoa.',
-    );
-    await enviarCartao(sock, jid, '⚖️ DECISÕES PENDENTES', linhas, msg);
-    if (modoInterface === 'interativo') {
+    await enviarPainelPendenciasAtividade(sock, jid, prefix, pendencias, msg);
+    if (modoInterface === 'interativo' && pendencias.length) {
       try {
         await enviarMenusInterativosPendentes(
           sock, jid, pendencias[0].semanaId, pendencias[0].meta, pendencias,
@@ -176,26 +263,17 @@ async function handleAtividade(sock, msg, jid, senderJid, args = '', prefix = '/
       );
       try { require('../../router').invalidateGrupoConfigCache(jid); } catch { /* cache expira */ }
 
-      const linhas = [
-        'A fiscalização semanal foi activada neste grupo.',
-        '┋• Meta: *' + formatarNumero(meta) + ' mensagens válidas*',
-        '┋• Participantes reconhecidos: *' + formatarNumero(resumoAtivacao.total) + '*',
-        '┋• Tolerância inicial: um ciclo semanal completo.',
-        '┋• Fiscalização: domingo, às 20h (Cuiabá).',
-      ];
+      const mensagemAtivacao = montarMensagemAtividadeAtivada(meta, resumoAtivacao.total);
+      await sock.sendMessage(
+        jid,
+        { text: mensagemAtivacao },
+        msg ? { quoted: msg } : undefined,
+      );
       if (!resumoAtivacao.botAdmin) {
-        linhas.push('┋', '⚠️ O Tico precisa de ser administrador para executar remoções semanais aprovadas pelos administradores.');
+        await enviarCartao(sock, jid, '⚠️ ATENÇÃO — PERMISSÃO DO TICO', [
+          'O Tico precisa de ser administrador para executar remoções semanais aprovadas pelos administradores.',
+        ], msg);
       }
-      linhas.push(
-        '┋',
-        'No encerramento semanal, os administradores serão mencionados e decidirão individualmente quem deve ser removido por não atingir a meta.',
-      );
-      linhas.push(
-        '┋',
-        'Anti-Flood rígido activo: seis mensagens em cinco segundos, três repetições exactas em trinta segundos ou mais de oito figurinhas em dez minutos provocam remoção imediata.',
-        'Não há advertência prévia. Administradores são isentos.',
-      );
-      await enviarCartao(sock, jid, '✅ ACTIVIDADE SEMANAL ACTIVADA', linhas, msg);
     } else {
       await enviarCartao(sock, jid, 'ℹ️ ACTIVIDADE SEMANAL', [
         'A fiscalização já está activa neste grupo.',
@@ -230,7 +308,7 @@ async function handleAtividade(sock, msg, jid, senderJid, args = '', prefix = '/
     if (!Number.isSafeInteger(valor) || valor < 1 || valor > 10_000) {
       await enviarCartao(sock, jid, '⚠️ META SEMANAL INVÁLIDA', [
         'Informe uma quantidade inteira entre *1 e 10.000*.',
-        '┋• Exemplo: *' + prefix + 'atividade meta 100*',
+        '┋• Exemplo: *' + prefix + 'atvmeta 100*',
       ], msg);
       return;
     }
@@ -302,21 +380,12 @@ async function handleAtividade(sock, msg, jid, senderJid, args = '', prefix = '/
     return;
   }
 
-  await enviarCartao(sock, jid, '📊 COMANDOS DE ACTIVIDADE', [
-    '┋✧ CONSULTA ✧',
-    '┋• *' + prefix + 'atividade* — ver a sua actividade.',
-    '┋• *' + prefix + 'atividade ranking* — ranking semanal.',
-    '┋',
-    '┋✧ ADMINISTRAÇÃO ✧',
-    '┋• *' + prefix + 'atividade verificar* — consultar a situação do grupo.',
-    '┋• *' + prefix + 'atividade on/off* — activar ou desactivar a fiscalização.',
-    '┋• *' + prefix + 'atividade meta 100* — alterar a meta semanal.',
-    '┋• *' + prefix + 'atividade pendentes* — consultar decisões em aberto.',
-    '┋• *' + prefix + 'remover 1* — aprovar a remoção do número 1.',
-    '┋• *' + prefix + 'manter 1* — manter o número 1 no grupo.',
-    '┋',
-    'No fim da semana, o Tico consulta os administradores antes de qualquer remoção por inactividade. O Anti-Flood continua automático e resulta em remoção imediata ao detectar uma violação.'
-  ], msg);
+  const opcoesMenu = msg ? { quoted: msg } : undefined;
+  await sock.sendMessage(
+    jid,
+    { text: montarPainelComandosAtividade(prefix) },
+    opcoesMenu,
+  );
 }
 
 async function handleAtividadeSeguro(...args) {
@@ -336,4 +405,9 @@ async function handleAtividadeSeguro(...args) {
   }
 }
 
-module.exports = { handleAtividade: handleAtividadeSeguro };
+module.exports = {
+  handleAtividade: handleAtividadeSeguro,
+  montarMensagemAtividadeAtivada,
+  montarPainelPendenciasAtividade,
+  montarPainelComandosAtividade,
+};

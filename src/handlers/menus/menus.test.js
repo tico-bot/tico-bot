@@ -239,7 +239,11 @@ test('/menuadm contém categorias e comandos sem cabeçalho ou explicações ant
     '!listamembros', '!listaadm', '!promover @pessoa', '!promover @all',
     '!aceitar [qtd]', '!recusar [qtd]', '!limparwarns', '!grupoinfo',
     '!bvpadrao', '!backupvip', '!fixargrupo', '!enquete', '!rankprata',
+    '!atividade', '!rankmsg', '!atvverificar',
+    '!atividade on', '!atividade off', '!atvmeta 100',
+    '!atvpendente', '!remover', '!manter',
   ]) assert.ok(menu.includes(comando), 'menuadm should include ' + comando);
+  assert.doesNotMatch(menu, /atividade pendente|atividade meta|atividade verificar/u);
   assert.doesNotMatch(menu, /DICAS DE USO|PERMISSÕES|CENTRAL DE ADMINISTRAÇÃO|listar participantes do grupo/u);
 });
 

@@ -9,7 +9,41 @@ const pingHandler = require('./handlers/extras/ping');
 const menusHandler = require('./handlers/menus');
 const audioStickerHandler = require('./handlers/audio-sticker');
 const atividadeSemanalHandler = require('./handlers/grupo/atividade-semanal');
+const {
+  montarMensagemAtividadeAtivada,
+  montarPainelPendenciasAtividade,
+  montarPainelComandosAtividade,
+} = require('./handlers/grupo/atividade-semanal.comandos');
 
+test('painéis e comandos derivados da actividade usam a moldura compacta', () => {
+  const topo = '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓';
+  const painelComandos = montarPainelComandosAtividade('!');
+  const painelPendencias = montarPainelPendenciasAtividade('!', [
+    { numero: 1, nome: 'Maria', mensagens: 42, meta: 100 },
+  ]);
+  assert.equal(painelComandos.split('\n')[0], topo);
+  assert.equal(painelPendencias.split('\n')[0], topo);
+  assert.match(painelComandos, /!atvverificar/u);
+  assert.match(painelPendencias, /!remover NÚMERO/u);
+});
+test('/atividade on monta a mensagem de activação no formato solicitado', () => {
+  assert.equal(montarMensagemAtividadeAtivada(100, 42), [
+    '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓',
+    '┋✦ ✅ ACTIVIDADE SEMANAL ACTIVADA ✦',
+    '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛',
+    '┋• A fiscalização semanal foi activada neste grupo.',
+    '┋• Meta: 100 mensagens válidas',
+    '┋• Participantes reconhecidos: 42',
+    '┋• Tolerância inicial: um ciclo semanal completo.',
+    '┋• Fiscalização: domingo, às 20h.',
+    '┋',
+    '┋• No encerramento semanal, os administradores serão mencionados e decidirão individualmente quem deve ser removido por não atingir a meta.',
+    '┋',
+    '┋• Anti-Flood rígido activo: seis mensagens em cinco segundos, três repetições exactas em trinta segundos ou mais de oito figurinhas em dez minutos provocam remoção imediata.',
+    '┋• Não há advertência prévia. Administradores são isentos.',
+    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join('\n'));
+});
 test('/ping encaminha para o novo cartão de diagnóstico', async () => {
   const original = pingHandler.handleBotPing;
   const calls = [];
@@ -189,15 +223,50 @@ test('/remover N e /manter N encaminham a decisão numérica, inclusive pelo men
         },
         pushName: 'Admin de teste',
       },
+      {
+        key: { remoteJid: sender, fromMe: false, id: 'atividade-pendente-3' },
+        message: { conversation: '/atvpendente' },
+        pushName: 'Admin de teste',
+      },
+      {
+        key: { remoteJid: sender, fromMe: false, id: 'atividade-verificar-4' },
+        message: { conversation: '/atvverificar' },
+        pushName: 'Admin de teste',
+      },
+      {
+        key: { remoteJid: sender, fromMe: false, id: 'atividade-verificar-alias-curto-5' },
+        message: { conversation: '/atverificar' },
+        pushName: 'Admin de teste',
+      },
+      {
+        key: { remoteJid: sender, fromMe: false, id: 'atividade-meta-6' },
+        message: { conversation: '/atvmeta 100' },
+        pushName: 'Admin de teste',
+      },
+      {
+        key: { remoteJid: sender, fromMe: false, id: 'atividade-verificar-alias-6' },
+        message: { conversation: '/atividade verificar' },
+        pushName: 'Admin de teste',
+      },
+      {
+        key: { remoteJid: sender, fromMe: false, id: 'atividade-meta-alias-7' },
+        message: { conversation: '/atividade meta 100' },
+        pushName: 'Admin de teste',
+      },
     ];
 
     for (const msg of comandos) await router.handleMessage(sock, msg);
 
-    assert.equal(chamadas.length, 2);
+    assert.equal(chamadas.length, 8);
     assert.equal(chamadas[0][4], 'remover 1');
     assert.equal(chamadas[1][4], 'manter 2');
-    assert.equal(chamadas[0][7], 'interativo');
-    assert.equal(chamadas[1][7], 'interativo');
+    assert.equal(chamadas[2][4], 'pendente');
+    assert.equal(chamadas[3][4], 'verificar');
+    assert.equal(chamadas[4][4], 'verificar');
+    assert.equal(chamadas[5][4], 'meta 100');
+    assert.equal(chamadas[6][4], 'verificar');
+    assert.equal(chamadas[7][4], 'meta 100');
+    assert.equal(chamadas.every(chamada => chamada[7] === 'interativo'), true);
   } finally {
     atividadeSemanalHandler.handleAtividade = original;
   }

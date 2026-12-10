@@ -109,6 +109,12 @@ test('/audio extrai o áudio de uma figurinha sonora citada e envia MP3', async 
     assert.equal(audioSend.payload.ptt, false);
     assert.ok(audioSend.payload.audio.length > 1000);
 
+    const infoMessage = sent.find(item =>
+      typeof item.payload?.text === 'string' && item.payload.text.includes('ÁUDIO EXTRAÍDO'));
+    assert.ok(infoMessage, 'should send a formatted extraction summary');
+    assert.match(infoMessage.payload.text, /^┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓/u);
+    assert.match(infoMessage.payload.text, /┋✦ 🎧 ÁUDIO EXTRAÍDO ✦/u);
+
     const completion = sent.find(item =>
       item.payload?.react?.text === '✅');
     assert.ok(completion, 'should react with success after extraction');

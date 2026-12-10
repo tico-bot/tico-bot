@@ -591,7 +591,7 @@ test('monta legenda completa para carrossel TikTok com os metadados disponíveis
   const link = 'https://www.tiktok.com/@criador_teste/photo/123456789';
   const caption = _buildTikTokPhotoCaption(metadata, 2 * 1024 * 1024, 3, link);
 
-  assert.ok(caption.includes('📸 *ÁLBUM DO TIKTOK BAIXADO*'));
+  assert.match(caption, /^┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓\n┋✦ 📸 ÁLBUM DO TIKTOK BAIXADO ✦\n┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛/u);
   assert.ok(caption.includes('📌 *Título:* Um exemplo de publicação'));
   assert.ok(caption.includes('👤 *Criador:* @criador_teste'));
   assert.ok(caption.includes('📸 *Tipo:* Publicação de fotos'));

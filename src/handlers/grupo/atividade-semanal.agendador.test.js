@@ -66,6 +66,9 @@ test('não remove participantes quando não há qualquer registo semanal para av
     assert.equal(remocoes.length, 0);
     assert.equal(mensagens.length, 1);
     assert.match(mensagens[0].payload.text, /FISCALIZAÇÃO SEM DADOS/u);
+    assert.equal(mensagens[0].payload.text.split('\n')[0], '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓');
+    assert.equal(mensagens[0].payload.text.split('\n')[2], '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛');
+    assert.equal(mensagens[0].payload.text.split('\n').at(-1), '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
     assert.equal(atualizacoesEstado.at(-1)[1].$set.value.status, 'sem_dados');
   } finally {
     helpers.getGroupMetadataCached = originais.getGroupMetadataCached;

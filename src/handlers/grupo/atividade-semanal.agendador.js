@@ -108,12 +108,17 @@ async function verificarFiscalizacao(sock, idGrupo, semana) {
 
     // Sem registos da semana, não se pode confundir falha de captura com inactividade.
     if (!registros.length) {
-      await enviarCartao(sock, idGrupo, '⚠️ FISCALIZAÇÃO SEM DADOS', [
-        'Não existem registos de actividade para a semana encerrada.',
+      const mensagemSemDados = [
+        '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓',
+        '┋✦ ⚠️ FISCALIZAÇÃO SEM DADOS ✦',
+        '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛',
+        '┋• Não existem registos de actividade para a semana encerrada.',
         '┋• Nenhuma solicitação de remoção foi criada.',
         '┋• Verifique se o Tico esteve ligado e com acesso ao grupo durante o período.',
         '┋• A fiscalização deste ciclo foi encerrada por segurança.',
-      ]);
+        '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+      ].join('\n');
+      await sock.sendMessage(idGrupo, { text: mensagemSemDados });
       await ExtraState.updateOne(
         { _id: chaveEstado },
         { $set: { value: { semanaId: semana.id, status: 'sem_dados', concluidoEm: new Date() } } },
