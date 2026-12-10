@@ -6,7 +6,10 @@ const CarteiraGrupo = require(path.join(__dirname, '..', '..', '..', 'models', '
 const { alterarGold, formatarSaldo } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira'));
 const { getSenderJid, normalizarJidUsuario } = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
 const crypto = require('crypto');
+const stringWidth = require('string-width');
 const { logError } = require(path.join(__dirname, '..', '..', '..', 'utils', 'logging'));
+const { formatarCartaoTico } = require('../../../utils/mensagens');
+const { enviarMensagemSemCartao } = require('../tico-ui');
 const republicaEconomia = require('../../republica/economia');
 const {
   adjustWalletLocal,
@@ -47,21 +50,74 @@ function formatarTempo(ms) {
   return m > 0 ? `${m}min ${s}s` : `${s}s`;
 }
 
+function formatarCartaoGarimpoCompacto(titulo, linhas) {
+  const saida = formatarCartaoTico(titulo, linhas, { margemLargura: 0 }).split(/\r?\n/u);
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const margem = '┉'.repeat(7);
+  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
+  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
+
+  saida[0] = molduraSuperior;
+  saida[2] = molduraInferior;
+  saida[saida.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1))}`;
+
+  return saida.join('\n');
+}
+
 function msgCooldown(restante, prefix = '!') {
-  return (
-    `⏳ *GARIMPO EM COOLDOWN* ⏳\n\n` +
-    `⛏️ Você já garimpou recentemente!\n\n` +
-    `⏰ Próximo garimpo em: *${formatarTempo(restante)}*\n\n` +
-    `_Quando o tempo acabar, use ${prefix}garimpar ou ${prefix}minerar._`
+  return formatarCartaoTico('⏳ GARIMPO EM COOLDOWN ⏳', [
+    '⛏️ Você já garimpou recentemente!',
+    `⏰ Próximo garimpo em: *${formatarTempo(restante)}*`,
+    `_Quando o tempo acabar, use ${prefix}garimpar ou ${prefix}minerar._`,
+  ]);
+}
+
+function criarMensagemResultadoGarimpo({
+  narrativa,
+  fala,
+  minerio,
+  raridadeTxt,
+  evento,
+  eventoTxt,
+  goldFinal,
+  brutoFormatado,
+  impostoFormatado,
+  liquidoFormatado,
+  xpFinal,
+  saldoFormatado,
+}) {
+  const linhas = [];
+  if (narrativa) linhas.push(`_${narrativa}_`);
+  if (fala) linhas.push(`💬 *${fala.personagem}:* “${fala.texto}”`);
+  linhas.push(
+    `⛏️ Minério: *${minerio?.nome || 'Não identificado'}*`,
+    `⭐ Raridade: ${raridadeTxt || 'Comum'}`,
   );
+  if (evento) linhas.push(`⚡ *EVENTO:* ${eventoTxt || 'Acontecimento especial'}`);
+  if (goldFinal > 0) {
+    linhas.push(`💰 Bruto encontrado: *${brutoFormatado}*`);
+    if (impostoFormatado) linhas.push(`🧾 IRPF-Tico: *-${impostoFormatado}*`);
+    linhas.push(`💵 Líquido recebido: *+${liquidoFormatado}*`);
+  } else {
+    linhas.push('💰 Encontrado: *nada — evento destruiu tudo!*');
+  }
+  linhas.push(
+    `⚡ XP ganho: *+${xpFinal} XP*`,
+    `💳 Novo saldo: *${saldoFormatado}*`,
+    '⏰ Próximo garimpo em: *15 minutos*',
+  );
+
+  return formatarCartaoGarimpoCompacto('⛏️ GARIMPO CONCLUÍDO ⛏️', linhas);
 }
 
 const garimpoCache = new Map();
 
 async function handleMinerios(sock, msg, jid, getPrefix) {
   const prefix = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
-  const texto = formatarCatalogoMinerios(prefix);
-  await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+  const catalogo = formatarCatalogoMinerios(prefix);
+  const linhas = catalogo.split(/\r?\n/u).slice(1);
+  const texto = formatarCartaoTico('⛏️ CATÁLOGO DE MINÉRIOS ⛏️', linhas);
+  await enviarMensagemSemCartao(sock, jid, { text: texto }, { quoted: msg });
 }
 
 async function handleGarimpar(sock, msg, jid, getPrefix) {
@@ -199,37 +255,25 @@ async function handleGarimpar(sock, msg, jid, getPrefix) {
         ]);
       }
 
-      const linhas = [
-        `⛏️ *═══ GARIMPO ═══* ⛏️`,
-        ``,
-        `_${narrativa}_`,
-        ``,
-        ...(fala ? [`💬 *${fala.personagem}:* “${fala.texto}”`, ``] : []),
-        `━━━━━━━━━━━━━━━━`,
-        `⛏️ Minério: *${minerio.nome}*`,
-        `⭐ Raridade: ${raridadeTxt}`,
-      ];
-
-      if (evento) linhas.push(``, `⚡ *EVENTO:* ${eventoTxt}`);
-
-      linhas.push(``);
       const ganhoExibido = carteira?.walletLinked
         ? localMinorUnitsToBrlCents(goldFinal, carteira)
         : goldPago;
-      if (goldFinal > 0) {
-        linhas.push(`💰 Bruto encontrado: *${formatWalletAmount(ganhoExibido + impostoGarimpo, carteira)}*`);
-        if (impostoGarimpo > 0) linhas.push(`🧾 IRPF-Tico: *-${formatWalletAmount(impostoGarimpo, carteira)}*`);
-        linhas.push(`💵 Líquido recebido: *+${formatWalletAmount(ganhoExibido, carteira)}*`);
-      } else {
-        linhas.push(`💰 Encontrado: *nada — evento destruiu tudo!*`);
-      }
+      const textoResultado = criarMensagemResultadoGarimpo({
+        narrativa,
+        fala,
+        minerio,
+        raridadeTxt,
+        evento,
+        eventoTxt,
+        goldFinal,
+        brutoFormatado: formatWalletAmount(ganhoExibido + impostoGarimpo, carteira),
+        impostoFormatado: impostoGarimpo > 0 ? formatWalletAmount(impostoGarimpo, carteira) : '',
+        liquidoFormatado: formatWalletAmount(ganhoExibido, carteira),
+        xpFinal,
+        saldoFormatado: formatWalletAmount(carteira?.gold ?? 0, carteira),
+      });
 
-      linhas.push(`⚡ XP ganho: *+${xpFinal} XP*`);
-      linhas.push(`💳 Novo saldo: *${formatWalletAmount(carteira?.gold ?? 0, carteira)}*`);
-      linhas.push(``);
-      linhas.push(`⏰ Próximo garimpo em: *15 minutos*`);
-
-      await sock.sendMessage(jid, { text: linhas.join('\n') }, { quoted: msg });
+      await enviarMensagemSemCartao(sock, jid, { text: textoResultado }, { quoted: msg });
 
     } catch (e) {
       // Conta vinculada com timeout/rede: o servidor pode ter pago sem responder. Mantém o cooldown.
@@ -259,4 +303,11 @@ async function handleGarimpar(sock, msg, jid, getPrefix) {
   }
 }
 
-module.exports = { handleGarimpar, handleMinerios };
+module.exports = {
+  handleGarimpar,
+  handleMinerios,
+  _helpers: {
+    msgCooldown,
+    criarMensagemResultadoGarimpo,
+  },
+};

@@ -9,6 +9,8 @@ const Usuario = require(path.join(__dirname, '..', '..', '..', 'models', 'Usuari
 const { resolverItemKey } = require('./_shared');
 const { ITENS_LOJA } = require(path.join(__dirname, '..', '..', '..', 'config', 'economia'));
 const { logError } = require(path.join(__dirname, '..', '..', '..', 'utils', 'logging'));
+const { formatarCartaoTico } = require('../../../utils/mensagens');
+const { enviarMensagemSemCartao } = require('../tico-ui');
 
 function mensagemErroTransferencia(error) {
   if (error?.code === 'TRANSFER_REFUND_FAILED') {
@@ -29,6 +31,21 @@ function mensagemErroTransferencia(error) {
 function getNumeroPuro(jid) {
   if (!jid) return '';
   return jid.split('@')[0].split(':')[0];
+}
+
+function criarMensagemConfirmacaoPix({ quantia, resultado, targetJid, userId }) {
+  const saldoFinalRemetente = resultado?.de?.gold ?? 0;
+  const numeroPura = getNumeroPuro(targetJid);
+  const carteiraRemetente = resultado?.de;
+
+  return {
+    text: formatarCartaoTico('✅ TRANSFERÊNCIA REALIZADA ✅', [
+      `💸 *Valor:* *${formatarSaldo(quantia, carteiraRemetente)}*`,
+      `👤 *Destinatário:* *@${numeroPura}*`,
+      `💰 *Novo saldo:* *${formatarSaldo(saldoFinalRemetente, carteiraRemetente)}*`,
+    ], { margemLargura: 8 }),
+    mentions: [targetJid, userId].filter(Boolean),
+  };
 }
 
 // Mantém a doação anónima: só o destinatário é mencionado na confirmação.
@@ -145,7 +162,7 @@ async function handlePix(sock, msg, jid, caption) {
     return;
   }
 
-  const { targetJid, numeroPura, quantia } = parsed;
+  const { targetJid, quantia } = parsed;
 
   if (await sameWhatsAppIdentity(userId, targetJid, sock, getAlternateSenderJids(msg), [])) {
     await sock.sendMessage(jid, {
@@ -187,16 +204,14 @@ async function handlePix(sock, msg, jid, caption) {
     return;
   }
 
-  const saldoFinalRemetente = resultado?.de?.gold ?? 0;
+  const mensagemConfirmacao = criarMensagemConfirmacaoPix({
+    quantia,
+    resultado,
+    targetJid,
+    userId,
+  });
 
-  await sock.sendMessage(jid, {
-    text:
-      `✅ *TRANSFERÊNCIA REALIZADA!* ✅\n\n` +
-      `💸 *${formatarSaldo(quantia, resultado.de)}* enviado para *@${numeroPura}*\n\n` +
-      `━━━━━━━━━━━━━━━━\n` +
-      `💰 Seu novo saldo: *${formatarSaldo(saldoFinalRemetente, resultado.de)}*`,
-    mentions: [targetJid, userId],
-  }, { quoted: msg });
+  await enviarMensagemSemCartao(sock, jid, mensagemConfirmacao, { quoted: msg });
 }
 
 // !pixmulti @alvo1 @alvo2 quantia
@@ -514,6 +529,7 @@ async function handleGive(sock, msg, jid, caption) {
 
 module.exports = {
   handlePix,
+  criarMensagemConfirmacaoPix,
   handlePixMulti,
   handlePixDoar,
   criarMensagemConfirmacaoDoacao,

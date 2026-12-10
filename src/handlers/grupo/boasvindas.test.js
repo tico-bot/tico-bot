@@ -75,7 +75,10 @@ test('a saudação padrão marca o novo usuário usando PN ou LID', () => {
     'Grupo Tico',
     ''
   );
-  assert.ok(mensagem.startsWith('👋 *E AÍ, @123456789!*'));
+  assert.match(mensagem, /^┏┉+⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉*┓/u);
+  assert.doesNotMatch(mensagem, /┋✦﹝[^﹞]+﹞/u);
+  assert.ok(mensagem.includes('┋✦ CHEGOU GENTE NOVA ✦'));
+  assert.ok(mensagem.includes('┋• 👋 E aí, @123456789!'));
   assert.ok(lid.mentions.includes(lid.jid));
 });
 
@@ -161,7 +164,9 @@ test('usa a mensagem padrão e substitui o nome e o grupo', () => {
     '',
     'Visitante'
   );
-  assert.ok(final.startsWith('👋 *E AÍ, @5511999999999!*'));
+  assert.match(final, /^┏┉+⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉*┓/u);
+  assert.doesNotMatch(final, /┋✦﹝[^﹞]+﹞/u);
+  assert.ok(final.includes('┋• 👋 E aí, @5511999999999!'));
   assert.ok(final.includes('@5511999999999'));
   assert.match(final, /Comunidade Tico/);
 });

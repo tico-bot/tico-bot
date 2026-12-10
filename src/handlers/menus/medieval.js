@@ -1,6 +1,6 @@
 'use strict';
 
-const { obterPrefixo, enviarMenu } = require('./helpers');
+const { obterPrefixo, enviarMenuComandos } = require('./helpers');
 
 async function handleSistemaMedieval(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
@@ -33,13 +33,14 @@ async function handleSistemaMedieval(sock, msg, jid, getPrefix) {
     '  ▸ ' + P + 'givemed @pessoa <item> — entregar item',
     '',
     '⚙️ *GRUPO & AJUDA*',
-    '  ▸ ' + P + 'medieval on/off — ligar/desligar modo',
+    '  ▸ ' + P + 'medieval on',
+    '  ▸ ' + P + 'medieval off',
     '  ▸ ' + P + 'menumediev — menu dos comandos',
     '  ▸ ' + P + 'comomediev — alias desta ajuda',
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━'
   ].join('\n');
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
 }
 
 module.exports = { handleSistemaMedieval };

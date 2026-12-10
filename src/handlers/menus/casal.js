@@ -1,6 +1,6 @@
 'use strict';
 
-const { obterPrefixo, enviarMenu } = require('./helpers');
+const { obterPrefixo, enviarMenuComandos } = require('./helpers');
 
 async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
@@ -27,10 +27,10 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   _Os usos diários podem render XP e alguns exigem itens._
 
 💝 *MOMENTOS A DOIS*
-  ▸ ${P}abraço @pessoa — dar um abraço (aceita também: ${P}abraco)
+  ▸ ${P}abraço @pessoa / ${P}abraco @pessoa
   ▸ ${P}presente — presentear seu par
   ▸ ${P}jantar — jantar romântico
-  ▸ ${P}cinema — sessão de cinema (alias: cinematel)
+  ▸ ${P}cinema (alias: cinematel)
   ▸ ${P}viajar — viajar juntos
   ▸ ${P}serenata — fazer uma serenata
   ▸ ${P}declarar — declarar seu amor
@@ -46,11 +46,16 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   ▸ ${P}duelodecasais @pessoa — desafiar outro casal
 
 🛍️ *ITENS E ACESSÓRIOS*
-  ▸ ${P}lojacasal — abrir a loja do casal
+  ▸ ${P}lojacasal
+
+⚙️ *MENU*
+  ▸ ${P}menucasal
+  ▸ ${P}menurelacionamento
+  ▸ ${P}menurelacionamentos
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
 }
 
 async function handleMenuFilho(sock, msg, jid, getPrefix) {
@@ -74,15 +79,12 @@ async function handleMenuFilho(sock, msg, jid, getPrefix) {
 💊 *SAÚDE E CUIDADOS*
   ▸ ${P}remediofil — tratar um filho doente
   ▸ ${P}renomearfilho <nome> — renomear um filho
-  • Se tiver mais de um: ${P}renomearfilho <número> <nome>
+  ▸ ${P}renomearfilho <número> <nome>
 
-📊 *ATRIBUTOS*
-  😊 Felicidade  •  🍽️ Fome
-  😴 Sono        •  🎈 Alegria
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
 }
 
 module.exports = { handleMenuRelacionamento, handleMenuFilho };

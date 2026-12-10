@@ -244,11 +244,11 @@ test('convite nativo em envelopes aninhados recebe exatamente a mensagem de /pla
   assert.equal(sent[0][1].text, billing._helpers.plansResponse('!'));
   assert.match(sent[0][1].text, /PLANOS E VALORES/);
   assert.deepEqual(sent[0][1].text.split(String.fromCharCode(10)).slice(0, 3), [
-    '╔══════════════════════╗',
-    '       🔥 Tico 🔥',
-    '╚══════════════════════╝',
+    '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┓',
+    '┋✦﹝💳 PAGAMENTOS﹞',
+    '┣┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┛',
   ]);
-  assert.ok(sent[0][1].text.includes('💳 *PLANOS E VALORES — CONTRATAÇÃO*'));
+  assert.ok(sent[0][1].text.includes('┋✦ 💳 PLANOS E VALORES — CONTRATAÇÃO ✦'));
   assert.ok(!sent[0][1].text.includes('┏━━〔') && !sent[0][1].text.includes('┃ '));
   assert.match(sent[0][1].text, /NÃO HÁ ESTORNO OU DEVOLUÇÃO/);
 });
@@ -378,15 +378,15 @@ test('/planos apresenta os valores e instruções com a identidade visual do Tic
   assert.equal(handled, true);
   assert.equal(sent.length, 1);
   const message = sent[0][1].text;
-  assert.match(message, /^╔══════════════════════╗/);
-  assert.match(message, /🔥 Tico 🔥/);
+  assert.match(message, /^┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┓/);
+  assert.match(message, /┋✦﹝💳 PAGAMENTOS﹞/);
   assert.match(message, /PLANOS E VALORES/);
-  assert.ok(message.includes('💳 *PLANOS E VALORES — CONTRATAÇÃO*'));
+  assert.ok(message.includes('┋✦ 💳 PLANOS E VALORES — CONTRATAÇÃO ✦'));
   assert.ok(!message.includes('┏━━〔') && !message.includes('┃ '));
   const messageLines = message.split(String.fromCharCode(10));
   const basicPriceLine = messageLines.findIndex(line => line.includes('R$ 4,99 por mês'));
   assert.ok(basicPriceLine > 0);
-  assert.equal(messageLines[basicPriceLine - 1], '🟦 *PLANO BÁSICO*');
+  assert.equal(messageLines[basicPriceLine - 1], '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┛');
   assert.match(message, /MAIS DE 500 COMANDOS/);
   assert.match(message, /Jogos, figurinhas, downloads, relacionamentos, ferramentas para grupos/i);
   assert.match(message, /R\$ 4,99 por mês/);
@@ -394,6 +394,11 @@ test('/planos apresenta os valores e instruções com a identidade visual do Tic
   assert.match(message, /TICO VIP/);
   assert.match(message, /backupvip/);
   assert.match(message, /suportevip/);
+  assert.match(message, /┋⟡ \/pagamento basico/);
+  assert.match(message, /┋⟡ \/pagamento vip/);
+  assert.match(message, /┋⟡ \/transferirgrupo LINK_DO_NOVO_GRUPO/);
+  assert.match(message, /┋⟡ \/backupvip/);
+  assert.match(message, /┋⟡ \/restaurarvip/);
   assert.match(message, /Conheça os benefícios, limites e comandos do plano/);
   assert.ok(message.includes('/menuvip'));
   assert.match(message, /R\$ 1,99 por transferência/);
@@ -402,6 +407,40 @@ test('/planos apresenta os valores e instruções com a identidade visual do Tic
   assert.match(message, /antes de pagar ou depois que o pagamento for confirmado/i);
   assert.match(message, /NÃO HÁ ESTORNO OU DEVOLUÇÃO/i);
   assert.match(message, /não fazemos estornos nem devoluções de valores/i);
+});
+
+test('cartões de cobrança preservam dados financeiros e usam os cabeçalhos corretos', () => {
+  const formatar = billing._helpers.decorarMensagemPagamento;
+  const pedido = formatar('SOLICITAÇÃO PIX', [
+    '🧾 *CÓDIGO DO PEDIDO*',
+    '*TK-1A2B3C4D*',
+    '',
+    '💰 Valor: *R$ 4,99*',
+    '📲 Chave: *0b885308-773f-4c89-aa86-e0269f6a3575*',
+    '',
+    '🛑 *CANCELAMENTO*',
+    '*DEPOIS DE PAGAR*',
+    '*!paguei TK-1A2B3C4D*',
+  ], { icon: '💳' });
+
+  assert.match(pedido, /^┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┓\n┋✦﹝💳 PAGAMENTOS﹞/);
+  assert.match(pedido, /┋✦ 🧾 CÓDIGO DO PEDIDO ✦/);
+  assert.match(pedido, /┋✦ 🛑 CANCELAMENTO ✦/);
+  assert.match(pedido, /┋✦ DEPOIS DE PAGAR ✦/);
+  assert.match(pedido, /TK-1A2B3C4D/);
+  assert.doesNotMatch(pedido, /┋✦ TK-1A2B3C4D ✦/);
+  assert.match(pedido, /R\$ 4,99/);
+  assert.match(pedido, /0b885308-773f-4c89-aa86-e0269f6a3575/);
+  assert.match(pedido, /┋⟡ !paguei TK-1A2B3C4D/);
+
+  const avisoAdmin = formatar('NOVO PAGAMENTO', [
+    'Pedido: *TK-1A2B3C4D*',
+    'Valor: *R$ 4,99*',
+  ], { icon: '🔔', admin: true });
+
+  assert.match(avisoAdmin, /┋✦﹝🛡️ ADM PAGAMENTOS﹞/);
+  assert.match(avisoAdmin, /TK-1A2B3C4D/);
+  assert.match(avisoAdmin, /R\$ 4,99/);
 });
 
 test('comandos administrativos não executam em grupos nem para outros números', async () => {
@@ -510,6 +549,7 @@ test('/pagamentos reconhece o telefone administrativo no JID privado mesmo quand
   assert.equal(handled, true);
   assert.equal(queryCount, 1, 'a fila de pagamentos deve ser consultada');
   assert.match(sent[0][1].text, /não há pagamentos aguardando conferência/i);
+  assert.match(sent[0][1].text, /┋✦﹝🛡️ ADM PAGAMENTOS﹞/);
 });
 
 test('gera solicitação usando a chave Pix aleatória sem depender dos antigos códigos de ambiente', async () => {
@@ -628,6 +668,7 @@ test('cria solicitação com valor correto e envia a chave Pix aleatória', asyn
     assert.match(sent[0][1].text, new RegExp(created.requestId));
     assert.match(sent[0][1].text, /paguei/);
     assert.ok(sent[0][1].text.includes('/cancelarpagamento ' + created.requestId));
+    assert.match(sent[0][1].text, new RegExp('┋⟡ /cancelarpagamento ' + created.requestId));
     assert.equal(sent[1][1].text, pixKey(), 'a segunda mensagem deve conter somente a chave Pix em formato copiável');
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_BASIC;

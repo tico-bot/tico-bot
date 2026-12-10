@@ -70,5 +70,6 @@ test('/linkgp and /linkgrupo route to the same handler', async () => {
 test('admin menu lists both command names', () => {
   const menuPath = path.join(__dirname, '..', 'menus', 'admin.js');
   const source = fs.readFileSync(menuPath, 'utf8');
-  assert.match(source, /linkgrupo \/ .*linkgp/);
+  assert.match(source, /linkgrupo/);
+  assert.match(source, /linkgp/);
 });

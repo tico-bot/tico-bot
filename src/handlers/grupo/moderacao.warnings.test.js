@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const stringWidth = require('string-width');
 const Usuario = require('../../models/Usuario');
 const LidMapping = require('../../models/LidMapping');
 const {
@@ -53,6 +54,24 @@ function mockModels(t, {
   });
 }
 
+function assertCabecalhoModeracao(texto, titulo) {
+  const linhas = texto.split(/\r?\n/u);
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const margemMinima = 9;
+  const molduraBase = `┏${'┉'.repeat(margemMinima)}${ornamento}${'┉'.repeat(margemMinima)}┓`;
+  const extensao = Math.ceil(Math.max(0, stringWidth(titulo) - stringWidth(molduraBase)) / 2);
+  const margem = '┉'.repeat(margemMinima + extensao);
+  const superior = `┏${margem}${ornamento}${margem}┓`;
+  const inferior = `┗${margem}${ornamento}${margem}┛`;
+
+  assert.equal(linhas[0], superior);
+  assert.equal(linhas[1], `┋✦ ${titulo} ✦`);
+  assert.equal(linhas[2], inferior);
+  assert.ok(stringWidth(superior) >= stringWidth(linhas[1]));
+  assert.equal(stringWidth(superior), stringWidth(inferior));
+  assert.equal(stringWidth(superior), stringWidth(linhas.at(-1)));
+}
+
 function makeHarness({ sender = admin, senderPn = null, command = '', targetJid = target } = {}) {
   global._groupMetadataCache?.delete(group);
   const replies = [];
@@ -99,7 +118,7 @@ test('ADM pode usar /reportar em outro membro', async t => {
   await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
 
   assert.deepEqual(increment.update, { $inc: { ['warnings.' + groupKey]: 1 } });
-  assert.match(h.replies.at(-1).text, /ADVERTÊNCIA PRIMEIRA/);
+  assertCabecalhoModeracao(h.replies.at(-1).text, '⚠️ PRIMEIRA ADVERTÊNCIA');
 });
 
 test('ADM não consegue reportar a si mesmo mesmo quando a mensagem chega como LID', async t => {
@@ -132,7 +151,7 @@ test('ADM pode usar /removerreporte em outro membro', async t => {
   await handleRemoverReporte(h.sock, h.msg, h.content, group, {}, bot);
 
   assert.deepEqual(update[1], { $set: { ['warnings.' + groupKey]: 1 } });
-  assert.match(h.replies.at(-1).text, /ADVERTÊNCIA REMOVIDA/);
+  assertCabecalhoModeracao(h.replies.at(-1).text, '✅ ADVERTÊNCIA REMOVIDA');
 });
 
 test('ADM não consegue remover a própria advertência usando /removerreporte', async t => {
@@ -165,6 +184,7 @@ test('ADM pode usar /limparwarns em outro membro', async t => {
   await handleLimparWarns(h.sock, h.msg, h.content, group, bot);
 
   assert.deepEqual(update[1], { $unset: { ['warnings.' + groupKey]: '' } });
+  assertCabecalhoModeracao(h.replies.at(-1).text, '🧹 ADVERTÊNCIAS ZERADAS');
   assert.match(h.replies.at(-1).text, /foram totalmente zeradas/);
 });
 
@@ -206,5 +226,90 @@ test('limparwarns @all preserva advertências do próprio administrador', async 
     ['warnings.' + groupKey]: { $exists: true },
     idWhatsApp: { $nin: [adminLid, admin] },
   });
+  assertCabecalhoModeracao(h.replies.at(-1).text, '🧹 ADVERTÊNCIAS ZERADAS');
   assert.match(h.replies.at(-1).text, /As suas foram preservadas/);
+});
+
+test('segunda advertência utiliza o cabeçalho compacto aprovado', async t => {
+  mockModels(t, {
+    findOne: null,
+    findOneAndUpdate: async () => ({ warnings: { [groupKey]: 2 } }),
+  });
+  const h = makeHarness({ command: '/reportar @5511999999999' });
+
+  await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
+
+  assertCabecalhoModeracao(h.replies.at(-1).text, '⚠️ SEGUNDA ADVERTÊNCIA');
+  assert.match(h.replies.at(-1).text, /2\/3/u);
+});
+
+test('terceira advertência confirmada usa o cabeçalho de participante removido', async t => {
+  mockModels(t, {
+    findOne: null,
+    findOneAndUpdate: async () => ({ warnings: { [groupKey]: 3 } }),
+  });
+  const h = makeHarness({ command: '/reportar @5511999999999' });
+
+  await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
+
+  assertCabecalhoModeracao(h.replies.at(-1).text, '🚫 PARTICIPANTE REMOVIDO');
+  assert.match(h.replies.at(-1).text, /3 advertências acumuladas/u);
+});
+
+test('falha ao remover na terceira advertência é identificada sem anunciar remoção', async t => {
+  mockModels(t, {
+    findOne: null,
+    findOneAndUpdate: async () => ({ warnings: { [groupKey]: 3 } }),
+  });
+  const h = makeHarness({ command: '/reportar @5511999999999' });
+  h.sock.groupParticipantsUpdate = async () => { throw new Error('permissão insuficiente'); };
+
+  await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
+
+  assertCabecalhoModeracao(h.replies.at(-1).text, '⚠️ FALHA NA REMOÇÃO');
+  assert.match(h.replies.at(-1).text, /precisa ser administrador/u);
+  assert.doesNotMatch(h.replies.at(-1).text, /PARTICIPANTE REMOVIDO/u);
+});
+
+test('ajuda de /reportar utiliza o cabeçalho compacto oficial', async t => {
+  mockModels(t, { findOne: null });
+  const h = makeHarness({ command: '/reportar' });
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [];
+
+  await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
+
+  assertCabecalhoModeracao(h.replies.at(-1).text, '⚠️ ADVERTIR PARTICIPANTE');
+  assert.match(h.replies.at(-1).text, /COMO USAR/u);
+  assert.match(h.replies.at(-1).text, /Ao acumular três advertências/u);
+});
+
+test('ajuda de /removerreporte utiliza o cabeçalho compacto oficial', async t => {
+  mockModels(t, { findOne: null });
+  const h = makeHarness({ command: '/removerreporte' });
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [];
+
+  await handleRemoverReporte(h.sock, h.msg, h.content, group, {}, bot);
+
+  assertCabecalhoModeracao(h.replies.at(-1).text, '↩️ REMOVER ADVERTÊNCIA');
+  assert.match(h.replies.at(-1).text, /COMO USAR/u);
+});
+
+test('consulta sem advertências utiliza o cabeçalho aprovado', async t => {
+  mockModels(t, { findOne: { idWhatsApp: target, warnings: {} } });
+  const h = makeHarness({ command: '/removerreporte @5511999999999' });
+
+  await handleRemoverReporte(h.sock, h.msg, h.content, group, {}, bot);
+
+  assertCabecalhoModeracao(h.replies.at(-1).text, '✅ SEM ADVERTÊNCIAS');
+});
+
+test('ajuda de /limparwarns utiliza o cabeçalho compacto oficial', async t => {
+  mockModels(t, { findOne: null });
+  const h = makeHarness({ command: '/limparwarns' });
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [];
+
+  await handleLimparWarns(h.sock, h.msg, h.content, group, bot);
+
+  assertCabecalhoModeracao(h.replies.at(-1).text, '🧹 LIMPAR ADVERTÊNCIAS');
+  assert.match(h.replies.at(-1).text, /@all/u);
 });

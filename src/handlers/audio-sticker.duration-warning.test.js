@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const stringWidth = require('string-width');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -10,6 +11,7 @@ const { execFileSync } = require('node:child_process');
 const {
   getDuration,
   getVideoSoundAccelerationNotice,
+  formatarAvisoFigurinhaSonora,
   getVideoOnlyAccelerationNotice,
 } = require('./audio-sticker');
 
@@ -22,6 +24,26 @@ test('/sa avisa antes de acelerar vídeos acima de 9 segundos', () => {
   assert.match(notice, /não vou cortar nenhum pedaço/);
   assert.match(notice, /Vou acelerar o vídeo e o áudio juntos em \*1,33x\*/);
   assert.match(notice, /Prefere manter a velocidade original\? Envie um vídeo de até \*9 segundos\*/i);
+});
+
+test('aviso da figurinha sonora usa a moldura compacta aprovada e mantém as linhas alinhadas', () => {
+  const aviso = formatarAvisoFigurinhaSonora(getVideoSoundAccelerationNotice(10.7));
+  const linhas = aviso.split(/\r?\n/u);
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const margem = '┉'.repeat(7);
+  const molduraSuperior = '┏' + margem + ornamento + margem + '┓';
+  const molduraInferior = '┗' + margem + ornamento + margem + '┛';
+
+  assert.equal(linhas[0], molduraSuperior);
+  assert.equal(linhas[1], '┋✦ 🎧 FIGURINHA SONORA ✦');
+  assert.equal(linhas[2], molduraInferior);
+  assert.ok(stringWidth(linhas[0]) > stringWidth(linhas[1]));
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+  assert.ok(stringWidth(linhas[0]) <= 36, 'the compact header should fit a narrow mobile display');
+  assert.match(aviso, /10,7 segundos/);
+  assert.match(aviso, /1,19x/);
+  assert.match(aviso, /não vou cortar nenhum pedaço/);
 });
 
 test('/sa mostra aceleração de 3x e 4x nas durações maiores', () => {

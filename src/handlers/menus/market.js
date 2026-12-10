@@ -1,6 +1,6 @@
 'use strict';
 
-const { obterPrefixo, enviarMenu } = require('./helpers');
+const { obterPrefixo, enviarMenuComandos } = require('./helpers');
 
 async function handleMenuMarket(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
@@ -24,10 +24,12 @@ async function handleMenuMarket(sock, msg, jid, getPrefix) {
     '📜 *HISTÓRICO*',
     '  ▸ ' + P + 'historicomarket — histórico de transações (alias: mercadohistorico)',
     '',
-    'A compra de ofertas é feita por ' + P + 'buyoferta.',
+    '⚙️ *MENU*',
+    '  ▸ ' + P + 'menumarket',
+    '  ▸ ' + P + 'menumercado',
     '━━━━━━━━━━━━━━━━━━━━━━━━'
   ].join('\n');
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
 }
 
 module.exports = { handleMenuMarket };

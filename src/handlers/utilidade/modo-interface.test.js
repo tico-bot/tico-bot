@@ -1,12 +1,15 @@
-﻿'use strict';
+'use strict';
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const stringWidth = require('string-width');
 const {
   MODOS_INTERFACE,
   obterModoInterface,
+  obterModoInterfaceConversa,
   salvarModoInterface,
   criarTextoModoInterface,
+  formatarCartaoModoInterface,
 } = require('./modo-interface');
 
 test('modo tradicional é o padrão inclusive para configurações antigas sem o novo campo', () => {
@@ -18,6 +21,26 @@ test('modo tradicional é o padrão inclusive para configurações antigas sem o
 test('reconhece o modo interativo apenas quando explicitamente configurado', () => {
   assert.equal(obterModoInterface({ modoInterface: 'interativo' }), MODOS_INTERFACE.INTERATIVO);
   assert.equal(obterModoInterface({ modoInterface: 'tradicional' }), MODOS_INTERFACE.TRADICIONAL);
+});
+
+test('conversas privadas usam o modo interativo independentemente da configuração de grupo', () => {
+  assert.equal(obterModoInterfaceConversa(null, true), MODOS_INTERFACE.INTERATIVO);
+  assert.equal(
+    obterModoInterfaceConversa({ modoInterface: 'tradicional' }, true),
+    MODOS_INTERFACE.INTERATIVO
+  );
+});
+
+test('grupos continuam a respeitar o modo salvo e o padrão tradicional', () => {
+  assert.equal(obterModoInterfaceConversa(null, false), MODOS_INTERFACE.TRADICIONAL);
+  assert.equal(
+    obterModoInterfaceConversa({ modoInterface: 'interativo' }, false),
+    MODOS_INTERFACE.INTERATIVO
+  );
+  assert.equal(
+    obterModoInterfaceConversa({ modoInterface: 'tradicional' }, false),
+    MODOS_INTERFACE.TRADICIONAL
+  );
 });
 
 test('persiste modo por grupo com upsert e validação', async () => {
@@ -38,6 +61,21 @@ test('recusa salvar modo com grupo inválido ou opção desconhecida', async () 
   await assert.rejects(salvarModoInterface(model, '120363000000000000@g.us', 'automatico'), /Modo de interface inválido/);
 });
 
+function assertCabecalhoCompacto(texto, titulo) {
+  const linhas = texto.split(/\r?\n/u);
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const margem = '┉'.repeat(9);
+  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
+  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
+
+  assert.equal(linhas[0], molduraSuperior);
+  assert.equal(linhas[1], titulo);
+  assert.equal(linhas[2], molduraInferior);
+  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]));
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+}
+
 test('mostra estado e comandos para alternar modos no grupo', () => {
   const tradicional = criarTextoModoInterface('tradicional', '!');
   assert.match(tradicional, /TRADICIONAL/);
@@ -46,5 +84,30 @@ test('mostra estado e comandos para alternar modos no grupo', () => {
   const interativo = criarTextoModoInterface('interativo', '/');
   assert.match(interativo, /INTERATIVO/);
   assert.ok(interativo.includes('PPP'));
+  assert.match(interativo, /\/menu/);
   assert.match(interativo, /\/play/);
+  assertCabecalhoCompacto(tradicional, '┋✦ 🎛️ MODO DE INTERFACE ✦');
+  assertCabecalhoCompacto(interativo, '┋✦ 🎛️ MODO DE INTERFACE ✦');
+});
+
+test('confirmação de modo interativo usa o cabeçalho compacto aprovado', () => {
+  const texto = formatarCartaoModoInterface('✅ MODO INTERATIVO ATIVADO', [
+    'O modo interativo está ativo neste grupo. /play, PPP, Quiz, lojas, pedidos de relacionamento e Tico Pets já usam botões e listas.',
+    'Consulta */modomenu* para ver a configuração.',
+  ]);
+
+  assertCabecalhoCompacto(texto, '┋✦ ✅ MODO INTERATIVO ATIVADO ✦');
+  assert.match(texto, /O modo interativo está ativo neste grupo/u);
+  assert.match(texto, /modomenu/u);
+});
+
+test('confirmação de modo tradicional usa o cabeçalho curto aprovado', () => {
+  const texto = formatarCartaoModoInterface('✅ TRADICIONAL ATIVADO', [
+    'O Tico voltou ao modo tradicional neste grupo.',
+    'Consulta */modomenu* para ver a configuração.',
+  ]);
+
+  assertCabecalhoCompacto(texto, '┋✦ ✅ TRADICIONAL ATIVADO ✦');
+  assert.match(texto, /voltou ao modo tradicional/u);
+  assert.match(texto, /modomenu/u);
 });

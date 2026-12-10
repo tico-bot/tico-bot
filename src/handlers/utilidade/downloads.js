@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('node:crypto');
+const stringWidth = require('string-width');
 const axios = require('axios');
 const dns = require('node:dns').promises;
 const https = require('node:https');
@@ -14,7 +15,9 @@ const { localMediaCache } = require('./media-cache-local');
 const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../utils/identity');
 const { isVipGroupActive } = require('../tico-vip');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+const { formatarCartaoTico } = require('../../utils/mensagens');
 const { createTicoStickerMessage } = require('../../utils/sticker-metadata');
+const { embedMp3Metadata, buildTicoDocumentFileName } = require('../../utils/mp3-metadata');
 const { VIDEO_INPUT_MAX_SECONDS } = require('../../utils/video-sticker-speed');
 
 const PENDING_MUSIC_TTL_MS = 10 * 60 * 1000;
@@ -2870,6 +2873,29 @@ async function downloadVideoForSoundSticker(input, jid) {
 }
 
 
+function formatarResultadoPlay(texto) {
+  const linhas = String(texto || '').split(/\r?\n/u);
+  if (linhas.length && /RESULTADO DA BUSCA MUSICAL/i.test(linhas[0])) {
+    linhas.shift();
+  }
+
+  const saida = formatarCartaoTico(
+    '🎧 MÚSICA ENCONTRADA',
+    linhas,
+    { margemLargura: 0 }
+  ).split(/\r?\n/u);
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const margem = '┉'.repeat(7);
+  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
+  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
+
+  saida[0] = molduraSuperior;
+  saida[2] = molduraInferior;
+  saida[saida.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1))}`;
+
+  return saida.join('\n');
+}
+
 // !som (também atendido pelo alias !play, roteado aqui pelo router.js)
 async function handleSomInternal(sock, msg, jid, caption, getPrefix, pendingMusic, interfaceOptions = {}) {
   const P = getPrefix(jid);
@@ -2913,6 +2939,18 @@ async function handleSomInternal(sock, msg, jid, caption, getPrefix, pendingMusi
   const titulo      = meta?.title || nome;
   const autor       = meta?.uploader || meta?.channel || meta?.artist || null;
   const album       = meta?.album || null;
+  const artistaTag  = meta?.artist || (Array.isArray(meta?.artists)
+    ? meta.artists.filter(value => typeof value === 'string' && value.trim()).join(', ')
+    : '') || meta?.uploader || meta?.channel || 'Tico';
+  audioBuffer = await embedMp3Metadata(audioBuffer, {
+    title: titulo,
+    artist: artistaTag,
+    album,
+    genre: meta?.genre || meta?.genres?.[0],
+    date: meta?.release_year || meta?.release_date?.slice?.(0, 4),
+    track: meta?.track_number || meta?.track,
+  }, { ffmpegBin: getFfmpegPath() });
+  log.info('[play] Metadados ID3 adicionados ao MP3 com identificação do Tico.');
   const durSec      = meta?.duration || 0;
   const durStr      = durSec ? `${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}` : '—';
   const views       = meta?.view_count  ? Number(meta.view_count).toLocaleString('pt-BR')  : null;
@@ -2928,7 +2966,7 @@ async function handleSomInternal(sock, msg, jid, caption, getPrefix, pendingMusi
   const pendenciaMusica = { audioBuffer, titulo, meta, nome, cacheKey };
   storePendingMusicForMessage(pendingMusic, msg, pendenciaMusica);
 
-  let texto = `━━━━━━ ❨ 🎧 Tico 🎧 ❩ ━━━━━━\n\n`;
+  let texto = `🎧 *RESULTADO DA BUSCA MUSICAL*\n\n`;
   texto += `🔎 *Busca:* _${nome}_\n\n`;
   texto += `🎵 *Título:* _${titulo}_\n`;
   if (autor)      texto += `👤 *Artista/Canal:* _${autor}_\n`;
@@ -2946,7 +2984,7 @@ async function handleSomInternal(sock, msg, jid, caption, getPrefix, pendingMusi
   const modoInterativo = interfaceOptions?.modoInterface === 'interativo';
 
   if (modoInterativo) {
-    const textoMenu = texto + '\n\n\u{1F39B}\uFE0F *ESCOLHA COMO RECEBER ESTA M\u00DASICA*\nSelecione uma das op\u00E7\u00F5es nos bot\u00F5es abaixo.';
+    const textoMenu = formatarResultadoPlay(texto + '\n\n🎛️ *ESCOLHA COMO RECEBER ESTA MÚSICA*\nSelecione uma das opções nos botões abaixo.');
     let menuEnviado = false;
     try {
       menuEnviado = await sendPlayInteractiveMenu(sock, jid, {
@@ -2958,12 +2996,12 @@ async function handleSomInternal(sock, msg, jid, caption, getPrefix, pendingMusi
     }
 
     if (!menuEnviado) {
-      const textoFallback = texto +
-        '\n\u2501\u2501\u2501 [ \u{1F4F1} *MAIS OP\u00C7\u00D5ES* \u{1F4F1} ] \u2501\u2501\u2501\n' +
-        '\u{1F3AC} *' + P + 'playmp4* \u2014 receber esta m\u00FAsica em v\u00EDdeo\n' +
-        '\u{1F4C4} *' + P + 'playdoc* \u2014 receber esta faixa como arquivo MP3\n\n' +
-        '\u23F3 Estas op\u00E7\u00F5es ficam dispon\u00EDveis por 10 minutos.\n\n' +
-        '\u26A0\uFE0F N\u00E3o foi poss\u00EDvel carregar os bot\u00F5es. Use os comandos acima.';
+      const textoFallback = formatarResultadoPlay(texto +
+        '\n\n*MAIS OPÇÕES*\n' +
+        P + 'playmp4 — receber esta música em vídeo\n' +
+        P + 'playdoc — receber esta faixa como arquivo MP3\n\n' +
+        'Estas opções ficam disponíveis por 10 minutos.\n\n' +
+        '⚠️ Não foi possível carregar os botões. Use os comandos acima.');
       if (cardBuffer) {
         await enviarMensagemSemCartao(sock, jid, { image: cardBuffer, caption: textoFallback }, { quoted: msg });
       } else {
@@ -2971,10 +3009,11 @@ async function handleSomInternal(sock, msg, jid, caption, getPrefix, pendingMusi
       }
     }
   } else {
-    // Traditional mode preserves the original /play message exactly.
-    texto += '\n\u2501\u2501\u2501 [ \u{1F4F1} *MAIS OP\u00C7\u00D5ES* \u{1F4F1} ] \u2501\u2501\u2501\n';
-    texto += '\u{1F3AC} *' + P + 'playmp4* \u2014 receber esta m\u00FAsica em v\u00EDdeo\n';
-    texto += '\u{1F4C4} *' + P + 'playdoc* \u2014 receber esta faixa como arquivo MP3\n\n\u23F3 Estas op\u00E7\u00F5es ficam dispon\u00EDveis por 10 minutos.';
+    texto = formatarResultadoPlay(texto +
+      '\n\n*MAIS OPÇÕES*\n' +
+      P + 'playmp4 — receber esta música em vídeo\n' +
+      P + 'playdoc — receber esta faixa como arquivo MP3\n\n' +
+      'Estas opções ficam disponíveis por 10 minutos.');
 
     if (cardBuffer) {
       await enviarMensagemSemCartao(sock, jid, { image: cardBuffer, caption: texto }, { quoted: msg });
@@ -3190,12 +3229,12 @@ async function handlePlayDoc(sock, msg, jid, getPrefix, pendingMusic, interactiv
   if (tags)     docCaption += `\n🏷️ *Tags:* ${tags}\n`;
   if (videoUrl) docCaption += `\n🔗 ${videoUrl}`;
 
-  const safeName = titulo.replace(/[^\w\s\-]/g, '').replace(/\s+/g, '_').slice(0, 60);
+  const fileName = buildTicoDocumentFileName(titulo);
 
   await sock.sendMessage(jid, {
     document: pending.audioBuffer,
     mimetype: 'audio/mpeg',
-    fileName: `${safeName}.mp3`,
+    fileName,
     caption: docCaption
   }, { quoted: msg });
 
@@ -3289,6 +3328,7 @@ module.exports = {
   downloadVideoForSoundSticker,
   _getSplayPlatform: getSplayPlatform,
   _buildSplayVideoArgs: buildSplayVideoArgs,
+  _formatarResultadoPlay: formatarResultadoPlay,
   getYtDlpPath,
   getYtDlpArgs,
   _getPendingMusicKeys: getPendingMusicKeys,

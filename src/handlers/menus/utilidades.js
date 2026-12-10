@@ -1,6 +1,6 @@
 'use strict';
 
-const { obterPrefixo, enviarMenu } = require('./helpers');
+const { obterPrefixo, enviarMenuComandos } = require('./helpers');
 
 async function handleMenuUtil(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
@@ -9,8 +9,8 @@ async function handleMenuUtil(sock, msg, jid, getPrefix) {
     '      🔧 MENU UTILIDADES',
     '╚══════════════════════╝',
     '',
-    '🤖 *INFORMAÇÕES DO BOT*',
-    '  ▸ ' + P + 'bot — tempo ativo, comandos executados e versão',
+    '🤖 *PING DO TICO*',
+    '  ▸ ' + P + 'ping — velocidade, atraso, memória, grupos e comandos',
     '',
     '📍 *CONSULTAS*',
     '  ▸ ' + P + 'cep <CEP> — consultar CEP',
@@ -52,7 +52,7 @@ async function handleMenuUtil(sock, msg, jid, getPrefix) {
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━'
   ].join('\n');
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
 }
 
 async function handleMenuBaixar(sock, msg, jid, getPrefix) {
@@ -88,7 +88,7 @@ async function handleMenuBaixar(sock, msg, jid, getPrefix) {
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━'
   ].join('\n');
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
 }
 
 module.exports = { handleMenuUtil, handleMenuBaixar };

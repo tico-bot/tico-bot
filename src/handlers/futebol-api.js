@@ -4,7 +4,7 @@
 // Em desenvolvimento usa localhost; em produção configure FUTEBOL_API_URL.
 const DEFAULT_API_URL = 'https://brasileirao-api-dczc.onrender.com';
 const TIME_ZONE = 'America/Cuiaba';
-const { enviarMenu } = require('./menus/helpers');
+const { enviarMenuComandos } = require('./menus/helpers');
 const API_TIMEOUT_MS = 10000;
 
 function getApiBaseUrl() {
@@ -322,51 +322,54 @@ async function send(sock, msg, jid, text) {
 
 function helpText(prefix = '!') {
   return [
-    '╔══════════════════════╗',
-    '       ⚽ FUTEBOL · TICO',
-    '╚══════════════════════╝',
+    '⚽ *MENU FUTEBOL*',
     '',
     '🇧🇷 *BRASILEIRÃO*',
-    '▸ ' + prefix + 'brasileirao / brasileirao A — tabela da Série A',
-    '▸ ' + prefix + 'brasileiraojg — jogos da Série A',
-    '▸ ' + prefix + 'brasileirao B — tabela da Série B',
-    '▸ ' + prefix + 'brasileirao C — tabela da Série C',
-    '▸ ' + prefix + 'brasileirao D — tabela da Série D',
-    '▸ ' + prefix + 'rodada A — jogos da rodada atual',
-    '▸ ' + prefix + 'rodada D A1 — calendário por grupo quando disponível',
+    '  ▸ ' + prefix + 'brasileirao [A/B/C/D]',
+    '  ▸ ' + prefix + 'brasileiraojg',
+    '  ▸ ' + prefix + 'rodada A',
+    '  ▸ ' + prefix + 'rodada B',
+    '  ▸ ' + prefix + 'rodada C',
+    '  ▸ ' + prefix + 'rodada D <grupo>',
     '',
     '🌍 *COMPETIÇÕES*',
-    '▸ ' + prefix + 'campeonato — listar competições',
-    '▸ ' + prefix + 'campeonato PL — detalhes da liga',
-    '▸ ' + prefix + 'classificacao PL — tabela',
-    '▸ ' + prefix + 'champions — tabela da Champions League',
-    '▸ ' + prefix + 'premier — tabela da Premier League',
-    '▸ ' + prefix + 'championsjg — jogos da Champions League',
-    '▸ ' + prefix + 'premierjg — jogos da Premier League',
-    '▸ ' + prefix + 'laliga / laligajg — tabela / jogos da La Liga',
-    '▸ ' + prefix + 'bundesliga / bundesligajg — tabela / jogos da Bundesliga',
-    '▸ ' + prefix + 'seriea / serieajg — tabela / jogos da Serie A italiana',
-    '▸ ' + prefix + 'ligue1 / ligue1jg — tabela / jogos da Ligue 1',
-    '▸ ' + prefix + 'portuguesa / portuguesajg — tabela / jogos da Liga Portuguesa',
-    '▸ ' + prefix + 'eredivisie / eredivisiejg — tabela / jogos da liga neerlandesa',
-    '▸ ' + prefix + 'mundial / mundialjg — tabela / jogos da Copa do Mundo',
-    '▸ ' + prefix + 'clubes PL — clubes participantes',
-    '▸ ' + prefix + 'artilheiros PL 10 — goleadores',
+    '  ▸ ' + prefix + 'campeonato',
+    '  ▸ ' + prefix + 'campeonato <código>',
+    '  ▸ ' + prefix + 'classificacao PL',
+    '  ▸ ' + prefix + 'champions',
+    '  ▸ ' + prefix + 'premier',
+    '  ▸ ' + prefix + 'championsjg',
+    '  ▸ ' + prefix + 'premierjg',
+    '  ▸ ' + prefix + 'laliga',
+    '  ▸ ' + prefix + 'laligajg',
+    '  ▸ ' + prefix + 'bundesliga',
+    '  ▸ ' + prefix + 'bundesligajg',
+    '  ▸ ' + prefix + 'seriea',
+    '  ▸ ' + prefix + 'serieajg',
+    '  ▸ ' + prefix + 'ligue1',
+    '  ▸ ' + prefix + 'ligue1jg',
+    '  ▸ ' + prefix + 'portuguesa',
+    '  ▸ ' + prefix + 'portuguesajg',
+    '  ▸ ' + prefix + 'eredivisie',
+    '  ▸ ' + prefix + 'eredivisiejg',
+    '  ▸ ' + prefix + 'mundial',
+    '  ▸ ' + prefix + 'mundialjg',
+    '  ▸ ' + prefix + 'clubes <código>',
+    '  ▸ ' + prefix + 'artilheiros <código> [n]',
     '',
     '📅 *PARTIDAS*',
-    '▸ ' + prefix + 'jogos — jogos de hoje',
-    '▸ ' + prefix + 'jogos PL — Premier League hoje',
-    '▸ ' + prefix + 'jogos PL 2026-10-28 2026-10-29 — intervalo',
+    '  ▸ ' + prefix + 'jogos',
+    '  ▸ ' + prefix + 'jogos <código>',
+    '  ▸ ' + prefix + 'jogos <código> <data-inicial> <data-final>',
     '',
-    'Códigos: *BSA* Brasileirão A, *PL* Premier League, *PD* La Liga,',
-    '*BL1* Bundesliga, *SA* Serie A italiana, *FL1* Ligue 1, *CL* Champions League, *PPL* Liga Portuguesa, *WC* Copa do Mundo.',
-    'A classificação da Série D usa a CBF; o calendário da Série D por grupo pode não estar disponível na fonte.',
-    '_Dados internacionais dependem da cobertura do provedor._'
+    '⚙️ *MENU*',
+    '  ▸ ' + prefix + 'futebol',
+    '  ▸ ' + prefix + 'menufutebol',
   ].join('\n');
 }
 
 async function handleFutebol(sock, msg, jid, prefix = '!') {
-  return enviarMenu(sock, msg, jid, helpText(prefix || '!'));
+  return enviarMenuComandos(sock, msg, jid, helpText(prefix || '!'));
 }
 
 async function handleCompetition(sock, msg, jid, args = []) {

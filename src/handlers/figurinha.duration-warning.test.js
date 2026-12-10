@@ -64,6 +64,7 @@ test('menufig informa o limite correto de 9 segundos para /sa', async () => {
   await handleMenuFig(sock, { key: { remoteJid: jid } }, jid, () => '!');
 
   const menu = sent.find(payload => typeof payload?.text === 'string')?.text || '';
-  assert.match(menu, /!sa .*figurinha sonora \(até 9s; acelera acima disso\)/);
+  assert.ok(menu.includes('┋⟡ !sa'), 'o menu deve listar o comando /sa sem descrição');
+  assert.doesNotMatch(menu, /figurinha sonora|acelera acima disso/);
   assert.doesNotMatch(menu, /!sa .*figurinha sonora \(até 5s/);
 });

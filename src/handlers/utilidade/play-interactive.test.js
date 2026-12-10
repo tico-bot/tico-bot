@@ -251,6 +251,17 @@ test('mapeia as escolhas do PPP para acoes seguras ligadas ao codigo do perfil',
   assert.equal(extractPlayInteractiveCommand(resposta('tico:menuppp:2')), '/menuppp 2');
   assert.equal(extractPlayInteractiveCommand(resposta('tico:menuppp:3')), '/menuppp 3');
   assert.equal(extractPlayInteractiveCommand(resposta('tico:menuppp:back')), '/menuppp');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menu:categories')), '/menu categorias');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menu:support')), '/menu suporte');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menu:home')), '/menu');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menu:category:stickers')), '/menu categoria stickers');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menu:category:football')), '/menu categoria football');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menu:category:unknown')), '');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menu:open:menuadm')), '/menuadm');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menu:open:menufutebol')), '/menufutebol');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menu:open:not-a-menu')), '');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menu:support:vip')), '/menuvip');
+  assert.equal(extractPlayInteractiveCommand(resposta('tico:menu:support:plans')), '/planos');
   assert.equal(extractPlayInteractiveCommand(resposta('tico:ppp:pego:A1B2C3D4')), '/pego A1B2C3D4');
   assert.equal(extractPlayInteractiveCommand(resposta('tico:ppp:penso:A1B2C3D4')), '/penso A1B2C3D4');
   assert.equal(extractPlayInteractiveCommand(resposta('tico:ppp:passo:A1B2C3D4')), '/passo A1B2C3D4');

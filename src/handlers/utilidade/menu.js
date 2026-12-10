@@ -1,10 +1,10 @@
 'use strict';
 
 const menus = require('../menus');
-const { obterPrefixo, enviarMenu } = require('../menus/helpers');
+const { obterPrefixo, enviarMenuComandos } = require('../menus/helpers');
 
-async function handleMenu(sock, msg, jid, caption, getPrefix, author) {
-  return menus.handleMenu(sock, msg, jid, caption, getPrefix, author);
+async function handleMenu(sock, msg, jid, caption, getPrefix, author, interfaceOptions) {
+  return menus.handleMenu(sock, msg, jid, caption, getPrefix, author, interfaceOptions);
 }
 async function handleMenuUtil(sock, msg, jid, getPrefix) {
   return menus.handleMenuUtil(sock, msg, jid, getPrefix);
@@ -43,7 +43,7 @@ async function handleAlteradores(sock, msg, jid, getPrefix) {
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━'
   ].join('\n');
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
 }
 async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   return menus.handleMenuRelacionamento(sock, msg, jid, getPrefix);

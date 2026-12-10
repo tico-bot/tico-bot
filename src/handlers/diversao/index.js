@@ -27,6 +27,7 @@ const {
   handleTrans, handleCorno, handlePeitudo, handlePauzudo,
   handleBundudo, handleGordo, handleCuzudo, handleGado, handleBucetudo, handleWorldCup, handleBrasileirao,
 } = require('./brincadeiras');
+const { handleNumero } = require('./numero');
 
   // ── Filhos (6 itens) ────────────────────────────────────────────────────
 const {
@@ -133,6 +134,7 @@ async function initializePersistedData() {
 
 module.exports = {
   handleMiniGame,
+  handleNumero,
   // ── Brincadeiras (34 funções) ──────────────────────────────────────────────
   handleGay,
   handleHetero,

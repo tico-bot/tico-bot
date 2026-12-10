@@ -1,6 +1,6 @@
 'use strict';
 
-const { obterPrefixo, enviarMenu } = require('./helpers');
+const { obterPrefixo, enviarMenu, enviarMenuComandos } = require('./helpers');
 
 async function handleMenuPrata(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
@@ -45,7 +45,7 @@ async function handleMenuPrata(sock, msg, jid, getPrefix) {
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━'
   ].join('\n');
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
 }
 
 async function handleSistemaPrata(sock, msg, jid, getPrefix) {

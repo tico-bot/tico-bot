@@ -31,7 +31,7 @@ const { fetchBuffer } = require(path.join(__dirname, '..', 'fetchurl'));
 const { contarSticker: registrarSticker } = require(path.join(__dirname, '..', 'utils', 'persistence'));
 const { logError } = require(path.join(__dirname, '..', 'utils', 'logging'));
 const { createTicoStickerMessage } = require(path.join(__dirname, '..', 'utils', 'sticker-metadata'));
-const { enviarMenu } = require('./menus/helpers');
+const { enviarMenuComandos } = require('./menus/helpers');
 const {
   VIDEO_STICKER_MAX_SECONDS,
   VIDEO_INPUT_MAX_SECONDS,
@@ -1470,12 +1470,12 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
   ▸ ${P}attp — texto animado
   ▸ ${P}attp2 — texto animado v2
   ▸ ${P}attp3 — texto animado colorido
-  ▸ ${P}brat _(texto)_
-  ▸ ${P}figtexto _(texto)_
-  ▸ ${P}qc _(texto)_
-  ▸ ${P}qc2 _(texto)_
-  ▸ ${P}emojimix _(😀+😎)_
-  ▸ ${P}emoji _(😀)_
+  ▸ ${P}brat <texto>
+  ▸ ${P}figtexto <texto>
+  ▸ ${P}qc <texto>
+  ▸ ${P}qc2 <texto>
+  ▸ ${P}emojimix <emoji+emoji>
+  ▸ ${P}emoji <emoji>
 
 🔄 *CONVERTER*
   ▸ ${P}desfig — sticker → imagem/vídeo
@@ -1491,14 +1491,18 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
 
 🔎 *PACOTES & BUSCA*
   ▸ ${P}fig <tema> — buscar figurinhas por categoria
-  ▸ ${P}figemoji • ${P}figroblox • ${P}figmeme
-  ▸ ${P}figcoreana • ${P}figraiva
-  ▸ ${P}figengracada • ${P}figdesenho
+  ▸ ${P}figemoji
+  ▸ ${P}figroblox
+  ▸ ${P}figmeme
+  ▸ ${P}figcoreana
+  ▸ ${P}figraiva
+  ▸ ${P}figengracada
+  ▸ ${P}figdesenho
   ▸ ${P}pesquisafig _(tema)_
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
   console.log('🎭 Menu figurinhas enviado');
 }
 

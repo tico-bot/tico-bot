@@ -30,7 +30,7 @@ const {
   resolveIdentityAliases,
 } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { getGroupPrefix } = require(path.join(__dirname, '..', '..', 'utils', 'prefixos'));
-const { enviarAjudaTico } = require(path.join(__dirname, '..', '..', 'utils', 'tico-help'));
+const { enviarAjudaTico, prefixoDoComando } = require(path.join(__dirname, '..', '..', 'utils', 'tico-help'));
 const { sameGroupParticipant, getGroupMetadataCached } = require('../grupo/helpers');
 const { sendNativeFlowMenu } = require('../utilidade/play-interactive');
 const { escolherAvisoInterativo } = require('../utilidade/avisos-interativos');
@@ -671,9 +671,11 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
 
   if (mentionedJid.length === 0) {
     const comando = tipo === 'casamento' ? 'casar' : 'namorar';
+    const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
+    const prefixoUsado = prefixoDoComando(textoComando, comando);
     await enviarAjudaTico(sock, msg, jid, {
       comando,
-      prefixo: prefixo(jid),
+      prefixo: prefixoUsado,
       titulo: tipo === 'casamento' ? 'PEDIR ALGUÉM EM CASAMENTO' : 'PEDIR ALGUÉM EM NAMORO',
       descricao: tipo === 'casamento'
         ? 'Faça um pedido de casamento a alguém do grupo. A pessoa poderá aceitar ou recusar.'
@@ -681,7 +683,8 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
       formato: '@pessoa',
       exemplos: ['@fulano'],
       observacoes: ['Marque a pessoa que receberá o pedido.', 'O pedido é enviado no próprio grupo e precisa ser respondido por quem foi marcado.'],
-      relacionados: [prefixo(jid) + 'euaceito', prefixo(jid) + 'eurecuso'],
+      relacionados: [prefixoUsado + 'euaceito', prefixoUsado + 'eurecuso'],
+      usarCartaoOficial: true,
     });
     return;
   }

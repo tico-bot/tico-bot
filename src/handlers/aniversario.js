@@ -7,7 +7,7 @@
 const Aniversario = require('../models/Aniversario');
 const GrupoConfig = require('../models/GrupoConfig');
 const { normalizarJid, normalizarJidUsuario, resolveDisplayName, getParticipantJids, resolveIdentityAliases } = require('../utils/identity');
-const { enviarMenu } = require('./menus/helpers');
+const { enviarMenuComandos } = require('./menus/helpers');
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -255,26 +255,17 @@ async function handleMenuAniversario(sock, msg, jid, getPrefix) {
 ╚══════════════════════╝
 
 📝 *REGISTRO*
-  ▸ ${P}reganiversario _(DD/MM/AAAA)_
-     Exemplo: ${P}reganiversario 20/01/1997
-  ▸ ${P}excluiraniversario — Remover
+  ▸ ${P}reganiversario <DD/MM/AAAA>
+  ▸ ${P}excluiraniversario
 
 📊 *CONSULTAS*
-  ▸ ${P}meuaniversario — Ver sua data
-  ▸ ${P}listaniversarios — Listar todos
+  ▸ ${P}meuaniversario
+  ▸ ${P}listaniversarios
 
 ⚙️ *SISTEMA*
-  ▸ ${P}sistemaniversario — Alternar o sistema _(apenas admin; cada uso inverte o estado)_
+  ▸ ${P}sistemaniversario`;
 
-🎉 *FUNCIONAMENTO*
-  • Bot parabeniza automaticamente
-  • Mostra idade e mensagem especial
-  • Qualquer membro pode registrar
-  • Data entre 1900 e ${getAnoAtual()}
-
-━━━━━━━━━━━━━━━━━━━━━━━━`;
-
-  return enviarMenu(sock, msg, chatJid, menu);
+  return enviarMenuComandos(sock, msg, chatJid, menu);
 }
 
 // ─── Exportar ─────────────────────────────────────────────────────────────────

@@ -158,7 +158,7 @@ test('/menuroubar mostra somente uma chave curta para comprar e equipar cada fer
   await handleMenuRoubo(sock, msg, jid, () => '!');
 
   for (const item of Object.values(catalogoRoubo)) {
-    assert.ok(texto.includes(`Chave: *${item.codigo}*`), `chave não exibida: ${item.codigo}`);
+    assert.ok(texto.includes(`Chave: ${item.codigo}`), `chave não exibida: ${item.codigo}`);
     assert.ok(texto.includes(`!buyroubo ${item.codigo}`), `compra não exibida: ${item.codigo}`);
     assert.ok(texto.includes(`!equiparroubo ${item.codigo}`), `equipamento não exibido: ${item.codigo}`);
   }
@@ -171,12 +171,12 @@ test('/menusec mostra somente uma chave curta para comprar e equipar cada defesa
   await handleMenuSec(sock, msg, jid, () => '!');
 
   for (const item of Object.values(ITENS_SEGURANCA)) {
-    assert.ok(texto.includes(`Chave: *${item.codigo}*`), `chave não exibida: ${item.codigo}`);
+    assert.ok(texto.includes(`Chave: ${item.codigo}`), `chave não exibida: ${item.codigo}`);
     assert.ok(texto.includes(`!buysec ${item.codigo}`), `compra não exibida: ${item.codigo}`);
     assert.ok(texto.includes(`!equiparsec ${item.codigo}`), `equipamento não exibido: ${item.codigo}`);
   }
   assert.doesNotMatch(texto, /buysec (Cofre Forte|Sistema de Alarme|Câmera de Vigilância)/i);
-  assert.ok(texto.includes('Defesa: *85 pontos*'), 'a Central deve ser descrita em pontos, não como 100% de imunidade');
-  assert.ok(texto.includes('pelo menos *10%* de chance'), 'o menu deve informar que a defesa não é absoluta');
+  assert.ok(texto.includes('Defesa: 85 pontos'), 'a Central deve ser descrita em pontos, não como 100% de imunidade');
+  assert.ok(texto.includes('pelo menos 10% de chance'), 'o menu deve informar que a defesa não é absoluta');
   assert.doesNotMatch(texto, /100% de proteção|100% de defesa/i);
 });

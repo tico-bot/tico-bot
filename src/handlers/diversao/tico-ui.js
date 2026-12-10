@@ -7,6 +7,8 @@ const CABECALHO_TICO = [
 ].join('\n');
 
 const DIVISOR_TICO = '━━━━━━━━━━━━━━━━━━━━━━━━';
+const { formatarMensagemGeral, jaEstaFormatada, devePreservarConteudoOriginal } = require('../../utils/mensagens');
+
 const socketsDecorados = new WeakMap();
 const socketsOriginais = new WeakMap();
 
@@ -154,6 +156,20 @@ function limparLinha(linha) {
 }
 
 /**
+ * Aplica o padrão visual geral sem duplicar mensagens já ornamentadas.
+ * Cartões antigos são normalizados antes de receber a nova identidade visual.
+ */
+function formatarSaidaTico(texto) {
+  if (jaEstaFormatada(texto) || devePreservarConteudoOriginal(texto)) {
+    return String(texto ?? '').trim();
+  }
+  const normalizado = montarCartaoTico(texto);
+  // Cabeçalhos de categoria são exclusivos dos menus; respostas de comandos
+  // mantêm apenas o cartão com o título específico da mensagem.
+  return formatarMensagemGeral(normalizado, { incluirCabecalhoCategoria: false });
+}
+
+/**
  * Formata texto e legenda sem perder os metadados de envio do WhatsApp.
  */
 function enviarMensagemTico(sock, jid, conteudo, opcoes) {
@@ -168,8 +184,8 @@ function enviarMensagemTico(sock, jid, conteudo, opcoes) {
     const descriptor = Object.getOwnPropertyDescriptor(conteudo, simbolo);
     if (descriptor) Object.defineProperty(payload, simbolo, descriptor);
   }
-  if (typeof payload.text === 'string') payload.text = montarCartaoTico(payload.text);
-  if (typeof payload.caption === 'string') payload.caption = montarCartaoTico(payload.caption);
+  if (typeof payload.text === 'string') payload.text = formatarSaidaTico(payload.text);
+  if (typeof payload.caption === 'string') payload.caption = formatarSaidaTico(payload.caption);
   return sock.sendMessage(jid, payload, opcoes);
 }
 
@@ -211,6 +227,7 @@ module.exports = {
   CABECALHO_TICO,
   DIVISOR_TICO,
   montarCartaoTico,
+  formatarSaidaTico,
   enviarMensagemTico,
   enviarMensagemSemCartao,
   envolverSocketTico,

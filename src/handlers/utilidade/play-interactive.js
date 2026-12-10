@@ -21,6 +21,25 @@ function commandFromButtonId(value) {
   const id = value.trim().toLowerCase();
   if (INTERACTIVE_COMMANDS[id]) return INTERACTIVE_COMMANDS[id];
 
+  if (id === 'tico:menu:categories') return '/menu categorias';
+  if (id === 'tico:menu:support') return '/menu suporte';
+  if (id === 'tico:menu:home') return '/menu';
+  if (id === 'tico:menu:support:vip') return '/menuvip';
+  if (id === 'tico:menu:support:plans') return '/planos';
+
+  const menuCategory = id.match(/^tico:menu:category:(stickers|admin|games|economy|pets|relationships|tools|downloads|football)$/);
+  if (menuCategory) return '/menu categoria ' + menuCategory[1];
+
+  const menuCommands = new Set([
+    'menufig', 'menuefeitos', 'alteradores', 'menuadm',
+    'menujogos', 'brincadeiras', 'menuppp', 'menuprata', 'menumarket',
+    'menuroubar', 'menusec', 'menupet', 'menumediev', 'menucasal',
+    'menuaniversario', 'menufilho', 'menuutil', 'menuwork', 'menuvip',
+    'meupainel', 'menubaixar', 'menufutebol',
+  ]);
+  const menuOpen = id.match(/^tico:menu:open:([a-z0-9]+)$/);
+  if (menuOpen && menuCommands.has(menuOpen[1])) return '/' + menuOpen[1];
+
   if (id === 'tico:menuppp:back') return '/menuppp';
   let match = id.match(/^tico:play:(mp4|doc):([a-f0-9]{16})$/);
   if (match) return '/play' + match[1] + ' ' + match[2];

@@ -19,6 +19,8 @@ const { unwrapMessageContent } = require('../utils/message-content');
 const { contarSticker: registrarSticker } = require('../utils/persistence');
 const { createTicoStickerMessage } = require('../utils/sticker-metadata');
 const downloadsHandler = require('./utilidade/downloads');
+const stringWidth = require('string-width');
+const { formatarCartaoTico } = require('../utils/mensagens');
 
 const MAX_SOUND_SECONDS = 10;
 const MAX_CUT_AUDIO_SECONDS = 10 * 60;
@@ -238,6 +240,24 @@ function getVideoSoundAccelerationNotice(durationSeconds) {
     VIDEO_SOUND_SECONDS + ' segundos*.';
 }
 
+function formatarAvisoFigurinhaSonora(texto) {
+  const linhas = String(texto || '').split(/\r?\n/u);
+  const titulo = (linhas.shift() || '🎧 FIGURINHA SONORA').replace(/\*/gu, '').trim();
+  const saida = formatarCartaoTico(titulo, linhas, { margemLargura: 0 }).split(/\r?\n/u);
+
+  // Moldura compacta aprovada para permanecer inteira em telas de telemóvel.
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const margem = '┉'.repeat(7);
+  const molduraSuperior = '┏' + margem + ornamento + margem + '┓';
+  const molduraInferior = '┗' + margem + ornamento + margem + '┛';
+
+  saida[0] = molduraSuperior;
+  saida[2] = molduraInferior;
+  saida[saida.length - 1] = '┋' + '━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1));
+
+  return saida.join('\n');
+}
+
 function getVideoOnlyAccelerationNotice(durationSeconds) {
   const duration = Number(durationSeconds);
   if (!Number.isFinite(duration) || duration <= VIDEO_STICKER_MAX_SECONDS) return null;
@@ -381,7 +401,11 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
       VIDEO_SOUND_SECONDS,
       async (actualDuration) => {
         const notice = getVideoSoundAccelerationNotice(actualDuration);
-        if (notice) await sock.sendMessage(jid, { text: notice }, { quoted: msg });
+        if (notice) {
+          await sock.sendMessage(jid, {
+            text: formatarAvisoFigurinhaSonora(notice),
+          }, { quoted: msg });
+        }
       },
     );
     if (!sticker || sticker.length < 100) throw new Error('Não consegui converter o vídeo em WebP animado.');
@@ -1049,6 +1073,7 @@ module.exports = {
   handlePendingVisual,
   getDuration,
   formatDurationLabel,
+  formatarAvisoFigurinhaSonora,
   getVideoSoundAccelerationNotice,
   getVideoOnlyAccelerationNotice,
 };

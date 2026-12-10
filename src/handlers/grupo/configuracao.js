@@ -3,6 +3,7 @@
 const fs   = require('fs');
 const path = require('path');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const stringWidth = require('string-width');
 const GrupoConfig = require('../../models/GrupoConfig');
 const {
   resolveDisplayName,
@@ -14,6 +15,7 @@ const {
 const { isOwnerIdentity } = require('../extras/_shared');
 const { criarEstadoRateLimitGrupo, escolherChaveParticipante } = require('../../utils/group-rate-limits');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
+const { formatarCartaoTico } = require('../../utils/mensagens');
 
 const {
   somenteGrupo,
@@ -480,20 +482,19 @@ async function reivindicarAcaoAntiFlood(jid, userJid, alternateJids = []) {
 
 const LIMITE_MSG_BOAS_VINDAS = 5000;
 
-const MENSAGEM_BOAS_VINDAS_PADRAO = [
-  '👋 *E AÍ, #numerodele#!* 😄',
+const MENSAGEM_BOAS_VINDAS_PADRAO = formatarCartaoTico('CHEGOU GENTE NOVA', [
+  '👋 E aí, #numerodele#!',
+  'Chega mais! Agora você faz parte do *#nomedogp#*!',
   '',
-  'Chega mais! Agora você faz parte do *#nomedogp#*! 🎉',
-  '',
-  'Queremos conhecer você! Se apresenta para a galera:',
-  '📸 Envie uma foto sua em *visualização única* (se estiver à vontade);',
+  'APRESENTE-SE À COMUNIDADE',
+  '📸 Uma foto em visualização única, se estiver à vontade;',
   '📝 Seu nome;',
   '🎂 Sua idade;',
-  '📍 De onde você é (cidade/estado).',
+  '📍 Sua cidade/estado.',
   '',
-  'Sem pressão: compartilhe apenas o que se sentir confortável. 💛',
-  'Bora interagir e aproveitar o grupo! 🤝',
-].join('\n');
+  'Compartilhe apenas o que se sentir confortável.',
+  'Aproveite o grupo e participe! 🤝',
+], { icone: '👋', categoria: 'COMUNIDADE', incluirCabecalhoCategoria: false });
 
 function obterEstadoBoasVindas(cfg) {
   const habilitado = cfg?.boasVindas !== false;
@@ -1022,23 +1023,53 @@ async function handleFecharAbrir(sock, msg, jid, fechar) {
 // ─── !bot on/off ───────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
+function formatarCartaoControleBot(titulo, linhas = []) {
+  const saida = formatarCartaoTico(titulo, linhas, { margemLargura: 0 }).split(/\r?\n/u);
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const margemMinima = 7;
+  const molduraBase = `┏${'┉'.repeat(margemMinima)}${ornamento}${'┉'.repeat(margemMinima)}┓`;
+  const larguraTitulo = stringWidth(`┋✦ ${String(titulo || '').trim()} ✦`);
+  const extensao = Math.ceil(Math.max(0, larguraTitulo - stringWidth(molduraBase)) / 2);
+  const margem = '┉'.repeat(margemMinima + extensao);
+  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
+  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
+
+  saida[0] = molduraSuperior;
+  saida[2] = molduraInferior;
+  saida[saida.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1))}`;
+
+  return saida.join('\n');
+}
+
 async function handleBotToggle(sock, msg, jid, args, isAdminUser) {
+  const formatarCartaoTico = formatarCartaoControleBot;
+
   if (!somenteGrupo(jid)) {
-    return sock.sendMessage(jid, { text: '⚠️ Esse comando só funciona em grupos.' }, { quoted: msg });
+    return sock.sendMessage(jid, {
+      text: formatarCartaoTico('⚠️ COMANDO INDISPONÍVEL', [
+        'Este comando só pode ser usado em grupos.',
+      ]),
+    }, { quoted: msg });
   }
 
   if (!isAdminUser) {
-    return sock.sendMessage(jid, { text: '❌ Apenas admins podem usar esse comando.' }, { quoted: msg });
+    return sock.sendMessage(jid, {
+      text: formatarCartaoTico('🔒 ACESSO RESTRITO', [
+        'Apenas administradores podem alterar o estado do bot.',
+      ]),
+    }, { quoted: msg });
   }
 
   const acao = (args || '').trim().toLowerCase();
   if (!['on', 'off'].includes(acao)) {
     return sock.sendMessage(jid, {
-      text:
-        '🤖 *Bot on/off*\n\n' +
-        '▸ *!bot on* — ligar o bot neste grupo\n' +
-        '▸ *!bot off* — desligar o bot neste grupo\n\n' +
-        '_Apenas admins podem usar este comando._',
+      text: formatarCartaoTico('🤖 CONTROLE DO BOT', [
+        'Use um dos comandos abaixo para controlar o Tico neste grupo:',
+        '!bot on — ativar o bot',
+        '!bot off — desativar o bot',
+        '',
+        'Apenas administradores podem usar este comando.',
+      ]),
     }, { quoted: msg });
   }
 
@@ -1049,13 +1080,21 @@ async function handleBotToggle(sock, msg, jid, args, isAdminUser) {
 
   if (ativo && jaAtivo) {
     return sock.sendMessage(jid, {
-      text: '🤖 O bot já está *ligado* neste grupo!\n_Use *!bot off* para desligar._',
+      text: formatarCartaoTico('🤖 BOT JÁ ESTÁ LIGADO', [
+        'O bot já está ativo neste grupo.',
+        '',
+        'Use !bot off para desativá-lo.',
+      ]),
     }, { quoted: msg });
   }
 
   if (!ativo && !jaAtivo) {
     return sock.sendMessage(jid, {
-      text: '🔕 O bot já está *desligado* neste grupo!\n_Use *!bot on* para ligar._',
+      text: formatarCartaoTico('🔕 BOT JÁ ESTÁ DESLIGADO', [
+        'O bot já está desativado neste grupo.',
+        '',
+        'Use !bot on para reativá-lo.',
+      ]),
     }, { quoted: msg });
   }
 
@@ -1077,20 +1116,28 @@ async function handleBotToggle(sock, msg, jid, args, isAdminUser) {
   } catch (err) {
     console.error('[handleBotToggle] Erro ao atualizar GrupoConfig:', err.message);
     return sock.sendMessage(jid, {
-      text: '❌ Erro ao salvar configuração. Tente novamente.',
+      text: formatarCartaoTico('❌ FALHA AO ATUALIZAR', [
+        'Não foi possível salvar a configuração do bot.',
+        'Tente novamente em instantes.',
+      ]),
     }, { quoted: msg });
   }
 
   if (ativo) {
     return sock.sendMessage(jid, {
-      text: '✅ *Bot ligado neste grupo!* Estou de volta, pode mandar comandos. 🤖',
+      text: formatarCartaoTico('🤖 BOT LIGADO', [
+        'Bot ligado neste grupo.',
+        'Os comandos estão disponíveis novamente.',
+      ]),
     }, { quoted: msg });
   } else {
     return sock.sendMessage(jid, {
-      text:
-        '🔕 *Bot desligado neste grupo!*\n\n' +
-        'Não responderei mais comandos neste grupo.\n' +
-        '_Use *!bot on* para reativar._',
+      text: formatarCartaoTico('🔕 BOT DESLIGADO', [
+        'Bot desligado neste grupo.',
+        'Não responderei aos comandos enquanto estiver desativado.',
+        '',
+        'Use !bot on para reativá-lo.',
+      ]),
     }, { quoted: msg });
   }
 }

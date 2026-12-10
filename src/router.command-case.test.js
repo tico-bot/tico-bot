@@ -5,8 +5,32 @@ const assert = require('node:assert/strict');
 const router = require('./router');
 const utilidadeHandler = require('./handlers/utilidade');
 const downloadsHandler = require('./handlers/utilidade/downloads');
+const pingHandler = require('./handlers/extras/ping');
 const menusHandler = require('./handlers/menus');
 const audioStickerHandler = require('./handlers/audio-sticker');
+
+test('/ping encaminha para o novo cartão de diagnóstico', async () => {
+  const original = pingHandler.handleBotPing;
+  const calls = [];
+  const sock = { sendMessage: async () => ({}) };
+  const sender = '5511999999999@s.whatsapp.net';
+  pingHandler.handleBotPing = async (...args) => { calls.push(args); };
+
+  try {
+    const msg = {
+      key: { remoteJid: sender, fromMe: false, id: 'ping-route-test' },
+      message: { conversation: '/ping' },
+      pushName: 'Teste',
+    };
+    await router.handleMessage(sock, msg);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][1], msg);
+    assert.equal(calls[0][2], sender);
+    assert.ok(calls[0][3] instanceof Map);
+  } finally {
+    pingHandler.handleBotPing = original;
+  }
+});
 
 test('normaliza maiúsculas e minúsculas no nome de qualquer comando', () => {
   const examples = [
@@ -196,7 +220,7 @@ test('/menuvip encaminha para o menu dedicado do Tico VIP', async () => {
   assert.equal(typeof calls[0][3], 'function');
 });
 
-test('roteador preserva títulos específicos sem acrescentar o cabeçalho global', async () => {
+test('roteador aplica a identidade visual geral sem repetir a marca do Tico', async () => {
   const original = menusHandler.handleMenuVip;
   let enviada = null;
   const sock = { async sendMessage(...args) { enviada = args; return true; } };
@@ -215,7 +239,7 @@ test('roteador preserva títulos específicos sem acrescentar o cabeçalho globa
     menusHandler.handleMenuVip = original;
   }
 
-  assert.equal(enviada[1].text, '✅ *AÇÃO CONCLUÍDA*\nTudo certo!');
+  assert.equal(enviada[1].text, '┋✓ ✅ *AÇÃO CONCLUÍDA*\n┋• Tudo certo!');
   assert.doesNotMatch(enviada[1].text, /🔥\s*Tico\s*🔥|MENSAGEM DO TICO/u);
   assert.doesNotMatch(enviada[1].text, /┏━━〔|┃ /u);
   assert.doesNotMatch(enviada[1].text, /╰━━━━━━━━.*TICO BOT.*╯/u);

@@ -2,12 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const stringWidth = require('string-width');
 const LidMapping = require('../../models/LidMapping');
 const CasalEstado = require('../../models/CasalEstado');
 const Usuario = require('../../models/Usuario');
 const Relacionamento = require('../../models/Relacionamento');
 const relacionamento = require('./index');
 const { handleBeijo, handleAbraco, handleDeclarar, handleStatus } = require('./extra');
+const { envolverSocketTico } = require('../diversao/tico-ui');
 
 const GROUP = '120363000000000091@g.us';
 const SENDER_LID = '104535947214891@lid';
@@ -145,9 +147,16 @@ test('permite consultar /status quando o remetente LID tem um PN parceiro distin
     message: { conversation: '/status' },
   };
 
-  await handleStatus(sock, msg, GROUP, SENDER_LID, map);
+  await handleStatus(envolverSocketTico(sock), msg, GROUP, SENDER_LID, map);
 
   assert.equal(replies.length, 1);
+  assert.ok(replies[0].text.startsWith('┏'), 'o /status deve começar com a moldura superior do cartão');
+  assert.equal(replies[0].text.split('\n')[1], '┋✦ 💕 STATUS DO RELACIONAMENTO 💕 ✦');
+  const [topBorder, heading, bottomBorder] = replies[0].text.split('\n');
+  assert.ok(stringWidth(topBorder) >= stringWidth(heading) + 8, 'as molduras precisam de margem extra para o título com emojis');
+  assert.equal(stringWidth(topBorder), stringWidth(bottomBorder));
+  assert.match(replies[0].text, /\n┗.*┛\n/);
+  assert.doesNotMatch(replies[0].text, /RESPOSTA/);
   assert.match(replies[0].text, /STATUS DO RELACIONAMENTO/);
   assert.match(replies[0].text, /Parceiro/);
   assert.doesNotMatch(replies[0].text, /registado com você nos dois lados/i);

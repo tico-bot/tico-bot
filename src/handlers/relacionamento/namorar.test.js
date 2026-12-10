@@ -302,3 +302,40 @@ test('não confunde duas pessoas distintas mesmo com vínculo PN/LID antigo inco
   assert.ok(caption.includes('Rafa') && caption.includes('a pessoa marcada') && caption.includes('em namoro!'));
   assert.equal(caption.includes('Rafa está pedindo *Rafa*'), false);
 });
+
+test('usar /casar sem mencionar alguém apresenta ajuda no cartão oficial', async () => {
+  const group = '120363000000000101@g.us';
+  const sender = '5511999999999@s.whatsapp.net';
+  const replies = [];
+  const sock = {
+    async sendMessage(_jid, payload) { replies.push(payload); },
+  };
+  const msg = {
+    key: { remoteJid: group, participant: sender },
+    message: { extendedTextMessage: { text: '/casar' } },
+  };
+  const content = {
+    extendedTextMessage: {
+      text: '/casar',
+      contextInfo: { mentionedJid: [] },
+    },
+  };
+
+  await handleRelacionamento(
+    sock, msg, content, group, 'Participante', 'casamento',
+    new Map(), new Map(), {}
+  );
+
+  assert.equal(replies.length, 1);
+  const texto = replies[0].text;
+  const linhas = texto.split(/\r?\n/u);
+  const stringWidth = require('string-width');
+  assert.ok(linhas[0].startsWith('┏'));
+  assert.equal(linhas[1], '┋✦ 📘 PEDIR ALGUÉM EM CASAMENTO ✦');
+  assert.ok(linhas[2].startsWith('┗'));
+  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]) + 8);
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  assert.ok(texto.includes('┋⟡ /casar @pessoa'));
+  assert.ok(texto.includes('┋⟡ /casar @fulano'));
+  assert.doesNotMatch(texto, /╔════════|🔥 Tico 🔥|RESPOSTA/u);
+});

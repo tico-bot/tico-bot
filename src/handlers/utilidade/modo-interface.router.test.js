@@ -1,7 +1,8 @@
-﻿'use strict';
+'use strict';
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const stringWidth = require('string-width');
 const router = require('../../router');
 const GrupoConfig = require('../../models/GrupoConfig');
 const grupoHandler = require('../grupo');
@@ -27,11 +28,33 @@ function serialTest(nome, executar) {
   });
 }
 
+function assertCabecalhoModoCompacto(texto, titulo) {
+  const linhas = texto.split(/\r?\n/u);
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const margem = '┉'.repeat(9);
+  const superior = `┏${margem}${ornamento}${margem}┓`;
+  const inferior = `┗${margem}${ornamento}${margem}┛`;
+  assert.equal(linhas[0], superior);
+  assert.equal(linhas[1], titulo);
+  assert.equal(linhas[2], inferior);
+  assert.ok(stringWidth(superior) >= stringWidth(titulo));
+  assert.equal(stringWidth(superior), stringWidth(inferior));
+  assert.equal(stringWidth(superior), stringWidth(linhas.at(-1)));
+}
+
 function createMessage(command, id) {
   return {
     key: { remoteJid: GROUP, participant: SENDER, fromMe: false, id },
     message: { conversation: command },
     pushName: 'Administrador',
+  };
+}
+
+function createPrivateMessage(command, id) {
+  return {
+    key: { remoteJid: SENDER, fromMe: false, id },
+    message: { conversation: command },
+    pushName: 'Usuário',
   };
 }
 
@@ -72,16 +95,20 @@ serialTest('comandos de modo persistem a escolha e /modomenu apresenta a configu
     await router.handleMessage(sock, createMessage('/modointerativo', 'mode-interactive-1'));
     assert.equal(savedMode, 'interativo');
     assert.match(replies.at(-1).payload.text, /MODO INTERATIVO ATIVADO/);
+    assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ ✅ MODO INTERATIVO ATIVADO ✦');
 
     await router.handleMessage(sock, createMessage('/modomenu', 'mode-status-1'));
     assert.match(replies.at(-1).payload.text, /Modo atual: \*INTERATIVO\*/);
+    assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ 🎛️ MODO DE INTERFACE ✦');
 
     await router.handleMessage(sock, createMessage('/modotradicional', 'mode-traditional-1'));
     assert.equal(savedMode, 'tradicional');
-    assert.match(replies.at(-1).payload.text, /MODO TRADICIONAL ATIVADO/);
+    assert.match(replies.at(-1).payload.text, /TRADICIONAL ATIVADO/);
+    assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ ✅ TRADICIONAL ATIVADO ✦');
 
     await router.handleMessage(sock, createMessage('/modomenu', 'mode-status-2'));
     assert.match(replies.at(-1).payload.text, /Modo atual: \*TRADICIONAL\*/);
+    assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ 🎛️ MODO DE INTERFACE ✦');
   } finally {
     GrupoConfig.findOne = originals.findOne;
     GrupoConfig.updateOne = originals.updateOne;
@@ -123,6 +150,46 @@ serialTest('somente administradores podem alterar o modo de interface', async ()
     GrupoConfig.findOne = originals.findOne;
     GrupoConfig.updateOne = originals.updateOne;
     grupoHandler.isAdmin = originals.isAdmin;
+    router.invalidateGrupoConfigCache(GROUP);
+  }
+});
+
+serialTest('/menu recebe o modo de interface persistido para cada grupo', async () => {
+  const originals = {
+    findOne: GrupoConfig.findOne,
+    handleMenu: utilidadeHandler.handleMenu,
+  };
+  let savedMode = 'interativo';
+  let receivedOptions = null;
+  const sock = { async sendMessage() { return {}; } };
+
+  GrupoConfig.findOne = () => ({
+    lean: async () => ({
+      idGrupo: GROUP,
+      modoInterface: savedMode,
+      botAtivo: true,
+      slowModeAtivo: false,
+      antiFloodAtivo: false,
+      xpAtivo: false,
+      antiLink: false,
+    }),
+  });
+  utilidadeHandler.handleMenu = async (...args) => {
+    receivedOptions = args[6];
+  };
+  router.invalidateGrupoConfigCache(GROUP);
+
+  try {
+    await router.handleMessage(sock, createMessage('/menu', 'mode-menu-interactive'));
+    assert.equal(receivedOptions?.modoInterface, 'interativo');
+
+    savedMode = 'tradicional';
+    router.invalidateGrupoConfigCache(GROUP);
+    await router.handleMessage(sock, createMessage('/menu', 'mode-menu-traditional'));
+    assert.equal(receivedOptions?.modoInterface, 'tradicional');
+  } finally {
+    GrupoConfig.findOne = originals.findOne;
+    utilidadeHandler.handleMenu = originals.handleMenu;
     router.invalidateGrupoConfigCache(GROUP);
   }
 });
@@ -299,5 +366,42 @@ serialTest('resposta Native Flow PEGO chega ao router como comando PPP com o có
     GrupoConfig.findOne = originals.findOne;
     pppHandler.handleCommand = originals.handleCommand;
     router.invalidateGrupoConfigCache(GROUP);
+  }
+});
+
+
+serialTest('conversas privadas recebem modo interativo no menu por padrão', async () => {
+  const original = utilidadeHandler.handleMenu;
+  let receivedOptions = null;
+  utilidadeHandler.handleMenu = async (...args) => {
+    receivedOptions = args[6];
+  };
+
+  try {
+    await router.handleMessage(
+      { async sendMessage() { return {}; } },
+      createPrivateMessage('/menu', 'private-mode-menu')
+    );
+    assert.equal(receivedOptions?.modoInterface, 'interativo');
+  } finally {
+    utilidadeHandler.handleMenu = original;
+  }
+});
+
+serialTest('conversas privadas recebem modo interativo no /play por padrão', async () => {
+  const original = utilidadeHandler.handleSom;
+  let receivedOptions = null;
+  utilidadeHandler.handleSom = async (...args) => {
+    receivedOptions = args[6];
+  };
+
+  try {
+    await router.handleMessage(
+      { async sendMessage() { return {}; } },
+      createPrivateMessage('/play Daft Punk - Get Lucky', 'private-mode-play')
+    );
+    assert.equal(receivedOptions?.modoInterface, 'interativo');
+  } finally {
+    utilidadeHandler.handleSom = original;
   }
 });

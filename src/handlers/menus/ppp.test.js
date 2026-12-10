@@ -16,21 +16,23 @@ async function executarMenuPPP(opcao = '') {
   return enviados[0];
 }
 
-test('/menuppp mostra uma central curta e fácil de percorrer no telemóvel', async () => {
+test('/menuppp apresenta os comandos do PPP no padrão oficial', async () => {
   const texto = await executarMenuPPP();
 
-  assert.match(texto, /🔥 \*TICO\*/);
-  assert.match(texto, /PPP — MENU/i);
-  assert.match(texto, /1\. CADASTRO E PERFIL/i);
-  assert.match(texto, /2\. DESCOBRIR E MATCHES/i);
-  assert.match(texto, /3\. RANKINGS E SEGURANÇA/i);
-  assert.match(texto, /#menuppp 1/);
-  assert.match(texto, /#menuppp 2/);
-  assert.match(texto, /#menuppp 3/);
-  assert.match(texto, /Criar e editar seu perfil/i);
-  assert.match(texto, /Ver perfis e consultar Matches/i);
-  assert.match(texto, /Rankings, denúncias e regras/i);
-  assert.ok(texto.includes('━━━━━━━━━━━━'), 'as divisórias do PPP devem ser compactas');
+  assert.match(texto.split('\n')[0], /^╭─+ ⋆｡°✧°｡⋆ ─+╮$/u);
+  assert.match(texto, /┋✦﹝💘 PPP — MENU﹞/i);
+  for (const comando of [
+    '#regppp <idade> [apelido]', '#nomeppp <nome>', '#sexoppp <orientação>',
+    '#fotoppp', '#interesseppp <gênero>', '#numeroppp <número/nenhum>',
+    '#filtroppp <+18/-18>', '#ppp', '#pego <ID>', '#penso <ID>',
+    '#passo <ID>', '#verppp <ID>', '#mepegam', '#matchs', '#meuppp',
+    '#vercontato <ID>', '#rankppp', '#rankpasso', '#rankpenso',
+    '#denunciar <ID> <motivo>',
+  ]) assert.ok(texto.includes(comando), 'menu PPP deve conter ' + comando);
+  assert.match(texto, /Perfis de menores e adultos permanecem separados/);
+  assert.match(texto, /maiores de 18 anos/);
+  assert.match(texto, /consentimento mútuo/);
+  assert.doesNotMatch(texto, /Criar e editar seu perfil|Ver perfis e consultar Matches|━━━━━━━━━━━━/);
 });
 
 test('/menuppp 1 mantém os comandos de cadastro, personalização e preferências', async () => {
@@ -47,7 +49,7 @@ test('/menuppp 1 mantém os comandos de cadastro, personalização e preferênci
   assert.match(texto, /CADASTRO/);
   assert.match(texto, /PERSONALIZAÇÃO/);
   assert.match(texto, /PREFERÊNCIAS/);
-  assert.match(texto, /responda com imagem/i);
+  assert.doesNotMatch(texto, /responda com imagem/i);
   assert.match(texto, /#menuppp/);
   assert.doesNotMatch(texto, /actualize seus dados e configure suas preferências/i);
 });
@@ -64,7 +66,8 @@ test('/menuppp 2 mantém descoberta e Matches em dois blocos curtos', async () =
   }
   assert.match(texto, /DESCOBRIR PERFIS/);
   assert.match(texto, /MATCHES/);
-  assert.match(texto, /privado, 18\+/);
+  assert.match(texto, /#vercontato <ID>/);
+  assert.doesNotMatch(texto, /privado, 18\+/);
   assert.match(texto, /#menuppp/);
 });
 
@@ -86,13 +89,12 @@ test('/menuppp 3 mantém rankings, denúncia e as regras essenciais de seguranç
   assert.match(texto, /#menuppp/);
 });
 
-test('/menuppp com opção inválida retorna à central', async () => {
+test('/menuppp com opção inválida retorna ao índice completo', async () => {
   const texto = await executarMenuPPP('4');
 
   assert.match(texto, /Opção inválida/i);
-  assert.match(texto, /#menuppp 1/);
-  assert.match(texto, /#menuppp 2/);
-  assert.match(texto, /#menuppp 3/);
+  assert.match(texto, /#regppp/);
+  assert.match(texto, /#denunciar/);
 });
 
 test('/menuppp usa botões para escolher as três secções quando o modo interativo está activo', async () => {

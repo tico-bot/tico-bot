@@ -8,6 +8,8 @@ const { getNivelInfo }  = require(path.join(__dirname, '..', '..', 'utils', 'lev
 const { normalizarJid, normalizarJidUsuario, resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { bloqueadoPorVinculo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira', 'vinculo'));
 const { alterarGold, getCarteira, formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
+const { formatarCartaoTico } = require('../../utils/mensagens');
+const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── CONFIGURAÇÃO ──────────────────────────────────────────────
@@ -318,15 +320,21 @@ async function handleStatus(sock, msg, jid, senderJid, relacionamentos) {
   const tipoEmoji = r.tipo === 'namoro' ? '💕' : '💍';
   const nivelInfo = infoNivel(xp);
 
-  const texto =
-    `${tipoEmoji} *STATUS DO RELACIONAMENTO* ${tipoEmoji}\n\n` +
-    '👤 *Parceiro(a):* *' + nomeParceiro + '*\n' +
-    `📅 *Juntos há:* ${tempoStr}\n` +
-    `✨ *XP do Casal:* ${xp} XP\n` +
-    `🏅 *Nível do Casal:* Nível ${nivelInfo.nivel} (${nivelInfo.titulo})\n\n` +
-    `💪 _Continuem trocando carinhos diariamente para subir de nível!_`;
+  const texto = formatarCartaoTico(
+    `${tipoEmoji} STATUS DO RELACIONAMENTO ${tipoEmoji}`,
+    [
+      '👤 *Parceiro(a):* *' + nomeParceiro + '*',
+      `📅 *Juntos há:* ${tempoStr}`,
+      `✨ *XP do Casal:* ${xp} XP`,
+      `🏅 *Nível do Casal:* Nível ${nivelInfo.nivel} (${nivelInfo.titulo})`,
+      '',
+      '💪 _Continuem trocando carinhos diariamente para subir de nível!_',
+    ],
+    { margemLargura: 8 }
+  );
 
-  await responder(sock, msg, jid, texto);
+  // O cartão já está formatado; envia sem passar pelo formatador geral novamente.
+  await enviarMensagemSemCartao(sock, jid, { text: texto }, { quoted: msg });
 }
 
 async function handleAniversarioCasal(sock, msg, jid, senderJid, relacionamentos) {

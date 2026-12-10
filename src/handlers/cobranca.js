@@ -5,8 +5,6 @@ const { normalizarJid, extrairNumero, sameWhatsAppIdentity, gerarVariantesTelefo
 const { unwrapMessageContent } = require('../utils/message-content');
 const { invalidateVipSubscriptionCache } = require('./tico-vip');
 const { isIncludedVipGroup, getIncludedVipGroupsForOwner } = require('../config/tico-vip-groups');
-const { decorarMenuTico } = require('./menus/helpers');
-const { montarCartaoTico } = require('./diversao/tico-ui');
 
 const ADMIN_PHONE = '5565993354137';
 const ADMIN_JID = ADMIN_PHONE + '@s.whatsapp.net';
@@ -192,16 +190,106 @@ function sendText(sock, jid, text, msg) {
   return sock.sendMessage(jid, { text }, msg ? { quoted: msg } : undefined);
 }
 
-function billingCard(title, lines, icon = '💳') {
-  const content = Array.isArray(lines) ? lines : [String(lines ?? '')];
-  return montarCartaoTico([
-    icon + ' *' + title + '*',
-    ...content.map(value => String(value ?? '').replace(/\s+$/u, '')),
-  ].join('\n'));
+const MOLDURA_PAGAMENTO = '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┓';
+const MOLDURA_PAGAMENTO_RODAPE = '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┛';
+const MOLDURA_PAGAMENTO_CABECALHO = '┣┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┛';
+const SEPARADOR_PAGAMENTO = '┋━━━━━━━━━━━━━━━━━━━━';
+
+function formatarTituloPagamento(titulo) {
+  return String(titulo || '')
+    .replace(/[*_]/g, '')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .toLocaleUpperCase('pt-BR');
 }
 
-function sendBillingCard(sock, jid, title, lines, msg, icon = '💳') {
-  return sendText(sock, jid, billingCard(title, lines, icon), msg);
+/**
+ * Aplica a identidade ornamental às mensagens transacionais sem filtrar
+ * linhas: códigos, valores, instruções e dados dos pedidos são preservados.
+ */
+function decorarMensagemPagamento(titulo, lines, { icon = '💳', admin = false } = {}) {
+  const content = Array.isArray(lines) ? lines : [String(lines ?? '')];
+  const cabecalho = admin ? '🛡️ ADM PAGAMENTOS' : '💳 PAGAMENTOS';
+  const tituloLimpo = formatarTituloPagamento(titulo);
+  const saida = [
+    MOLDURA_PAGAMENTO,
+    '┋✦﹝' + cabecalho + '﹞',
+    MOLDURA_PAGAMENTO_CABECALHO,
+    '',
+    MOLDURA_PAGAMENTO,
+    '┋✦ ' + icon + ' ' + tituloLimpo + ' ✦',
+    MOLDURA_PAGAMENTO_RODAPE,
+  ];
+
+  function adicionarSeparador() {
+    if (saida[saida.length - 1] !== SEPARADOR_PAGAMENTO) {
+      saida.push(SEPARADOR_PAGAMENTO);
+    }
+  }
+
+  for (const valor of content) {
+    const linha = String(valor ?? '').replace(/\s+$/u, '').trim();
+    if (!linha) {
+      adicionarSeparador();
+      continue;
+    }
+    if (/^(?:━|═|─|—){5,}$/u.test(linha)) {
+      adicionarSeparador();
+      continue;
+    }
+
+    const semAsteriscos = linha.replace(/^\*|\*$/gu, '').trim();
+    if (/^[!#./,+][\p{L}\p{N}_-]+(?:\s|$)/u.test(semAsteriscos)) {
+      saida.push('┋⟡ ' + semAsteriscos);
+      continue;
+    }
+
+    const secao = linha.match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)?\s*\*([^*]{3,})\*$/u);
+    const nomeSecao = secao?.[2].trim() || '';
+    const letrasSecao = nomeSecao.replace(/[^\p{L}\p{N}]/gu, '');
+    const codigoPedido = /^TK-[A-Z0-9]+$/iu.test(nomeSecao);
+    const tituloEmCaixaAlta = letrasSecao.length >= 3 &&
+      letrasSecao === letrasSecao.toLocaleUpperCase('pt-BR');
+    if (secao && !codigoPedido && tituloEmCaixaAlta) {
+      adicionarSeparador();
+      const emoji = secao[1] ? secao[1] + ' ' : '';
+      const nome = nomeSecao.replace(/\s+/gu, ' ').trim();
+      saida.push(
+        MOLDURA_PAGAMENTO,
+        '┋✦ ' + emoji + nome + ' ✦',
+        MOLDURA_PAGAMENTO_RODAPE
+      );
+      continue;
+    }
+    if (/^(?:\d+[.)])\s/u.test(linha)) {
+      saida.push('┋ ' + linha);
+      continue;
+    }
+    if (/^(?:▸|•|●)\s*/u.test(linha)) {
+      saida.push('┋• ' + linha.replace(/^(?:▸|•|●)\s*/u, ''));
+      continue;
+    }
+    if (/^(?:✅|⚠️|❌|⏳|⌛|🔒|ℹ️|➡️|📎)/u.test(linha)) {
+      saida.push('┋' + linha);
+      continue;
+    }
+    saida.push('┋• ' + linha);
+  }
+
+  while (saida[saida.length - 1] === SEPARADOR_PAGAMENTO) saida.pop();
+  return saida.join('\n');
+}
+
+function billingCard(title, lines, icon = '💳', options = {}) {
+  return decorarMensagemPagamento(title, lines, { ...options, icon });
+}
+
+function sendBillingCard(sock, jid, title, lines, msg, icon = '💳', options = {}) {
+  return sendText(sock, jid, billingCard(title, lines, icon, options), msg);
+}
+
+function sendAdminBillingCard(sock, jid, title, lines, msg, icon = '💳') {
+  return sendBillingCard(sock, jid, title, lines, msg, icon, { admin: true });
 }
 
 function sendIncludedVipGroupNotice(sock, jid, msg, prefix, { paymentCancelled = false } = {}) {
@@ -216,7 +304,7 @@ function sendIncludedVipGroupNotice(sock, jid, msg, prefix, { paymentCancelled =
 }
 
 function plansResponse(prefix) {
-  return decorarMenuTico([
+  return billingCard('PLANOS E VALORES — CONTRATAÇÃO', [
     'Escolha o acesso que combina com o seu grupo. Confira os valores e as condições antes de solicitar.',
     '',
     '🚀 *MAIS DE 500 COMANDOS DISPONÍVEIS*',
@@ -226,7 +314,8 @@ function plansResponse(prefix) {
     '*R$ 4,99 por mês* — para cada grupo contratado.',
     '▸ Acesso ao Tico e aos principais módulos e ferramentas do bot.',
     '▸ Ideal para quem deseja utilizar os recursos essenciais do Tico no grupo.',
-    '▸ Contratação: *' + prefix + 'pagamento basico* no privado.',
+    '▸ Contratação no privado:',
+    '*' + prefix + 'pagamento basico*',
     '',
     '👑 *TICO VIP*',
     '*R$ 6,99 por mês* — para cada grupo contratado.',
@@ -235,16 +324,21 @@ function plansResponse(prefix) {
     '▸ Prioridade na fila de downloads do YouTube realizados no grupo.',
     '▸ Backup automático diário das configurações, com até 5 cópias recentes por grupo.',
     '▸ Restauração do backup mais recente, com cópia de segurança antes da alteração.',
-    '▸ Chamados prioritários: *' + prefix + 'suportevip <mensagem>* no privado.',
-    '▸ Backups: *' + prefix + 'backupvip* e *' + prefix + 'restaurarvip* no grupo, por administradores.',
+    '▸ Chamados prioritários no privado:',
+    '*' + prefix + 'suportevip <mensagem>*',
+    '▸ Backups disponíveis no grupo para administradores:',
+    '*' + prefix + 'backupvip*',
+    '*' + prefix + 'restaurarvip*',
     '📖 Conheça os benefícios, limites e comandos do plano: *' + prefix + 'menuvip*.',
-    '▸ Contratação: *' + prefix + 'pagamento vip* no privado.',
+    '▸ Contratação no privado:',
+    '*' + prefix + 'pagamento vip*',
     '',
     '🔁 *TRANSFERÊNCIA DE GRUPO*',
     '*R$ 1,99 por transferência* — cobrança única, não mensal.',
     '▸ Transfere uma assinatura mensal ativa do grupo atual para outro grupo.',
     '▸ A transferência não cria um novo mês de acesso; ela mantém o vencimento da assinatura.',
-    '▸ Solicitação: *' + prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*.',
+    '▸ Solicitação:',
+    '*' + prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*',
     '',
     '📌 *COMO CONTRATAR*',
     '1. Escolha o Plano Básico ou o Tico VIP.',
@@ -257,15 +351,17 @@ function plansResponse(prefix) {
     'Você pode enviar o convite antes de pagar ou depois que o pagamento for confirmado. Se enviar antes, o link ficará associado ao pedido. Se enviar depois, envie o convite atualizado nesta conversa privada para concluirmos a entrada do Tico.',
     '',
     '📅 *RENOVAÇÃO E CONSULTA*',
-    'Os planos Básico e Tico VIP são mensais. Consulte seus grupos, planos e vencimentos com *' + prefix + 'minhamensalidade*.',
-    'Consulte o andamento de um pedido com *' + prefix + 'statuspagamento CODIGO*.',
+    'Os planos Básico e Tico VIP são mensais. Consulte seus grupos, planos e vencimentos com o comando:',
+    '*' + prefix + 'minhamensalidade*',
+    'Consulte o andamento de um pedido com:',
+    '*' + prefix + 'statuspagamento CODIGO*',
     '',
     '⚠️ *CONFIRMAÇÃO MANUAL*',
     'Avisar que pagou não confirma o recebimento. A liberação acontece somente depois da conferência manual e da aprovação do responsável.',
     '',
     '🚫 *NÃO HÁ ESTORNO OU DEVOLUÇÃO*',
     'Após a realização do pagamento, não fazemos estornos nem devoluções de valores.',
-  ].join('\n'), '💳 PLANOS E VALORES — CONTRATAÇÃO');
+  ], '💳');
 }
 
 function inviteResponse(prefix) {
@@ -655,7 +751,8 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
     'A liberação ocorre somente depois que o responsável verificar o recebimento do PIX e aprovar a solicitação.',
     '',
     '🛑 *CANCELAMENTO*',
-    'Ainda não pagou e mudou de ideia? Envie *' + prefix + 'cancelarpagamento ' + requestId + '*.',
+    'Ainda não pagou e mudou de ideia? Use o comando abaixo:',
+    '*' + prefix + 'cancelarpagamento ' + requestId + '*',
     'Se já fez o PIX, não cancele pelo comando. Fale com o responsável para conferência.',
   ];
   if (values.inviteCode) {
@@ -834,7 +931,7 @@ async function handlePaidNotice(sock, msg, jid, identity, models, command) {
     'Consultar: *' + command.prefix + 'consultarpagamento ' + updated.requestId + '*',
     'Aprovar: *' + command.prefix + 'confirmarpagamento ' + updated.requestId + '*',
     'Recusar: *' + command.prefix + 'recusarpagamento ' + updated.requestId + '*',
-  ], '🔔');
+  ], '🔔', { admin: true });
   await sock.sendMessage(ADMIN_JID, { text: adminText }).catch(error => {
     console.error('[cobranca] Não foi possível notificar o responsável:', error.message);
   });
@@ -1064,7 +1161,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
     const rows = (Array.isArray(result) ? result : [])
       .sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0)).slice(0, 40);
     if (!rows.length) {
-      await sendBillingCard(sock, jid, 'FILA DE PAGAMENTOS', [
+      await sendAdminBillingCard(sock, jid, 'FILA DE PAGAMENTOS', [
         '✅ Não há pagamentos aguardando conferência.',
       ], msg, '🧾');
       return;
@@ -1080,7 +1177,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
       );
     }
     lines.push('Use ' + command.prefix + 'consultarpagamento ID para abrir os detalhes do pedido.');
-    await sendText(sock, jid, billingCard('PAGAMENTOS AGUARDANDO CONFERÊNCIA', lines, '🧾'), msg);
+    await sendText(sock, jid, billingCard('PAGAMENTOS AGUARDANDO CONFERÊNCIA', lines, '🧾', { admin: true }), msg);
     return;
   }
 
@@ -1089,7 +1186,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
     const rows = (Array.isArray(result) ? result : [])
       .sort((a, b) => new Date(a.expiresAt) - new Date(b.expiresAt)).slice(0, 60);
     if (!rows.length) {
-      await sendBillingCard(sock, jid, 'MENSALIDADES DO TICO', [
+      await sendAdminBillingCard(sock, jid, 'MENSALIDADES DO TICO', [
         'Não existem mensalidades cadastradas no sistema.',
       ], msg, '📅');
       return;
@@ -1106,13 +1203,13 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
         ''
       );
     }
-    await sendText(sock, jid, billingCard('MENSALIDADES DO TICO', lines, '📅'), msg);
+    await sendText(sock, jid, billingCard('MENSALIDADES DO TICO', lines, '📅', { admin: true }), msg);
     return;
   }
 
   if (command.name === 'consultarpagamento') {
     if (!requestId) {
-      await sendBillingCard(sock, jid, 'CONSULTAR PAGAMENTO', [
+      await sendAdminBillingCard(sock, jid, 'CONSULTAR PAGAMENTO', [
         'Informe o código da solicitação.',
         'Exemplo: */consultarpagamento TK-1A2B3C4D*.',
       ], msg, '🔎');
@@ -1120,7 +1217,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
     }
     const payment = await Payment.findOne({ requestId });
     if (!payment) {
-      await sendBillingCard(sock, jid, 'SOLICITAÇÃO NÃO ENCONTRADA', [
+      await sendAdminBillingCard(sock, jid, 'SOLICITAÇÃO NÃO ENCONTRADA', [
         'Não encontrei um pagamento com esse código.',
       ], msg, '⚠️');
       return;
@@ -1138,13 +1235,13 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
       '🔗 Convite: ' + (payment.inviteLink || 'Não informado'),
       '📅 Criado em: ' + new Date(payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }),
       '📅 Informado em: ' + (payment.paymentReportedAt ? new Date(payment.paymentReportedAt).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }) : 'Ainda não informado'),
-    ], '🔎'), msg);
+    ], '🔎', { admin: true }), msg);
     return;
   }
 
   if (command.name === 'recusarpagamento') {
     if (!requestId) {
-      await sendBillingCard(sock, jid, 'RECUSAR PAGAMENTO', [
+      await sendAdminBillingCard(sock, jid, 'RECUSAR PAGAMENTO', [
         'Informe o código da solicitação.',
         'Exemplo: */recusarpagamento TK-1A2B3C4D*.',
       ], msg, '❌');
@@ -1156,7 +1253,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
       { new: true }
     );
     if (!payment) {
-      await sendBillingCard(sock, jid, 'PAGAMENTO NÃO ENCONTRADO', [
+      await sendAdminBillingCard(sock, jid, 'PAGAMENTO NÃO ENCONTRADO', [
         'Não localizei um pedido com esse código na fila de conferência.',
         'Confira o código e veja se a solicitação já foi analisada.',
       ], msg, '⚠️');
@@ -1168,7 +1265,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
         'Fale com o responsável do Tico para conferir o motivo e receber orientação. Não envie outro PIX sem verificar antes.',,
       ], '❌'),
     }).catch(() => {});
-    await sendBillingCard(sock, jid, 'PAGAMENTO RECUSADO', [
+    await sendAdminBillingCard(sock, jid, 'PAGAMENTO RECUSADO', [
       'O pedido *' + requestId + '* foi recusado.',,
       'O cliente já recebeu uma mensagem com o resultado da análise.',
     ], msg, '❌');
@@ -1177,7 +1274,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
 
   if (command.name === 'confirmarpagamento') {
     if (!requestId) {
-      await sendBillingCard(sock, jid, 'CONFIRMAR PAGAMENTO', [
+      await sendAdminBillingCard(sock, jid, 'CONFIRMAR PAGAMENTO', [
         'Informe o código da solicitação.',
         'Exemplo: */confirmarpagamento TK-1A2B3C4D*.',
       ], msg, '✅');
@@ -1189,7 +1286,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
       { new: true }
     );
     if (!payment) {
-      await sendBillingCard(sock, jid, 'PAGAMENTO NÃO ENCONTRADO', [
+      await sendAdminBillingCard(sock, jid, 'PAGAMENTO NÃO ENCONTRADO', [
         'Não localizei um pedido com esse código na fila de conferência.',
         'Confira o código e o status da solicitação.',
       ], msg, '⚠️');
@@ -1245,7 +1342,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
         await sock.sendMessage(payment.ownerJid, {
           text: billingCard(inviteExpired ? 'PAGAMENTO CONFIRMADO — CONVITE EXPIRADO' : 'PAGAMENTO CONFIRMADO', ownerLines, inviteExpired ? '⚠️' : '✅'),
         }).catch(() => {});
-        await sendBillingCard(sock, jid, 'PAGAMENTO CONFIRMADO', inviteExpired
+        await sendAdminBillingCard(sock, jid, 'PAGAMENTO CONFIRMADO', inviteExpired
           ? [
             'A solicitação *' + requestId + '* foi aprovada e o pagamento está confirmado.',
             'O convite enviado expirou. O cliente foi orientado a reenviar um convite atualizado.',
@@ -1405,7 +1502,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
           'Obrigado por utilizar o Tico Bot! ❤️',
         ].filter(Boolean), '✅'),
       }).catch(() => {});
-      await sendBillingCard(sock, jid, 'PAGAMENTO APROVADO', [
+      await sendAdminBillingCard(sock, jid, 'PAGAMENTO APROVADO', [
         'Pagamento *' + requestId + '* aprovado.',
         subscription?.groupId ? '👥 Grupo: ' + subscription.groupId : '',
         subscription?.expiresAt ? '📅 Vencimento: ' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR') : '',
@@ -1420,7 +1517,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
         $set: { status: 'pending_review' },
       });
       console.error('[cobranca] Falha ao aprovar solicitação:', error);
-      await sendBillingCard(sock, jid, 'APROVAÇÃO NÃO CONCLUÍDA', [
+      await sendAdminBillingCard(sock, jid, 'APROVAÇÃO NÃO CONCLUÍDA', [
         '⚠️ Não consegui concluir a aprovação.',
         'Motivo: ' + error.message,
         '',
@@ -1635,5 +1732,5 @@ module.exports = {
   getConfiguredPixKey, addOneCalendarMonth, parseCommand, buildIdentity,
   isAuthorizedAdminSender, planFromInput, paymentStatusLabel,
   handleBillingMessage, processBillingMaintenance,
-  _helpers: { plansResponse, inviteResponse, getOwnerQuery, newRequestId, handleInviteMessage },
+  _helpers: { plansResponse, inviteResponse, decorarMensagemPagamento, getOwnerQuery, newRequestId, handleInviteMessage },
 };

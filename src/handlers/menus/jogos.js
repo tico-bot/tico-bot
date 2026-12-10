@@ -1,6 +1,6 @@
 'use strict';
 
-const { obterPrefixo, enviarMenu } = require('./helpers');
+const { obterPrefixo, enviarMenuComandos } = require('./helpers');
 
 async function handleMenuJogos(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
@@ -52,7 +52,12 @@ async function handleMenuJogos(sock, msg, jid, getPrefix) {
     '  ▸ ' + P + 'superpoder / ' + P + 'vilao / ' + P + 'heroi',
     '  ▸ ' + P + 'previsao / ' + P + 'segredo / ' + P + 'detetive',
     '  ▸ ' + P + 'sobrevivencia / ' + P + 'campeonatozoeira / ' + P + 'dilema',
-    '  ▸ ' + P + 'palavra / ' + P + 'numero — desafio aleatório',
+    '  ▸ ' + P + 'palavra — palavra embaralhada',
+    '  ▸ ' + P + 'numero [facil/normal/dificil] — adivinhe o número com tentativas e pistas',
+    '  ▸ ' + P + 'numero <palpite>',
+    '  ▸ ' + P + 'numero dica',
+    '  ▸ ' + P + 'numero status',
+    '  ▸ ' + P + 'numero desistir',
     '  ▸ ' + P + 'eununca / ' + P + 'verdadeoudesafio / ' + P + 'confissao',
     '  ▸ ' + P + 'fortuna — fortuna fictícia',
     '',
@@ -96,7 +101,7 @@ async function handleMenuJogos(sock, msg, jid, getPrefix) {
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━'
   ].join('\n');
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
 }
 
 async function handleBrincadeiras(sock, msg, jid, getPrefix) {
@@ -124,7 +129,8 @@ async function handleBrincadeiras(sock, msg, jid, getPrefix) {
     '  ▸ ' + P + 'fortuna / ' + P + 'sorte / ' + P + 'animal',
     '  ▸ ' + P + 'superpoder / ' + P + 'vilao / ' + P + 'heroi / ' + P + 'previsao',
     '  ▸ ' + P + 'segredo / ' + P + 'detetive / ' + P + 'sobrevivencia',
-    '  ▸ ' + P + 'campeonatozoeira / ' + P + 'dilema / ' + P + 'palavra / ' + P + 'memoria / ' + P + 'numero',
+    '  ▸ ' + P + 'campeonatozoeira / ' + P + 'dilema / ' + P + 'memoria',
+    '  ▸ ' + P + 'numero — adivinhação individual ou coletiva (ver comandos acima)',
     '',
     '⚽ *FUTEBOL DE BRINCADEIRA*',
     '  ▸ ' + P + 'falta / ' + P + 'morte @ / ' + P + 'tiro @ / ' + P + 'roletarussa',
@@ -136,7 +142,7 @@ async function handleBrincadeiras(sock, msg, jid, getPrefix) {
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━'
   ].join('\n');
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
 }
 
 module.exports = { handleMenuJogos, handleBrincadeiras };

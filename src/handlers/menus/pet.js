@@ -1,6 +1,6 @@
 'use strict';
 
-const { obterPrefixo, enviarMenu } = require('./helpers');
+const { obterPrefixo, enviarMenu, enviarMenuComandos } = require('./helpers');
 
 const { sendNativeFlowMenu, sendNativeFlowList } = require('../utilidade/play-interactive');
 
@@ -51,11 +51,17 @@ async function handleMenuPet(sock, msg, jid, getPrefix, opcao = '', interfaceOpt
         '  ▸ ' + P + 'abrigo — guardar personagem temporariamente',
         '',
         '🧡 *CUIDADOS OPCIONAIS*',
-        '  ▸ ' + P + 'alimentar / ' + P + 'brincar / ' + P + 'curar',
-        '  ▸ ' + P + 'banhar / ' + P + 'vacinar',
+        '  ▸ ' + P + 'alimentar',
+        '  ▸ ' + P + 'brincar',
+        '  ▸ ' + P + 'curar',
+        '  ▸ ' + P + 'banhar',
+        '  ▸ ' + P + 'vacinar',
         '',
         '⚙️ *CONFIGURAÇÃO DO GRUPO*',
-        '  ▸ ' + P + 'pet on/off/status/spawn — controlar os surgimentos',
+        '  ▸ ' + P + 'pet on',
+        '  ▸ ' + P + 'pet off',
+        '  ▸ ' + P + 'pet status',
+        '  ▸ ' + P + 'pet spawn',
       ],
     },
   ];
@@ -137,7 +143,7 @@ async function handleMenuPet(sock, msg, jid, getPrefix, opcao = '', interfaceOpt
     ...parte.linhas,
     ...(indice < partes.length - 1 ? [''] : []),
   ]).join('\n');
-  await enviarMenu(sock, msg, jid, menu, '🐾 TICO PETS');
+  await enviarMenuComandos(sock, msg, jid, menu, '🐾 TICO PETS');
 }
 
 async function handleSistemaPet(sock, msg, jid, getPrefix) {

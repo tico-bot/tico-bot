@@ -34,3 +34,8 @@ functions/node_modules/
 /backups/
 /backup_antes_migracao/
 *.log
+
+# Credenciais e instaladores locais nunca devem ser publicados
+/tiktok_cookies.txt
+/x_cookies.txt
+/Audio-Image/android-studio-rabbit2-patch3-windows.exe

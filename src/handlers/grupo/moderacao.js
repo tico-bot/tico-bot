@@ -22,6 +22,8 @@ const {
 } = require('./helpers');
 const { getAlternateSenderJids } = require('../../utils/identity');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
+const stringWidth = require('string-width');
+const { formatarCartaoTico } = require('../../utils/mensagens');
 
 const BAN_IMAGE_PATH = path.join(__dirname, '..', '..', '..', 'Audio-Image', 'imageban.jpg');
 const BAN_VIDEO_PATH = path.join(__dirname, '..', '..', '..', 'Audio-Image', 'ban.mp4');
@@ -687,6 +689,52 @@ async function handlePromoverRebaixar(sock, msg, content, jid, acao, botJid, con
 // ─── !reportar ─────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
+function formatarCartaoModeracao(titulo, linhas = []) {
+  const saida = formatarCartaoTico(titulo, linhas, { margemLargura: 0 }).split(/\r?\n/u);
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const margemMinima = 9;
+  const molduraBase = `┏${'┉'.repeat(margemMinima)}${ornamento}${'┉'.repeat(margemMinima)}┓`;
+  const larguraTitulo = stringWidth(`┋✦ ${String(titulo || '').trim()} ✦`);
+  const extensao = Math.ceil(Math.max(0, larguraTitulo - stringWidth(molduraBase)) / 2);
+  const margem = '┉'.repeat(margemMinima + extensao);
+  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
+  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
+
+  saida[0] = molduraSuperior;
+  saida[2] = molduraInferior;
+  saida[saida.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1))}`;
+  return saida.join('\n');
+}
+
+async function enviarAjudaModeracao(sock, msg, jid, opcoes, tituloCartao) {
+  const {
+    comando,
+    prefixo = '!',
+    descricao = '',
+    formato = '',
+    exemplos = [],
+    observacoes = [],
+    relacionados = [],
+  } = opcoes;
+  const linhas = [];
+
+  if (descricao) linhas.push(descricao);
+  linhas.push('', '*COMO USAR*');
+  if (formato) linhas.push(prefixo + comando + ' ' + formato);
+  if (exemplos.length) {
+    linhas.push('', '*EXEMPLOS*');
+    for (const exemplo of exemplos) {
+      linhas.push(String(exemplo).startsWith(prefixo) ? exemplo : prefixo + comando + ' ' + exemplo);
+    }
+  }
+  if (observacoes.length) linhas.push('', '*OBSERVAÇÕES*', ...observacoes);
+  if (relacionados.length) linhas.push('', '*COMANDOS RELACIONADOS*', ...relacionados);
+
+  const texto = formatarCartaoModeracao(tituloCartao, linhas);
+  await sock.sendMessage(jid, { text: texto }, msg ? { quoted: msg } : {});
+  return texto;
+}
+
 async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
   if (!somenteGrupo(jid)) {
     await sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg }); return;
@@ -697,15 +745,14 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
 
   if (!reportedJidRaw) {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
-    await enviarAjudaTico(sock, msg, jid, {
+    await enviarAjudaModeracao(sock, msg, jid, {
       comando: 'reportar',
       prefixo: prefixoDoComando(textoComando, 'reportar'),
-      titulo: 'ADVERTIR UM PARTICIPANTE',
       descricao: 'Registre uma advertência para uma pessoa que descumpriu as regras do grupo.',
       formato: '@pessoa',
       exemplos: ['@fulano'],
       observacoes: ['Você também pode responder diretamente à mensagem da pessoa e usar o comando.', 'Ao acumular três advertências, o participante pode ser removido automaticamente.'],
-    });
+    }, '⚠️ ADVERTIR PARTICIPANTE');
     return;
   }
 
@@ -744,13 +791,19 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
       );
 
       await sock.sendMessage(jid, {
-        text: `🚫 *${nome}* foi removido(a)!\n\n_Motivo: 3 advertências acumuladas. Mereceu!_ 👋`,
+        text: formatarCartaoModeracao('🚫 PARTICIPANTE REMOVIDO', [
+          `👤 *${nome}* foi removido(a)!`,
+          '_Motivo: 3 advertências acumuladas. Mereceu!_ 👋',
+        ]),
         mentions: [reportedJid],
       });
     } catch (err) {
       console.error('[handleReportar] Erro ao remover:', err.message);
       await sock.sendMessage(jid, {
-        text: `⚠️ *${nome}* chegou a 3 advertências, mas não consegui removê-lo(a).\n_O Tico Bot precisa ser administrador do grupo para remover participantes._`,
+        text: formatarCartaoModeracao('⚠️ FALHA NA REMOÇÃO', [
+          `*${nome}* chegou a 3 advertências, mas não consegui removê-lo(a).`,
+          '_O Tico Bot precisa ser administrador do grupo para remover participantes._',
+        ]),
         mentions: [reportedJid],
       }, { quoted: msg });
     }
@@ -759,12 +812,12 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
     const nivelEmoji = current === 1 ? '🟡' : '🟠';
     const nivelLabel = current === 1 ? 'PRIMEIRA' : 'SEGUNDA';
     await sock.sendMessage(jid, {
-      text:
-        `⚠️ *ADVERTÊNCIA ${nivelLabel}* ⚠️\n\n` +
-        `👤 Usuário: *@${reportedBase}*\n` +
-        `${nivelEmoji} Advertências: *${current}/3*\n` +
-        `⏳ Mais *${remaining}* para ser removido!\n\n` +
-        `_Respeite as regras do grupo!_ 📜`,
+      text: formatarCartaoModeracao(`⚠️ ${nivelLabel} ADVERTÊNCIA`, [
+        `👤 Usuário: *@${reportedBase}*`,
+        `${nivelEmoji} Advertências: *${current}/3*`,
+        `⏳ Mais *${remaining}* para ser removido!`,
+        '_Respeite as regras do grupo!_ 📜',
+      ]),
       mentions: [reportedJid],
     });
   }
@@ -787,15 +840,14 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
 
   if (!targetJidRaw) {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
-    return enviarAjudaTico(sock, msg, jid, {
+    return enviarAjudaModeracao(sock, msg, jid, {
       comando: 'removerreporte',
       prefixo: prefixoDoComando(textoComando, 'removerreporte'),
-      titulo: 'REMOVER UMA ADVERTÊNCIA',
       descricao: 'Retire uma advertência registrada para um participante.',
       formato: '@pessoa',
       exemplos: ['@fulano'],
       observacoes: ['Mencione a pessoa ou responda a uma mensagem dela.', 'O comando remove apenas uma advertência por uso.'],
-    });
+    }, '↩️ REMOVER ADVERTÊNCIA');
   }
 
   const { resolvedJid, userData } = await resolveUsuarioInfo(targetJidRaw, sock);
@@ -821,7 +873,9 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
 
   if (!userData || atual <= 0) {
     return sock.sendMessage(jid, {
-      text: `✅ *${nome}* não possui advertências neste grupo.`,
+      text: formatarCartaoModeracao('✅ SEM ADVERTÊNCIAS', [
+        `*${nome}* não possui advertências neste grupo.`,
+      ]),
       mentions: [targetJid],
     }, { quoted: msg });
   }
@@ -846,11 +900,11 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
     : `${nivelEmoji} *${nome}* agora tem *${novoValor}/3* advertência(s).`;
 
   await sock.sendMessage(jid, {
-    text:
-      `✅ *ADVERTÊNCIA REMOVIDA*\n\n` +
-      `👤 Usuário: *@${targetBase}*\n` +
-      `📉 Era: *${atual}/3* → Agora: *${novoValor}/3*\n\n` +
+    text: formatarCartaoModeracao('✅ ADVERTÊNCIA REMOVIDA', [
+      `👤 Usuário: *@${targetBase}*`,
+      `📉 Era: *${atual}/3* → Agora: *${novoValor}/3*`,
       textoStatus,
+    ]),
     mentions: [targetJid],
   }, { quoted: msg });
 }
@@ -874,15 +928,14 @@ async function handleApagarMsg(sock, msg, content, jid) {
 
   if (!quotedKey) {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
-    await enviarAjudaTico(sock, msg, jid, {
+    await enviarAjudaModeracao(sock, msg, jid, {
       comando: 'apagarmsg',
       prefixo: prefixoDoComando(textoComando, 'apagarmsg'),
-      titulo: 'APAGAR UMA MENSAGEM',
       descricao: 'Apague uma mensagem enviada no grupo.',
       formato: '(responder à mensagem)',
       exemplos: ['responda à mensagem desejada e envie o comando'],
       observacoes: ['O Tico precisa ser administrador para apagar mensagens de outros participantes.'],
-    });
+    }, '🗑️ APAGAR MENSAGEM');
     return;
   }
 
@@ -899,7 +952,10 @@ async function handleApagarMsg(sock, msg, content, jid) {
   } catch (err) {
     console.error('[handleApagarMsg] Erro ao apagar mensagem:', err.message);
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui apagar a mensagem. O *Tico Bot precisa ser administrador do grupo* para apagar mensagens de outros participantes.',
+      text: formatarCartaoModeracao('⚠️ FALHA AO APAGAR', [
+        'Não consegui apagar a mensagem.',
+        'O *Tico Bot precisa ser administrador do grupo* para apagar mensagens de outros participantes.',
+      ]),
     }, { quoted: msg });
   }
 }
@@ -928,7 +984,10 @@ async function handleLimparWarns(sock, msg, content, jid, botJid) {
       { $unset: { [warningsKey]: '' } }
     );
     await sock.sendMessage(jid, {
-      text: '🧹✅ *Advertências dos demais membros foram zeradas!* As suas foram preservadas.',
+      text: formatarCartaoModeracao('🧹 ADVERTÊNCIAS ZERADAS', [
+        'Advertências dos demais membros foram zeradas!',
+        'As suas foram preservadas.',
+      ]),
     }, { quoted: msg });
     return;
   }
@@ -936,15 +995,14 @@ async function handleLimparWarns(sock, msg, content, jid, botJid) {
   const targetJidRaw = await resolveTargetJid(sock, msg, content, jid);
   if (!targetJidRaw) {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
-    await enviarAjudaTico(sock, msg, jid, {
+    await enviarAjudaModeracao(sock, msg, jid, {
       comando: 'limparwarns',
       prefixo: prefixoDoComando(textoComando, 'limparwarns'),
-      titulo: 'LIMPAR ADVERTÊNCIAS',
       descricao: 'Zere as advertências de um participante ou dos demais membros do grupo.',
       formato: '@pessoa',
       exemplos: ['@fulano', '@all'],
       observacoes: ['Mencione a pessoa ou responda à mensagem dela.', 'Use @all para limpar as advertências dos demais participantes, preservando as suas.'],
-    });
+    }, '🧹 LIMPAR ADVERTÊNCIAS');
     return;
   }
 
@@ -966,7 +1024,9 @@ async function handleLimparWarns(sock, msg, content, jid, botJid) {
   );
 
   await sock.sendMessage(jid, {
-    text: `🧹✅ Advertências de *@${targetBase}* foram totalmente zeradas!`,
+    text: formatarCartaoModeracao('🧹 ADVERTÊNCIAS ZERADAS', [
+      `Advertências de *@${targetBase}* foram totalmente zeradas!`,
+    ]),
     mentions: [targetJid],
   }, { quoted: msg });
 }

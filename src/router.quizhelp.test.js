@@ -9,7 +9,7 @@ const router = fs.readFileSync(path.join(__dirname, 'router.js'), 'utf8');
 
 test('quiz ativo intercepta texto livre e respostas Native Flow validadas, sem capturar outros comandos', () => {
   assert.ok(router.includes("const respostaQuizInterativa = /^\\/quizresposta [a-d] [a-f0-9]{16}$/i.test(interactivePlayCommand)"));
-  assert.ok(router.includes("&& obterModoInterface(cfgGrupo) === 'interativo';"));
+  assert.ok(router.includes("&& modoInterfaceAtual === 'interativo';"));
   assert.ok(router.includes("diversaoHandler.hasInteractiveQuizToken?.(interactivePlayCommand.split(/\\s+/)[2], jid);"));
   assert.match(
     router,
@@ -44,7 +44,7 @@ test('a condição do estado ativo preserva os comandos e encaminha respostas in
   const trecho = router.slice(inicio, fim);
   assert.match(trecho, /hasActiveQuizForMessage\?\.\(msg, senderJid\) && \(!isAnyCmd\(raw\) \|\| respostaQuizInterativa\)/);
   assert.match(trecho, /quizInterativoExiste\) \{/);
-  assert.match(trecho, /handleQuiz\(\s*sock, msg, jid, author, senderJid, caption,\s*\{ modoInterface: obterModoInterface\(cfgGrupo\) \}\s*\)/);
+  assert.match(trecho, /handleQuiz\(\s*sock, msg, jid, author, senderJid, caption,\s*\{ modoInterface: modoInterfaceAtual \}\s*\)/);
 });
 
 test('a rota chama o handler de ajuda antes dos comandos de quiz', () => {

@@ -21,6 +21,8 @@ const {
 const { ANIMAIS_EXTRA } = require('./brincadeiras-animais-extra');
 const { montarCartaoJogo } = require('./cartao-jogo');
 const { TIROS_EXTRA } = require('./tiro-extra');
+const { formatarClassificacaoBrasileirao } = require('./brasileirao-format');
+const { enviarMensagemSemCartao } = require('./tico-ui');
 const {
   FALTAS_EXTRA,
   BATER_FALTA_EXTRA,
@@ -3010,46 +3012,16 @@ async function handleBrasileirao(sock, msg, jid, args = []) {
     if (!tabela.length) {
       throw new Error(`Nenhuma classificação disponível para a Série ${divisao} na API nem na CBF`);
     }
-    let texto = `🇧🇷 *BRASILEIRÃO ${selecionada.nome.toUpperCase()} ${temporada}* ⚽\n`;
-    texto += '━━━━━━━━━━━━━━━━━━\n';
-    texto += etapaCBF ? `🏆 *CLASSIFICAÇÃO — ${etapaCBF} (FONTE: CBF)*\n\n` : '🏆 *CLASSIFICAÇÃO ATUAL*\n\n';
-    texto += '*POS.  CLUBE — PTS | J | V | E | D | SG*\n';
-
-    let grupoAnterior = null;
-    for (const row of tabela) {
-      if (row.grupo && row.grupo !== grupoAnterior) {
-        texto += `\n📋 *${row.grupo.toUpperCase()}*\n`;
-        grupoAnterior = row.grupo;
-      }
-      const time = row.time ?? row.clube ?? row.equipe ?? row.team ?? {};
-      const posNum = Number(row.posicao ?? row.position ?? row.colocacao);
-      const pos = String(row.posicao ?? row.position ?? row.colocacao ?? '–');
-      const nomeTime = typeof time === 'string' ? time : (time.nome ?? time.name ?? time.nome_popular ?? 'Clube');
-      const nome = String(nomeTime).slice(0, 24);
-      const pts = Number(row.pontos ?? row.points ?? row.pts ?? 0);
-      const jogos = Number(row.jogos ?? row.partidas ?? row.matches ?? row.playedGames ?? 0);
-      const vitorias = Number(row.vitorias ?? row.wins ?? row.won ?? 0);
-      const empates = Number(row.empates ?? row.draws ?? row.draw ?? 0);
-      const derrotas = Number(row.derrotas ?? row.losses ?? row.lost ?? 0);
-      const saldo = Number(row.saldo ?? row.saldo_gols ?? row.goalDifference ?? (Number(row.gols_pro ?? row.goalsFor ?? 0) - Number(row.gols_contra ?? row.goalsAgainst ?? 0)));
-      texto += `${pos}. ${nome} — *${pts} pts* | ${jogos}J | ${vitorias}V | ${empates}E | ${derrotas}D | SG ${saldo > 0 ? '+' : ''}${saldo}\n`;
-      if (divisao === 'A' && posNum === 4) {
-        texto += '━━━━━━━━━━━━━━━━━━\n';
-        texto += '🏆 *G4 — VAGAS NA LIBERTADORES*\n';
-        texto += '━━━━━━━━━━━━━━━━━━\n';
-      }
-      if (divisao === 'A' && posNum === 16) {
-        texto += '━━━━━━━━━━━━━━━━━━\n';
-        texto += '⚠️ *ZONA DE REBAIXAMENTO — Z4*\n';
-        texto += '━━━━━━━━━━━━━━━━━━\n';
-      }
-    }
-
-    texto += '\n📊 *LEGENDA:* Pts = pontos • J = jogos • V = vitórias • E = empates • D = derrotas • SG = saldo de gols\n';
-    texto += '━━━━━━━━━━━━━━━━━━\n';
-    if (urlFonteCBF) texto += `🔗 Fonte oficial: ${urlFonteCBF}\n`;
-    texto += `🔄 _Consultado em ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' })}_`;
-    await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+    const texto = formatarClassificacaoBrasileirao({
+      divisao,
+      nomeDivisao: selecionada.nome,
+      temporada,
+      etapaCBF,
+      tabela,
+      urlFonteCBF,
+      consultadoEm: new Date(),
+    });
+    await enviarMensagemSemCartao(sock, jid, { text: texto }, { quoted: msg });
   } catch (err) {
     console.error(`[brasileirao-${divisao.toLowerCase()}] Erro ao buscar tabela:`, err.message);
     await sock.sendMessage(jid, {
@@ -3396,10 +3368,6 @@ const MINI_GAMES = {
   memoria: {
     titulo: '🧠 TESTE DE MEMÓRIA',
     gerar: () => { const all=['🍎','🚗','🌙','🐶','⚽','🎸','🍕','🌵','🚀','🦋']; const x=all.sort(()=>Math.random()-.5).slice(0,5); return `🧠 Memorize esta sequência por 10 segundos e depois tente repeti-la sem olhar:\n\n${x.join('  ')}\n\n_Não vale voltar para conferir!_`; },
-  },
-  numero: {
-    titulo: '🔢 ADIVINHE O NÚMERO',
-    gerar: (nome, caption, { isGroup } = {}) => { const n=1+Math.floor(Math.random()*20); const dicas=[`é ${n%2===0?'par':'ímpar'}`,`está entre ${Math.max(1,n-3)} e ${Math.min(20,n+3)}`]; return `Pensei em um número de *1 a 20*.\nDica: ele ${dicas[Math.floor(Math.random()*dicas.length)]}.\n\n${isGroup ? 'Cada pessoa pode mandar um palpite no grupo!' : 'Tente adivinhar antes de abrir o gabarito.'}\n🔒 *Resposta:* ||${n}||`; },
   },
 };
 

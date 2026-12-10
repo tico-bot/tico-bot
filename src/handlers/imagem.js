@@ -16,7 +16,7 @@ const path   = require('path');
 const fs     = require('fs');
 const os     = require('os');
 const crypto = require('crypto');
-const { enviarMenu } = require('./menus/helpers');
+const { enviarMenuComandos } = require('./menus/helpers');
 const {
   removerFundoComIA,
   removerFundoCorSolida,
@@ -891,7 +891,7 @@ _Responda uma foto ou vídeo com o comando_
 
 _⚠️ Apenas imagens suportam: ${semVideo}_`;
 
-  await enviarMenu(sock, msg, jid, menu);
+  await enviarMenuComandos(sock, msg, jid, menu);
   console.log('🎨 Menu efeitos enviado');
 }
 

@@ -15,7 +15,36 @@ function criarAjudaTico({
   exemplos = [],
   observacoes = [],
   relacionados = [],
+  usarCartaoOficial = false,
 }) {
+  if (usarCartaoOficial) {
+    const { formatarCartaoTico } = require('./mensagens');
+    const linhas = [];
+
+    if (descricao) linhas.push(descricao);
+    linhas.push('', '*COMO USAR*');
+    if (formato) linhas.push(prefixo + comando + ' ' + formato);
+
+    if (exemplos.length) {
+      linhas.push('', '*EXEMPLOS*');
+      for (const exemplo of exemplos) {
+        linhas.push(String(exemplo).startsWith(prefixo) ? exemplo : prefixo + comando + ' ' + exemplo);
+      }
+    }
+
+    if (observacoes.length) {
+      linhas.push('', '*OBSERVAÇÕES*');
+      linhas.push(...observacoes);
+    }
+
+    if (relacionados.length) {
+      linhas.push('', '*COMANDOS RELACIONADOS*');
+      linhas.push(...relacionados);
+    }
+
+    return formatarCartaoTico('📘 ' + titulo, linhas);
+  }
+
   const linhas = [
     '╔══════════════════════╗',
     '       🔥 Tico 🔥',

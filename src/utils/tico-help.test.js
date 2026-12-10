@@ -42,3 +42,30 @@ test('criarAjudaTico aceita exemplos que já incluem o comando e prefixo', () =>
   });
   assert.equal((texto.match(/\.permlink youtube\.com/g) || []).length, 1);
 });
+
+test('ajuda de relacionamento usa cartão oficial com molduras alinhadas', () => {
+  const stringWidth = require('string-width');
+  const texto = criarAjudaTico({
+    comando: 'casar',
+    prefixo: '/',
+    titulo: 'PEDIR ALGUÉM EM CASAMENTO',
+    descricao: 'Faça um pedido de casamento a alguém do grupo. A pessoa poderá aceitar ou recusar.',
+    formato: '@pessoa',
+    exemplos: ['@fulano'],
+    observacoes: ['Marque a pessoa que receberá o pedido.'],
+    relacionados: ['/euaceito', '/eurecuso'],
+    usarCartaoOficial: true,
+  });
+
+  const linhas = texto.split(/\r?\n/u);
+  assert.ok(linhas[0].startsWith('┏'));
+  assert.equal(linhas[1], '┋✦ 📘 PEDIR ALGUÉM EM CASAMENTO ✦');
+  assert.ok(linhas[2].startsWith('┗'));
+  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]) + 8);
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  assert.ok(texto.includes('┋⟡ /casar @pessoa'));
+  assert.ok(texto.includes('┋⟡ /casar @fulano'));
+  assert.ok(texto.includes('/euaceito'));
+  assert.ok(texto.includes('/eurecuso'));
+  assert.doesNotMatch(texto, /╔════════|🔥 Tico 🔥/u);
+});

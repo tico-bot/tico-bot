@@ -1,7 +1,7 @@
 'use strict';
 
 const { formatarNumeroBR } = require('../../utils/numberFormat');
-const { enviarMenu } = require('../menus/helpers');
+const { enviarMenuComandos } = require('../menus/helpers');
 
 /**
  * Sistema de Roubo — Tico Bot
@@ -499,37 +499,28 @@ async function handleMenuRoubo(sock, msg, jid, getPrefix) {
 `;
 
   for (const [key, item] of Object.entries(ITENS_ROUBO)) {
-    texto += `  ▸ ${item.nome} — *${formatarSaldo(item.preco)}*\n`;
-    texto += `     └ Bônus de sucesso: *+${item.bonus}%*\n`;
-    texto += `     └ Chave: *${item.codigo}* — comprar: \`${P}buyroubo ${item.codigo}\` | equipar: \`${P}equiparroubo ${item.codigo}\`\n`;
+    texto += `  ▸ ${item.nome} — ${formatarSaldo(item.preco)} · Chave: *${item.codigo}* · ${P}buyroubo ${item.codigo} · ${P}equiparroubo ${item.codigo} · Bônus: *+${item.bonus}%*\n`;
+
+
   }
 
   texto += `\n🏦 *FERRAMENTAS PARA ASSALTO A BANCO*\n`;
   for (const [key, item] of Object.entries(ITENS_ROUBO_BANCO)) {
-    texto += `  ▸ ${item.nome} — *${formatarSaldo(item.preco)}*\n`;
-    texto += `     └ Bônus de sucesso: *+${item.bonus}%*\n`;
-    texto += `     └ Chave: *${item.codigo}* — comprar: \`${P}buyroubo ${item.codigo}\` | equipar: \`${P}equiparroubo ${item.codigo}\`\n`;
+    texto += `  ▸ ${item.nome} — ${formatarSaldo(item.preco)} · Chave: *${item.codigo}* · ${P}buyroubo ${item.codigo} · ${P}equiparroubo ${item.codigo} · Bônus: *+${item.bonus}%*\n`;
+
+
   }
 
   texto += `
 📜 *COMANDOS*
-  ▸ ${P}buyroubo _(chave)_ — Comprar item/ferramenta
-  ▸ ${P}equiparroubo _(chave)_ — Escolher a ferramenta ativa de roubo
-  ▸ ${P}invroubo — Ver inventários de roubo e banco
-  ▸ ${P}roubar @pessoa — Roubar alguém
-  ▸ ${P}roubarbanco @pessoa — Assaltar o banco de alguém\r\n  ▸ ${P}policia @ladrão — tentar recuperar o que foi roubado
+  ▸ ${P}buyroubo <chave>
+  ▸ ${P}equiparroubo <chave>
+  ▸ ${P}invroubo
+  ▸ ${P}roubar @pessoa
+  ▸ ${P}roubarbanco @pessoa
+  ▸ ${P}policia @ladrão`;
 
-⚠️ *REGRAS*
-  • É obrigatório equipar uma ferramenta antes de tentar roubar.
-  • Ferramentas bancárias também funcionam no comando !roubar.
-  • A ferramenta escolhida para !roubar não apaga a configuração própria de !roubarbanco.
-  • A ferramenta é consumida a cada tentativa de roubo ou assalto ao banco.
-  • Cooldown: *${formatarTempo(COOLDOWN_ROUBO_MS)}* entre tentativas
-  • Taxa base de sucesso: *${TAXA_SUCESSO_BASE}%*
-
-━━━━━━━━━━━━━━━━━━━━━━━━`;
-
-  await enviarMenu(sock, msg, jid, texto);
+  await enviarMenuComandos(sock, msg, jid, texto);
 }
 
 // ─── !menusec ─────────────────────────────────────────────────────────────────
@@ -546,25 +537,21 @@ async function handleMenuSec(sock, msg, jid, getPrefix) {
 `;
 
   for (const [key, item] of Object.entries(ITENS_SEGURANCA)) {
-    texto += `  ▸ ${item.nome} — *${formatarSaldo(item.preco)}*\n`;
-    texto += `     └ Defesa: *${item.defesa} pontos*\n`;
-    texto += `     └ Chave: *${item.codigo}* — comprar: \`${P}buysec ${item.codigo}\` | equipar: \`${P}equiparsec ${item.codigo}\`\n`;
+    texto += `  ▸ ${item.nome} — ${formatarSaldo(item.preco)} · Chave: *${item.codigo}* · ${P}buysec ${item.codigo} · ${P}equiparsec ${item.codigo} · Defesa: *${item.defesa} pontos*\n`;
+
+
   }
 
   texto += `
+• A defesa não elimina o risco; o atacante mantém pelo menos *${TAXA_MIN}%* de chance.
+
 📜 *COMANDOS*
-  ▸ ${P}buysec _(chave)_ — Comprar item
-  ▸ ${P}equiparsec _(chave)_ — Equipar defesa
-  ▸ ${P}invsec — Ver inventário de segurança
-  ▸ ${P}meiosec — Ver meio de segurança
+  ▸ ${P}buysec <chave>
+  ▸ ${P}equiparsec <chave>
+  ▸ ${P}invsec
+  ▸ ${P}meiosec`;
 
-⚠️ *ATENÇÃO*
-  • A defesa reduz a chance, mas não a zera: até a Central com IA deixa pelo menos *${TAXA_MIN}%* de chance para o atacante.
-  • Nenhum equipamento concede imunidade total.
-
-━━━━━━━━━━━━━━━━━━━━━━━━`;
-
-  await enviarMenu(sock, msg, jid, texto);
+  await enviarMenuComandos(sock, msg, jid, texto);
 }
 
 // ─── !buyroubo ────────────────────────────────────────────────────────────────

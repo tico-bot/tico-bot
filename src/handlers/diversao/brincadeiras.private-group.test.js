@@ -78,16 +78,6 @@ test('/animal adapta a instrução de resposta para privado e grupo', async () =
   assert.match(grupo.enviados[0][1].text, /palpites no grupo/i);
 });
 
-test('/numero adapta a instrução de resposta para privado e grupo', async () => {
-  const privado = criarContexto(PRIVATE);
-  await handleMiniGame(privado.sock, privado.msg, PRIVATE, 'numero', 'Teste');
-  assert.match(privado.enviados[0][1].text, /Tente adivinhar antes de abrir o gabarito/i);
-
-  const grupo = criarContexto(GROUP);
-  await handleMiniGame(grupo.sock, grupo.msg, GROUP, 'numero', 'Teste');
-  assert.match(grupo.enviados[0][1].text, /Cada pessoa pode mandar um palpite no grupo/i);
-});
-
 test('/sobrevivencia e /campeonato funcionam com instruções adequadas nos dois contextos', async () => {
   const privado = criarContexto(PRIVATE);
   await handleMiniGame(privado.sock, privado.msg, PRIVATE, 'sobrevivencia', 'Teste');
