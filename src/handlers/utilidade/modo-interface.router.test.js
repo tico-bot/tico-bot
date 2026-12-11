@@ -12,6 +12,11 @@ const pppHandler = require('../diversao/ppp');
 
 const GROUP = '120363000000000000@g.us';
 const SENDER = '5511999999999@s.whatsapp.net';
+const TEST_RUN_ID = [
+  process.pid,
+  Date.now(),
+  Math.random().toString(36).slice(2, 10),
+].join('-');
 
 let filaDeTestes = Promise.resolve();
 function serialTest(nome, executar) {
@@ -51,7 +56,12 @@ function assertCabecalhoModoCompacto(texto, titulo) {
 
 function createMessage(command, id) {
   return {
-    key: { remoteJid: GROUP, participant: SENDER, fromMe: false, id },
+    key: {
+      remoteJid: GROUP,
+      participant: SENDER,
+      fromMe: false,
+      id: TEST_RUN_ID + '-' + id,
+    },
     message: { conversation: command },
     pushName: 'Administrador',
   };
@@ -59,7 +69,11 @@ function createMessage(command, id) {
 
 function createPrivateMessage(command, id) {
   return {
-    key: { remoteJid: SENDER, fromMe: false, id },
+    key: {
+      remoteJid: SENDER,
+      fromMe: false,
+      id: TEST_RUN_ID + '-' + id,
+    },
     message: { conversation: command },
     pushName: 'Usuário',
   };
@@ -81,6 +95,7 @@ serialTest('/modointerativo reafirma a interface e /modotradicional não pode re
   };
 
   GrupoConfig.findOne = () => ({
+    select() { return this; },
     lean: async () => ({
       idGrupo: GROUP,
       modoInterface: savedMode,
@@ -140,6 +155,7 @@ serialTest('somente administradores podem reafirmar a configuração interativa'
   };
 
   GrupoConfig.findOne = () => ({
+    select() { return this; },
     lean: async () => ({ idGrupo: GROUP, modoInterface: 'tradicional', botAtivo: true }),
   });
   GrupoConfig.updateOne = async () => {
@@ -171,6 +187,7 @@ serialTest('/menu recebe sempre a interface interativa mesmo com preferência le
   const sock = { async sendMessage() { return {}; } };
 
   GrupoConfig.findOne = () => ({
+    select() { return this; },
     lean: async () => ({
       idGrupo: GROUP,
       modoInterface: savedMode,
@@ -211,6 +228,7 @@ serialTest('/play e /som usam sempre a interface interativa independentemente da
   let receivedOptions = null;
   const sock = { async sendMessage() { return {}; } };
   GrupoConfig.findOne = () => ({
+    select() { return this; },
     lean: async () => ({
       idGrupo: GROUP, modoInterface: savedMode, botAtivo: true,
       slowModeAtivo: false, antiFloodAtivo: false, xpAtivo: false, antiLink: false,
@@ -244,6 +262,7 @@ serialTest('resposta do botão Native Flow encaminha o pedido ao handler de /pla
   let received = null;
 
   GrupoConfig.findOne = () => ({
+    select() { return this; },
     lean: async () => ({
       idGrupo: GROUP,
       modoInterface: 'interativo',
@@ -264,7 +283,7 @@ serialTest('resposta do botão Native Flow encaminha o pedido ao handler de /pla
       remoteJid: GROUP,
       participant: SENDER,
       fromMe: false,
-      id: 'native-flow-play-mp4-reply',
+      id: TEST_RUN_ID + '-native-flow-play-mp4-reply',
     },
     message: {
       interactiveResponseMessage: {
@@ -297,6 +316,7 @@ serialTest('/menuppp recebe sempre a interface interativa', async () => {
   let received = null;
   const sock = { async sendMessage() { return {}; } };
   GrupoConfig.findOne = () => ({
+    select() { return this; },
     lean: async () => ({
       idGrupo: GROUP,
       modoInterface: 'interativo',
@@ -328,6 +348,7 @@ serialTest('resposta Native Flow PEGO chega ao router como comando PPP com o có
   let received = null;
   const sock = { async sendMessage() { return {}; } };
   GrupoConfig.findOne = () => ({
+    select() { return this; },
     lean: async () => ({
       idGrupo: GROUP,
       modoInterface: 'interativo',
@@ -349,7 +370,7 @@ serialTest('resposta Native Flow PEGO chega ao router como comando PPP com o có
       remoteJid: GROUP,
       participant: SENDER,
       fromMe: false,
-      id: 'native-flow-ppp-pego-reply',
+      id: TEST_RUN_ID + '-native-flow-ppp-pego-reply',
     },
     message: {
       interactiveResponseMessage: {

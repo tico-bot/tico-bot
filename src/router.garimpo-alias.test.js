@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const router = fs.readFileSync(path.join(__dirname, 'router.js'), 'utf8');
+const { handleMenuJogos } = require('./handlers/menus/jogos');
+const { handleMenuPrata } = require('./handlers/menus/prata');
 
 test('/minerar encaminha para o mesmo handler e sistema de /garimpar', () => {
   assert.match(
@@ -14,12 +16,22 @@ test('/minerar encaminha para o mesmo handler e sistema de /garimpar', () => {
   );
 });
 
-test('os menus de jogos e Prata apresentam /minerar como alias de /garimpar', () => {
-  const jogos = fs.readFileSync(path.join(__dirname, 'handlers', 'menus', 'jogos.js'), 'utf8');
-  const prata = fs.readFileSync(path.join(__dirname, 'handlers', 'menus', 'prata.js'), 'utf8');
+test('os menus de jogos e Prata apresentam /garimpar e /minerar em linhas próprias', async () => {
+  const sent = [];
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const jid = '120363000000000000@g.us';
+  const msg = { key: { remoteJid: jid } };
+  const getPrefix = () => '!';
 
-  assert.match(jogos, /garimpar \/ .*minerar/);
-  assert.match(prata, /garimpar \/ .*minerar/);
+  await handleMenuJogos(sock, msg, jid, getPrefix);
+  await handleMenuPrata(sock, msg, jid, getPrefix);
+
+  assert.equal(sent.length, 2);
+  for (const [, payload] of sent) {
+    const linhas = payload.text.split(/\r?\n/u);
+    assert.ok(linhas.includes('┋⟡ !garimpar'));
+    assert.ok(linhas.includes('┋⟡ !minerar'));
+  }
 });
 
 test('o catálogo de minérios e o cooldown também orientam a usar /minerar', () => {

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { handleHetero } = require('./brincadeiras');
+const { handleMenuJogos } = require('../menus/jogos');
 
 test('handleHetero envia o heterometro, a percentagem e o nome do autor', async t => {
   const originalRandom = Math.random;
@@ -62,7 +63,18 @@ test('router reconhece /hetero e /h\u00e9tero como aliases do mesmo handler', ()
   assert.match(router, /diversaoHandler\.handleHetero\(sock, msg, content, jid, author, contactNames\)/);
 });
 
-test('menus de jogos e brincadeiras apresentam o novo comando', () => {
-  const menus = fs.readFileSync(path.join(__dirname, '../menus/jogos.js'), 'utf8');
-  assert.ok(menus.includes("hetero @ / ' + P + 'hétero @"));
+test('menu de jogos apresenta os dois aliases sem marcadores de menção', async () => {
+  const sent = [];
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+  const jid = '120363000000000000@g.us';
+  const msg = { key: { remoteJid: jid } };
+
+  await handleMenuJogos(sock, msg, jid, () => '!');
+
+  assert.equal(sent.length, 1);
+  const menu = sent[0][1].text;
+  const linhas = menu.split(/\r?\n/u);
+  assert.ok(linhas.includes('┋⟡ !hetero'));
+  assert.ok(linhas.includes('┋⟡ !hétero'));
+  assert.ok(!linhas.some(linha => /^┋⟡ !h[eé]tero\s+@/u.test(linha)));
 });
