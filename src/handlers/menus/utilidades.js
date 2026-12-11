@@ -24,7 +24,7 @@ async function handleMenuUtil(sock, msg, jid, getPrefix) {
     '  ▸ ' + P + 'inverter <texto> — inverter o texto',
     '  ▸ ' + P + 'gerarnome — gerar um nickname',
     '  ▸ ' + P + 'gimage <termo> — pesquisar imagens no Google Imagens',
-    '  ▸ ' + P + 'fofoca [@pessoa] — brincadeira social',
+    '  ▸ ' + P + 'fofoca',
     '',
     '📡 *CÓDIGO MORSE*',
     '  ▸ ' + P + 'morse <texto> — codificar em Morse',

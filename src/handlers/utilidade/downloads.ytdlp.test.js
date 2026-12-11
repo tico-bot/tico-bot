@@ -32,6 +32,7 @@ const {
   _getSplayPlatform,
   _buildSplayVideoArgs,
   _formatarResultadoPlay,
+  _enviarApresentacaoPlay,
 } = require('./downloads');
 
 const COOKIE_HEADER = '# Netscape HTTP Cookie File';
@@ -663,7 +664,7 @@ test('music-not-found message gives artist-search guidance and uses real line br
   assert.equal(message.includes(String.raw`\n`), false);
 });
 
-test('/play gera cabeçalho oficial explícito e com margem visual nos modos texto e imagem', () => {
+test('/play usa cabeçalho compacto sem perder detalhes nem opções de recebimento', () => {
   const stringWidth = require('string-width');
   const conteudo = [
     '🎧 *RESULTADO DA BUSCA MUSICAL*',
@@ -679,20 +680,90 @@ test('/play gera cabeçalho oficial explícito e com margem visual nos modos tex
   ].join(String.fromCharCode(10));
   const texto = _formatarResultadoPlay(conteudo);
   const linhas = texto.split(String.fromCharCode(10));
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const molduraBase = `┏┉${ornamento}┉┓`;
-  const extensao = Math.ceil(Math.max(0, stringWidth(linhas[1]) - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(1 + extensao);
-  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
-  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
-  assert.equal(linhas[0], molduraSuperior);
-  assert.equal(linhas[1], '┋✦ 🎧 MÚSICA ENCONTRADA ✦');
-  assert.equal(linhas[2], molduraInferior);
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  const cabecalhoCompacto = '┏━ 🎧 MÚSICA ENCONTRADA ━┓';
+
+  assert.equal(linhas[0], cabecalhoCompacto);
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+  assert.doesNotMatch(linhas.slice(0, 3).join('\n'), /𖦹|⭒|MOLDURA/u);
   assert.match(texto, /Título de teste/u);
   assert.match(texto, /MAIS OPÇÕES/u);
   assert.ok(texto.includes('/playmp4'));
   assert.ok(texto.includes('/playdoc'));
-  assert.doesNotMatch(texto, /RESPOSTA|🔥 Tico 🔥|╔════════/u);
+  assert.doesNotMatch(texto, /RESULTADO DA BUSCA MUSICAL|RESPOSTA|🔥 Tico 🔥|╔════════/u);
+});
+
+
+test('/play envia a ficha textual antes do menu interactivo, sem depender do Native Flow', async () => {
+  const events = [];
+  const sock = {
+    user: { id: '5511888888888@s.whatsapp.net' },
+    async sendMessage(_jid, payload, options) {
+      events.push({ type: 'text', payload, options });
+      return {};
+    },
+    async relayMessage(_jid, message, options) {
+      events.push({ type: 'interactive', message, options });
+      return {};
+    },
+  };
+  const jid = '120363000000000000@g.us';
+  const msg = { key: { remoteJid: jid, id: 'play-summary-test' } };
+
+  await _enviarApresentacaoPlay(sock, jid, msg, {
+    texto: [
+      '🎧 *RESULTADO DA BUSCA MUSICAL*',
+      '🎵 *Título:* _Música de teste_',
+      '👤 *Artista/Canal:* _Artista de teste_',
+    ].join('\n'),
+    getPrefix: () => '/',
+    modoInterativo: true,
+  });
+
+  assert.equal(events.length, 2);
+  assert.equal(events[0].type, 'text');
+  assert.equal(typeof events[0].payload.text, 'string');
+  assert.match(events[0].payload.text, /^┏━ 🎧 MÚSICA ENCONTRADA ━┓/u);
+  assert.match(events[0].payload.text, /Música de teste/u);
+  assert.match(events[0].payload.text, /\/playmp4/u);
+  assert.match(events[0].payload.text, /\/playdoc/u);
+  assert.equal(events[0].payload.caption, undefined);
+  assert.equal(events[0].payload.image, undefined);
+  assert.equal(events[0].options.quoted, msg);
+
+  assert.equal(events[1].type, 'interactive');
+  assert.equal(
+    events[1].message.interactiveMessage.body.text,
+    '🎛️ Escolha como deseja receber esta música.'
+  );
+  assert.equal(events[1].message.interactiveMessage.nativeFlowMessage.buttons.length, 2);
+});
+
+test('/play mantém a ficha e os comandos quando o envio do Native Flow falha', async () => {
+  const sent = [];
+  const sock = {
+    user: { id: '5511888888888@s.whatsapp.net' },
+    async sendMessage(_jid, payload) {
+      sent.push(payload);
+      return {};
+    },
+    async relayMessage() {
+      throw new Error('falha simulada no relay Native Flow');
+    },
+  };
+  const jid = '5511999999999@s.whatsapp.net';
+  const msg = { key: { remoteJid: jid, id: 'play-relay-failure-test' } };
+
+  const result = await _enviarApresentacaoPlay(sock, jid, msg, {
+    texto: '🎵 *Título:* _Música em cache_',
+    getPrefix: () => '!',
+    modoInterativo: true,
+  });
+
+  assert.equal(result.resumoEnviado, true);
+  assert.equal(result.menuEnviado, false);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /Música em cache/u);
+  assert.match(sent[0].text, /!playmp4/u);
+  assert.match(sent[0].text, /!playdoc/u);
+  assert.equal(sent[0].text.includes('\\\\' + 'n'), false);
 });

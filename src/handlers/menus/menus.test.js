@@ -15,9 +15,9 @@ const aniversario = require('../aniversario');
 const medieval = require('../medieval');
 const futebol = require('../futebol-api');
 const menus = require('./index');
-const principal = require('./principal');
 const { decorarMenuComandos, enviarMenu } = require('./helpers');
 const { envolverSocketTico } = require('../diversao/tico-ui');
+const { extractInteractiveCommand } = require('../utilidade/play-interactive');
 
 const jid = 'menus-test@g.us';
 const msg = { key: { remoteJid: jid }, message: {} };
@@ -115,7 +115,6 @@ test('menu sem conteúdo não termina com uma linha lateral desnecessária', () 
 
 test('todos os menus textuais ativos utilizam o padrão oficial', async () => {
   const cases = [
-    ['principal', () => utilidade.handleMenu(sock, msg, jid, '!menu', getPrefix, 'Tester')],
     ['utilidades', () => utilidade.handleMenuUtil(sock, msg, jid, getPrefix)],
     ['jogos', () => utilidade.handleMenuJogos(sock, msg, jid, getPrefix)],
     ['downloads', () => utilidade.handleMenuBaixar(sock, msg, jid, getPrefix)],
@@ -128,12 +127,9 @@ test('todos os menus textuais ativos utilizam o padrão oficial', async () => {
     ['aniversários', () => aniversario.handleMenuAniversario(sock, msg, jid, getPrefix)],
     ['futebol', () => futebol.handleFutebol(sock, msg, jid, getPrefix())],
     ['Prata', () => diversao.handleMenuPrata(sock, msg, jid, getPrefix)],
-    ['personagens', () => diversao.handleMenuPet(sock, msg, jid, getPrefix)],
-    ['PPP', () => menus.handleMenuPPP(sock, msg, jid, getPrefix)],
     ['menu medieval', () => medieval.handleMenuMedieval(sock, msg, jid, getPrefix)],
     ['marketplace', () => diversao.handleMenuMarket(sock, msg, jid, getPrefix)],
     ['empregos', () => diversao.handleMenuWork(sock, msg, jid, getPrefix)],
-    ['brincadeiras', () => diversao.handleBrincadeiras(sock, msg, jid, getPrefix)],
     ['roubo', () => diversao.handleMenuRoubo(sock, msg, jid, getPrefix)],
     ['segurança', () => diversao.handleMenuSec(sock, msg, jid, getPrefix)],
   ];
@@ -153,7 +149,6 @@ test('menus activos não ganham um cabeçalho vazio ao passar pelo socket format
   });
 
   const casos = [
-    ['principal', () => utilidade.handleMenu(sockDecorado, msg, jid, '!menu', getPrefix, 'Tester')],
     ['utilidades', () => utilidade.handleMenuUtil(sockDecorado, msg, jid, getPrefix)],
     ['jogos', () => utilidade.handleMenuJogos(sockDecorado, msg, jid, getPrefix)],
     ['downloads', () => utilidade.handleMenuBaixar(sockDecorado, msg, jid, getPrefix)],
@@ -166,12 +161,9 @@ test('menus activos não ganham um cabeçalho vazio ao passar pelo socket format
     ['aniversários', () => aniversario.handleMenuAniversario(sockDecorado, msg, jid, getPrefix)],
     ['futebol', () => futebol.handleFutebol(sockDecorado, msg, jid, getPrefix())],
     ['Prata', () => diversao.handleMenuPrata(sockDecorado, msg, jid, getPrefix)],
-    ['personagens', () => diversao.handleMenuPet(sockDecorado, msg, jid, getPrefix)],
-    ['PPP', () => menus.handleMenuPPP(sockDecorado, msg, jid, getPrefix)],
     ['menu medieval', () => medieval.handleMenuMedieval(sockDecorado, msg, jid, getPrefix)],
     ['marketplace', () => diversao.handleMenuMarket(sockDecorado, msg, jid, getPrefix)],
     ['empregos', () => diversao.handleMenuWork(sockDecorado, msg, jid, getPrefix)],
-    ['brincadeiras', () => diversao.handleBrincadeiras(sockDecorado, msg, jid, getPrefix)],
     ['roubo', () => diversao.handleMenuRoubo(sockDecorado, msg, jid, getPrefix)],
     ['segurança', () => diversao.handleMenuSec(sockDecorado, msg, jid, getPrefix)],
   ];
@@ -213,22 +205,63 @@ test('menus explicativos que usam o formatador genérico não criam cabeçalhos 
   }
 });
 
-test('/menu tradicional usa o novo desenho e respeita o prefixo do grupo', async () => {
-  const menu = await renderMenu('principal', () =>
-    utilidade.handleMenu(sock, msg, jid, '#menu', () => '#', 'Tester'));
-  const linhas = menu.split(/\r?\n/u);
-  assert.match(linhas[0], /^╭─+ ⋆｡°✧°｡⋆ ─+╮$/u);
-  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]) + 8);
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
-  assert.ok(menu.includes('┋✦﹝🌺 MENU PRINCIPAL﹞'));
-  assert.ok(menu.includes('┋✦ 🎨 FIGURINHAS & EFEITOS ✦'));
-  assert.ok(menu.includes('┋✦ 🛡️ ADMINISTRAÇÃO ✦'));
-  assert.ok(menu.includes('┋✦ ⚽ FUTEBOL ✦'));
-  assert.ok(menu.includes('┋⟡ #menujogos'));
-  assert.ok(menu.includes('┋⟡ #menufutebol'));
-  assert.ok(menu.includes('┋⟡ #level on'));
-  assert.ok(menu.includes('┋⟡ #level off'));
-  assert.doesNotMatch(menu, /┋⟡ !menujogos|┏━━〔| — /u);
+test('menus do índice principal são disponibilizados pela navegação interativa', () => {
+  const principalSource = fs.readFileSync(path.resolve(__dirname, './principal.js'), 'utf8');
+  assert.match(principalSource, /sendNativeFlowMenu/);
+  assert.match(principalSource, /sendNativeFlowList/);
+  assert.doesNotMatch(principalSource, /criarTextoMenuTradicional|enviarMensagemSemCartao/u);
+});
+
+test('/menu no privado envia o menu Native Flow e prepara as respostas interativas', async () => {
+  const jidPrivado = '5511999999999@s.whatsapp.net';
+  const msgPrivada = { key: { remoteJid: jidPrivado }, message: {} };
+  const relays = [];
+  const sockInterativo = {
+    user: { id: '5511888888888@s.whatsapp.net' },
+    relayMessage: async (destino, message, options) => {
+      relays.push({ destino, message, options });
+    },
+  };
+
+  await menus.handleMenu(sockInterativo, msgPrivada, jidPrivado, '/menu', () => '/');
+
+  assert.equal(relays.length, 1, 'o /menu privado não enviou uma mensagem Native Flow');
+  assert.equal(relays[0].destino, jidPrivado);
+  const interactive = relays[0].message.interactiveMessage;
+  assert.ok(interactive, 'a mensagem privada não contém InteractiveMessage');
+  assert.equal(interactive.nativeFlowMessage.buttons.length, 2);
+
+  const categories = JSON.parse(interactive.nativeFlowMessage.buttons[0].buttonParamsJson);
+  assert.equal(categories.id, 'tico:menu:categories');
+  assert.equal(extractInteractiveCommand({
+    interactiveResponseMessage: {
+      nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id: categories.id }) },
+    },
+  }), '/menu categorias');
+
+  assert.ok(relays[0].options.additionalNodes.some(node => node.tag === 'bot'),
+    'o envio privado deve incluir o nó de Native Flow para conversas individuais');
+
+  await menus.handleMenu(sockInterativo, msgPrivada, jidPrivado, '/menu categorias', () => '/');
+  assert.equal(relays.length, 2, 'a selecção de categorias não abriu a lista interactiva');
+  const categorias = JSON.parse(relays[1].message.interactiveMessage.nativeFlowMessage.buttons[0].buttonParamsJson);
+  const jogos = categorias.sections[0].rows.find(row => row.id === 'tico:menu:category:games');
+  assert.ok(jogos, 'a lista não contém a categoria de jogos');
+  assert.equal(extractInteractiveCommand({
+    interactiveResponseMessage: {
+      nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id: jogos.id }) },
+    },
+  }), '/menu categoria games');
+
+  await menus.handleMenu(sockInterativo, msgPrivada, jidPrivado, '/menu categoria games', () => '/');
+  assert.equal(relays.length, 3, 'a selecção da categoria não abriu o submenu');
+  const submenu = JSON.parse(relays[2].message.interactiveMessage.nativeFlowMessage.buttons[0].buttonParamsJson);
+  assert.equal(submenu.sections[0].rows[0].id, 'tico:menu:open:menujogos');
+  assert.equal(extractInteractiveCommand({
+    interactiveResponseMessage: {
+      nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id: submenu.sections[0].rows[0].id }) },
+    },
+  }), '/menujogos');
 });
 
 test('/menuadm contém categorias e comandos sem cabeçalho ou explicações antigas', async () => {
@@ -236,13 +269,15 @@ test('/menuadm contém categorias e comandos sem cabeçalho ou explicações ant
     grupo.handleMenuAdm(sock, msg, jid, getPrefix));
   assertFormatoOficial(menu, 'menuadm');
   for (const comando of [
-    '!listamembros', '!listaadm', '!promover @pessoa', '!promover @all',
+    '!listamembros', '!listaadm', '!tempo', '!promover', '!rebaixar',
+    '!ban', '!mute', '!desmute',
     '!aceitar [qtd]', '!recusar [qtd]', '!limparwarns', '!grupoinfo',
     '!bvpadrao', '!backupvip', '!fixargrupo', '!enquete', '!rankprata',
     '!atividade', '!rankmsg', '!atvverificar',
     '!atividade on', '!atividade off', '!atvmeta 100',
     '!atvpendente', '!remover', '!manter',
   ]) assert.ok(menu.includes(comando), 'menuadm should include ' + comando);
+  assert.doesNotMatch(menu, /@|marque uma pessoa|marque duas pessoas/iu);
   assert.doesNotMatch(menu, /atividade pendente|atividade meta|atividade verificar/u);
   assert.doesNotMatch(menu, /DICAS DE USO|PERMISSÕES|CENTRAL DE ADMINISTRAÇÃO|listar participantes do grupo/u);
 });
@@ -252,10 +287,11 @@ test('/menucasal apresenta comandos, variantes e aliases sem descrições', asyn
     utilidade.handleMenuRelacionamento(sock, msg, jid, getPrefix));
   assertFormatoOficial(menu, 'menucasal');
   for (const comando of [
-    '!namorar @pessoa', '!casar @pessoa', '!abraço @pessoa', '!abraco @pessoa',
+    '!namorar', '!casar', '!abraço', '!abraco',
     '!cinema', '!cinematel', '!status', '!aniversariocasal', '!xpdobro',
-    '!rankcasais', '!duelodecasais @pessoa', '!lojacasal',
+    '!rankcasais', '!duelodecasais', '!lojacasal',
   ]) assert.ok(menu.includes(comando), 'menucasal should include ' + comando);
+  assert.doesNotMatch(menu, /@|marque uma pessoa|marque duas pessoas/iu);
 
   const routerSource = fs.readFileSync(path.resolve(__dirname, '../../router.js'), 'utf8');
   assert.match(routerSource, /matchCmd\(cmdWord, 'abraco'\)[\s\S]{0,180}handleAbraco/u);
@@ -268,12 +304,21 @@ test('/menufilho mantém os parâmetros de adoção e renomeação', async () =>
     utilidade.handleMenuFilho(sock, msg, jid, () => '.'));
   assertFormatoOficial(menu, 'menufilho');
   for (const comando of [
-    '.tentarfilho', '.adotarfilho [nome]', '.adotarfilho @pessoa',
+    '.tentarfilho', '.adotarfilho [nome]', '.adotarfilho',
     '.adotarfilho aceitar', '.adotarfilho recusar', '.adotarfilho cancelar',
     '.filho', '.cuidarfilho', '.remediofil', '.renomearfilho <nome>',
     '.renomearfilho <número> <nome>',
   ]) assert.ok(menu.includes(comando), 'menufilho should include ' + comando);
+  assert.doesNotMatch(menu, /@|marque uma pessoa|marque duas pessoas/iu);
   assert.doesNotMatch(menu, /COMO FUNCIONA|escolha o número|ATRIBUTOS/u);
+});
+
+test('/menuutilidades mostra o comando sem marcador de pessoa', async () => {
+  const menu = await renderMenu('utilidades', () =>
+    utilidade.handleMenuUtil(sock, msg, jid, getPrefix));
+  assertFormatoOficial(menu, 'menuutilidades');
+  assert.ok(menu.includes('!fofoca'));
+  assert.doesNotMatch(menu, /@|marque uma pessoa|marque duas pessoas/iu);
 });
 
 test('/menuvip preserva benefícios essenciais, preço e comandos úteis', async () => {
@@ -334,22 +379,59 @@ test('menus de economia e jogos preservam os comandos centrais e opções', asyn
     diversao.handleMenuPrata(sock, msg, jid, getPrefix));
   assertFormatoOficial(prata, 'menuprata');
   for (const comando of [
-    '!prata', '!gold', '!real', '!reais', '!pix @pessoa <valor>',
-    '!pixmulti', '!pixtodos', '!doarprata', '!garimpar', '!minerar',
+    '!prata', '!gold', '!real', '!reais', '!give', '!pix', '!pixmulti',
+    '!pixtodos', '!givepesca', '!doarprata', '!garimpar', '!minerar',
     '!explorar', '!pesquisar', '!emprestimo <valor>', '!divida',
     '!historicobanco', '!pescar', '!rankingpesca',
   ]) assert.ok(prata.includes(comando), 'menuprata should include ' + comando);
+  assert.doesNotMatch(prata, /@|marque uma pessoa|marque duas pessoas/iu);
 
   const jogos = await renderMenu('jogos', () =>
     utilidade.handleMenuJogos(sock, msg, jid, getPrefix));
   assertFormatoOficial(jogos, 'menujogos');
   for (const comando of [
-    '!quizhelp', '!quizfut', '!quizfutebol', '!quiztiktok', '!quizmoda',
-    '!forca', '!letra <letra>', '!chutar <palavra>', '!adivinha',
-    '!velha @pessoa', '!jogar <1-9>', '!numero [facil/normal/dificil]',
-    '!numero dica', '!numero status', '!numero desistir', '!pescar',
-    '!menufutebol',
+    '!menuprata', '!missao', '!garimpar', '!minerar', '!explorar',
+    '!pesquisar', '!minerios', '!banco', '!resgatar', '!extrato', '!rankprata',
+    '!quiz', '!quizhelp', '!quizfut', '!quizfutebol', '!quizgeo', '!quizhis',
+    '!quizmat', '!quizctec', '!quizbsq (basquete)', '!quizanime', '!quiztiktok',
+    '!quizmoda', '!anagrama', '!ppt', '!forca', '!forca ajuda', '!forca dica',
+    '!forca status', '!letra <letra>', '!chutar <palavra>', '!adivinha',
+    '!contas', '!charada', '!termo', '!palpite', '!resp', '!tentar <palavra>',
+    '!velha', '!jogar <1-9>', '!batata', '!passar', '!duelo',
+    '!dado [lados]', '!moeda', '!rolar <mín> <máx>',
+    '!8ball <pergunta>', '!sorte', '!animal', '!memoria', '!superpoder',
+    '!vilao', '!heroi', '!previsao', '!segredo', '!detetive', '!sobrevivencia',
+    '!campeonatozoeira', '!dilema', '!palavra', '!numero [facil/normal/dificil]',
+    '!numero <palpite>', '!numero dica', '!numero status', '!numero desistir',
+    '!eununca', '!verdadeoudesafio', '!confissao', '!fortuna', '!brincadeiras',
+    '!menuppp', '!ship', '!compatibilidade', '!crush', '!aura', '!gay',
+    '!hetero', '!hétero', '!lesbica', '!trans', '!sexo', '!mimica',
+    '!baterfalta', '!roletarussa2', '!roletarussa3 (somente em grupos)',
+    '!tapa', '!tapa respondendo uma mensagem', '!matar',
+    '!matar respondendo uma mensagem', '!elogio', '!cantada', '!xingar',
+    '!julgamento', '!maldizer', '!fofoca', '!podre', '!frango', '!safadeza',
+    '!corno', '!gado', '!peitudo', '!pauzudo', '!bundudo', '!gordo', '!cuzudo',
+    '!bucetudo', '!apostar <valor>', '!slots [valor]', '!corrida [valor]',
+    '!roletarussa (privado ou grupo)', '!morte', '!tiro', '!falta',
+    '!pontos', '!rankjogos', '!pescar', '!varas', '!iscas', '!inventariopesca',
+    '!sellpesca', '!givepesca', '!rankingpesca', '!statspesca', '!menufutebol',
+    '!brasileirao [A/B/C/D]', '!brasileiraojg', '!rodada [A/B/C/D] [grupo]',
+    '!champions', '!premier', '!laliga', '!bundesliga', '!seriea', '!ligue1',
+    '!portuguesa', '!eredivisie', '!mundial', '!mundialjg',
+    '!classificacao <código>', '!jogos [código] [datas]', '!clubes <código>',
+    '!artilheiros <código> [n]',
   ]) assert.ok(jogos.includes(comando), 'menujogos should include ' + comando);
+
+  assert.ok(jogos.includes('┋⟡ !julgamento\n┋⟡ !maldizer\n┋⟡ !fofoca'));
+  assert.ok(!jogos.includes('@'), 'menujogos must not display @ mentions');
+  assert.ok(!jogos.includes('marque uma pessoa'), 'menujogos must show command names only');
+  assert.ok(jogos.includes('┋• Cada acerto: +450 Pratas e +10 pontos'));
+  assert.ok(jogos.includes('┋• Bônus diário: 3 acertos = +500 Pratas extras'));
+  const linhasDeComando = jogos.split(/\r?\n/u).filter(linha => linha.startsWith('┋⟡ '));
+  assert.ok(linhasDeComando.every(linha => !linha.includes(' / ')),
+    'menujogos must show one command per line');
+  assert.equal(typeof diversao.handleBrincadeiras, 'undefined',
+    'the standalone brincadeiras menu handler must be removed');
 });
 
 test('menus de marketplace, pets e sistema medieval preservam os parâmetros', async () => {
@@ -362,24 +444,15 @@ test('menus de marketplace, pets e sistema medieval preservam os parâmetros', a
     '!mercadohistorico',
   ]) assert.ok(market.includes(comando), 'menumarket should include ' + comando);
 
-  const pet = await renderMenu('pets', () =>
-    diversao.handleMenuPet(sock, msg, jid, getPrefix));
-  for (const comando of [
-    '!capturapet [esfera]', '!colecaopet', '!catalogopet', '!verpet <número>',
-    '!buscarpet <nome>', '!ativarpet <número>', '!enviartreino <número>',
-    '!treinoativo', '!resgatartreino', '!desafiapet @pessoa',
-    '!corridapet @pessoa', '!rankpet', '!statuspet', '!lojapet',
-    '!equiparpet <item>', '!desequiparpet <item>', '!pet on',
-  ]) assert.ok(pet.includes(comando), 'menupet should include ' + comando);
-
   const medievalMenu = await renderMenu('medieval', () =>
     medieval.handleMenuMedieval(sock, msg, jid, getPrefix));
   for (const comando of [
     '!ficha', '!missaomed', '!recargamana', '!rankmedieval',
-    '!atacar @pessoa', '!magia @pessoa', '!saquear @pessoa',
+    '!atacar', '!magia', '!saquear', '!givemed',
     '!lojamedieval', '!lojamed', '!comprar <item>', '!equipar <item>',
     '!desequipar <item>', '!usarpocao <nome>', '!invmed',
   ]) assert.ok(medievalMenu.includes(comando), 'menumediev should include ' + comando);
+  assert.doesNotMatch(medievalMenu, /@|marque uma pessoa|marque duas pessoas/iu);
 });
 
 test('menus de roubo e segurança mantêm itens, preços, chaves e comandos', async () => {
@@ -390,7 +463,10 @@ test('menus de roubo e segurança mantêm itens, preços, chaves e comandos', as
   assert.ok(roubo.includes('Chave: mascara'));
   assert.ok(roubo.includes('!buyroubo <chave>'));
   assert.ok(roubo.includes('!equiparroubo <chave>'));
-  assert.ok(roubo.includes('!policia @ladrão'));
+  assert.ok(roubo.includes('!roubar'));
+  assert.ok(roubo.includes('!roubarbanco'));
+  assert.ok(roubo.includes('!policia'));
+  assert.doesNotMatch(roubo, /@|marque uma pessoa|marque duas pessoas/iu);
 
   const seguranca = await renderMenu('segurança', () =>
     diversao.handleMenuSec(sock, msg, jid, getPrefix));
@@ -401,7 +477,7 @@ test('menus de roubo e segurança mantêm itens, preços, chaves e comandos', as
   assert.ok(seguranca.includes('!equiparsec <chave>'));
 });
 
-test('menus de aniversário, downloads e PPP mantêm argumentos e prefixos', async () => {
+test('menus de aniversário e downloads mantêm argumentos e prefixos', async () => {
   const aniversarioMenu = await renderMenu('aniversários', () =>
     aniversario.handleMenuAniversario(sock, msg, jid, getPrefix));
   assert.ok(aniversarioMenu.includes('!reganiversario <DD/MM/AAAA>'));
@@ -418,15 +494,6 @@ test('menus de aniversário, downloads e PPP mantêm argumentos e prefixos', asy
     '!saverec <link>', '!pinterest <link>', '!pinterest2 <link>',
   ]) assert.ok(downloads.includes(comando), 'menubaixar should include ' + comando);
 
-  const ppp = await renderMenu('PPP', () =>
-    menus.handleMenuPPP(sock, msg, jid, getPrefix));
-  assertFormatoOficial(ppp, 'menuppp');
-  for (const comando of [
-    '!regppp <idade> [apelido]', '!nomeppp <nome>', '!sexoppp <orientação>',
-    '!interesseppp <gênero>', '!ppp', '!pego <ID>', '!penso <ID>',
-    '!passo <ID>', '!verppp <ID>', '!mepegam', '!matchs', '!rankppp',
-    '!rankpasso', '!rankpenso', '!denunciar <ID> <motivo>',
-  ]) assert.ok(ppp.includes(comando), 'menuppp should include ' + comando);
 });
 
 test('helpText de futebol mantém os aliases reconhecidos pelo roteador', () => {

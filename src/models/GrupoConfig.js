@@ -6,7 +6,7 @@ const grupoConfigSchema = new mongoose.Schema(
     idGrupo: { type: String, required: true, unique: true, trim: true },
     nomeGrupo: { type: String, default: null, trim: true },
     nomeCustom: { type: String, default: null, trim: true },
-    modoInterface: { type: String, enum: ['tradicional', 'interativo'], default: 'tradicional' },
+    modoInterface: { type: String, enum: ['interativo'], default: 'interativo' },
 
     // ── Prefixo ──────────────────────────────────────────────────
     prefixo: {

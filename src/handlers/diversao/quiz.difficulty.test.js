@@ -112,8 +112,8 @@ test('a dificuldade é sorteada a cada rodada nos comandos gerais e temáticos',
       estado.opcoes.find(opcao => opcao.letra === estado.respostaCorreta)?.texto,
       estado.textoCorreto
     );
-    assert.match(mensagens.at(-1), /🔥 Tico 🔥/);
-    assert.match(mensagens.at(-1), new RegExp('DIFICULDADE:\\* ' + rotuloDificuldadeQuiz(caso.nivel)));
+    assert.match(mensagens.at(-1), /^┏━ 🧠 DESAFIO DO QUIZ ━┓/);
+    assert.match(mensagens.at(-1), new RegExp('DIFICULDADE: ' + rotuloDificuldadeQuiz(caso.nivel)));
     assert.match(mensagens.at(-1), /A\)\*|A\)/);
     assert.match(mensagens.at(-1), /B\)\*|B\)/);
     assert.match(mensagens.at(-1), /C\)\*|C\)/);

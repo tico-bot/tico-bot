@@ -103,6 +103,33 @@ test('uma categoria abre apenas os menus associados a ela e oferece retorno', as
   ]);
 });
 
+
+test('categoria de jogos concentra quizzes, diversão e brincadeiras num único menu', async () => {
+  chamadas.length = 0;
+
+  await principal.handleMenu(
+    sock, msg, GROUP, '/menu categoria games', getPrefix, null,
+    { modoInterface: 'interativo' }
+  );
+
+  assert.equal(chamadas.length, 1);
+  const options = chamadas[0].options;
+  const rows = options.sections[0].rows;
+  assert.match(options.title, /Diversão & Jogos/);
+  assert.deepEqual(rows.map(row => row.id), [
+    'tico:menu:open:menujogos',
+    'tico:menu:open:menuppp',
+    'tico:menu:categories',
+  ]);
+  assert.deepEqual(rows.map(row => row.title), [
+    'Jogos, quizzes e brincadeiras',
+    'Pega, Pensa ou Passa',
+    '↩️ Voltar às categorias',
+  ]);
+  assert.ok(!rows.some(row => row.id.includes('brincadeiras')),
+    'não deve existir submenu independente de brincadeiras');
+});
+
 test('central de suporte informa a restrição VIP e apresenta opções válidas', async () => {
   chamadas.length = 0;
 
@@ -122,10 +149,10 @@ test('central de suporte informa a restrição VIP e apresenta opções válidas
   ]);
 });
 
-test('modo tradicional usa o novo índice compacto sem descrições ou cabeçalho repetido', async () => {
+test('grupos com configuração legada tradicional também recebem o menu interativo', async () => {
   chamadas.length = 0;
   const replies = [];
-  const traditionalSock = {
+  const legacySock = {
     user: sock.user,
     async sendMessage(jid, payload) {
       replies.push({ jid, payload });
@@ -134,18 +161,17 @@ test('modo tradicional usa o novo índice compacto sem descrições ou cabeçalh
   };
 
   await principal.handleMenu(
-    traditionalSock, msg, GROUP, '/menu', getPrefix, 'Administrador',
+    legacySock, msg, GROUP, '/menu', getPrefix, 'Administrador',
     { modoInterface: 'tradicional' }
   );
 
-  assert.equal(chamadas.length, 0);
-  assert.equal(replies.length, 1);
-  assert.match(replies[0].payload.text.split('\n')[0], /^╭─+ ⋆｡°✧°｡⋆ ─+╮$/u);
-  assert.match(replies[0].payload.text, /┋✦﹝🌺 MENU PRINCIPAL﹞/);
-  assert.match(replies[0].payload.text, /┋✦ 🎨 FIGURINHAS & EFEITOS ✦/);
-  assert.match(replies[0].payload.text, /┋⟡ \/menujogos/);
-  assert.match(replies[0].payload.text, /╰─+ ⋆｡°✧°｡⋆ ─+╯/);
-  assert.doesNotMatch(replies[0].payload.text, /╔══════════════════════╗|🔥 Tico 🔥|Bom dia|Boa tarde|Boa noite| — /);
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].tipo, 'menu');
+  assert.equal(replies.length, 0);
+  assert.deepEqual(chamadas[0].options.buttons.map(button => button.id), [
+    'tico:menu:categories',
+    'tico:menu:support',
+  ]);
 });
 
 test.after(() => {

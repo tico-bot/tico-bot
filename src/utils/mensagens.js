@@ -168,6 +168,18 @@ function formatarCartaoTicoOrnamentado(titulo, linhas = [], opcoes = {}) {
   return saida.join('\n');
 }
 
+function compactarCabecalhoCartaoTico(texto) {
+  const valor = String(texto ?? '');
+  const linhas = valor.split(/\r?\n/u);
+  const titulo = linhas[1]?.match(/^┋✦\s(.+?)\s✦$/u)?.[1]?.trim();
+  if (!titulo || linhas.length < 3) return valor;
+
+  const cabecalhoCompacto = `┏━ ${titulo} ━┓`;
+  linhas.splice(0, 3, cabecalhoCompacto);
+  linhas[linhas.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(cabecalhoCompacto) - 1))}`;
+  return linhas.join('\n');
+}
+
 function formatarFeedbackTico(texto, tipo = 'info') {
   const simbolos = { sucesso: '✓', erro: '✕', aviso: '!', info: '✦' };
   const valor = String(texto ?? '').trim();
@@ -193,10 +205,14 @@ function jaEstaFormatada(texto) {
   const linhas = valor.split(/\r?\n/u);
   const primeiraLinha = linhas[0] || '';
   const possuiMoldura = primeiraLinha.startsWith('┏') && primeiraLinha.includes(MOLDURA_SUPERIOR.slice(2, -1));
+  // Cartões compactos já têm cabeçalho e separador próprios. Reconhecê-los
+  // evita que o decorador global os envolva novamente com outra moldura.
+  const possuiCabecalhoCompacto = /^┏━ .+ ━┓$/u.test(primeiraLinha.trim());
   const possuiCabecalhoDeMenu = /^╭─{6,} ⋆｡°✧°｡⋆ ─{6,}╮$/u.test(primeiraLinha) &&
     /^┋✦﹝.+﹞$/u.test((linhas[1] || '').trim()) &&
     /^╰─{6,} ⋆｡°✧°｡⋆ ─{6,}╯$/u.test((linhas[2] || '').trim());
   return possuiMoldura ||
+    possuiCabecalhoCompacto ||
     possuiCabecalhoDeMenu ||
     /^┋(?:✓|✕|!|✦)\s/u.test(valor) ||
     /^┋✦﹝/u.test(valor);
@@ -251,6 +267,7 @@ module.exports = {
   devePreservarConteudoOriginal,
   formatarCartaoTico,
   formatarCartaoTicoOrnamentado,
+  compactarCabecalhoCartaoTico,
   formatarFeedbackTico,
   formatarMensagemGeral,
   jaEstaFormatada,

@@ -65,7 +65,7 @@ function createPrivateMessage(command, id) {
   };
 }
 
-serialTest('comandos de modo persistem a escolha e /modomenu apresenta a configuração do grupo', async () => {
+serialTest('/modointerativo reafirma a interface e /modotradicional não pode reativar o modo removido', async () => {
   const originals = {
     findOne: GrupoConfig.findOne,
     updateOne: GrupoConfig.updateOne,
@@ -101,20 +101,20 @@ serialTest('comandos de modo persistem a escolha e /modomenu apresenta a configu
   try {
     await router.handleMessage(sock, createMessage('/modointerativo', 'mode-interactive-1'));
     assert.equal(savedMode, 'interativo');
-    assert.match(replies.at(-1).payload.text, /MODO INTERATIVO ATIVADO/);
-    assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ ✅ MODO INTERATIVO ATIVADO ✦');
+    assert.match(replies.at(-1).payload.text, /MODO INTERATIVO ATIVO/);
+    assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ ✅ MODO INTERATIVO ATIVO ✦');
 
     await router.handleMessage(sock, createMessage('/modomenu', 'mode-status-1'));
     assert.match(replies.at(-1).payload.text, /Modo atual: \*INTERATIVO\*/);
     assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ 🎛️ MODO MENU ✦');
 
     await router.handleMessage(sock, createMessage('/modotradicional', 'mode-traditional-1'));
-    assert.equal(savedMode, 'tradicional');
-    assert.match(replies.at(-1).payload.text, /TRADICIONAL ATIVADO/);
-    assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ ✅ TRADICIONAL ATIVADO ✦');
+    assert.equal(savedMode, 'interativo');
+    assert.match(replies.at(-1).payload.text, /modo tradicional foi descontinuado/iu);
 
     await router.handleMessage(sock, createMessage('/modomenu', 'mode-status-2'));
-    assert.match(replies.at(-1).payload.text, /Modo atual: \*TRADICIONAL\*/);
+    assert.match(replies.at(-1).payload.text, /Modo atual: \*INTERATIVO\*/);
+    assert.doesNotMatch(replies.at(-1).payload.text, /TRADICIONAL/iu);
     assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ 🎛️ MODO MENU ✦');
   } finally {
     GrupoConfig.findOne = originals.findOne;
@@ -124,7 +124,7 @@ serialTest('comandos de modo persistem a escolha e /modomenu apresenta a configu
   }
 });
 
-serialTest('somente administradores podem alterar o modo de interface', async () => {
+serialTest('somente administradores podem reafirmar a configuração interativa', async () => {
   const originals = {
     findOne: GrupoConfig.findOne,
     updateOne: GrupoConfig.updateOne,
@@ -161,7 +161,7 @@ serialTest('somente administradores podem alterar o modo de interface', async ()
   }
 });
 
-serialTest('/menu recebe o modo de interface persistido para cada grupo', async () => {
+serialTest('/menu recebe sempre a interface interativa mesmo com preferência legada tradicional', async () => {
   const originals = {
     findOne: GrupoConfig.findOne,
     handleMenu: utilidadeHandler.handleMenu,
@@ -193,7 +193,7 @@ serialTest('/menu recebe o modo de interface persistido para cada grupo', async 
     savedMode = 'tradicional';
     router.invalidateGrupoConfigCache(GROUP);
     await router.handleMessage(sock, createMessage('/menu', 'mode-menu-traditional'));
-    assert.equal(receivedOptions?.modoInterface, 'tradicional');
+    assert.equal(receivedOptions?.modoInterface, 'interativo');
   } finally {
     GrupoConfig.findOne = originals.findOne;
     utilidadeHandler.handleMenu = originals.handleMenu;
@@ -201,7 +201,7 @@ serialTest('/menu recebe o modo de interface persistido para cada grupo', async 
   }
 });
 
-serialTest('/play recebe o modo configurado para o grupo, mantendo os demais comandos fora deste teste', async () => {
+serialTest('/play e /som usam sempre a interface interativa independentemente da configuração', async () => {
   const originals = {
     findOne: GrupoConfig.findOne,
     isAdmin: grupoHandler.isAdmin,
@@ -222,12 +222,12 @@ serialTest('/play recebe o modo configurado para o grupo, mantendo os demais com
   try {
     await router.handleMessage(sock, createMessage('/play Daft Punk - Get Lucky', 'mode-play-interactive'));
     assert.equal(receivedOptions?.modoInterface, 'interativo');
-    await router.handleMessage(sock, createMessage('/som Daft Punk - Get Lucky', 'mode-som-remains-traditional'));
-    assert.equal(receivedOptions?.modoInterface, 'tradicional');
+    await router.handleMessage(sock, createMessage('/som Daft Punk - Get Lucky', 'mode-som-interactive'));
+    assert.equal(receivedOptions?.modoInterface, 'interativo');
     savedMode = 'tradicional';
     router.invalidateGrupoConfigCache(GROUP);
-    await router.handleMessage(sock, createMessage('/play Daft Punk - Get Lucky', 'mode-play-traditional'));
-    assert.equal(receivedOptions?.modoInterface, 'tradicional');
+    await router.handleMessage(sock, createMessage('/play Daft Punk - Get Lucky', 'mode-play-legacy-traditional'));
+    assert.equal(receivedOptions?.modoInterface, 'interativo');
   } finally {
     GrupoConfig.findOne = originals.findOne;
     grupoHandler.isAdmin = originals.isAdmin;
@@ -289,7 +289,7 @@ serialTest('resposta do botão Native Flow encaminha o pedido ao handler de /pla
   }
 });
 
-serialTest('/menuppp recebe a opção de modo do grupo sem alterar a navegação tradicional', async () => {
+serialTest('/menuppp recebe sempre a interface interativa', async () => {
   const originals = {
     findOne: GrupoConfig.findOne,
     handleMenuPPP: menuHandler.handleMenuPPP,

@@ -14,7 +14,7 @@ test('/quizhelp explica os temas, os comandos e as regras', async () => {
 
   assert.equal(sent.length, 1);
   const text = sent[0].payload.text;
-  assert.match(text, /AJUDA DO QUIZ/);
+  assert.match(text, /^┏━ 🧠 AJUDA DO QUIZ ━┓/);
   assert.match(text, /DIFICULDADE AUTOMÁTICA/);
   assert.match(text, /Tico sorteia Fácil, Médio ou Difícil a cada rodada/);
   assert.match(text, /A, B, C ou D/);

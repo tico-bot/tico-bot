@@ -516,9 +516,9 @@ async function handleMenuRoubo(sock, msg, jid, getPrefix) {
   ▸ ${P}buyroubo <chave>
   ▸ ${P}equiparroubo <chave>
   ▸ ${P}invroubo
-  ▸ ${P}roubar @pessoa
-  ▸ ${P}roubarbanco @pessoa
-  ▸ ${P}policia @ladrão`;
+  ▸ ${P}roubar
+  ▸ ${P}roubarbanco
+  ▸ ${P}policia`;
 
   await enviarMenuComandos(sock, msg, jid, texto);
 }

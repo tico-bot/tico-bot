@@ -35,6 +35,7 @@ const STALE_AFTER_MS = 45_000; // 3 heartbeats perdidos = considera o dono anter
 const SELF_DEMOTE_MS = 35_000;
 
 let heartbeatTimer = null;
+let heartbeatBusy  = false;
 let owned          = false;
 let lastOkAt       = 0;
 let onLostCb       = null;
@@ -52,7 +53,9 @@ async function acquireLock() {
       _id: LOCK_ID,
       $or: [
         { heartbeatAt: { $lt: staleThreshold } }, // dono anterior está morto
-        { ownerId: OWNER_ID },                    // já somos nós
+        { heartbeatAt: { $exists: false } },       // lock legado sem heartbeat
+        { heartbeatAt: null },                    // lock legado sem heartbeat
+        { ownerId: OWNER_ID },                     // já somos nós
       ],
     },
     { $set: { ownerId: OWNER_ID, hostname: os.hostname(), heartbeatAt: now } },
@@ -93,27 +96,55 @@ function handleLost(motivo) {
 /**
  * Inicia o heartbeat (idempotente). `onLost` é chamado se o lock for perdido.
  */
+async function assertLockOwnership() {
+  if (!owned) {
+    throw new Error('Esta instância não possui o lock exclusivo do WhatsApp.');
+  }
+
+  try {
+    // A renovação atómica também funciona como fencing antes de qualquer
+    // leitura/gravação do estado criptográfico no MongoDB.
+    const res = await InstanceLock.updateOne(
+      { _id: LOCK_ID, ownerId: OWNER_ID },
+      { $set: { heartbeatAt: new Date() } }
+    );
+
+    if ((res.matchedCount ?? res.n ?? 0) === 0) {
+      handleLost('o lock já pertence a outra instância');
+      throw new Error('O lock do WhatsApp foi perdido; operação de autenticação bloqueada.');
+    }
+
+    lastOkAt = Date.now();
+    return true;
+  } catch (error) {
+    if (/lock.*perdido|não possui o lock/i.test(String(error?.message || ''))) throw error;
+    if (Date.now() - lastOkAt > SELF_DEMOTE_MS) {
+      handleLost('sem conseguir confirmar/renovar o lock');
+    }
+    throw error;
+  }
+}
+
 function startHeartbeat(onLost) {
   if (typeof onLost === 'function') onLostCb = onLost;
   if (heartbeatTimer) return;
 
   heartbeatTimer = setInterval(async () => {
+    if (heartbeatBusy || !owned) return;
+    heartbeatBusy = true;
     try {
-      const res = await InstanceLock.updateOne(
-        { _id: LOCK_ID, ownerId: OWNER_ID },
-        { $set: { heartbeatAt: new Date() } }
-      );
-      if (res.matchedCount === 0) return handleLost('outro processo assumiu o lock');
-      lastOkAt = Date.now();
+      await assertLockOwnership();
     } catch (e) {
       console.error('⚠️ Erro ao renovar instance lock:', e.message);
-      if (Date.now() - lastOkAt > SELF_DEMOTE_MS) handleLost('sem conseguir renovar o heartbeat');
+    } finally {
+      heartbeatBusy = false;
     }
   }, HEARTBEAT_MS);
 }
 
 async function releaseLock() {
   if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+  heartbeatBusy = false;
   const eraDono = owned;
   owned = false;
   if (!eraDono) return;
@@ -142,4 +173,4 @@ async function getLockInfo() {
   }
 }
 
-module.exports = { acquireLock, startHeartbeat, releaseLock, isOwner, getLockInfo, OWNER_ID };
+module.exports = { acquireLock, startHeartbeat, releaseLock, assertLockOwnership, isOwner, getLockInfo, OWNER_ID };

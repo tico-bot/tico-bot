@@ -1,7 +1,11 @@
 'use strict';
 
+process.env.TICO_TEST_MODE = '1';
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const idEventoTeste = (prefixo) => `${prefixo}-${randomUUID()}`;
 const router = require('./router');
 const utilidadeHandler = require('./handlers/utilidade');
 const downloadsHandler = require('./handlers/utilidade/downloads');
@@ -9,6 +13,10 @@ const pingHandler = require('./handlers/extras/ping');
 const menusHandler = require('./handlers/menus');
 const audioStickerHandler = require('./handlers/audio-sticker');
 const atividadeSemanalHandler = require('./handlers/grupo/atividade-semanal');
+const grupoHandler = require('./handlers/grupo');
+const GrupoConfig = require('./models/GrupoConfig');
+const { msgCount, groupMsgCount } = require('./utils/persistence');
+const diversaoHandler = require('./handlers/diversao');
 const {
   montarMensagemAtividadeAtivada,
   montarPainelPendenciasAtividade,
@@ -53,7 +61,7 @@ test('/ping encaminha para o novo cartão de diagnóstico', async () => {
 
   try {
     const msg = {
-      key: { remoteJid: sender, fromMe: false, id: 'ping-route-test' },
+      key: { remoteJid: sender, fromMe: false, id: idEventoTeste('ping-route-test') },
       message: { conversation: '/ping' },
       pushName: 'Teste',
     };
@@ -61,9 +69,56 @@ test('/ping encaminha para o novo cartão de diagnóstico', async () => {
     assert.equal(calls.length, 1);
     assert.equal(calls[0][1], msg);
     assert.equal(calls[0][2], sender);
-    assert.ok(calls[0][3] instanceof Map);
+    assert.equal(calls[0].length, 3, 'o /ping não deve receber o contador de utilizações');
   } finally {
     pingHandler.handleBotPing = original;
+  }
+});
+
+test('/matar encaminha para o handler de brincadeira', async () => {
+  const original = diversaoHandler.handleMatar;
+  const calls = [];
+  const sock = { sendMessage: async () => ({}) };
+  const sender = '5511999999999@s.whatsapp.net';
+  diversaoHandler.handleMatar = async (...args) => { calls.push(args); };
+
+  try {
+    const msg = {
+      key: { remoteJid: sender, fromMe: false, id: idEventoTeste('matar-route-test') },
+      message: { conversation: '/matar' },
+      pushName: 'Teste',
+    };
+    await router.handleMessage(sock, msg);
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][1], msg);
+    assert.equal(calls[0][3], sender);
+  } finally {
+    diversaoHandler.handleMatar = original;
+  }
+});
+
+
+test('/brincadeiras tornou-se atalho para o /menujogos consolidado', async () => {
+  const original = utilidadeHandler.handleMenuJogos;
+  const calls = [];
+  const sock = { sendMessage: async () => ({}) };
+  const sender = '5511999999999@s.whatsapp.net';
+  utilidadeHandler.handleMenuJogos = async (...args) => { calls.push(args); };
+
+  try {
+    const msg = {
+      key: { remoteJid: sender, fromMe: false, id: idEventoTeste('brincadeiras-alias-test') },
+      message: { conversation: '/brincadeiras' },
+      pushName: 'Teste',
+    };
+    await router.handleMessage(sock, msg);
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][1], msg);
+    assert.equal(calls[0][2], sender);
+  } finally {
+    utilidadeHandler.handleMenuJogos = original;
   }
 });
 
@@ -179,7 +234,7 @@ test('play interactive button replies dispatch to the existing handlers', async 
     for (const [id, method] of cases) {
       const before = calls.length;
       const msg = {
-        key: { remoteJid: sender, fromMe: false, id: 'play-click-' + id },
+        key: { remoteJid: sender, fromMe: false, id: idEventoTeste('play-click-' + id) },
         message: {
           interactiveResponseMessage: {
             nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }) },
@@ -208,12 +263,12 @@ test('/remover N e /manter N encaminham a decisão numérica, inclusive pelo men
   try {
     const comandos = [
       {
-        key: { remoteJid: sender, fromMe: false, id: 'atividade-remover-1' },
+        key: { remoteJid: sender, fromMe: false, id: idEventoTeste('atividade-remover-1') },
         message: { conversation: '/remover 1' },
         pushName: 'Admin de teste',
       },
       {
-        key: { remoteJid: sender, fromMe: false, id: 'atividade-manter-2' },
+        key: { remoteJid: sender, fromMe: false, id: idEventoTeste('atividade-manter-2') },
         message: {
           interactiveResponseMessage: {
             nativeFlowResponseMessage: {
@@ -224,32 +279,32 @@ test('/remover N e /manter N encaminham a decisão numérica, inclusive pelo men
         pushName: 'Admin de teste',
       },
       {
-        key: { remoteJid: sender, fromMe: false, id: 'atividade-pendente-3' },
+        key: { remoteJid: sender, fromMe: false, id: idEventoTeste('atividade-pendente-3') },
         message: { conversation: '/atvpendente' },
         pushName: 'Admin de teste',
       },
       {
-        key: { remoteJid: sender, fromMe: false, id: 'atividade-verificar-4' },
+        key: { remoteJid: sender, fromMe: false, id: idEventoTeste('atividade-verificar-4') },
         message: { conversation: '/atvverificar' },
         pushName: 'Admin de teste',
       },
       {
-        key: { remoteJid: sender, fromMe: false, id: 'atividade-verificar-alias-curto-5' },
+        key: { remoteJid: sender, fromMe: false, id: idEventoTeste('atividade-verificar-alias-curto-5') },
         message: { conversation: '/atverificar' },
         pushName: 'Admin de teste',
       },
       {
-        key: { remoteJid: sender, fromMe: false, id: 'atividade-meta-6' },
+        key: { remoteJid: sender, fromMe: false, id: idEventoTeste('atividade-meta-6') },
         message: { conversation: '/atvmeta 100' },
         pushName: 'Admin de teste',
       },
       {
-        key: { remoteJid: sender, fromMe: false, id: 'atividade-verificar-alias-6' },
+        key: { remoteJid: sender, fromMe: false, id: idEventoTeste('atividade-verificar-alias-6') },
         message: { conversation: '/atividade verificar' },
         pushName: 'Admin de teste',
       },
       {
-        key: { remoteJid: sender, fromMe: false, id: 'atividade-meta-alias-7' },
+        key: { remoteJid: sender, fromMe: false, id: idEventoTeste('atividade-meta-alias-7') },
         message: { conversation: '/atividade meta 100' },
         pushName: 'Admin de teste',
       },
@@ -366,7 +421,7 @@ test('/cortaraudio encaminha o pedido e a duração ao handler de áudio', async
 
   try {
     const msg = {
-      key: { remoteJid: sender, fromMe: false, id: 'cut-audio-route-test' },
+      key: { remoteJid: sender, fromMe: false, id: idEventoTeste('cut-audio-route-test') },
       message: {
         extendedTextMessage: {
           text: '/cortaraudio 30',
@@ -400,7 +455,7 @@ test('/splay encaminha a pesquisa e a figurinha citada ao handler de figurinhas 
 
   try {
     const msg = {
-      key: { remoteJid: sender, fromMe: false, id: 'splay-route-test' },
+      key: { remoteJid: sender, fromMe: false, id: idEventoTeste('splay-route-test') },
       message: {
         extendedTextMessage: {
           text: '/splay áudio de gemidão',
@@ -420,4 +475,43 @@ test('/splay encaminha a pesquisa e a figurinha citada ao handler de figurinhas 
   assert.equal(calls.length, 1);
   assert.equal(calls[0][2].extendedTextMessage.contextInfo.stanzaId, 'sticker-to-sound');
   assert.equal(calls[0][6], '/splay áudio de gemidão');
+});
+
+
+test('/rankmsg encaminha para o ranking de mensagens', async () => {
+  const originalRanking = grupoHandler.handleRanking;
+  const originalFindOne = GrupoConfig.findOne;
+  const calls = [];
+  const sock = { sendMessage: async () => ({}) };
+  const jid = '120363000000000001@g.us';
+  const sender = '5511990000001@s.whatsapp.net';
+  const groupCounterKey = jid + '|' + sender;
+  const previousGlobalCount = msgCount.get(sender);
+  const previousGroupCount = groupMsgCount.get(groupCounterKey);
+  let countAfterRankmsg = null;
+
+  GrupoConfig.findOne = () => ({ select() { return this; }, lean: async () => null });
+  grupoHandler.handleRanking = async (...args) => { calls.push(args); };
+
+  try {
+    await router.handleMessage(sock, {
+      key: { remoteJid: jid, participant: sender, fromMe: false, id: idEventoTeste('rankmsg-route-test') },
+      message: { conversation: '/rankmsg' },
+      pushName: 'Teste',
+    });
+    countAfterRankmsg = groupMsgCount.get(groupCounterKey);
+  } finally {
+    grupoHandler.handleRanking = originalRanking;
+    GrupoConfig.findOne = originalFindOne;
+    if (previousGlobalCount === undefined) msgCount.delete(sender);
+    else msgCount.set(sender, previousGlobalCount);
+    if (previousGroupCount === undefined) groupMsgCount.delete(groupCounterKey);
+    else groupMsgCount.set(groupCounterKey, previousGroupCount);
+  }
+
+  assert.equal(calls.length, 1, '/rankmsg não chegou ao handler de ranking');
+  assert.equal(calls[0][2], jid);
+  assert.equal(calls[0][3], groupMsgCount, '/rankmsg precisa receber o contador separado por grupo');
+  assert.equal(countAfterRankmsg, (previousGroupCount || 0) + 1, 'a mensagem deve ser contabilizada somente no grupo de origem');
+  assert.equal(calls[0][4], router.contactNames);
 });

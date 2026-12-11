@@ -17,7 +17,7 @@ const {
 
 // brincadeiras
 const {
-  handleMiniGame, handleTapa, handleGay, handleHetero, handleSexo, handleLesbica, handleAura,
+  handleMiniGame, handleTapa, handleMatar, handleGay, handleHetero, handleSexo, handleLesbica, handleAura,
   handleDado, handleMoeda, handle8ball, handleShip, handleRolar,
   handleXingar, handleElogio, handleCrush, handleCantada, handleSafadeza,
   handleTiro, handleMorte, handleRoletaRussa, handleRoletaRussa2, handleRoletaRussa3,
@@ -51,7 +51,7 @@ const {
 
 // Menus
 const {
-  handleBrincadeiras, handleMenuGold, handleMenuPrata, handleMenuPet,
+  handleMenuGold, handleMenuPrata, handleMenuPet,
   handleSistemaGold, handleSistemaPrata, handleSistemaPet,
   handleSistemaMedieval, handleMenuMarket,
 } = require('./menus');
@@ -135,6 +135,7 @@ async function initializePersistedData() {
 module.exports = {
   handleMiniGame,
   handleTapa,
+  handleMatar,
   handleNumero,
   // ── Brincadeiras (34 funções) ──────────────────────────────────────────────
   handleGay,
@@ -210,7 +211,6 @@ module.exports = {
   handleRankGold,
 
   // ── Menus (6 funções) ──────────────────────────────────────────────────────
-  handleBrincadeiras,
   handleMenuGold,
   handleMenuPrata,
   handleMenuPet,

@@ -2,9 +2,6 @@
 
 const menus = require('../menus');
 
-async function handleBrincadeiras(sock, msg, jid, getPrefix) {
-  return menus.handleBrincadeiras(sock, msg, jid, getPrefix);
-}
 async function handleMenuPrata(sock, msg, jid, getPrefix) {
   return menus.handleMenuPrata(sock, msg, jid, getPrefix);
 }
@@ -25,7 +22,6 @@ async function handleMenuMarket(sock, msg, jid, getPrefix) {
 }
 
 module.exports = {
-  handleBrincadeiras,
   // Compatibilidade com os nomes consumidos pelo roteador de comandos.
   handleMenuGold: handleMenuPrata,
   handleMenuPrata,

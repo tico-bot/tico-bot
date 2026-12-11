@@ -190,10 +190,20 @@ function sendText(sock, jid, text, msg) {
   return sock.sendMessage(jid, { text }, msg ? { quoted: msg } : undefined);
 }
 
-const MOLDURA_PAGAMENTO = '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┓';
-const MOLDURA_PAGAMENTO_RODAPE = '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┛';
-const MOLDURA_PAGAMENTO_CABECALHO = '┣┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┛';
+const ORNAMENTO_PAGAMENTO = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+const MOLDURA_PAGAMENTO = '┏┉' + ORNAMENTO_PAGAMENTO + '┓';
+const MOLDURA_PAGAMENTO_RODAPE = '┗┉' + ORNAMENTO_PAGAMENTO + '┛';
 const SEPARADOR_PAGAMENTO = '┋━━━━━━━━━━━━━━━━━━━━';
+
+function criarMolduraTituloPagamento(linhaTitulo, superior = true) {
+  const larguraTitulo = Array.from(linhaTitulo).length;
+  const larguraOrnamento = Array.from(ORNAMENTO_PAGAMENTO).length + 2;
+  const extensao = Math.max(1, Math.ceil((larguraTitulo - larguraOrnamento) / 2));
+  const margem = '┉'.repeat(extensao);
+  return superior
+    ? '┏' + margem + ORNAMENTO_PAGAMENTO + margem + '┓'
+    : '┗' + margem + ORNAMENTO_PAGAMENTO + margem + '┛';
+}
 
 function formatarTituloPagamento(titulo) {
   return String(titulo || '')
@@ -207,18 +217,14 @@ function formatarTituloPagamento(titulo) {
  * Aplica a identidade ornamental às mensagens transacionais sem filtrar
  * linhas: códigos, valores, instruções e dados dos pedidos são preservados.
  */
-function decorarMensagemPagamento(titulo, lines, { icon = '💳', admin = false } = {}) {
+function decorarMensagemPagamento(titulo, lines, { icon = '💳' } = {}) {
   const content = Array.isArray(lines) ? lines : [String(lines ?? '')];
-  const cabecalho = admin ? '🛡️ ADM PAGAMENTOS' : '💳 PAGAMENTOS';
   const tituloLimpo = formatarTituloPagamento(titulo);
+  const linhaTitulo = '┋✦ ' + icon + ' ' + tituloLimpo + ' ✦';
   const saida = [
-    MOLDURA_PAGAMENTO,
-    '┋✦﹝' + cabecalho + '﹞',
-    MOLDURA_PAGAMENTO_CABECALHO,
-    '',
-    MOLDURA_PAGAMENTO,
-    '┋✦ ' + icon + ' ' + tituloLimpo + ' ✦',
-    MOLDURA_PAGAMENTO_RODAPE,
+    criarMolduraTituloPagamento(linhaTitulo),
+    linhaTitulo,
+    criarMolduraTituloPagamento(linhaTitulo, false),
   ];
 
   function adicionarSeparador() {
@@ -277,6 +283,9 @@ function decorarMensagemPagamento(titulo, lines, { icon = '💳', admin = false 
   }
 
   while (saida[saida.length - 1] === SEPARADOR_PAGAMENTO) saida.pop();
+  if (saida[saida.length - 1] !== MOLDURA_PAGAMENTO_RODAPE) {
+    saida.push(MOLDURA_PAGAMENTO_RODAPE);
+  }
   return saida.join('\n');
 }
 
@@ -289,18 +298,29 @@ function sendBillingCard(sock, jid, title, lines, msg, icon = '💳', options = 
 }
 
 function sendAdminBillingCard(sock, jid, title, lines, msg, icon = '💳') {
-  return sendBillingCard(sock, jid, title, lines, msg, icon, { admin: true });
+  return sendBillingCard(sock, jid, title, lines, msg, icon);
+}
+
+function buildIncludedVipNotice(lines) {
+  return [
+    '┏━ 👑 ACESSO VIP ━┓',
+    ...lines.map((line) => '┋' + String(line)),
+    '┗━━━━━━━━━━━━━━━━━━┛',
+  ].join('\n');
 }
 
 function sendIncludedVipGroupNotice(sock, jid, msg, prefix, { paymentCancelled = false } = {}) {
-  return sendBillingCard(sock, jid, 'ACESSO VIP PERMANENTE', [
-    '✅ Este grupo já está incluído no Tico VIP, sem mensalidade.',
+  const lines = [
+    '✅ Grupo incluído no Tico VIP permanente, sem mensalidade.',
+    '✅ Acesso ativo, sem renovação ou vencimento.',
     paymentCancelled
-      ? '✅ A cobrança pendente foi cancelada automaticamente.'
-      : '✅ Não é necessário gerar PIX nem abrir outra solicitação.',
-    '⚠️ Já realizou um PIX? Fale com o responsável antes de realizar outro pagamento.',
+      ? '✅ Cobrança pendente cancelada. Não abra outra solicitação.'
+      : '✅ Não gere PIX nem abra outra solicitação.',
+    '⚠️ PIX realizado ou cobrança em aberto? Consulte o responsável antes de pagar novamente.',
     'ℹ️ Benefícios e comandos: *' + prefix + 'menuvip*.',
-  ], msg, '👑');
+  ];
+
+  return sendText(sock, jid, buildIncludedVipNotice(lines), msg);
 }
 
 function plansResponse(prefix) {
@@ -1059,9 +1079,8 @@ async function handleMySubscriptions(sock, msg, jid, identity, models, command =
     lines.push(
       '👥 *' + group.name + '*',
       '🆔 ID: ' + group.groupId,
-      '👑 Acesso: *Tico VIP permanente*',
-      '💰 Mensalidade: *Gratuita*',
-      '♾️ Validade: *Sem vencimento*',
+      '👑 *Tico VIP permanente*',
+      '✅ Sem mensalidade, renovação ou vencimento.',
       '',
       '────────────────────────'
     );
@@ -1075,7 +1094,7 @@ async function handleMySubscriptions(sock, msg, jid, identity, models, command =
       'Se houver mais de um grupo, informe o ID do grupo que deseja renovar ao final do comando.'
     );
   } else if (includedGroups.length) {
-    lines.push('', '✅ Os grupos incluídos já têm acesso permanente e não precisam de renovação.');
+    lines.push('', '✅ Acesso permanente nos grupos incluídos, sem renovação.');
   }
   lines.push('', 'Consulte os recursos e comandos com *' + prefix + 'menuvip*.');
   const title = includedGroups.length && !subscriptions.length
@@ -1111,19 +1130,19 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command) 
   const active = subscriptions.filter(item => item.status === 'active' && new Date(item.expiresAt) > new Date());
   if (!oldGroupId && active.length === 1) oldGroupId = active[0].groupId;
   if (oldGroupId && isIncludedVipGroup(oldGroupId)) {
-    await sendBillingCard(sock, jid, 'ACESSO VIP PERMANENTE', [
+    await sendText(sock, jid, buildIncludedVipNotice([
       '✅ Este grupo já possui Tico VIP permanente, sem mensalidade.',
       'ℹ️ O benefício é vinculado a este grupo e não pode ser transferido.',
       '➡️ Para adicionar o Tico a outro grupo, consulte *' + prefix + 'planos*.',
-    ], msg, '👑');
+    ]), msg);
     return;
   }
   if (!oldGroupId && active.length === 0 && getIncludedVipGroupsForOwner(identity.aliases || []).length) {
-    await sendBillingCard(sock, jid, 'ACESSO VIP PERMANENTE', [
+    await sendText(sock, jid, buildIncludedVipNotice([
       '✅ Seu acesso VIP permanente já está vinculado aos grupos contemplados.',
       'ℹ️ A transferência de R$ 1,99 vale apenas para assinaturas mensais ativas.',
       '➡️ Para adicionar o Tico a outro grupo, consulte *' + prefix + 'planos*.',
-    ], msg, '👑');
+    ]), msg);
     return;
   }
   if (!oldGroupId || !active.some(item => item.groupId === oldGroupId)) {

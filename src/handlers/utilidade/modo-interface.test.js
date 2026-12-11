@@ -12,35 +12,14 @@ const {
   formatarCartaoModoInterface,
 } = require('./modo-interface');
 
-test('modo tradicional é o padrão inclusive para configurações antigas sem o novo campo', () => {
-  assert.equal(obterModoInterface(null), MODOS_INTERFACE.TRADICIONAL);
-  assert.equal(obterModoInterface({}), MODOS_INTERFACE.TRADICIONAL);
-  assert.equal(obterModoInterface({ modoInterface: 'desconhecido' }), MODOS_INTERFACE.TRADICIONAL);
-});
-
-test('reconhece o modo interativo apenas quando explicitamente configurado', () => {
+test('a interface interativa é o padrão em qualquer configuração ou conversa', () => {
+  assert.equal(obterModoInterface(null), MODOS_INTERFACE.INTERATIVO);
+  assert.equal(obterModoInterface({}), MODOS_INTERFACE.INTERATIVO);
+  assert.equal(obterModoInterface({ modoInterface: 'desconhecido' }), MODOS_INTERFACE.INTERATIVO);
+  assert.equal(obterModoInterface({ modoInterface: 'tradicional' }), MODOS_INTERFACE.INTERATIVO);
   assert.equal(obterModoInterface({ modoInterface: 'interativo' }), MODOS_INTERFACE.INTERATIVO);
-  assert.equal(obterModoInterface({ modoInterface: 'tradicional' }), MODOS_INTERFACE.TRADICIONAL);
-});
-
-test('conversas privadas usam o modo interativo independentemente da configuração de grupo', () => {
   assert.equal(obterModoInterfaceConversa(null, true), MODOS_INTERFACE.INTERATIVO);
-  assert.equal(
-    obterModoInterfaceConversa({ modoInterface: 'tradicional' }, true),
-    MODOS_INTERFACE.INTERATIVO
-  );
-});
-
-test('grupos continuam a respeitar o modo salvo e o padrão tradicional', () => {
-  assert.equal(obterModoInterfaceConversa(null, false), MODOS_INTERFACE.TRADICIONAL);
-  assert.equal(
-    obterModoInterfaceConversa({ modoInterface: 'interativo' }, false),
-    MODOS_INTERFACE.INTERATIVO
-  );
-  assert.equal(
-    obterModoInterfaceConversa({ modoInterface: 'tradicional' }, false),
-    MODOS_INTERFACE.TRADICIONAL
-  );
+  assert.equal(obterModoInterfaceConversa({ modoInterface: 'tradicional' }, false), MODOS_INTERFACE.INTERATIVO);
 });
 
 test('persiste modo por grupo com upsert e validação', async () => {
@@ -55,10 +34,11 @@ test('persiste modo por grupo com upsert e validação', async () => {
   ]);
 });
 
-test('recusa salvar modo com grupo inválido ou opção desconhecida', async () => {
+test('recusa salvar modo tradicional e grupos inválidos', async () => {
   const model = { updateOne: async () => ({}) };
   await assert.rejects(salvarModoInterface(model, '5511999999999@s.whatsapp.net', 'interativo'), /grupo válido/);
-  await assert.rejects(salvarModoInterface(model, '120363000000000000@g.us', 'automatico'), /Modo de interface inválido/);
+  await assert.rejects(salvarModoInterface(model, '120363000000000000@g.us', 'tradicional'), /modo tradicional foi removido/iu);
+  await assert.rejects(salvarModoInterface(model, '120363000000000000@g.us', 'automatico'), /modo tradicional foi removido/iu);
 });
 
 function assertCabecalhoCompacto(texto, titulo) {
@@ -83,18 +63,14 @@ function assertCabecalhoCompacto(texto, titulo) {
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
 }
 
-test('mostra estado e comandos para alternar modos no grupo', () => {
-  const tradicional = criarTextoModoInterface('tradicional', '!');
-  assert.match(tradicional, /TRADICIONAL/);
-  assert.match(tradicional, /!modointerativo/);
-  assert.match(tradicional, /!modotradicional/);
-  const interativo = criarTextoModoInterface('interativo', '/');
-  assert.match(interativo, /INTERATIVO/);
-  assert.ok(interativo.includes('PPP'));
-  assert.match(interativo, /\/menu/);
-  assert.match(interativo, /\/play/);
-  assertCabecalhoCompacto(tradicional, '┋✦ 🎛️ MODO MENU ✦');
-  assertCabecalhoCompacto(interativo, '┋✦ 🎛️ MODO MENU ✦');
+test('mostra apenas a interface interativa e não oferece alternância tradicional', () => {
+  const texto = criarTextoModoInterface('tradicional', '!');
+  assert.match(texto, /INTERATIVO/);
+  assert.doesNotMatch(texto, /TRADICIONAL|modotradicional/u);
+  assert.match(texto, /!modointerativo/);
+  assert.match(texto, /!modomenu/);
+  assert.match(texto, /botões e listas/u);
+  assertCabecalhoCompacto(texto, '┋✦ 🎛️ MODO MENU ✦');
 });
 
 test('confirmação de modo interativo usa o cabeçalho compacto aprovado', () => {
@@ -108,13 +84,8 @@ test('confirmação de modo interativo usa o cabeçalho compacto aprovado', () =
   assert.match(texto, /modomenu/u);
 });
 
-test('confirmação de modo tradicional usa o cabeçalho curto aprovado', () => {
-  const texto = formatarCartaoModoInterface('✅ TRADICIONAL ATIVADO', [
-    'O Tico voltou ao modo tradicional neste grupo.',
-    'Consulta */modomenu* para ver a configuração.',
-  ]);
-
-  assertCabecalhoCompacto(texto, '┋✦ ✅ TRADICIONAL ATIVADO ✦');
-  assert.match(texto, /voltou ao modo tradicional/u);
-  assert.match(texto, /modomenu/u);
+test('configurações legadas nunca são descritas como modo tradicional', () => {
+  const texto = criarTextoModoInterface('tradicional', '/');
+  assert.match(texto, /Modo atual: \*INTERATIVO\*/u);
+  assert.doesNotMatch(texto, /MODO TRADICIONAL|modotradicional/u);
 });

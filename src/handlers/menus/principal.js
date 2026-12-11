@@ -3,9 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { version } = require('../../../package.json');
-const { obterPrefixo, enviarMenu, enviarMenuComandos } = require('./helpers');
-const { criarTextoMenuTradicional } = require('./principal-tradicional');
-const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+
 const { getSock } = require('../extras/_shared');
 const { sendNativeFlowMenu, sendNativeFlowList } = require('../utilidade/play-interactive');
 
@@ -31,8 +29,7 @@ const CATEGORIAS = Object.freeze([
     id: 'games',
     titulo: '🎮 Diversão & Jogos',
     menus: [
-      { titulo: 'Jogos e quizzes', comando: 'menujogos' },
-      { titulo: 'Brincadeiras', comando: 'brincadeiras' },
+      { titulo: 'Jogos, quizzes e brincadeiras', comando: 'menujogos' },
       { titulo: 'Pega, Pensa ou Passa', comando: 'menuppp' },
     ],
   },
@@ -134,6 +131,14 @@ async function carregarImagemTico() {
   }
 }
 
+async function avisarFalhaMenuInterativo(sock, jid, msg, contexto) {
+  const texto = '⚠️ Não foi possível abrir ' + contexto +
+    ' com a navegação interativa. Actualize o WhatsApp e tente novamente.';
+  await sock.sendMessage(jid, { text: texto }, msg ? { quoted: msg } : {}).catch(error => {
+    console.warn('[menu] Não foi possível enviar o aviso de falha:', error.message);
+  });
+}
+
 async function enviarMenuPrincipalInterativo(sock, jid) {
   const imageBuffer = await carregarImagemTico();
   return sendNativeFlowMenu(sock, jid, {
@@ -172,14 +177,7 @@ async function enviarCategoriasInterativas(sock, jid, msg) {
 
   if (enviado) return true;
 
-  const texto = [
-    '📋 *CATEGORIAS DO TICO*',
-    '',
-    ...CATEGORIAS.map(categoria => '▸ ' + categoria.titulo + ' — /menu categoria ' + categoria.id),
-    '',
-    '▸ /menu — voltar ao menu principal',
-  ].join('\n');
-  await enviarMenuComandos(sock, msg, jid, texto, '📋 CATEGORIAS DO TICO');
+  await avisarFalhaMenuInterativo(sock, jid, msg, 'as categorias do Tico');
   return false;
 }
 
@@ -209,14 +207,7 @@ async function enviarSubmenuCategoria(sock, jid, msg, slug) {
 
   if (enviado) return true;
 
-  const texto = [
-    categoria.titulo,
-    '',
-    ...categoria.menus.map(menu => '▸ /' + menu.comando),
-    '',
-    '▸ /menu — voltar ao menu principal',
-  ].join('\n');
-  await enviarMenuComandos(sock, msg, jid, texto, categoria.titulo);
+  await avisarFalhaMenuInterativo(sock, jid, msg, 'o submenu de ' + categoria.titulo);
   return false;
 }
 
@@ -247,46 +238,39 @@ async function enviarCentralSuporte(sock, jid, msg) {
 
   if (enviado) return true;
 
-  await enviarMenu(sock, msg, jid, [
-    '💬 *SUPORTE DO TICO*',
-    '',
-    'O atendimento por chamado está disponível como benefício prioritário do Tico VIP.',
-    'No privado, use /suportevip <mensagem> para solicitar atendimento, caso seu grupo tenha VIP ativo.',
-    '',
-    '▸ /menuvip',
-    '▸ /planos',
-  ].join('\n'), '💬 SUPORTE DO TICO');
+  await avisarFalhaMenuInterativo(sock, jid, msg, 'a central de suporte');
   return false;
 }
 
-async function handleMenu(sock, msg, jid, caption, getPrefix, author, interfaceOptions = {}) {
-  const P = obterPrefixo(jid, getPrefix);
+async function handleMenu(sock, msg, jid, caption, getPrefix, _author, _interfaceOptions = {}) {
+  const argumentos = String(caption || '').trim().split(/\s+/).slice(1);
+  const acao = String(argumentos[0] || '').toLowerCase();
+  const slug = String(argumentos[1] || '').toLowerCase();
 
-  if (interfaceOptions?.modoInterface === 'interativo') {
-    const argumentos = String(caption || '').trim().split(/\s+/).slice(1);
-    const acao = String(argumentos[0] || '').toLowerCase();
-    const slug = String(argumentos[1] || '').toLowerCase();
-
-    if (!acao) {
-      const enviado = await enviarMenuPrincipalInterativo(sock, jid).catch(error => {
-        console.warn('[menu] Falha ao enviar o cartão principal interativo:', error.message);
-        return false;
-      });
-      if (enviado) return;
-    } else if (acao === 'categorias') {
-      await enviarCategoriasInterativas(sock, jid, msg);
-      return;
-    } else if (acao === 'categoria') {
-      await enviarSubmenuCategoria(sock, jid, msg, slug);
-      return;
-    } else if (acao === 'suporte') {
-      await enviarCentralSuporte(sock, jid, msg);
-      return;
-    }
+  if (!acao) {
+    // O menu principal mantém Native Flow tanto no privado como nos grupos.
+    const enviado = await enviarMenuPrincipalInterativo(sock, jid).catch(error => {
+      console.warn('[menu] Falha ao enviar o cartão principal interativo:', error.message);
+      return false;
+    });
+    if (!enviado) await avisarFalhaMenuInterativo(sock, jid, msg, 'o menu principal');
+    return;
   }
 
-  const menu = criarTextoMenuTradicional(P, CATEGORIAS);
-  await enviarMensagemSemCartao(sock, jid, { text: menu }, msg ? { quoted: msg } : {});
+  if (acao === 'categorias') {
+    await enviarCategoriasInterativas(sock, jid, msg);
+    return;
+  }
+  if (acao === 'categoria') {
+    await enviarSubmenuCategoria(sock, jid, msg, slug);
+    return;
+  }
+  if (acao === 'suporte') {
+    await enviarCentralSuporte(sock, jid, msg);
+    return;
+  }
+
+  await enviarCategoriasInterativas(sock, jid, msg);
 }
 
 module.exports = {

@@ -24,6 +24,8 @@ const { TIROS_EXTRA } = require('./tiro-extra');
 const { formatarClassificacaoBrasileirao } = require('./brasileirao-format');
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 const { FRASES_TAPA } = require('./tapa-frases');
+const { FRASES_MATAR } = require('./matar-frases');
+const { MALDICOES_EXTRA } = require('./maldizer-extra');
 const { enviarMensagemSemCartao } = require('./tico-ui');
 const {
   FALTAS_EXTRA,
@@ -86,6 +88,49 @@ async function handleTapa(sock, msg, content, jid, author, contactNames = {}) {
     video: fs.readFileSync(VIDEO_TAPA_PATH),
     mimetype: 'video/mp4',
     caption,
+    mentions: [alvoJid],
+  }, { quoted: msg });
+}
+
+async function handleMatar(sock, msg, content, jid, author) {
+  const contextInfo = content?.extendedTextMessage?.contextInfo;
+  const mentionedJid = contextInfo?.mentionedJid?.find(value =>
+    typeof value === 'string' && value.includes('@')
+  ) || null;
+  const repliedJid = contextInfo?.quotedMessage && typeof contextInfo.participant === 'string'
+    ? contextInfo.participant
+    : null;
+  const alvoJid = mentionedJid || repliedJid;
+
+  if (!alvoJid) {
+    await sock.sendMessage(jid, {
+      text: [
+        '⚠️ *COMO USAR O /MATAR*',
+        '',
+        'Responda à mensagem de alguém com */matar* ou marque a pessoa na mensagem.',
+        '',
+        '*Exemplos:*',
+        '• Responda à mensagem: /matar',
+        '• Marque alguém: /matar @pessoa',
+      ].join('\n'),
+    }, { quoted: msg });
+    return;
+  }
+
+  const nomeAutor = String(author || 'Alguém').replace(/[*_]/g, '').trim() || 'Alguém';
+  const idMencionado = String(alvoJid).split('@')[0].split(':')[0];
+  const reacao = FRASES_MATAR[Math.floor(Math.random() * FRASES_MATAR.length)];
+
+  const texto = formatarCartaoTicoOrnamentado('💀 MATAR', [
+    '🎭 *' + nomeAutor + '* matou @' + idMencionado + ' numa cena de comédia!',
+    '',
+    reacao,
+    '',
+    '_Cena fictícia de brincadeira. Ninguém foi ferido._',
+  ]);
+
+  await sock.sendMessage(jid, {
+    text: texto,
     mentions: [alvoJid],
   }, { quoted: msg });
 }
@@ -1949,6 +1994,7 @@ async function handleMaldizer(sock, msg, jid, author, content, contactNames) {
     `Toda vez que *${display}* deitar pra dormir, vai lembrar de uma vergonha de 10 anos atrás! 😳`,
     `*${display}* vai sempre colocar a roupa ao contrário na pressa! 👕`,
     `O último biscoito do pacote de *${display}* vai sempre quebrar dentro da embalagem! 🍪`,
+    ...MALDICOES_EXTRA.map(frase => frase.replaceAll('{nome}', '*' + display + '*')),
   ];
 
   const maldicao = maldicoes[Math.floor(Math.random() * maldicoes.length)];
@@ -3466,6 +3512,7 @@ module.exports = {
   CAUSAS_MORTE,
   handleMiniGame,
   handleTapa,
+  handleMatar,
   handleGay,
   handleHetero,
   handleGado,

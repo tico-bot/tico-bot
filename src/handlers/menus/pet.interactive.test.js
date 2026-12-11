@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { handleMenuPet } = require('./pet');
+const { handleMenuPet, handleSistemaPet } = require('./pet');
 
 const GROUP = '120363000000000000@g.us';
 const USER = '5511888888888:3@s.whatsapp.net';
@@ -23,9 +23,7 @@ function criarSocket() {
 
 test('menu principal de Pets apresenta as quatro secções em lista Native Flow', async () => {
   const sock = criarSocket();
-  await handleMenuPet(sock, { key: { remoteJid: GROUP } }, GROUP, () => '!', '', {
-    modoInterface: 'interativo',
-  });
+  await handleMenuPet(sock, { key: { remoteJid: GROUP } }, GROUP, () => '!');
 
   assert.equal(sock.eventos.length, 1);
   const evento = sock.eventos[0];
@@ -64,16 +62,46 @@ test('submenu de treinamento inclui comando e botão para voltar', async () => {
   assert.equal(JSON.parse(button.buttonParamsJson).id, 'tico:pet:menu:back');
 });
 
-test('modo tradicional continua a enviar o menu completo em texto', async () => {
+test('preferência legada tradicional é ignorada e Pets continua interativo', async () => {
   const sock = criarSocket();
   await handleMenuPet(sock, { key: { remoteJid: GROUP } }, GROUP, () => '!', '', {
     modoInterface: 'tradicional',
   });
 
   assert.equal(sock.eventos.length, 1);
-  assert.equal(sock.eventos[0].tipo, 'sendMessage');
-  assert.match(sock.eventos[0].payload.text, /CAPTURA & COLEÇÃO/);
-  assert.match(sock.eventos[0].payload.text, /EVOLUÇÃO & TREINAMENTO/);
-  assert.match(sock.eventos[0].payload.text, /DESAFIOS & RANKING/);
-  assert.match(sock.eventos[0].payload.text, /ITENS, CUIDADOS & CONFIGURAÇÃO/);
+  assert.equal(sock.eventos[0].tipo, 'relayMessage');
+  const interactive = sock.eventos[0].message.interactiveMessage;
+  assert.match(interactive.body.text, /O QUE É O TICO PETS/);
+  assert.equal(interactive.nativeFlowMessage.buttons[0].name, 'single_select');
+});
+
+
+test('sistema de Pets usa cabeçalho compacto e mantém o conteúdo explicativo', async () => {
+  const sock = criarSocket();
+  await handleSistemaPet(sock, { key: { remoteJid: GROUP } }, GROUP, () => '!');
+
+  assert.equal(sock.eventos.length, 1);
+  const evento = sock.eventos[0];
+  assert.equal(evento.tipo, 'sendMessage');
+  const linhas = evento.payload.text.split('\n');
+  const stringWidth = require('string-width');
+  assert.equal(linhas[0], '┏━ 📘 COMO FUNCIONA O TICO PETS ━┓');
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+  assert.match(evento.payload.text, /CAPTURA & COLEÇÃO/u);
+  assert.match(evento.payload.text, /!menupet/u);
+  assert.doesNotMatch(linhas[0], /𖦹|⭒/u);
+});
+
+test('submenu interativo de desafios apresenta apenas os nomes dos comandos', async () => {
+  const sock = criarSocket();
+  await handleMenuPet(sock, { key: { remoteJid: GROUP } }, GROUP, () => '!', '3', {
+    modoInterface: 'interativo',
+  });
+
+  const evento = sock.eventos[0];
+  assert.equal(evento.tipo, 'relayMessage');
+  const body = evento.message.interactiveMessage.body.text;
+  assert.match(body, /desafiapet/u);
+  assert.match(body, /corridapet/u);
+  assert.doesNotMatch(body, /@|marque uma pessoa|marque duas pessoas/iu);
 });

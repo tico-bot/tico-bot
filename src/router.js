@@ -36,6 +36,7 @@ const {
 // ─── Identidade / JID ─────────────────────────────────────────────────────
 const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero, registrarLidEMapping, getAlternateSenderJids, getParticipantJids, resolveDisplayName, resolvePhoneAndJid } = require('./utils/identity');
 const { logError } = require('./utils/logging');
+const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('./utils/mensagens');
 
 // ─── Models ───────────────────────────────────────────────────────────────
 const CarteiraGrupo = require(path.join(__dirname, 'models', 'CarteiraGrupo'));
@@ -443,29 +444,30 @@ async function handleMessage(sock, msg) {
     return;
   }
 
-  const modoSolicitado = matchCmd(cmdWord, 'modointerativo')
-    ? 'interativo'
-    : matchCmd(cmdWord, 'modotradicional') ? 'tradicional' : null;
+  if (matchCmd(cmdWord, 'modotradicional')) {
+    await sock.sendMessage(jid, {
+      text: '🚫 O modo tradicional foi descontinuado. A interface interativa é o padrão obrigatório do Tico.',
+    }, { quoted: msg });
+    return;
+  }
+
+  const modoSolicitado = matchCmd(cmdWord, 'modointerativo') ? 'interativo' : null;
   if (modoSolicitado) {
     if (!isGroup) {
-      await sock.sendMessage(jid, { text: '⚙️ Para alterar o modo, usa o comando dentro do grupo em que desejas fazer o teste.' }, { quoted: msg });
+      await sock.sendMessage(jid, { text: '⚙️ Usa este comando dentro do grupo em que desejas reafirmar a interface interativa.' }, { quoted: msg });
       return;
     }
     const isAdm = await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false);
     if (!isAdm) {
-      await sock.sendMessage(jid, { text: '⛔ Apenas administradores do grupo podem alterar o modo de interface do Tico.' }, { quoted: msg });
+      await sock.sendMessage(jid, { text: '⛔ Apenas administradores do grupo podem reafirmar a configuração de interface.' }, { quoted: msg });
       return;
     }
     try {
       const GrupoConfig = require('./models/GrupoConfig');
       await salvarModoInterface(GrupoConfig, jid, modoSolicitado);
       invalidateGrupoConfigCache(jid);
-      const descricao = modoSolicitado === 'interativo'
-        ? 'O modo interativo está ativo neste grupo. /play, PPP, Quiz, lojas, pedidos de relacionamento e Tico Pets já usam botões e listas.'
-        : 'O Tico voltou ao modo tradicional neste grupo.';
-      const tituloModo = modoSolicitado === 'interativo'
-        ? '✅ MODO INTERATIVO ATIVADO'
-        : '✅ TRADICIONAL ATIVADO';
+      const descricao = 'A interface interativa é obrigatória e está ativa neste grupo. /menu, /play, PPP, Quiz, lojas, pedidos de relacionamento e Tico Pets usam botões e listas.';
+      const tituloModo = '✅ MODO INTERATIVO ATIVO';
       await sock.sendMessage(jid, {
         text: formatarCartaoModoInterface(tituloModo, [
           descricao,
@@ -662,7 +664,9 @@ async function handleMessage(sock, msg) {
   // ── Estatísticas e XP: somente após Slow Mode e Anti-Flood ──
   // Mensagens barradas por essas proteções não geram contagem, XP ou missão.
   if (senderJid && mensagemContavel) {
-    contarMensagem(senderJid, author, isGroup ? jid : null);
+    const identidadeTelefone = senderAlternateJids.find(id => id.endsWith('@s.whatsapp.net') || id.endsWith('@c.us'));
+    const identidadeContador = normalizarJidUsuario(identidadeTelefone || senderJid) || senderJid;
+    contarMensagem(identidadeContador, author, isGroup ? jid : null);
 
     // XP/níveis dos grupos só avançam se um administrador ativar a opção.
     // A contagem de mensagens permanece ativa mesmo quando o XP está desligado.
@@ -841,7 +845,7 @@ async function handleMessage(sock, msg) {
 
   // ── PING E DIAGNÓSTICO DO BOT ─────────────────────────────────
   if (matchPrefixCmd(caption, 'ping', jid) && !extractPrefixArgs(caption, 'ping', jid)) {
-    await botPingHandler.handleBotPing(sock, msg, jid, cmdCount);
+    await botPingHandler.handleBotPing(sock, msg, jid);
     return;
   }
 
@@ -1065,8 +1069,9 @@ async function handleMessage(sock, msg) {
   }
   if (matchCmd(cmdWord, 'menuaniversario'))
     { await aniversarioHandler.handleMenuAniversario(sock, msg, jid, getPrefix); return; }
+  // Compatibilidade: /brincadeiras agora abre o menu completo consolidado.
   if (matchCmd(cmdWord, 'brincadeiras'))
-    { await diversaoHandler.handleBrincadeiras(sock, msg, jid, getPrefix); return; }
+    { await utilidadeHandler.handleMenuJogos(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'sistemprata') || matchCmd(cmdWord, 'sistemgold'))
     { await diversaoHandler.handleSistemaPrata(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'sistempet'))
@@ -1181,6 +1186,8 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleSetRegras(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'adms') || matchCmd(cmdWord, 'marcaradms') || matchCmd(cmdWord, 'chamaradms') || matchCmdStart(cmd, 'adms '))
     { await grupoHandler.handleAdms(sock, msg, jid, caption, contactNames); return; }
+  if (matchCmd(cmdWord, 'rankmsg'))
+    { await grupoHandler.handleRanking(sock, msg, jid, groupMsgCount, contactNames); return; }
   if (matchCmd(cmdWord, 'statsgrupo') || matchCmd(cmdWord, 'estatisticas'))
     { await grupoHandler.handleStatsGrupo(sock, msg, jid); return; }
 
@@ -1536,7 +1543,7 @@ async function handleMessage(sock, msg) {
     { await utilidadeHandler.handleAudioDownload(sock, msg, jid, caption); return; }
   const isPlayCommand = matchCmdStart(cmd, 'play ');
   if (matchCmdStart(cmd, 'som ') || matchCmd(cmdWord, 'som') || isPlayCommand)
-    { await utilidadeHandler.handleSom(sock, msg, jid, caption, getPrefix, pendingMusic, { modoInterface: isPlayCommand ? modoInterfaceAtual : 'tradicional' }); return; }
+    { await utilidadeHandler.handleSom(sock, msg, jid, caption, getPrefix, pendingMusic, { modoInterface: modoInterfaceAtual }); return; }
   if (matchCmd(cmdWord, 'playmp4')) {
     const tokenPlay = interactivePlayCommand.match(/^\/playmp4 ([a-f0-9]{16})$/i)?.[1] || null;
     await utilidadeHandler.handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic, tokenPlay);
@@ -1746,6 +1753,7 @@ async function handleMessage(sock, msg) {
 
   // ── DIVERSÃO ──────────────────────────────────────────────────
   if (matchCmdStart(cmd, 'tapa'))          { await diversaoHandler.handleTapa(sock, msg, content, jid, author, contactNames); return; }
+  if (matchCmdStart(cmd, 'matar'))         { await diversaoHandler.handleMatar(sock, msg, content, jid, author); return; }
   if (matchCmdStart(cmd, 'gay'))           { await diversaoHandler.handleGay(sock, msg, content, jid, author, contactNames); return; }
   if (matchCmdStart(cmd, 'hetero') || matchCmdStart(cmd, 'hétero')) { await diversaoHandler.handleHetero(sock, msg, content, jid, author, contactNames); return; }
   if (matchCmdStart(cmd, 'sexo'))          { await diversaoHandler.handleSexo(sock, msg, content, jid, author, contactNames); return; }
@@ -1822,7 +1830,13 @@ async function handleMessage(sock, msg) {
   const quizDesconhecido = identificarQuizDesconhecido(cmdWord, VALID_PREFIXES);
   if (quizDesconhecido) {
     await sock.sendMessage(jid, {
-      text: `⚠️ O comando *${quizDesconhecido.prefix}${quizDesconhecido.comando}* não existe.\n\nConsulte *${quizDesconhecido.prefix}quizhelp* para ver os quizzes disponíveis.`,
+      text: compactarCabecalhoCartaoTico(
+        formatarCartaoTicoOrnamentado('⚠️ COMANDO DE QUIZ NÃO ENCONTRADO', [
+          'O comando *' + quizDesconhecido.prefix + quizDesconhecido.comando + '* não existe.',
+          '',
+          'Consulte *' + quizDesconhecido.prefix + 'quizhelp* para ver os quizzes disponíveis.',
+        ])
+      ),
     }, { quoted: msg });
     return;
   }

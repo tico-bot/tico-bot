@@ -1,10 +1,11 @@
 'use strict';
 
-const { obterPrefixo, enviarMenu, enviarMenuComandos } = require('./helpers');
+const { obterPrefixo } = require('./helpers');
+const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('../../utils/mensagens');
 
 const { sendNativeFlowMenu, sendNativeFlowList } = require('../utilidade/play-interactive');
 
-async function handleMenuPet(sock, msg, jid, getPrefix, opcao = '', interfaceOptions = {}) {
+async function handleMenuPet(sock, msg, jid, getPrefix, opcao = '', _interfaceOptions = {}) {
   const P = obterPrefixo(jid, getPrefix);
   const partes = [
     {
@@ -35,8 +36,8 @@ async function handleMenuPet(sock, msg, jid, getPrefix, opcao = '', interfaceOpt
       numero: '3',
       titulo: '⚔️ DESAFIOS & RANKING',
       linhas: [
-        '  ▸ ' + P + 'desafiapet @pessoa — duelo de ataque e defesa',
-        '  ▸ ' + P + 'corridapet @pessoa — corrida com foco em velocidade',
+        '  ▸ ' + P + 'desafiapet',
+        '  ▸ ' + P + 'corridapet',
         '  ▸ ' + P + 'rankpet — ranking de personagens do grupo',
         '  ▸ ' + P + 'statuspet — atributos do personagem ativo',
       ],
@@ -66,8 +67,15 @@ async function handleMenuPet(sock, msg, jid, getPrefix, opcao = '', interfaceOpt
     },
   ];
 
-  const escolha = String(opcao || '').trim().split(/\s+/)[0];
-  if (interfaceOptions?.modoInterface === 'interativo' && !escolha) {
+  async function avisarFalha(contexto) {
+    await sock.sendMessage(jid, {
+      text: '⚠️ Não foi possível abrir ' + contexto + ' de forma interativa. Actualize o WhatsApp e tente novamente.',
+    }, msg ? { quoted: msg } : {}).catch(error => {
+      console.warn('[menu pets] Não foi possível enviar o aviso:', error.message);
+    });
+  }
+
+  async function enviarIndice() {
     const enviado = await sendNativeFlowList(sock, jid, {
       title: '🐾 TICO PETS',
       subtitle: 'Captura · Treino · Desafios · Gestão',
@@ -108,42 +116,39 @@ async function handleMenuPet(sock, msg, jid, getPrefix, opcao = '', interfaceOpt
       console.warn('[menu pets] Não foi possível enviar a navegação interactiva:', error.message);
       return false;
     });
-    if (enviado) return;
+
+    if (!enviado) await avisarFalha('o menu de Pets');
   }
 
-  const parte = interfaceOptions?.modoInterface === 'interativo'
-    ? partes.find(item => item.numero === escolha)
-    : null;
-  if (parte) {
-    const texto = [
-      parte.titulo,
-      '',
-      '📲 *COMO UTILIZAR*',
-      'Escreve no grupo um dos comandos abaixo e substitui os campos entre < > pelas informações pedidas.',
-      '',
-      ...parte.linhas,
-      '',
-      '↩️ Voltar ao menu principal: ' + P + 'menupet',
-    ].join('\n');
-    const enviado = await sendNativeFlowMenu(sock, jid, {
-      title: '🐾 TICO PETS · ' + parte.titulo.slice(3),
-      subtitle: 'Secção ' + parte.numero + ' de 4',
-      bodyText: texto,
-      footer: 'Tico Pets · Navegação',
-      buttons: [{ label: '↩️ Voltar ao menu', id: 'tico:pet:menu:back' }],
-    }).catch(error => {
-      console.warn('[menu pets] Não foi possível enviar o submenu:', error.message);
-      return false;
-    });
-    if (enviado) return;
+  const escolha = String(opcao || '').trim().split(/\s+/)[0];
+  const parte = partes.find(item => item.numero === escolha);
+  if (!escolha || !parte) {
+    await enviarIndice();
+    return;
   }
 
-  const menu = partes.flatMap((parte, indice) => [
-    parte.titulo.replace(/^(.+)$/, '$1'),
+  const texto = [
+    parte.titulo,
+    '',
+    '📲 *COMO UTILIZAR*',
+    'Escreve no grupo um dos comandos abaixo e substitui os campos entre < > pelas informações pedidas.',
+    '',
     ...parte.linhas,
-    ...(indice < partes.length - 1 ? [''] : []),
-  ]).join('\n');
-  await enviarMenuComandos(sock, msg, jid, menu, '🐾 TICO PETS');
+    '',
+    '↩️ Voltar ao menu principal: ' + P + 'menupet',
+  ].join('\n');
+  const enviado = await sendNativeFlowMenu(sock, jid, {
+    title: '🐾 TICO PETS · ' + parte.titulo.slice(3),
+    subtitle: 'Secção ' + parte.numero + ' de 4',
+    bodyText: texto,
+    footer: 'Tico Pets · Navegação',
+    buttons: [{ label: '↩️ Voltar ao menu', id: 'tico:pet:menu:back' }],
+  }).catch(error => {
+    console.warn('[menu pets] Não foi possível enviar o submenu:', error.message);
+    return false;
+  });
+
+  if (!enviado) await avisarFalha('o submenu de ' + parte.titulo);
 }
 
 async function handleSistemaPet(sock, msg, jid, getPrefix) {
@@ -166,8 +171,8 @@ async function handleSistemaPet(sock, msg, jid, getPrefix) {
     '  ▸ Bolas especiais aumentam a chance de captura e são compradas na loja.',
     '',
     '⚔️ *COMPETIÇÕES*',
-    '  ▸ ' + P + 'desafiapet @pessoa — duelo com foco em ataque e defesa',
-    '  ▸ ' + P + 'corridapet @pessoa — corrida com foco em velocidade e energia',
+    '  ▸ ' + P + 'desafiapet',
+    '  ▸ ' + P + 'corridapet',
     '  ▸ ' + P + 'rankpet — ranking dos personagens do grupo',
     '',
     '💠 *RARIDADE & ATRIBUTOS*',
@@ -186,7 +191,10 @@ async function handleSistemaPet(sock, msg, jid, getPrefix) {
     'Use ' + P + 'menupet para consultar todos os comandos.'
   ].join('\n');
 
-  await enviarMenu(sock, msg, jid, menu, '📘 COMO FUNCIONA O TICO PETS');
+  const texto = compactarCabecalhoCartaoTico(
+    formatarCartaoTicoOrnamentado('📘 COMO FUNCIONA O TICO PETS', menu.split('\n'))
+  );
+  await sock.sendMessage(jid, { text: texto }, msg ? { quoted: msg } : {});
 }
 
 module.exports = { handleMenuPet, handleSistemaPet };

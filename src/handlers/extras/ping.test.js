@@ -18,10 +18,8 @@ test('formats uptime with days, hours, minutes and seconds', () => {
   assert.equal(_helpers.formatUptime(-2), '0d 00h 00m 00s');
 });
 
-test('sums persisted command counts from a Map or object', () => {
-  assert.equal(_helpers.totalCommandsExecuted(new Map([['a', 12], ['b', 3]])), 15);
-  assert.equal(_helpers.totalCommandsExecuted({ a: 7, b: '4', invalid: 'x', negative: -5 }), 11);
-  assert.equal(_helpers.totalCommandsExecuted(null), 0);
+test('reports the total number of available Tico commands, not usage counts', () => {
+  assert.equal(_helpers.getTotalCommands(), 634);
 });
 
 test('counts only WhatsApp group JIDs', async () => {
@@ -57,17 +55,14 @@ test('sends the reference-style ping card with current metrics', async () => {
       },
     };
 
-    await handleBotPing(sock, msg, 'test@g.us', new Map([
-      ['user-a', 12],
-      ['user-b', 3],
-    ]));
+    await handleBotPing(sock, msg, 'test@g.us');
 
-    assert.ok(payload.text.includes('> ⚡ *velocidade* ~ *'));
-    assert.ok(payload.text.includes('> 🌐 *atraso* ~ *'));
-    assert.ok(payload.text.includes('> 📁 *ram total* ~ *'));
-    assert.ok(payload.text.includes('> 📉 *ram usada* ~ *'));
-    assert.ok(payload.text.includes('> 🤖 *grupos* ~ *2*'));
-    assert.ok(payload.text.includes('> 📋 *comandos* ~ *15*'));
+    assert.ok(payload.text.includes('> ⚡ *resposta do diagnóstico* ~ *'));
+    assert.ok(payload.text.includes('> 🌐 *latência* ~ *'));
+    assert.ok(payload.text.includes('> 📁 *memória do sistema* ~ *'));
+    assert.ok(payload.text.includes('> 📉 *RAM do processo* ~ *'));
+    assert.ok(payload.text.includes('> 🤖 *grupos conectados* ~ *2*'));
+    assert.ok(payload.text.includes('> 📋 *comandos* ~ *634*'));
     assert.ok(payload.text.includes('> ⏱ *tempo online* ~ *'));
     assert.ok(payload.text.includes(os.totalmem() >= 1024 ** 3 ? 'GB' : 'MB'));
     assert.equal(options.quoted, msg);
@@ -89,9 +84,10 @@ test('keeps the ping card usable when remote diagnostics are unavailable', async
       sendMessage: async (_jid, message) => { payload = message; },
     };
 
-    await handleBotPing(sock, null, 'private@s.whatsapp.net', null);
-    assert.ok(payload.text.includes('> 🌐 *atraso* ~ *indisponível*'));
-    assert.ok(payload.text.includes('> 🤖 *grupos* ~ *—*'));
+    await handleBotPing(sock, null, 'private@s.whatsapp.net');
+    assert.ok(payload.text.includes('> 🌐 *latência* ~ *indisponível*'));
+    assert.ok(payload.text.includes('> 🤖 *grupos conectados* ~ *—*'));
+    assert.ok(payload.text.includes('> 📋 *comandos* ~ *634*'));
   } finally {
     mongoose.connection.db = originalDb;
   }

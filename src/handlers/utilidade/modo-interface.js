@@ -4,20 +4,16 @@ const stringWidth = require('string-width');
 const { formatarCartaoTico } = require('../../utils/mensagens');
 
 const MODOS_INTERFACE = Object.freeze({
-  TRADICIONAL: 'tradicional',
   INTERATIVO: 'interativo',
 });
 
-function obterModoInterface(configGrupo) {
-  return configGrupo?.modoInterface === MODOS_INTERFACE.INTERATIVO
-    ? MODOS_INTERFACE.INTERATIVO
-    : MODOS_INTERFACE.TRADICIONAL;
+// A preferência legada do banco é ignorada: toda conversa usa a interface interativa.
+function obterModoInterface() {
+  return MODOS_INTERFACE.INTERATIVO;
 }
 
-function obterModoInterfaceConversa(configGrupo, isPrivate = false) {
-  return isPrivate
-    ? MODOS_INTERFACE.INTERATIVO
-    : obterModoInterface(configGrupo);
+function obterModoInterfaceConversa() {
+  return MODOS_INTERFACE.INTERATIVO;
 }
 
 async function salvarModoInterface(GrupoConfig, jid, modo) {
@@ -27,8 +23,8 @@ async function salvarModoInterface(GrupoConfig, jid, modo) {
   if (typeof jid !== 'string' || !jid.endsWith('@g.us')) {
     throw new TypeError('A configuração de interface exige um grupo válido.');
   }
-  if (!Object.values(MODOS_INTERFACE).includes(modo)) {
-    throw new TypeError('Modo de interface inválido.');
+  if (modo !== MODOS_INTERFACE.INTERATIVO) {
+    throw new TypeError('O modo tradicional foi removido. Apenas a interface interativa está disponível.');
   }
 
   return GrupoConfig.updateOne(
@@ -57,19 +53,15 @@ function formatarCartaoModoInterface(titulo, linhas = []) {
   return saida.join('\n');
 }
 
-function criarTextoModoInterface(modo, prefixo = '/') {
-  const interativo = obterModoInterface({ modoInterface: modo }) === MODOS_INTERFACE.INTERATIVO;
+function criarTextoModoInterface(_modo, prefixo = '/') {
   return formatarCartaoModoInterface('🎛️ MODO MENU', [
-    'Modo atual: *' + (interativo ? 'INTERATIVO' : 'TRADICIONAL') + '*',
-    interativo
-      ? 'O /menu, /play, PPP, Quiz, lojas, pedidos de relacionamento e Tico Pets usam botões e listas neste grupo.'
-      : 'Os comandos continuam a usar as mensagens tradicionais.',
+    'Modo atual: *INTERATIVO*',
+    'A navegação interativa é obrigatória. Os menus do Tico usam botões e listas neste grupo.',
     '',
-    '• *' + prefixo + 'modointerativo* — ativar o modo interativo',
-    '• *' + prefixo + 'modotradicional* — voltar ao modo tradicional',
+    '• *' + prefixo + 'modointerativo* — reafirmar a interface interativa',
     '• *' + prefixo + 'modomenu* — consultar esta configuração',
     '',
-    'A alteração vale apenas para este grupo e pode ser feita por administradores.',
+    'O modo interativo fica ativo por padrão para todos os grupos.',
   ]);
 }
 

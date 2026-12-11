@@ -14,7 +14,10 @@ const { localMediaCache } = require('./media-cache-local');
 const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../utils/identity');
 const { isVipGroupActive } = require('../tico-vip');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
-const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
+const {
+  formatarCartaoTicoOrnamentado,
+  compactarCabecalhoCartaoTico,
+} = require('../../utils/mensagens');
 const { createTicoStickerMessage } = require('../../utils/sticker-metadata');
 const { embedMp3Metadata, buildTicoDocumentFileName } = require('../../utils/mp3-metadata');
 const { VIDEO_INPUT_MAX_SECONDS } = require('../../utils/video-sticker-speed');
@@ -188,14 +191,19 @@ async function prepararLinkDownload(link) {
   return expandirUrl(link);
 }
 
-async function aceitarLinkDownload(sock, msg, jid, link, { formatoCompacto = false } = {}) {
+async function aceitarLinkDownload(sock, msg, jid, link, {
+  formatoCompacto = false,
+  formatoAudioCompacto = false,
+} = {}) {
   try {
     return await prepararLinkDownload(link);
   } catch (error) {
     log.warn('Link de download recusado:', error.message);
     const texto = `⚠️ ${error.message || 'Não foi possível validar o destino desse link.'}`;
     await sock.sendMessage(jid, {
-      text: formatoCompacto ? formatarMensagemDownloadCompacta(texto) : texto,
+      text: formatoAudioCompacto
+        ? formatarMensagemAudioCompacta(texto)
+        : formatoCompacto ? formatarMensagemDownloadCompacta(texto) : texto,
     }, { quoted: msg });
     return null;
   }
@@ -1219,6 +1227,47 @@ function formatarMensagemDownloadCompacta(texto) {
   ].join('\n');
 }
 
+function formatarMensagemAudioCompacta(texto) {
+  return compactarCabecalhoCartaoTico(formatarMensagemDownloadCompacta(texto));
+}
+
+function buildPlayMp4Caption(meta, pending, fileSizeBytes) {
+  const titulo = meta?.title || pending?.titulo || pending?.nome || '—';
+  const autor = meta?.uploader || meta?.channel || meta?.artist || null;
+  const album = meta?.album || null;
+  const durSec = meta?.duration || 0;
+  const durStr = durSec ? `${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}` : null;
+  const views = meta?.view_count ? Number(meta.view_count).toLocaleString('pt-BR') : null;
+  const likes = meta?.like_count ? Number(meta.like_count).toLocaleString('pt-BR') : null;
+  const comments = meta?.comment_count ? Number(meta.comment_count).toLocaleString('pt-BR') : null;
+  const width = meta?.width && meta?.height ? `${meta.width}x${meta.height}` : null;
+  const fps = meta?.fps ? `${meta.fps} fps` : null;
+  const fileSize = fileSizeBytes ? `${(fileSizeBytes / 1024 / 1024).toFixed(1)} MB` : null;
+  const tags = meta?.tags?.length ? meta.tags.slice(0, 5).map(tag => `#${tag}`).join(' ') : null;
+  const uploadDate = meta?.upload_date
+    ? `${meta.upload_date.slice(6, 8)}/${meta.upload_date.slice(4, 6)}/${meta.upload_date.slice(0, 4)}`
+    : null;
+  const videoUrl = meta?.webpage_url || null;
+
+  let caption = '🎬 *VÍDEO PRONTO*\n\n📍 *Plataforma:* YouTube\n';
+  caption += `🎵 *Título:* ${titulo}\n`;
+  if (autor) caption += `👤 *Artista/Canal:* ${autor}\n`;
+  if (album) caption += `💿 *Álbum:* ${album}\n`;
+  if (durStr) caption += `⏱️ *Duração:* ${durStr}\n`;
+  if (uploadDate) caption += `📅 *Postado em:* ${uploadDate}\n`;
+  if (width) caption += `🎞️ *Resolução:* ${width}\n`;
+  if (fps) caption += `⚡ *FPS:* ${fps}\n`;
+  if (fileSize) caption += `💾 *Tamanho:* ${fileSize}\n`;
+  if (views || likes || comments) caption += `\n`;
+  if (views) caption += `👁️ *Views:* ${views}\n`;
+  if (likes) caption += `❤️ *Curtidas:* ${likes}\n`;
+  if (comments) caption += `💬 *Comentários:* ${comments}\n`;
+  if (tags) caption += `\n🏷️ *Tags:* ${tags}\n`;
+  if (videoUrl) caption += `\n🔗 ${videoUrl}`;
+
+  return compactarCabecalhoCartaoTico(formatarMensagemDownloadCompacta(caption));
+}
+
 // tmpPath/safeDel ficam definidos uma única vez, mais abaixo no arquivo
 // (perto de limparTmpAntigos), usando a subpasta dedicada piroquinhas-tmp/.
 
@@ -2238,6 +2287,7 @@ function getQuotedVideoContext(msg, jid) {
 }
 
 async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker, comandoAudio = '/audio') {
+  const formatarMensagemDownloadCompacta = formatarMensagemAudioCompacta;
   const { randomUUID } = require('crypto');
   const id = randomUUID();
   const inputPath = tmpPath(id, '_quoted_sticker_audio.bin');
@@ -2331,6 +2381,7 @@ async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker, comandoAu
 }
 
 async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo, comandoAudio = '/audio') {
+  const formatarMensagemDownloadCompacta = formatarMensagemAudioCompacta;
   if (!quotedVideo.key) {
     await sock.sendMessage(jid, {
       text: formatarMensagemDownloadCompacta('❌ *NÃO CONSEGUI IDENTIFICAR O VÍDEO*\nResponda ao vídeo novamente com ' + comandoAudio + ' e tente outra vez.'),
@@ -2429,6 +2480,7 @@ async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo, comandoAudio 
 
 // !audio
 async function handleAudioDownload(sock, msg, jid, caption) {
+  const formatarMensagemDownloadCompacta = formatarMensagemAudioCompacta;
   const comandoAudio = String(caption || '').trim().split(/\s+/)[0] || '/audio';
   const quotedSticker = getQuotedStickerContext(msg, jid);
   if (quotedSticker) {
@@ -2448,7 +2500,7 @@ async function handleAudioDownload(sock, msg, jid, caption) {
       text: formatarMensagemDownloadCompacta('⚠️ *COMO USAR O ÁUDIO*\nEnvie um link de vídeo ou responda a um vídeo ou figurinha sonora com ' + comandoAudio + '.\nEx.: *' + comandoAudio + ' https://youtu.be/xxx*'),
     }, { quoted: msg });
   }
-  link = await aceitarLinkDownload(sock, msg, jid, link, { formatoCompacto: true });
+  link = await aceitarLinkDownload(sock, msg, jid, link, { formatoAudioCompacto: true });
   if (!link) return;
 
   await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
@@ -2881,7 +2933,47 @@ function formatarResultadoPlay(texto) {
     linhas.shift();
   }
 
-  return formatarCartaoTicoOrnamentado('🎧 MÚSICA ENCONTRADA', linhas);
+  return compactarCabecalhoCartaoTico(
+    formatarCartaoTicoOrnamentado('🎧 MÚSICA ENCONTRADA', linhas)
+  );
+}
+
+async function enviarApresentacaoPlay(sock, jid, msg, {
+  texto,
+  cardBuffer = null,
+  getPrefix,
+  modoInterativo = true,
+} = {}) {
+  const P = typeof getPrefix === 'function' ? getPrefix(jid) : '/';
+  const textoResumo = formatarResultadoPlay(
+    String(texto || '') +
+    '\n\n*MAIS OPÇÕES*\n' +
+    P + 'playmp4 — receber esta música em vídeo\n' +
+    P + 'playdoc — receber esta faixa como arquivo MP3\n\n' +
+    'Estas opções ficam disponíveis por 10 minutos.'
+  );
+
+  // A ficha é enviada como texto independente. Não depende de uma legenda
+  // de imagem nem da entrega do relay Native Flow para acompanhar o áudio.
+  await enviarMensagemSemCartao(sock, jid, { text: textoResumo }, { quoted: msg });
+
+  if (!modoInterativo) return { resumoEnviado: true, menuEnviado: false };
+
+  let menuEnviado = false;
+  try {
+    menuEnviado = await sendPlayInteractiveMenu(sock, jid, {
+      bodyText: '🎛️ Escolha como deseja receber esta música.',
+      imageBuffer: cardBuffer,
+    });
+  } catch (err) {
+    log.warn('[play] Não foi possível enviar os botões interativos; a ficha e os comandos alternativos já foram enviados:', err.message);
+  }
+
+  if (!menuEnviado) {
+    log.warn('[play] Botões interativos indisponíveis; use /playmp4 ou /playdoc na ficha da música.');
+  }
+
+  return { resumoEnviado: true, menuEnviado };
 }
 
 // !som (também atendido pelo alias !play, roteado aqui pelo router.js)
@@ -2971,44 +3063,12 @@ async function handleSomInternal(sock, msg, jid, caption, getPrefix, pendingMusi
   if (videoUrl) texto += `\n🔗 ${videoUrl}\n`;
   const modoInterativo = interfaceOptions?.modoInterface === 'interativo';
 
-  if (modoInterativo) {
-    const textoMenu = formatarResultadoPlay(texto + '\n\n🎛️ *ESCOLHA COMO RECEBER ESTA MÚSICA*\nSelecione uma das opções nos botões abaixo.');
-    let menuEnviado = false;
-    try {
-      menuEnviado = await sendPlayInteractiveMenu(sock, jid, {
-        bodyText: textoMenu,
-        imageBuffer: cardBuffer,
-      });
-    } catch (err) {
-      log.warn('[play] N\u00E3o foi poss\u00EDvel montar o cart\u00E3o interativo; usando o formato tradicional:', err.message);
-    }
-
-    if (!menuEnviado) {
-      const textoFallback = formatarResultadoPlay(texto +
-        '\n\n*MAIS OPÇÕES*\n' +
-        P + 'playmp4 — receber esta música em vídeo\n' +
-        P + 'playdoc — receber esta faixa como arquivo MP3\n\n' +
-        'Estas opções ficam disponíveis por 10 minutos.\n\n' +
-        '⚠️ Não foi possível carregar os botões. Use os comandos acima.');
-      if (cardBuffer) {
-        await enviarMensagemSemCartao(sock, jid, { image: cardBuffer, caption: textoFallback }, { quoted: msg });
-      } else {
-        await enviarMensagemSemCartao(sock, jid, { text: textoFallback }, { quoted: msg });
-      }
-    }
-  } else {
-    texto = formatarResultadoPlay(texto +
-      '\n\n*MAIS OPÇÕES*\n' +
-      P + 'playmp4 — receber esta música em vídeo\n' +
-      P + 'playdoc — receber esta faixa como arquivo MP3\n\n' +
-      'Estas opções ficam disponíveis por 10 minutos.');
-
-    if (cardBuffer) {
-      await enviarMensagemSemCartao(sock, jid, { image: cardBuffer, caption: texto }, { quoted: msg });
-    } else {
-      await enviarMensagemSemCartao(sock, jid, { text: texto }, { quoted: msg });
-    }
-  }
+  await enviarApresentacaoPlay(sock, jid, msg, {
+    texto,
+    cardBuffer,
+    getPrefix,
+    modoInterativo,
+  });
   await sock.sendMessage(jid, { audio: audioBuffer, mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });
   await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
   log.info(`✅ Música "${titulo}" enviada!`);
@@ -3118,42 +3178,13 @@ async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic, interactiv
     }
   }
 
-  const meta = pending.meta;
+  const finalCaption = buildPlayMp4Caption(pending.meta, pending, videoBuffer.length);
 
-  const titulo      = meta?.title || pending.titulo || pending.nome;
-  const autor       = meta?.uploader || meta?.channel || meta?.artist || null;
-  const album       = meta?.album || null;
-  const durSec      = meta?.duration || 0;
-  const durStr      = durSec ? `${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}` : null;
-  const views       = meta?.view_count    ? Number(meta.view_count).toLocaleString('pt-BR')    : null;
-  const likes       = meta?.like_count    ? Number(meta.like_count).toLocaleString('pt-BR')    : null;
-  const comments    = meta?.comment_count ? Number(meta.comment_count).toLocaleString('pt-BR') : null;
-  const width       = meta?.width && meta?.height ? `${meta.width}x${meta.height}` : null;
-  const fps         = meta?.fps           ? `${meta.fps} fps`                                  : null;
-  const fileSize    = `${(videoBuffer.length / 1024 / 1024).toFixed(1)} MB`;
-  const tags        = meta?.tags?.length  ? meta.tags.slice(0, 5).map(t => `#${t}`).join(' ') : null;
-  const uploadDate  = meta?.upload_date
-    ? `${meta.upload_date.slice(6,8)}/${meta.upload_date.slice(4,6)}/${meta.upload_date.slice(0,4)}`
-    : null;
-  const videoUrl    = meta?.webpage_url || null;
-
-  let finalCaption = '🎬 *VÍDEO DA MÚSICA PRONTO*\n\n📍 *Plataforma:* YouTube\n';
-  finalCaption += `🎵 *Título:* ${titulo}\n`;
-  if (autor)      finalCaption += `👤 *Artista/Canal:* ${autor}\n`;
-  if (album)      finalCaption += `💿 *Álbum:* ${album}\n`;
-  if (durStr)     finalCaption += `⏱️ *Duração:* ${durStr}\n`;
-  if (uploadDate) finalCaption += `📅 *Postado em:* ${uploadDate}\n`;
-  if (width)      finalCaption += `🎞️ *Resolução:* ${width}\n`;
-  if (fps)        finalCaption += `⚡ *FPS:* ${fps}\n`;
-  finalCaption += `💾 *Tamanho:* ${fileSize}\n`;
-  if (views || likes || comments) finalCaption += `\n`;
-  if (views)    finalCaption += `👁️ *Views:* ${views}\n`;
-  if (likes)    finalCaption += `❤️ *Curtidas:* ${likes}\n`;
-  if (comments) finalCaption += `💬 *Comentários:* ${comments}\n`;
-  if (tags)     finalCaption += `\n🏷️ *Tags:* ${tags}\n`;
-  if (videoUrl) finalCaption += `\n🔗 ${videoUrl}`;
-
-  await sock.sendMessage(jid, { video: videoBuffer, mimetype: 'video/mp4', caption: finalCaption }, { quoted: msg });
+  await enviarMensagemSemCartao(sock, jid, {
+    video: videoBuffer,
+    mimetype: 'video/mp4',
+    caption: finalCaption,
+  }, { quoted: msg });
   await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
 }
 
@@ -3291,9 +3322,11 @@ function safeHandler(fn) {
         await sock.sendMessage(
           jid,
           {
-            text: ['handleSave', 'handleTiktok', 'handleAudioDownload'].includes(fn.name)
-              ? formatarMensagemDownloadCompacta('❌ *ERRO AO PROCESSAR O DOWNLOAD*\nNão consegui concluir esse pedido agora. Confira o link e tente novamente em instantes.')
-              : '❌ *ERRO AO PROCESSAR O DOWNLOAD*\nNão consegui concluir esse pedido agora. Confira o link e tente novamente em instantes.',
+            text: fn.name === 'handleAudioDownload'
+              ? formatarMensagemAudioCompacta('❌ *ERRO AO PROCESSAR O DOWNLOAD*\nNão consegui concluir esse pedido agora. Confira o link e tente novamente em instantes.')
+              : ['handleSave', 'handleTiktok'].includes(fn.name)
+                ? formatarMensagemDownloadCompacta('❌ *ERRO AO PROCESSAR O DOWNLOAD*\nNão consegui concluir esse pedido agora. Confira o link e tente novamente em instantes.')
+                : '❌ *ERRO AO PROCESSAR O DOWNLOAD*\nNão consegui concluir esse pedido agora. Confira o link e tente novamente em instantes.',
           },
           { quoted: msg }
         );
@@ -3321,6 +3354,7 @@ module.exports = {
   _getSplayPlatform: getSplayPlatform,
   _buildSplayVideoArgs: buildSplayVideoArgs,
   _formatarResultadoPlay: formatarResultadoPlay,
+  _enviarApresentacaoPlay: enviarApresentacaoPlay,
   getYtDlpPath,
   getYtDlpArgs,
   _getPendingMusicKeys: getPendingMusicKeys,
@@ -3360,5 +3394,6 @@ module.exports = {
   _listTikTokAudioFiles: listTikTokAudioFiles,
   _buildTikTokVideoArgs: buildTikTokVideoArgs,
   _buildTikTokCaption: buildTiktokCaption,
+  _buildPlayMp4Caption: buildPlayMp4Caption,
   _formatarMensagemDownloadCompacta: formatarMensagemDownloadCompacta,
 };

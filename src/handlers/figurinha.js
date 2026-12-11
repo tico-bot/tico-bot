@@ -27,7 +27,7 @@ const {
   isSupportedRasterImage,
 } = require(path.join(__dirname, '..', 'sticker'));
 
-const { fetchBuffer } = require(path.join(__dirname, '..', 'fetchurl'));
+const { fetchBuffer, fetchJson } = require(path.join(__dirname, '..', 'fetchurl'));
 const { contarSticker: registrarSticker } = require(path.join(__dirname, '..', 'utils', 'persistence'));
 const { logError } = require(path.join(__dirname, '..', 'utils', 'logging'));
 const { createTicoStickerMessage } = require(path.join(__dirname, '..', 'utils', 'sticker-metadata'));
@@ -1335,94 +1335,249 @@ async function handleEmoji(sock, msg, jid, caption, getPrefix, stickerCount, aut
 }
 
 // ═══════════════════════════════════════════════════════════════
-// ─── BUSCA DE FIGURINHAS (Tenor) ──────────────────────────────
+// ─── PESQUISA DE FIGURINHAS ANIMADAS (GIPHY) ──────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function buscarFigurinha(sock, msg, jid, query, qtd, stickerCount, author) {
-  const limit     = Math.min(Math.max(parseInt(qtd) || 1, 1), 10);
-  const senderJid = msg.key.participant || msg.key.remoteJid;
+const PESQUISA_FIG_MAX_RESULTS = 5;
+const PESQUISA_FIG_MAX_QUERY_LENGTH = 50;
+const PESQUISA_FIG_MAX_MEDIA_BYTES = 12 * 1024 * 1024;
+const GIPHY_SEARCH_ENDPOINT = 'https://api.giphy.com/v1/gifs/search';
+const GIPHY_MEDIA_ALLOWED_HOSTS = ['giphy.com', '.giphy.com'];
 
-  await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
+const DEFAULT_PESQUISA_FIG_DEPS = {
+  fetchJson,
+  fetchBuffer,
+  videoToStickerBuffer,
+  convertVideoToSticker,
+  registrarSticker,
+  delay: ms => new Promise(resolve => setTimeout(resolve, ms)),
+};
+const pesquisaFigDeps = { ...DEFAULT_PESQUISA_FIG_DEPS };
+
+function setPesquisaFigDependencies(overrides = {}) {
+  for (const key of Object.keys(DEFAULT_PESQUISA_FIG_DEPS)) {
+    if (typeof overrides[key] === 'function') pesquisaFigDeps[key] = overrides[key];
+  }
+}
+
+function resetPesquisaFigDependencies() {
+  Object.assign(pesquisaFigDeps, DEFAULT_PESQUISA_FIG_DEPS);
+}
+
+function parsePesquisaFigInput(caption, prefix) {
+  const source = String(caption || '');
+  const command = 'pesquisafig';
+  const customPrefix = typeof prefix === 'string' ? prefix : '';
+  const expectedStart = customPrefix + command;
+  let raw = source;
+
+  if (
+    customPrefix &&
+    source.toLowerCase().startsWith(expectedStart.toLowerCase()) &&
+    (source.length === expectedStart.length || /\s/.test(source[expectedStart.length]))
+  ) {
+    raw = source.slice(expectedStart.length);
+  } else {
+    raw = source.replace(/^[!.,/]*pesquisafig\b/i, '');
+  }
+
+  raw = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  const args = raw ? raw.split(/\s+/) : [];
+  let quantity = 1;
+  let invalidQuantity = false;
+
+  if (args.length > 1 && /^\d{1,2}$/.test(args[args.length - 1])) {
+    const requested = Number(args[args.length - 1]);
+    if (requested >= 1 && requested <= PESQUISA_FIG_MAX_RESULTS) {
+      quantity = requested;
+      args.pop();
+    } else if (requested >= 0 && requested <= 99) {
+      invalidQuantity = true;
+      args.pop();
+    }
+  }
+
+  const query = args.join(' ').replace(/\s+/g, ' ').trim();
+  return {
+    query,
+    quantity,
+    invalidQuantity,
+    tooLong: [...query].length > PESQUISA_FIG_MAX_QUERY_LENGTH,
+  };
+}
+
+function isGiphyMediaUrl(value) {
+  try {
+    const url = new URL(String(value));
+    const hostname = url.hostname.toLowerCase();
+    return url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      (!url.port || url.port === '443') &&
+      (hostname === 'giphy.com' || hostname.endsWith('.giphy.com'));
+  } catch {
+    return false;
+  }
+}
+
+function getGiphyMediaCandidates(item) {
+  const images = item?.images || {};
+  const candidates = [
+    images.downsized_small?.mp4,
+    images.fixed_width?.mp4,
+    images.fixed_width_downsampled?.mp4,
+    images.downsized_medium?.mp4,
+    images.downsized?.mp4,
+    images.original?.mp4,
+    images.downsized_small?.url,
+    images.fixed_width?.url,
+    images.downsized?.url,
+    images.original?.url,
+  ];
+
+  return [...new Set(candidates.filter(isGiphyMediaUrl))];
+}
+
+function detectGiphyMediaFormat(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 100) return null;
+  if (buffer.toString('ascii', 0, 3) === 'GIF') return 'gif';
+  if (buffer.toString('ascii', 4, 8) === 'ftyp') return 'mp4';
+  return null;
+}
+
+async function buscarFigurinha(sock, msg, jid, query, qtd, stickerCount, author) {
+  const limit = Math.min(Math.max(Number.parseInt(qtd, 10) || 1, 1), 10);
+  const senderJid = msg?.key?.participant || msg?.key?.remoteJid;
+  const quoted = msg ? { quoted: msg } : {};
+
+  const react = async emoji => {
+    if (!msg?.key) return;
+    try {
+      await sock.sendMessage(jid, { react: { text: emoji, key: msg.key } });
+    } catch (error) {
+      console.warn('[pesquisafig] Não foi possível actualizar a reação:', error.message);
+    }
+  };
+
+  await react('⏳');
 
   try {
-    const key  = process.env.GIPHY_KEY;
-    if (!key) throw new Error('GIPHY_KEY não configurada no .env');
-
-    const url  = `https://api.giphy.com/v1/gifs/search?q=${encodeURIComponent(query)}&api_key=${key}&limit=${limit}&rating=pg-13&lang=pt`;
-    const buf  = await fetchBuffer(url);
-
-    let data;
-    try {
-      data = JSON.parse(buf.toString('utf8'));
-    } catch {
-      throw new Error('Resposta inválida da API do GIPHY');
+    const key = String(process.env.GIPHY_KEY || '').trim();
+    if (!key) {
+      const error = new Error('GIPHY_KEY não configurada');
+      error.code = 'MISSING_GIPHY_KEY';
+      throw error;
     }
 
-    if (data.meta?.status !== 200) {
-      throw new Error(`GIPHY API error: ${data.meta?.msg || JSON.stringify(data.meta)}`);
+    const params = new URLSearchParams({
+      api_key: key,
+      q: query,
+      limit: String(limit),
+      rating: 'pg',
+      lang: 'pt',
+      bundle: 'messaging_non_clips',
+    });
+    const data = await pesquisaFigDeps.fetchJson(
+      `${GIPHY_SEARCH_ENDPOINT}?${params.toString()}`,
+      { timeout: 12_000 }
+    );
+
+    const status = Number(data?.meta?.status);
+    if (status !== 200) {
+      const error = new Error(`GIPHY respondeu com status ${status || 'inválido'}`);
+      error.code = Number.isFinite(status) && status > 0 ? `GIPHY_${status}` : 'GIPHY_INVALID_RESPONSE';
+      throw error;
     }
 
-    const results = data.data || [];
-    if (!results.length) throw new Error('sem resultados');
+    const results = Array.isArray(data.data) ? data.data.slice(0, limit) : [];
+    const safeQuery = query.replace(/[*_~`]/g, '').slice(0, PESQUISA_FIG_MAX_QUERY_LENGTH);
+    if (!results.length) {
+      await sock.sendMessage(jid, {
+        text: `🔎 Não encontrei resultados para “${safeQuery}”. Tente outras palavras.`,
+      }, quoted);
+      await react('❌');
+      return;
+    }
 
     let sent = 0;
     for (const item of results) {
-      // Prefere mp4 (melhor qualidade/tamanho); fallback para gif
-      const gifUrl =
-        item.images?.original?.mp4 ||
-        item.images?.downsized?.mp4 ||
-        item.images?.original?.url ||
-        item.images?.downsized?.url;
+      let mediaBuffer = null;
+      let mediaFormat = null;
 
-      if (!gifUrl) {
-        console.warn('[figurinha] Item sem URL de mídia, pulando.');
-        continue;
+      for (const mediaUrl of getGiphyMediaCandidates(item)) {
+        try {
+          const candidate = await pesquisaFigDeps.fetchBuffer(mediaUrl, {
+            timeout: 12_000,
+            maxBytes: PESQUISA_FIG_MAX_MEDIA_BYTES,
+            allowedHosts: GIPHY_MEDIA_ALLOWED_HOSTS,
+          });
+          const detectedFormat = detectGiphyMediaFormat(candidate);
+          if (!detectedFormat) continue;
+          mediaBuffer = candidate;
+          mediaFormat = detectedFormat;
+          break;
+        } catch (error) {
+          console.warn('[pesquisafig] Não foi possível descarregar uma versão do GIF:', error.message);
+        }
       }
 
-      let gifBuf;
-      try {
-        gifBuf = await fetchBuffer(gifUrl);
-      } catch (err) {
-        console.warn('[figurinha] Falha ao baixar gif:', err.message);
-        continue;
-      }
+      if (!mediaBuffer) continue;
 
       let sticker;
       try {
-        const ext = detectExt(gifBuf);
-        sticker   = await videoToStickerBuffer(gifBuf, ext === 'mp4' ? 'mp4' : 'gif');
-        if (!sticker || sticker.length < 100) {
-          sticker = await convertVideoToSticker(gifBuf);
+        const duration = Number(item?.duration) || 0;
+        sticker = await pesquisaFigDeps.videoToStickerBuffer(
+          mediaBuffer,
+          mediaFormat,
+          duration,
+          VIDEO_STICKER_MAX_SECONDS
+        );
+        if (!Buffer.isBuffer(sticker) || sticker.length < 100) {
+          sticker = await pesquisaFigDeps.convertVideoToSticker(mediaBuffer, duration);
         }
-      } catch (err) {
-        console.warn('[figurinha] Falha ao converter sticker:', err.message);
+      } catch (error) {
+        console.warn('[pesquisafig] Falha ao converter resultado:', error.message);
         continue;
       }
 
-      if (!sticker || sticker.length < 100) {
-        console.warn('[figurinha] Sticker gerado inválido, pulando.');
-        continue;
-      }
+      if (!Buffer.isBuffer(sticker) || sticker.length < 100) continue;
 
       try {
         await sock.sendMessage(jid, createStickerMessage(sticker, msg, author));
-        if (senderJid) registrarSticker(senderJid, jid, stickerCount);
+        if (senderJid) {
+          try { pesquisaFigDeps.registrarSticker(senderJid, jid, stickerCount); }
+          catch (error) { console.warn('[pesquisafig] Falha ao registar figurinha:', error.message); }
+        }
         sent++;
-        if (limit > 1) await new Promise(r => setTimeout(r, 600));
-      } catch (err) {
-        console.warn('[figurinha] Falha ao enviar sticker:', err.message);
+        if (sent < results.length && limit > 1) await pesquisaFigDeps.delay(350);
+      } catch (error) {
+        console.warn('[pesquisafig] Falha ao enviar figurinha:', error.message);
       }
     }
 
-    if (sent === 0) throw new Error('nenhum gif convertido com sucesso');
+    if (sent === 0) {
+      await sock.sendMessage(jid, {
+        text: `⚠️ Encontrei resultados para “${safeQuery}”, mas não consegui preparar nenhuma figurinha. Tente outro tema.`,
+      }, quoted);
+      await react('❌');
+      return;
+    }
 
-    await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
-  } catch (err) {
-    console.error('[figurinha] buscarFigurinha:', err.message);
-    await sock.sendMessage(jid, {
-      text: `❌ Não encontrei figurinhas de *${query}*. Tente outro tema!`,
-    }, { quoted: msg });
-    await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } });
+    await react('✅');
+  } catch (error) {
+    console.error('[pesquisafig] Falha na pesquisa:', error.message);
+
+    let message = '❌ Não consegui concluir a pesquisa agora. Tente novamente mais tarde.';
+    if (error.code === 'MISSING_GIPHY_KEY') {
+      message = '⚠️ A pesquisa de figurinhas está temporariamente indisponível. A administração precisa configurar a integração GIPHY.';
+    } else if (error.code === 'GIPHY_401' || error.code === 'GIPHY_403') {
+      message = '⚠️ A integração de pesquisa está com uma chave inválida ou sem autorização. Avise a administração.';
+    } else if (error.code === 'GIPHY_429') {
+      message = '⏳ A pesquisa atingiu o limite temporário de pedidos. Aguarde um pouco e tente novamente.';
+    }
+
+    await sock.sendMessage(jid, { text: message }, quoted);
+    await react('❌');
   }
 }
 
@@ -1437,17 +1592,31 @@ async function handleFigCategoria(sock, msg, jid, caption, cmd, query, stickerCo
 // ─── Pesquisa livre ───────────────────────────────────────────
 
 async function handlePesquisaFig(sock, msg, jid, caption, getPrefix, stickerCount, author) {
-  const P     = getPrefix(jid);
-  const query = caption.replace(/^[!.,\/]*pesquisafig\s*/i, '').trim();
+  const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
+  const { query, quantity, invalidQuantity, tooLong } = parsePesquisaFigInput(caption, P);
 
   if (!query) {
     await sock.sendMessage(jid, {
-      text: `⚠️ Digite o que buscar!\nEx: *${P}pesquisafig cachorro fofo*`,
+      text: '⚠️ Informe o tema da pesquisa.\nEx.: *' + P + 'pesquisafig cachorro fofo*\nPara receber várias: *' + P + 'pesquisafig cachorro fofo 3*.',
     }, { quoted: msg });
     return;
   }
 
-  await buscarFigurinha(sock, msg, jid, query, 1, stickerCount, author);
+  if (invalidQuantity) {
+    await sock.sendMessage(jid, {
+      text: '⚠️ A quantidade deve ser um número entre 1 e ' + PESQUISA_FIG_MAX_RESULTS + '.',
+    }, { quoted: msg });
+    return;
+  }
+
+  if (tooLong) {
+    await sock.sendMessage(jid, {
+      text: '⚠️ O tema deve ter até ' + PESQUISA_FIG_MAX_QUERY_LENGTH + ' caracteres. Encurte a pesquisa e tente novamente.',
+    }, { quoted: msg });
+    return;
+  }
+
+  await buscarFigurinha(sock, msg, jid, query, quantity, stickerCount, author);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1499,7 +1668,7 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
   ▸ ${P}figraiva
   ▸ ${P}figengracada
   ▸ ${P}figdesenho
-  ▸ ${P}pesquisafig _(tema)_
+  ▸ ${P}pesquisafig <tema> [1-5] — pesquisa GIFs e envia até cinco figurinhas
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
@@ -1526,6 +1695,9 @@ module.exports = {
   handleEmoji,
   handleFigCategoria,
   handlePesquisaFig,
+  parsePesquisaFigInput,
+  setPesquisaFigDependencies,
+  resetPesquisaFigDependencies,
   handleMenuFig,
   setLogger,
   videoToStickerBuffer,

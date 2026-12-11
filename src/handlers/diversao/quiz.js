@@ -32,6 +32,10 @@ const {
 const { LETRAS_QUIZ, gerarOpcoesQuiz } = require('./quiz.options');
 const { sendNativeFlowList } = require('../utilidade/play-interactive');
 const { escolherAvisoInterativo } = require('../utilidade/avisos-interativos');
+const {
+  formatarCartaoTicoOrnamentado,
+  compactarCabecalhoCartaoTico,
+} = require('../../utils/mensagens');
 // ─── ESTADO ──────────────────────────────────────────────────────────────────
 
 const quizState      = new Map(); // senderJid → { r, resolvedJid, timeout }
@@ -72,18 +76,17 @@ function normalizarComandoQuiz(caption) {
 }
 
 function montarCartaoQuiz(titulo, linhas, icone = '🧠') {
-  return [
-    '╔══════════════════════╗',
-    '       🔥 Tico 🔥',
-    '╚══════════════════════╝',
-    '',
-    icone + ' *' + titulo + '*',
-    '━━━━━━━━━━━━━━━━━━━━━━━━',
-    '',
-    ...linhas,
-    '',
-    '━━━━━━━━━━━━━━━━━━━━━━━━',
-  ].join('\n');
+  const corpo = (Array.isArray(linhas) ? linhas : [linhas]).map(linha => {
+    const texto = String(linha ?? '').trim();
+    return /^[*][A-D][)][*]/u.test(texto) ? '• ' + texto : linha;
+  });
+  const cartao = compactarCabecalhoCartaoTico(
+    formatarCartaoTicoOrnamentado(icone + ' ' + titulo, corpo)
+  );
+  return cartao.split('\n').map(linha => {
+    const opcao = linha.match(/^┋✧ • ([A-D]\)) (.*) ✧$/u);
+    return opcao ? `┋• *${opcao[1]}* ${opcao[2]}` : linha;
+  }).join('\n');
 }
 
 function montarCorpoPerguntaInterativaQuiz(pergunta, opcoesQuiz, rodada, restantes) {
@@ -1107,7 +1110,11 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '', inter
       state?.interactiveToken === token && state?.idGrupo === jid
     );
     if (!donoQuiz) {
-      await sock.sendMessage(jid, { text: '⌛ Essa pergunta já expirou. O tempo do Quiz voa! 😅' }, { quoted: msg });
+      await sock.sendMessage(jid, {
+        text: montarCartaoQuiz('QUIZ EXPIRADO', [
+          'Essa pergunta já expirou. O tempo do Quiz voa! 😅',
+        ], '⌛'),
+      }, { quoted: msg });
       return;
     }
     if (chaveQuizAtivo !== donoQuiz[0]) {
@@ -1124,7 +1131,9 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '', inter
           '📚 Curiosidade está em dia, mas esta pergunta não é tua! Deixa o participante responder primeiro. 😄',
         ], stateDono.ultimoAvisoInterativo);
         stateDono.ultimoAvisoInterativo = aviso;
-        await sock.sendMessage(jid, { text: aviso }, { quoted: msg });
+        await sock.sendMessage(jid, {
+          text: montarCartaoQuiz('AVISO DO QUIZ', [aviso], '⚠️'),
+        }, { quoted: msg });
       }
       return;
     }
@@ -1157,7 +1166,9 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '', inter
 
       if (!resposta) {
         await sock.sendMessage(jid, {
-          text: `❌ Você deve enviar uma *resposta em texto*! 😅`,
+          text: montarCartaoQuiz('RESPOSTA NÃO INFORMADA', [
+            '❌ Você deve enviar uma *resposta em texto*! 😅',
+          ], '⚠️'),
         }, { quoted: msg });
         return;
       }
@@ -1217,7 +1228,9 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '', inter
 
   if (perguntasFiltradas.length === 0) {
     await sock.sendMessage(jid, {
-      text: '⚠️ Não encontrei perguntas para este tema agora. Tente novamente em instantes.',
+      text: montarCartaoQuiz('BANCO INDISPONÍVEL', [
+        '⚠️ Não encontrei perguntas para este tema agora. Tente novamente em instantes.',
+      ], '⚠️'),
     }, { quoted: msg });
     return;
   }
@@ -1230,7 +1243,9 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '', inter
     const texto = tentativaQuiz.indisponivel
       ? '⚠️ Não consegui verificar seu limite de quizzes agora. Tente novamente em instantes.'
       : `⚠️ *${author}*, você atingiu o limite de *${QUIZ_WINDOW_LIMIT} quizzes a cada 30 minutos*! Tente novamente em aproximadamente *${minutos} minuto(s)*. 😴`;
-    await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      text: montarCartaoQuiz('LIMITE DE QUIZZES', [texto], '⏳'),
+    }, { quoted: msg });
     return;
   }
   const quizCount = tentativaQuiz.count - 1;
@@ -1411,13 +1426,15 @@ async function handlePontos(sock, msg, jid, author, senderJid) {
   const barra      = '█'.repeat(barsOn) + '░'.repeat(10 - barsOn);
 
   await sock.sendMessage(jid, {
-    text:
-      `${emoji} *PONTUAÇÃO DE QUIZ*\n\n` +
-      `👤 *Jogador:* ${author}\n` +
-      `🏅 *Pontos:* ${pts} pts\n` +
-      `🎖️ *Rank:* ${titulo}\n\n` +
-      `📊 *Progresso:* [${barra}] ${pct}%\n\n` +
+    text: montarCartaoQuiz('PONTUAÇÃO DE QUIZ', [
+      `👤 *Jogador:* ${author}`,
+      `🏅 *Pontos:* ${pts} pts`,
+      `🎖️ *Rank:* ${titulo}`,
+      '',
+      `📊 *Progresso:* [${barra}] ${pct}%`,
+      '',
       `💬 _${comentario}_`,
+    ], emoji),
   }, { quoted: msg });
 }
 
@@ -1426,7 +1443,9 @@ async function handlePontos(sock, msg, jid, author, senderJid) {
 async function handleRankJogos(sock, msg, jid, contactNames = {}) {
   if (!somenteGrupo(jid)) {
     await sock.sendMessage(jid, {
-      text: '⚠️ Este comando só pode ser usado em grupos.',
+      text: montarCartaoQuiz('RANKING DE QUIZ', [
+        '⚠️ Este comando só pode ser usado em grupos.',
+      ], '⚠️'),
     }, { quoted: msg });
     return;
   }
@@ -1439,10 +1458,11 @@ async function handleRankJogos(sock, msg, jid, contactNames = {}) {
 
     if (!sorted.length) {
       await sock.sendMessage(jid, {
-        text:
-          `🏆 *RANKING DE QUIZ — ESTE GRUPO*\n\n` +
-          `📭 Nenhum ponto registrado ainda!\n\n` +
-          `_Use *!quiz* para começar a pontuar!_`,
+        text: montarCartaoQuiz('RANKING DE QUIZ — ESTE GRUPO', [
+          '📭 Nenhum ponto registrado ainda!',
+          '',
+          '_Use *!quiz* para começar a pontuar!_',
+        ], '🏆'),
       }, { quoted: msg });
       return;
     }
@@ -1460,18 +1480,20 @@ async function handleRankJogos(sock, msg, jid, contactNames = {}) {
     }));
 
     await sock.sendMessage(jid, {
-      text:
-        `🏆 *RANKING DE QUIZ — ESTE GRUPO* 🏆\n\n` +
-        `${linhas.join('\n\n')}\n\n` +
-        `━━━━━━━━━━━━━━━━\n` +
-        `🎯 Total de pontos no grupo: *${totalPontos} pts*\n` +
-        `_Use *!quiz* para subir no ranking!_`,
+      text: montarCartaoQuiz('RANKING DE QUIZ — ESTE GRUPO', [
+        ...linhas,
+        '',
+        `🎯 Total de pontos no grupo: *${totalPontos} pts*`,
+        '_Use *!quiz* para subir no ranking!_',
+      ], '🏆'),
     }, { quoted: msg });
 
   } catch (e) {
     console.error('[RankJogos] handleRankJogos:', e.message);
     await sock.sendMessage(jid, {
-      text: '⚠️ Erro ao carregar o ranking. Tente novamente!',
+      text: montarCartaoQuiz('RANKING DE QUIZ', [
+        '⚠️ Erro ao carregar o ranking. Tente novamente!',
+      ], '⚠️'),
     }, { quoted: msg });
   }
 }

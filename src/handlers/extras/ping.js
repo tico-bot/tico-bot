@@ -9,6 +9,12 @@ const BYTE = 1024;
 const MEGABYTE = BYTE ** 2;
 const GIGABYTE = BYTE ** 3;
 
+// Contagem auditada de nomes públicos distintos, incluindo aliases:
+// 556 rotas directas/filtros + 25 PPP + 5 VIP + 12 cobranças +
+// 35 atalhos de futebol + 1 alias de imagem (cinemaimg). IDs internos
+// de botões e subcomandos não são contados; aliases têm contagem própria.
+const TOTAL_COMANDOS_TICO = 556 + 25 + 5 + 12 + 35 + 1;
+
 function formatBytes(bytes) {
   const value = Number(bytes);
   if (!Number.isFinite(value) || value < 0) return '—';
@@ -31,15 +37,8 @@ function formatUptime(seconds) {
   ].join(' ');
 }
 
-function totalCommandsExecuted(cmdCount) {
-  const values = cmdCount instanceof Map
-    ? [...cmdCount.values()]
-    : (cmdCount && typeof cmdCount === 'object' ? Object.values(cmdCount) : []);
-
-  return values.reduce((sum, value) => {
-    const count = Number(value);
-    return sum + (Number.isFinite(count) && count > 0 ? count : 0);
-  }, 0);
+function getTotalCommands() {
+  return TOTAL_COMANDOS_TICO;
 }
 
 async function getGroupCount(sock) {
@@ -72,7 +71,7 @@ async function getMongoLatency() {
   }
 }
 
-async function handleBotPing(sock, msg, jid, cmdCount) {
+async function handleBotPing(sock, msg, jid) {
   const startedAt = performance.now();
   const [groupCount, mongoLatency] = await Promise.all([
     getGroupCount(sock),
@@ -82,12 +81,12 @@ async function handleBotPing(sock, msg, jid, cmdCount) {
   const memory = process.memoryUsage();
 
   const lines = [
-    `> ⚡ *velocidade* ~ *${elapsedSeconds.toFixed(3)}* segundos`,
-    `> 🌐 *atraso* ~ *${mongoLatency === null ? 'indisponível' : mongoLatency + ' ms'}*`,
-    `> 📁 *ram total* ~ *${formatBytes(os.totalmem())}*`,
-    `> 📉 *ram usada* ~ *${formatBytes(memory.rss)}*`,
-    `> 🤖 *grupos* ~ *${groupCount === null ? '—' : groupCount}*`,
-    `> 📋 *comandos* ~ *${totalCommandsExecuted(cmdCount).toLocaleString('pt-BR')}*`,
+    `> ⚡ *resposta do diagnóstico* ~ *${elapsedSeconds.toFixed(3)}* segundos`,
+    `> 🌐 *latência* ~ *${mongoLatency === null ? 'indisponível' : mongoLatency + ' ms'}*`,
+    `> 📁 *memória do sistema* ~ *${formatBytes(os.totalmem())}*`,
+    `> 📉 *RAM do processo* ~ *${formatBytes(memory.rss)}*`,
+    `> 🤖 *grupos conectados* ~ *${groupCount === null ? '—' : groupCount}*`,
+    `> 📋 *comandos* ~ *${getTotalCommands().toLocaleString('pt-BR')}*`,
     `> ⏱ *tempo online* ~ *${formatUptime(process.uptime())}*`,
   ];
 
@@ -100,7 +99,7 @@ module.exports = {
   _helpers: {
     formatBytes,
     formatUptime,
-    totalCommandsExecuted,
+    getTotalCommands,
     getGroupCount,
     getMongoLatency,
   },

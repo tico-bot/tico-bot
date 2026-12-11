@@ -58,6 +58,11 @@ test('a rota chama o handler de ajuda antes dos comandos de quiz', () => {
   );
 });
 
+test('comandos de Quiz desconhecidos recebem cartão com cabeçalho compacto', () => {
+  assert.match(router, /compactarCabecalhoCartaoTico\(/);
+  assert.match(router, /formatarCartaoTicoOrnamentado\('⚠️ COMANDO DE QUIZ NÃO ENCONTRADO'/);
+});
+
 test('o handler de /quizhelp é exportado para o roteador', () => {
   const diversaoIndex = fs.readFileSync(path.join(__dirname, 'handlers', 'diversao', 'index.js'), 'utf8');
   assert.ok(diversaoIndex.includes("const { handleQuizHelp } = require('./quizHelp')"));

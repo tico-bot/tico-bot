@@ -2,9 +2,19 @@
 
 const Usuario      = require('../../models/Usuario');
 const GrupoConfig  = require('../../models/GrupoConfig');
-const { normalizarJid, normalizarJidUsuario, extrairNumero, resolvePhoneAndJid } = require('../../utils/identity');
-const { resolveDisplayName, getParticipantJids } = require('../../utils/identity');
+const {
+  normalizarJid,
+  normalizarJidUsuario,
+  extrairNumero,
+  resolvePhoneAndJid,
+  resolveDisplayName,
+  getParticipantJids,
+  resolveIdentityMappings,
+} = require('../../utils/identity');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
+const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('../../utils/mensagens');
+const { listGroupCounters, agruparContadoresPorIdentidade } = require('../../utils/group-activity');
+const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 
 const {
   somenteGrupo,
@@ -141,9 +151,17 @@ async function handleGrupInfo(sock, msg, jid, contactNames = {}) {
 // ─── !listaadm ────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
+function formatarCartaoListaGrupo(titulo, linhas = []) {
+  return compactarCabecalhoCartaoTico(formatarCartaoTicoOrnamentado(titulo, linhas));
+}
+
 async function handleListaAdm(sock, msg, jid, contactNames) {
   if (!jid.endsWith('@g.us')) {
-    await sock.sendMessage(jid, { text: '⚠️ Este comando só funciona em grupos.' }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      text: formatarCartaoListaGrupo('⚠️ APENAS EM GRUPOS', [
+        'Este comando só funciona dentro de grupos.',
+      ]),
+    }, { quoted: msg });
     return;
   }
 
@@ -152,14 +170,22 @@ async function handleListaAdm(sock, msg, jid, contactNames) {
     meta = await getGroupMetadataCached(sock, jid);
   } catch (err) {
     console.error('[handleListaAdm] Erro ao buscar metadados:', err.message);
-    await sock.sendMessage(jid, { text: '❌ Não consegui buscar os membros do grupo.' }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      text: formatarCartaoListaGrupo('❌ FALHA AO CARREGAR ADMINISTRADORES', [
+        'Não consegui buscar os dados deste grupo. Tente novamente.',
+      ]),
+    }, { quoted: msg });
     return;
   }
 
   const admins = meta?.participants?.filter(p => p.admin) || [];
 
   if (admins.length === 0) {
-    await sock.sendMessage(jid, { text: 'ℹ️ Nenhum administrador encontrado neste grupo.' }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      text: formatarCartaoListaGrupo('ℹ️ SEM ADMINISTRADORES', [
+        'Nenhum administrador foi encontrado neste grupo.',
+      ]),
+    }, { quoted: msg });
     return;
   }
 
@@ -172,7 +198,11 @@ async function handleListaAdm(sock, msg, jid, contactNames) {
   }))).join('\n');
 
   await sock.sendMessage(jid, {
-    text: `👑 *ADMINISTRADORES DO GRUPO*\n\n${linhas}\n\n_Total: ${admins.length} admin(s)_`,
+    text: formatarCartaoListaGrupo('👑 ADMINS DO GRUPO', [
+      ...linhas.split('\n'),
+      '',
+      `_Total: ${admins.length} admin(s)_`,
+    ]),
     mentions,
   }, { quoted: msg });
 }
@@ -183,7 +213,11 @@ async function handleListaAdm(sock, msg, jid, contactNames) {
 
 async function handleListaMembros(sock, msg, jid, contactNames) {
   if (!jid.endsWith('@g.us')) {
-    await sock.sendMessage(jid, { text: '⚠️ Este comando só funciona em grupos.' }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      text: formatarCartaoListaGrupo('⚠️ APENAS EM GRUPOS', [
+        'Este comando só funciona dentro de grupos.',
+      ]),
+    }, { quoted: msg });
     return;
   }
 
@@ -194,7 +228,11 @@ async function handleListaMembros(sock, msg, jid, contactNames) {
     meta = await getGroupMetadataCached(sock, jid);
   } catch (err) {
     console.error('[handleListaMembros] Erro ao buscar metadados:', err.message);
-    await sock.sendMessage(jid, { text: '❌ Não consegui buscar os membros do grupo.' }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      text: formatarCartaoListaGrupo('❌ FALHA AO CARREGAR MEMBROS', [
+        'Não consegui buscar os dados deste grupo. Tente novamente.',
+      ]),
+    }, { quoted: msg });
     return;
   }
 
@@ -204,7 +242,9 @@ async function handleListaMembros(sock, msg, jid, contactNames) {
 
   if (membros.length === 0) {
     await sock.sendMessage(jid, {
-      text: 'ℹ️ Nenhum membro não-admin encontrado neste grupo.',
+      text: formatarCartaoListaGrupo('ℹ️ SEM MEMBROS', [
+        'Nenhum participante sem cargo de administrador foi encontrado.',
+      ]),
     }, { quoted: msg });
     return;
   }
@@ -232,7 +272,11 @@ async function handleListaMembros(sock, msg, jid, contactNames) {
     const ate = Math.min((ci + 1) * MAX, membros.length);
 
     await sock.sendMessage(jid, {
-      text: `👥 *MEMBROS DO GRUPO* (${de}–${ate} de ${total})\n\n${linhas}`,
+      text: formatarCartaoListaGrupo('👥 MEMBROS DO GRUPO', [
+        `_Exibindo ${de}–${ate} de ${membros.length} membros (${total} participantes no grupo)._`,
+        '',
+        ...linhas.split('\n'),
+      ]),
       mentions,
     }, { quoted: msg });
 
@@ -353,18 +397,16 @@ async function handleAdvertencia(sock, msg, jid) {
   const statusMsg  = restantes === 0
     ? '🚨 *Você está no limite!* Qualquer nova advertência pode resultar em remoção.'
     : `⏳ Mais *${restantes}* e você será removido(a)!`;
+  const texto = compactarCabecalhoCartaoTico(formatarCartaoTicoOrnamentado(
+    '⚠️ SUAS ADVERTÊNCIAS',
+    [
+      `${nivelEmoji} Você tem *${atual}/3* advertência(s).`,
+      statusMsg,
+      '_Respeite as regras do grupo!_ 📜',
+    ]
+  ));
 
-  return sock.sendMessage(
-    jid,
-    {
-      text:
-        `${nivelEmoji} *SUAS ADVERTÊNCIAS NESTE GRUPO*\n\n` +
-        `⚠️ Você tem *${atual}/3* advertência(s).\n` +
-        `${statusMsg}\n\n` +
-        `_Respeite as regras do grupo!_ 📜`,
-    },
-    { quoted: msg }
-  );
+  return sock.sendMessage(jid, { text: texto }, { quoted: msg });
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -372,6 +414,21 @@ async function handleAdvertencia(sock, msg, jid) {
 // ═══════════════════════════════════════════════════════════════
 
 const MEDALS = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+
+function formatarCartaoRanking(linhas = []) {
+  const conteudo = linhas.flatMap(linha => String(linha ?? '').split('\n'));
+  const cabecalho = '┏━ 📊 RANK DE MENSAGENS━┓';
+
+  // Este cartão não utiliza o formatador genérico: ele acrescenta molduras,
+  // títulos e separadores próprios, duplicando os caracteres do ranking.
+  return [
+    cabecalho,
+    ...conteudo.map(linha => {
+      const texto = linha.trim();
+      return texto ? `┋${texto}` : '┋';
+    }),
+  ].join('\n');
+}
 
 function barraProgresso(valor, maximo, tamanho = 10) {
   if (!maximo || maximo <= 0) return '░'.repeat(tamanho);
@@ -388,52 +445,105 @@ async function handleRanking(sock, msg, jid, msgCount = new Map(), contactNames 
   }
 
   try {
-    const entradas = [...msgCount.entries()]
-      .filter(([id]) => id.endsWith('@s.whatsapp.net') || id.endsWith('@c.us') || id.endsWith('@lid'))
-      .map(([id, data]) => ({
-        idWhatsApp: id,
-        count: typeof data === 'object' ? (data.count ?? 0) : (data ?? 0),
-      }))
-      .filter(e => e.count > 0)
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 10);
+    // Primeiro filtra pelo grupo exacto. Nunca usamos o contador global de mensagens.
+    const contadoresDoGrupo = listGroupCounters(msgCount, jid, normalizarJidUsuario)
+      .filter(([id]) => id.endsWith('@s.whatsapp.net') || id.endsWith('@c.us') || id.endsWith('@lid'));
 
-    if (!entradas.length) {
-      await sock.sendMessage(jid, {
-        text:
-          `📊 *RANKING GERAL DE MENSAGENS*\n\n` +
-          `📭 Nenhuma mensagem registrada ainda!\n\n` +
-          `_Comece a conversar para aparecer no ranking!_`,
+    if (!contadoresDoGrupo.length) {
+      await enviarMensagemSemCartao(sock, jid, {
+        text: formatarCartaoRanking([
+          '📭 Nenhuma mensagem registrada ainda!',
+          '_Comece a conversar para aparecer no ranking!_',
+        ]),
       }, { quoted: msg });
       return;
     }
 
+    // O ranking representa apenas quem ainda pertence ao grupo.
+    // Consulta a metadata directamente para não confiar num cache de até 5 minutos.
+    const metadata = await sock.groupMetadata(jid);
+    if (!Array.isArray(metadata?.participants)) {
+      throw new Error('Não foi possível confirmar os participantes atuais do grupo.');
+    }
+    if (global._groupMetadataCache instanceof Map) {
+      global._groupMetadataCache.set(jid, { meta: metadata, fetchedAt: Date.now() });
+    }
+
+    const participantesAtivos = metadata.participants;
+    const idsAtivos = [...new Set(
+      participantesAtivos.flatMap(getParticipantJids)
+        .map(normalizarJidUsuario)
+        .filter(Boolean)
+    )];
+
+    // PN e LID só são unidos quando existe vínculo oficial e não ambíguo.
+    // Os pares PN/LID da metadata atual também servem como confirmação.
+    const idsLidParaResolver = [...new Set([
+      ...idsAtivos,
+      ...contadoresDoGrupo.map(([id]) => id),
+    ])].filter(id => id.endsWith('@lid'));
+    const mapeamentosSalvos = idsLidParaResolver.length
+      ? await resolveIdentityMappings(idsLidParaResolver)
+      : [];
+    const mapeamentosDaMetadata = participantesAtivos.flatMap(participante => {
+      const identidades = getParticipantJids(participante);
+      const lids = identidades.filter(id => id.endsWith('@lid'));
+      const pns = identidades.filter(id => id.endsWith('@s.whatsapp.net'));
+      return lids.length === 1 && pns.length === 1
+        ? [{ lid: lids[0], pn: pns[0] }]
+        : [];
+    });
+    const mapeamentos = [...mapeamentosSalvos, ...mapeamentosDaMetadata];
+
+    const canonizarIdentidade = id =>
+      agruparContadoresPorIdentidade([[id, 1]], mapeamentos)[0]?.[0] || id;
+    const identidadesAtivas = new Set(idsAtivos.map(canonizarIdentidade));
+    const contadoresAtivos = contadoresDoGrupo.filter(([id]) =>
+      identidadesAtivas.has(canonizarIdentidade(id))
+    );
+
+    if (!contadoresAtivos.length) {
+      await enviarMensagemSemCartao(sock, jid, {
+        text: formatarCartaoRanking([
+          '📭 Nenhuma mensagem registrada ainda!',
+          '_Comece a conversar para aparecer no ranking!_',
+        ]),
+      }, { quoted: msg });
+      return;
+    }
+
+    const entradas = agruparContadoresPorIdentidade(contadoresAtivos, mapeamentos)
+      .map(([idWhatsApp, count]) => ({ idWhatsApp, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10);
+
     const totalMsgs = entradas.reduce((s, e) => s + e.count, 0);
-    const maxCount  = entradas[0].count || 1;
+    const maxCount  = entradas[0]?.count || 1;
 
     const linhas = await Promise.all(entradas.map(async (e, i) => {
       const nome = await resolveDisplayName(e.idWhatsApp, sock, contactNames);
-      const pct = ((e.count / totalMsgs) * 100).toFixed(1);
       const bar = barraProgresso(e.count, maxCount);
-      return `${MEDALS[i]} *${nome}*\n   ${bar} ${e.count} msgs (${pct}%)`;
+      const rotuloMensagem = e.count === 1 ? 'msg' : 'msgs';
+      return `${MEDALS[i]} *${nome}*\n${bar} ${e.count} ${rotuloMensagem}`;
     }));
 
     const mentions = entradas.map(e => e.idWhatsApp);
 
-    await sock.sendMessage(jid, {
-      text:
-        `📊 *RANKING GERAL DE MENSAGENS* 📊\n\n` +
-        `${linhas.join('\n\n')}\n\n` +
-        `━━━━━━━━━━━━━━━━\n` +
-        `💬 Total: *${totalMsgs}* mensagens\n` +
-        `👥 Participantes no ranking: *${entradas.length}*\n` +
-        `_Continue conversando para subir no ranking!_`,
+    // Não passa pelo formatador universal: este comando já possui cartão próprio.
+    await enviarMensagemSemCartao(sock, jid, {
+      text: formatarCartaoRanking([
+        ...linhas,
+        '',
+        `💬 Total: *${totalMsgs}* mensagens`,
+        `👥 Participantes no ranking: *${entradas.length}*`,
+        '_Continue conversando para subir no ranking!_',
+      ]),
       mentions,
     }, { quoted: msg });
 
   } catch (e) {
     console.error('[Grupo] handleRanking:', e.message);
-    await sock.sendMessage(jid, {
+    await enviarMensagemSemCartao(sock, jid, {
       text: '⚠️ Erro ao carregar o ranking. Tente novamente!',
     }, { quoted: msg });
   }
@@ -571,7 +681,9 @@ async function handleAdms(sock, msg, jid, caption, contactNames) {
   if (restante > 0) {
     const segs = Math.ceil(restante / 1000);
     await sock.sendMessage(jid, {
-      text: `⏱️ Aguarde *${segs}s* para chamar os administradores novamente.`,
+      text: formatarCartaoListaGrupo('⏱️ AGUARDE PARA CHAMAR OS ADMINISTRADORES', [
+        `Tente novamente em *${segs}s*.`,
+      ]),
     }, { quoted: msg });
     return;
   }
@@ -581,13 +693,21 @@ async function handleAdms(sock, msg, jid, caption, contactNames) {
     meta = await getGroupMetadataCached(sock, jid);
   } catch (err) {
     console.error('[handleAdms] Erro:', err.message);
-    await sock.sendMessage(jid, { text: '❌ Erro ao buscar administradores.' }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      text: formatarCartaoListaGrupo('❌ ERRO AO BUSCAR ADMINISTRADORES', [
+        'Não consegui carregar a lista deste grupo.',
+      ]),
+    }, { quoted: msg });
     return;
   }
 
   const admins = meta?.participants?.filter(p => p.admin) || [];
   if (!admins.length) {
-    await sock.sendMessage(jid, { text: 'ℹ️ Nenhum admin encontrado neste grupo.' }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      text: formatarCartaoListaGrupo('ℹ️ SEM ADMINISTRADORES', [
+        'Nenhum administrador foi encontrado neste grupo.',
+      ]),
+    }, { quoted: msg });
     return;
   }
 
@@ -603,10 +723,12 @@ async function handleAdms(sock, msg, jid, caption, contactNames) {
   )));
 
   await sock.sendMessage(jid, {
-    text:
-      '🚨 ═══ *CHAMANDO ADMINISTRADORES* ═══ 🚨\n\n' +
-      '📢 *Motivo:* ' + motivo + '\n\n' +
-      '🛡️ ' + nomesAdmins.map(nome => '*' + nome + '*').join(' · '),
+    text: formatarCartaoListaGrupo('🚨 CHAMANDO ADMINISTRADORES', [
+      `📢 *Motivo:* ${motivo}`,
+      '',
+      '🛡️ *Administradores*',
+      ...nomesAdmins.map(nome => `• *${nome}*`),
+    ]),
     mentions: admins.map(p => p.id).filter(Boolean),
   }, { quoted: msg });
 }

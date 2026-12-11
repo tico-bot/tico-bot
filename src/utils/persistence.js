@@ -19,25 +19,76 @@ const relacionamentoHandler = require('../handlers/relacionamento');
 // ═══════════════════════════════════════════════════════════════
 
 const DATA_FILE = path.resolve(__dirname, '..', '..', 'data.json');
+const DATA_BACKUP_FILE = `${DATA_FILE}.bak`;
+
+function dadosPadrao() {
+  return {
+    msgCount: {},
+    stickerCount: {},
+    cmdCount: {},
+    pinnedMessages: {},
+    groupConfig: {},
+    warnings: {},
+    relacionamentos: {},
+    relacionamentoXp: {},
+    relacionamentoBloqueados: {},
+    relacionamentoDiarios: {},
+    relacionamentoXpBonus: {},
+    messageReceipts: {},
+  };
+}
+
+function lerArquivoJson(filePath) {
+  if (!fs.existsSync(filePath)) return null;
+  const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('O conteúdo JSON precisa ser um objecto.');
+  }
+  return parsed;
+}
+
+function pontuarDadosPersistidos(data) {
+  const campos = [
+    'msgCount', 'stickerCount', 'cmdCount',
+    'groupMsgCount', 'groupStickerCount', 'groupCmdCount',
+    'messageReceipts', 'warnings', 'relacionamentos',
+    'relacionamentoXp', 'relacionamentoBloqueados',
+    'relacionamentoDiarios', 'relacionamentoXpBonus',
+  ];
+  return campos.reduce((total, campo) => {
+    const valor = data?.[campo];
+    return total + (valor && typeof valor === 'object' && !Array.isArray(valor)
+      ? Object.keys(valor).length
+      : 0);
+  }, 0);
+}
+
+function selecionarDadosPersistidos() {
+  let melhor = null;
+  for (const filePath of [DATA_FILE, DATA_BACKUP_FILE]) {
+    try {
+      const data = lerArquivoJson(filePath);
+      if (!data) continue;
+      const pontuacao = pontuarDadosPersistidos(data);
+      if (!melhor || pontuacao > melhor.pontuacao) {
+        melhor = { data, filePath, pontuacao };
+      }
+    } catch (e) {
+      if (fs.existsSync(filePath)) {
+        console.error(`⚠️ Erro ao validar ${path.basename(filePath)}:`, e.message);
+      }
+    }
+  }
+  return melhor;
+}
 
 function loadData() {
-  try {
-    if (fs.existsSync(DATA_FILE)) return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-  } catch (e) { console.log('⚠️ Erro ao carregar data.json:', e.message); }
-  return {
-    msgCount:       {},
-    stickerCount:   {},
-    cmdCount:       {},
-    pinnedMessages: {},
-    groupConfig:    {},
-    warnings:       {},
-    relacionamentos:          {},
-    relacionamentoXp:         {},
-    relacionamentoBloqueados: {},
-    relacionamentoDiarios:    {},
-    relacionamentoXpBonus:    {},
-    messageReceipts:            {},
-  };
+  const melhor = selecionarDadosPersistidos();
+  if (!melhor) return dadosPadrao();
+  if (melhor.filePath !== DATA_FILE) {
+    console.warn(`⚠️ ${path.basename(DATA_FILE)} inválido ou incompleto; carregados os dados mais completos de ${path.basename(DATA_BACKUP_FILE)}.`);
+  }
+  return melhor.data;
 }
 
 const _savedData   = loadData();
@@ -74,10 +125,14 @@ for (const [k, v] of Object.entries(_savedData.relacionamentoXpBonus || {})) {
 console.log(`📂 Dados carregados: ${msgCount.size} usuário(s) no histórico, ${relacionamentos.size} relacionamento(s)`);
 
 function saveData() {
+  if (process.env.TICO_TEST_MODE === '1') return;
+
+  const tempFile = `${DATA_FILE}.${process.pid}.tmp`;
+  const backupTempFile = `${DATA_BACKUP_FILE}.${process.pid}.tmp`;
   try {
-    const existingData = fs.existsSync(DATA_FILE)
-      ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) || {}
-      : {};
+    const fonteDados = selecionarDadosPersistidos();
+    const existingData = fonteDados?.data || {};
+    const origemDadosValida = fonteDados?.filePath || null;
 
     const warningsObj = {};
     for (const [gJid, usersMap] of warnings.entries()) {
@@ -105,8 +160,30 @@ function saveData() {
       relacionamentoXpBonus:    Object.fromEntries([...relacionamentoHandler.xpBonus.entries()]),
     };
 
-    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2), 'utf8');
-  } catch (e) { console.log('⚠️ Erro ao salvar data.json:', e.message); }
+    const serialized = JSON.stringify(data, null, 2);
+    JSON.parse(serialized);
+    fs.writeFileSync(tempFile, serialized, { encoding: 'utf8', flag: 'w' });
+    JSON.parse(fs.readFileSync(tempFile, 'utf8'));
+
+    // Preserve the last valid snapshot before replacing the primary file.
+    if (origemDadosValida === DATA_FILE) {
+      fs.copyFileSync(DATA_FILE, backupTempFile);
+      JSON.parse(fs.readFileSync(backupTempFile, 'utf8'));
+      fs.renameSync(backupTempFile, DATA_BACKUP_FILE);
+    } else if (!fs.existsSync(DATA_BACKUP_FILE)) {
+      fs.copyFileSync(tempFile, backupTempFile);
+      fs.renameSync(backupTempFile, DATA_BACKUP_FILE);
+    }
+
+    // A same-volume rename replaces the destination atomically on Windows.
+    fs.renameSync(tempFile, DATA_FILE);
+  } catch (e) {
+    console.error('⚠️ Erro ao salvar data.json com segurança:', e.message);
+  } finally {
+    for (const filePath of [tempFile, backupTempFile]) {
+      try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch {}
+    }
+  }
 }
 
 setInterval(saveData, 60 * 1000);

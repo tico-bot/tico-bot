@@ -10,7 +10,8 @@ test('ao esgotar o tempo, o Tico revela a alternativa correta em um cartão', ()
     textoCorreto: 'Santos',
   });
 
-  assert.match(mensagem, /🔥 Tico 🔥/);
+  assert.match(mensagem, /^┏━ ⏰ TEMPO ESGOTADO ━┓/);
+  assert.doesNotMatch(mensagem, /🔥 Tico 🔥/);
   assert.match(mensagem, /TEMPO ESGOTADO/);
   assert.match(mensagem, /Resposta correta: \*C\) Santos\*/);
 });

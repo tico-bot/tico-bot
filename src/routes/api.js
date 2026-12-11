@@ -316,7 +316,7 @@ router.get('/grupos', async (req, res) => {
           antiLink:    cfg.antiLink    ?? false,
           boasVindas:  cfg.boasVindas  ?? true,
           xpAtivo:     cfg.xpAtivo     ?? false,
-          modoInterface: cfg.modoInterface === 'interativo' ? 'interativo' : 'tradicional',
+          modoInterface: 'interativo',
         },
       };
     });
@@ -1264,7 +1264,7 @@ router.post('/admin/gold/transferir', adminAuth, async (req, res) => {
 // PATCH /api/admin/grupo/:jid/config
 // ─────────────────────────────────────────────────────────────────────────────
 const CAMPOS_CONFIG_BOOL    = ['xpAtivo', 'antiLink', 'boasVindas', 'botAtivo'];
-const MODOS_INTERFACE_VALIDOS = ['tradicional', 'interativo'];
+const MODOS_INTERFACE_VALIDOS = ['interativo'];
 const PREFIXOS_VALIDOS      = ['!', '.', '/', ','];
 
 router.patch('/admin/grupo/:jid/config', adminAuth, async (req, res) => {
@@ -1285,7 +1285,7 @@ router.patch('/admin/grupo/:jid/config', adminAuth, async (req, res) => {
         update['config.prefixo'] = campos[campo];
       } else if (campo === 'modoInterface') {
         if (!MODOS_INTERFACE_VALIDOS.includes(campos[campo]))
-          return res.status(400).json({ error: 'Modo de interface inválido. Use tradicional ou interativo.' });
+          return res.status(400).json({ error: 'O modo tradicional foi removido. Apenas o modo interativo está disponível.' });
         syncCampos.modoInterface = campos[campo];
       } else if (CAMPOS_CONFIG_BOOL.includes(campo)) {
         if (typeof campos[campo] !== 'boolean')

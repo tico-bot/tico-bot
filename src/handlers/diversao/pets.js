@@ -15,9 +15,10 @@ const { gerarAtributosIniciais, calcularResultadoCompeticao, obterAtributosComba
 const GrupoConfig = require('../../models/GrupoConfig');
 
 const { prepareDailyMissionState } = require('./missoes');
-const { enviarMensagemTico } = require('./tico-ui');
+const { enviarMensagemSemCartao } = require('./tico-ui');
 const { sendNativeFlowList } = require('../utilidade/play-interactive');
 const { escolherAvisoInterativo } = require('../utilidade/avisos-interativos');
+const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('../../utils/mensagens');
 
 const somenteGrupo = (jid) => jid?.endsWith('@g.us') ?? false;
 
@@ -160,19 +161,30 @@ function formatarMensagemPet(texto) {
   const conteudo = String(texto ?? '').trim();
   if (!conteudo) return conteudo;
 
-  const primeiraLinha = conteudo.split(/\r?\n/u).find(linha => linha.trim())?.trim() || '';
+  const linhas = conteudo.split(/\r?\n/u);
+  const indiceTitulo = linhas.findIndex(linha => linha.trim());
+  const primeiraLinha = indiceTitulo >= 0 ? linhas[indiceTitulo].trim() : '';
   const jaTemTitulo = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*\s*)?\*[^*]{3,90}\*(?:\s*(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*|\(\d+\)))*\s*$/u.test(primeiraLinha);
-  if (jaTemTitulo) return conteudo;
 
-  let titulo = '🐾 *TICO PETS*';
-  if (/^(?:⚠️|❌)/u.test(primeiraLinha)) titulo = '⚠️ *ATENÇÃO*';
-  else if (/^(?:⏳|⌛)/u.test(primeiraLinha)) titulo = '⏳ *AGUARDE UM POUCO*';
-  else if (/^🔎/u.test(primeiraLinha)) titulo = '🔎 *BUSCA NA COLEÇÃO*';
-  else if (/^📖/u.test(primeiraLinha)) titulo = '📖 *CONSULTA DE PERSONAGEM*';
-  else if (/^🏋️/u.test(primeiraLinha)) titulo = '🏋️ *CENTRO DE TREINAMENTO*';
-  else if (/^(?:✅|🎉|🏆)/u.test(primeiraLinha)) titulo = '✅ *AÇÃO CONCLUÍDA*';
+  let titulo;
+  if (jaTemTitulo) {
+    titulo = primeiraLinha.replace(/\*/gu, '').replace(/\s+/gu, ' ').trim();
+    linhas.splice(indiceTitulo, 1);
+  } else {
+    titulo = '🐾 TICO PETS';
+    if (/^(?:⚠️|❌)/u.test(primeiraLinha)) titulo = '⚠️ ATENÇÃO';
+    else if (/^(?:⏳|⌛)/u.test(primeiraLinha)) titulo = '⏳ AGUARDE UM POUCO';
+    else if (/^🔎/u.test(primeiraLinha)) titulo = '🔎 BUSCA NA COLEÇÃO';
+    else if (/^📖/u.test(primeiraLinha)) titulo = '📖 CONSULTA DE PERSONAGEM';
+    else if (/^🏋️/u.test(primeiraLinha)) titulo = '🏋️ CENTRO DE TREINAMENTO';
+    else if (/^(?:✅|🎉|🏆)/u.test(primeiraLinha)) titulo = '✅ AÇÃO CONCLUÍDA';
+  }
 
-  return `${titulo}\n\n${conteudo}`;
+  while (linhas.length && !linhas[0].trim()) linhas.shift();
+  while (linhas.length && !linhas[linhas.length - 1].trim()) linhas.pop();
+
+  const cartao = formatarCartaoTicoOrnamentado(titulo, linhas);
+  return compactarCabecalhoCartaoTico(cartao);
 }
 
 /**
@@ -591,7 +603,7 @@ async function handleCapturarPet(sock, msg, jid, caption = '', interfaceOptions 
     const enviado = await sendNativeFlowList(sock, jid, {
       title: '🐾 CAPTURA DE PERSONAGEM',
       subtitle: def.nome + ' · ' + spawn.rarity,
-      bodyText: [
+      bodyText: formatarMensagemPet([
         '🌿 *UM PERSONAGEM APARECEU NO GRUPO!*',
         '',
         def.emoji + ' *Personagem:* ' + def.nome,
@@ -609,7 +621,7 @@ async function handleCapturarPet(sock, msg, jid, caption = '', interfaceOptions 
         'A bola especial escolhida é consumida quando a tentativa é realizada. Se outro jogador reservar o personagem primeiro, o item é devolvido quando possível.',
         '',
         '📲 Escolhe uma opção abaixo. Só uma pessoa poderá capturar este personagem.',
-      ].join('\n'),
+      ].join('\n')),
       footer: 'Tico Pets · A captura depende da raridade e da bola escolhida',
       buttonTitle: 'Escolher bola',
       sections: [{
@@ -2190,15 +2202,16 @@ async function triggerSpawn(sock, groupJid) {
   }[spawn.rarity] ?? '🌿 *UM PERSONAGEM APARECEU!* 🌿';
 
   try {
-    await enviarMensagemTico(sock, groupJid, {
+    await enviarMensagemSemCartao(sock, groupJid, {
       image: getPetImage(def),
-      caption:
+      caption: formatarMensagemPet(
         `${abertura}\n\n` +
         `*${def.nome}* ${re} (${spawn.rarity})\n\n` +
         `⚡ Digite *!capturapet* para tentar capturar!\n` +
         `📊 Taxa de captura: *${Math.round((RARIDADES_PET.find(r => r.rarity === spawn.rarity)?.catchRate ?? 0.5) * 100)}%*\n` +
         `⏳ Vai embora em *1 hora*.\n\n` +
-        `_Seja rápido — só um jogador pode capturá-lo!_`,
+        `_Seja rápido — só um jogador pode capturá-lo!_`
+      ),
     });
     return true;
   } catch (err) {
@@ -2561,7 +2574,10 @@ async function handleStatusPet(sock, msg, jid, caption = '') {
     `  *${prefix}equiparpet* | *${prefix}desequiparpet*\n` +
     `  *${prefix}renomearpet* | *${prefix}abrigo deixar*` +
     (pet.accessories?.length ? `\n🎀 *Acessórios:* ${pet.accessories.map(textoItemPet).join(', ')}` : '');
-  return sock.sendMessage(jid, { image: getPetImage(def), caption: statusTexto }, { quoted: msg });
+  return sock.sendMessage(jid, {
+    image: getPetImage(def),
+    caption: formatarMensagemPet(statusTexto),
+  }, { quoted: msg });
 }
 
 // ─── !pet on / !pet off ───────────────────────────────────────────────────────

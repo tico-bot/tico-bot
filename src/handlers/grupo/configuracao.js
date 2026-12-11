@@ -14,7 +14,10 @@ const {
 const { isOwnerIdentity } = require('../extras/_shared');
 const { criarEstadoRateLimitGrupo, escolherChaveParticipante } = require('../../utils/group-rate-limits');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
-const { formatarCartaoTico, formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
+const {
+  formatarCartaoTico,
+  compactarCabecalhoCartaoTico,
+} = require('../../utils/mensagens');
 
 const {
   somenteGrupo,
@@ -481,19 +484,21 @@ async function reivindicarAcaoAntiFlood(jid, userJid, alternateJids = []) {
 
 const LIMITE_MSG_BOAS_VINDAS = 5000;
 
-const MENSAGEM_BOAS_VINDAS_PADRAO = formatarCartaoTico('CHEGOU GENTE NOVA', [
-  '👋 E aí, #numerodele#!',
-  'Chega mais! Agora você faz parte do *#nomedogp#*!',
-  '',
-  'APRESENTE-SE À COMUNIDADE',
-  '📸 Uma foto em visualização única, se estiver à vontade;',
-  '📝 Seu nome;',
-  '🎂 Sua idade;',
-  '📍 Sua cidade/estado.',
-  '',
-  'Compartilhe apenas o que se sentir confortável.',
-  'Aproveite o grupo e participe! 🤝',
-], { icone: '👋', categoria: 'COMUNIDADE', incluirCabecalhoCategoria: false });
+const MENSAGEM_BOAS_VINDAS_PADRAO = compactarCabecalhoCartaoTico(
+  formatarCartaoTico('CHEGOU GENTE NOVA', [
+    '👋 E aí, #numerodele#!',
+    'Chega mais! Agora você faz parte do *#nomedogp#*!',
+    '',
+    'APRESENTE-SE À COMUNIDADE',
+    '📸 Uma foto em visualização única, se estiver à vontade;',
+    '📝 Seu nome;',
+    '🎂 Sua idade;',
+    '📍 Sua cidade/estado.',
+    '',
+    'Compartilhe apenas o que se sentir confortável.',
+    'Aproveite o grupo e participe! 🤝',
+  ], { icone: '👋', categoria: 'COMUNIDADE', incluirCabecalhoCategoria: false })
+);
 
 function obterEstadoBoasVindas(cfg) {
   const habilitado = cfg?.boasVindas !== false;
@@ -1023,7 +1028,7 @@ async function handleFecharAbrir(sock, msg, jid, fechar) {
 // ═══════════════════════════════════════════════════════════════
 
 function formatarCartaoControleBot(titulo, linhas = []) {
-  return formatarCartaoTicoOrnamentado(titulo, linhas);
+  return compactarCabecalhoCartaoTico(formatarCartaoTico(titulo, linhas));
 }
 
 async function handleBotToggle(sock, msg, jid, args, isAdminUser) {

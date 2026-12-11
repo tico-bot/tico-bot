@@ -50,7 +50,8 @@ const relacionamentoHandler = require('./handlers/relacionamento');
 const { handleMessage, setBotJid, contactNames } = require('./router');
 const republicaScheduler = require('./handlers/republica');
 const { processarBemVindo }       = require('./handlers/grupo');
-const { shouldProcessInteractiveUpsert } = require('./handlers/utilidade/play-interactive');
+const { shouldProcessMessageUpsert } = require('./handlers/utilidade/play-interactive');
+const { createMessageUpsertDeduper } = require('./utils/message-upsert-deduper');
 const atividadeSemanalHandler = require('./handlers/grupo/atividade-semanal');
 
 const { initPetScheduler, registerActiveGroup, initFilhosScheduler } = require('./handlers/diversao');
@@ -96,6 +97,9 @@ const SESSION_DIR = path.resolve(__dirname, '../session');
 if (!fs.existsSync(SESSION_DIR)) fs.mkdirSync(SESSION_DIR, { recursive: true });
 
 let _botSock = null;
+let _instanceLockLost = false;
+let _fatalShutdown = false;
+const isDuplicateMessageUpsert = createMessageUpsertDeduper();
 let billingSchedulerTimer = null;
 let _activeWaVersion = null;
 const _rejectedWaVersions = new Set();
@@ -205,6 +209,36 @@ const logger = pino(
   }
 );
 
+// ─── Encerramento seguro ──────────────────────────────────────────────────────
+function encerrarPorFalhaDeEstado(motivo, error = null) {
+  if (_fatalShutdown) return;
+  _fatalShutdown = true;
+
+  console.error(`[AuthState/Lock] Encerramento preventivo: ${motivo}`, error?.stack || error?.message || '');
+  const socket = _botSock;
+  _botSock = null;
+
+  try {
+    socket?.end?.(new Error(`Tico encerrado para proteger a sessão Signal: ${motivo}`));
+  } catch (closeError) {
+    console.error('[AuthState/Lock] Falha ao fechar o socket:', closeError?.message || closeError);
+  }
+
+  // Dá oportunidade ao socket para fechar; nunca tenta reconectar sem um lock válido.
+  setTimeout(async () => {
+    await releaseLock().catch(() => {});
+    process.exit(1);
+  }, 300);
+}
+
+async function iniciarBotProtegido() {
+  try {
+    await startBot();
+  } catch (error) {
+    encerrarPorFalhaDeEstado('falha ao iniciar ou restaurar a autenticação', error);
+  }
+}
+
 // ─── Iniciar bot ───────────────────────────────────────────────────────────────
 async function startBot() {
   if (_botSock) {
@@ -212,7 +246,11 @@ async function startBot() {
     return;
   }
 
-  const { state, saveCreds } = await useMongoAuthState();
+  const { state, saveCreds } = await useMongoAuthState({
+    onStorageError: (error, operation) => {
+      encerrarPorFalhaDeEstado(`erro ao ${operation} no MongoDB`, error);
+    },
+  });
   const resolvedVersion = await resolveWhatsAppVersion({
     fetchBaileysVersion: fetchLatestBaileysVersion,
     excludeVersions: [..._rejectedWaVersions],
@@ -257,7 +295,11 @@ async function startBot() {
   sock = envolverSocketTico(sock);
   _botSock = sock;
 
-  sock.ev.on('creds.update', saveCreds);
+  sock.ev.on('creds.update', () => {
+    saveCreds().catch(error => {
+      encerrarPorFalhaDeEstado('não foi possível persistir as credenciais do WhatsApp', error);
+    });
+  });
 
   // Popula contactNames (usado por !gold, !mute, !ban, etc. para mostrar nome
   // em vez do número/LID cru) — sem isso o objeto fica sempre vazio.
@@ -338,23 +380,31 @@ async function startBot() {
 
   // Mensagens
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    // Live messages normally use "notify". In some Baileys builds Native Flow
-    // replies may arrive as "append"; allow only recognised Tico button replies.
-    const processarEvento = shouldProcessInteractiveUpsert(type, messages);
-    console.log(`[Messages] upsert recebido — type=${type} count=${messages?.length ?? 0}`);
-    if (!processarEvento) {
-      console.log(`[Messages] upsert ignorado pelo filtro — type=${type}`);
+    const lote = Array.isArray(messages) ? messages : [];
+    // O filtro é aplicado individualmente. Um comando recente num append não
+    // autoriza o processamento de todas as mensagens históricas do mesmo lote.
+    const elegiveis = lote.filter(msg => shouldProcessMessageUpsert(type, msg));
+    console.log(`[Messages] upsert recebido — type=${type} count=${lote.length} elegíveis=${elegiveis.length}`);
+
+    if (!elegiveis.length) {
+      if (type === 'append' && lote.length) {
+        console.log(`[Messages] append histórico ignorado — ${lote.length} mensagem(ns) sem comando recente ou resposta interactiva válida.`);
+      }
       return;
     }
 
-    for (const msg of messages) {
-      if (msg.key.fromMe) continue;
-      if (!msg.message) {
-        console.warn('[Messages] Mensagem recebida sem payload de conteúdo.');
+    for (const msg of elegiveis) {
+      if (msg?.key?.fromMe) continue;
+      if (!msg?.message) {
+        console.warn('[Messages] Mensagem elegível recebida sem payload descodificado.');
+        continue;
+      }
+      if (isDuplicateMessageUpsert(msg)) {
+        console.log('[Messages] Mensagem duplicada ignorada pelo ID do WhatsApp.');
         continue;
       }
 
-      console.log(`[Messages] Encaminhando ao roteador — jidType=${msg.key.remoteJid?.split('@')[1] || 'unknown'}`);
+      console.log(`[Messages] Encaminhando ao roteador — jidType=${msg.key?.remoteJid?.split('@')[1] || 'unknown'}`);
       try {
         await handleMessage(sock, msg);
       } catch (err) {
@@ -378,6 +428,7 @@ async function startBot() {
     }
 
     if (connection === 'close') {
+      if (_instanceLockLost || _fatalShutdown) return;
       pararAgendadorAvisosEmprego();
       republicaScheduler.pararCiclo();
       if (billingSchedulerTimer) {
@@ -411,11 +462,16 @@ async function startBot() {
 
         console.log(`🔄 Reconectando em ${delay / 1000}s...`);
         setTimeout(() => {
-          startBot().catch(err => console.error('❌ Erro ao reiniciar:', err));
+          iniciarBotProtegido();
         }, delay);
       } else {
         console.log('🚪 Sessão encerrada no WhatsApp (loggedOut - 401). Limpando credenciais...');
-        await clearMongoAuthState();
+        try {
+          await clearMongoAuthState();
+        } catch (error) {
+          encerrarPorFalhaDeEstado('não foi possível limpar a sessão invalidada com segurança', error);
+          return;
+        }
         saveData();
         await releaseLock();
         console.log('\n⚠️ Credenciais resetadas com sucesso! Execute "npm start" para gerar um novo QR Code.\n');
@@ -552,7 +608,10 @@ async function main() {
   // A nova instância aguarda a antiga liberar o lock. Não desistir após 30s:
   // o Render pode encerrar a versão antiga só 60s depois da troca.
   const acquired = await acquireLockWithRetry({ acquireLock, getLockInfo });
-  startHeartbeat();
+  startHeartbeat(motivo => {
+    _instanceLockLost = true;
+    encerrarPorFalhaDeEstado(`lock exclusivo do WhatsApp perdido: ${motivo}`);
+  });
 
   // O MongoDB é a fonte de verdade dos relacionamentos. Recuperá-los antes de
   // abrir o socket evita que mensagens cheguem enquanto o Map ainda está vazio.
@@ -585,7 +644,7 @@ async function main() {
     return;
   }
 
-  startBot().catch(console.error);
+  iniciarBotProtegido();
 }
 
 main().catch(console.error);

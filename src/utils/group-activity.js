@@ -57,4 +57,54 @@ function listGroupCounters(map, groupJid, normalizeJid) {
   return [...byUser.entries()];
 }
 
-module.exports = { createGroupCounterKey, incrementGroupCounter, countGroupCounter, listGroupCounters };
+/**
+ * Combina contadores PN/LID somente quando existe um vínculo oficial e não
+ * ambíguo fornecido pelo resolvedor de identidade do WhatsApp.
+ *
+ * As entradas devem vir de listGroupCounters: assim, a agregação nunca cruza
+ * os limites do grupo consultado.
+ */
+function agruparContadoresPorIdentidade(entradas = [], mapeamentos = []) {
+  const lidsPorPn = new Map();
+  const pnsPorLid = new Map();
+  for (const mapping of Array.isArray(mapeamentos) ? mapeamentos : []) {
+    const lid = typeof mapping?.lid === 'string' ? mapping.lid : '';
+    const pn = typeof mapping?.pn === 'string' ? mapping.pn : '';
+    if (!lid.endsWith('@lid') || !pn.endsWith('@s.whatsapp.net')) continue;
+
+    if (!lidsPorPn.has(pn)) lidsPorPn.set(pn, new Set());
+    if (!pnsPorLid.has(lid)) pnsPorLid.set(lid, new Set());
+    lidsPorPn.get(pn).add(lid);
+    pnsPorLid.get(lid).add(pn);
+  }
+
+  // Se houver conflito, não juntamos identidades potencialmente diferentes.
+  const lidParaPn = new Map();
+  for (const [lid, pns] of pnsPorLid.entries()) {
+    if (pns.size !== 1) continue;
+    const pn = [...pns][0];
+    if (lidsPorPn.get(pn)?.size === 1) lidParaPn.set(lid, pn);
+  }
+
+  const porIdentidade = new Map();
+  for (const entrada of Array.isArray(entradas) ? entradas : []) {
+    if (!Array.isArray(entrada) || entrada.length < 2) continue;
+    const [rawJid, rawCount] = entrada;
+    if (typeof rawJid !== 'string' || !rawJid) continue;
+    const count = Number(rawCount);
+    if (!Number.isFinite(count) || count <= 0) continue;
+
+    const identidade = lidParaPn.get(rawJid) || rawJid;
+    porIdentidade.set(identidade, (porIdentidade.get(identidade) || 0) + count);
+  }
+
+  return [...porIdentidade.entries()];
+}
+
+module.exports = {
+  createGroupCounterKey,
+  incrementGroupCounter,
+  countGroupCounter,
+  listGroupCounters,
+  agruparContadoresPorIdentidade,
+};

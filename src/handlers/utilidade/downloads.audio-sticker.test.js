@@ -5,6 +5,7 @@ const test = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const stringWidth = require('string-width');
 const { execFileSync } = require('node:child_process');
 
 const baileysPath = require.resolve('@whiskeysockets/baileys');
@@ -112,8 +113,10 @@ test('/audio extrai o áudio de uma figurinha sonora citada e envia MP3', async 
     const infoMessage = sent.find(item =>
       typeof item.payload?.text === 'string' && item.payload.text.includes('ÁUDIO EXTRAÍDO'));
     assert.ok(infoMessage, 'should send a formatted extraction summary');
-    assert.match(infoMessage.payload.text, /^┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓/u);
-    assert.match(infoMessage.payload.text, /┋✦ 🎧 ÁUDIO EXTRAÍDO ✦/u);
+    assert.match(infoMessage.payload.text, /^┏━ 🎧 ÁUDIO EXTRAÍDO ━┓/u);
+    assert.doesNotMatch(infoMessage.payload.text, /𖦹|⭒/u);
+    const infoLines = infoMessage.payload.text.split(/\r?\n/u);
+    assert.equal(stringWidth(infoLines[0]), stringWidth(infoLines.at(-1)));
 
     const completion = sent.find(item =>
       item.payload?.react?.text === '✅');

@@ -27,7 +27,7 @@ try {
   console.log('✓ Testando módulo menus.js...');
   const menus = require('../../handlers/diversao/menus');
   console.log(`  Exportações: ${Object.keys(menus).length} funções`);
-  console.log(`  Principais: handleBrincadeiras, handleMenuGold\n`);
+  console.log(`  Principais: handleMenuPrata, handleMenuPet\n`);
   
   // Teste 4: Verificar marketplace.js
   console.log('✓ Testando módulo marketplace.js...');
@@ -58,7 +58,7 @@ try {
   const funcoesCriticas = [
     'handleGay', 'handleSexo',
     'handleGold', 'handleComprar', 'handleVender',
-    'handleBrincadeiras', 'handleMenuPrata', 'handleMenuPet',
+    'handleMenuPrata', 'handleMenuPet',
     'handleOfertar', 'handleBuy', 'getSaldoAtual', 'changeGold',
     'handleQuiz', 'handlePontos', 'handleBanco'
   ];

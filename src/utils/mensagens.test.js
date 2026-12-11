@@ -6,6 +6,7 @@ const stringWidth = require('string-width');
 const {
   formatarCartaoTico,
   formatarCartaoTicoOrnamentado,
+  compactarCabecalhoCartaoTico,
   formatarFeedbackTico,
   formatarMensagemGeral,
 } = require('./mensagens');
@@ -98,6 +99,18 @@ test('cabeçalho ornamentado usa uma marca de cada lado e cresce apenas quando n
   assert.equal(longoLinhas[1], linhaTitulo);
   assert.equal(longoLinhas[2], `┗${margem}${ornamento}${margem}┛`);
   assert.equal(stringWidth(longoLinhas[0]), stringWidth(longoLinhas.at(-1)));
+});
+
+test('compacta o cabeçalho ornamentado para uma linha e alinha o separador', () => {
+  const original = formatarCartaoTicoOrnamentado('🎧 ÁUDIO EXTRAÍDO', ['Faixa enviada.']);
+  const compacto = compactarCabecalhoCartaoTico(original);
+  const linhas = compacto.split(/\r?\n/u);
+
+  assert.equal(linhas[0], '┏━ 🎧 ÁUDIO EXTRAÍDO ━┓');
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+  assert.match(compacto, /Faixa enviada\./u);
+  assert.doesNotMatch(linhas[0], /𖦹|⭒/u);
+  assert.equal(compactarCabecalhoCartaoTico('mensagem simples'), 'mensagem simples');
 });
 
 test('feedback curto usa prefixo discreto sem criar cartão grande', () => {

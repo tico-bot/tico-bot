@@ -1,6 +1,10 @@
 'use strict';
 
 const { perguntasQuiz, perguntasQuizTikTok, perguntasQuizModa, QUIZ_GOLD_REWARD } = require('./quiz');
+const {
+  formatarCartaoTicoOrnamentado,
+  compactarCabecalhoCartaoTico,
+} = require('../../utils/mensagens');
 
 async function handleQuizHelp(sock, msg, jid, prefix = '/') {
   const P = typeof prefix === 'string' && prefix ? prefix : '/';
@@ -12,10 +16,6 @@ async function handleQuizHelp(sock, msg, jid, prefix = '/') {
   const bancoCiencias = filtrar(['Ciência', 'Astronomia', 'Tecnologia', 'Biologia', 'Química', 'Física']);
 
   const linhas = [
-    '╔════════════════════════════════╗',
-    '          🧠 AJUDA DO QUIZ',
-    '╚════════════════════════════════╝',
-    '',
     '📚 BANCOS: ' + numero.format(totalBancos) + ' PERGUNTAS NO TOTAL',
     '  ▸ Quiz geral: ' + numero.format(perguntasQuiz.length) + ' perguntas',
     '',
@@ -69,10 +69,12 @@ async function handleQuizHelp(sock, msg, jid, prefix = '/') {
     '  Cada jogador pode iniciar até 30 quizzes a cada 30 minutos.',
     '',
     '💡 Dica: responda com o nome, número, sigla ou abreviação que identifique corretamente a resposta.',
-    '━━━━━━━━━━━━━━━━━━━━━━━━'
   ].join('\n');
 
-  await sock.sendMessage(jid, { text: linhas }, { quoted: msg });
+  const texto = compactarCabecalhoCartaoTico(
+    formatarCartaoTicoOrnamentado('🧠 AJUDA DO QUIZ', linhas)
+  );
+  await sock.sendMessage(jid, { text: texto }, { quoted: msg });
 }
 
 module.exports = { handleQuizHelp };

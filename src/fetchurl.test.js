@@ -33,6 +33,17 @@ test('clientes HTTP aceitam cabeçalhos grandes e seguem redirects relativos com
       response.end();
       return;
     }
+    if (request.url === '/redirect-external') {
+      response.writeHead(302, { location: 'https://example.com/media' });
+      response.end();
+      return;
+    }
+    if (request.url === '/large-stream') {
+      response.writeHead(200, { 'content-type': 'application/octet-stream' });
+      response.write('12345');
+      response.end('67890');
+      return;
+    }
     response.writeHead(404);
     response.end('not found');
   });
@@ -50,4 +61,21 @@ test('clientes HTTP aceitam cabeçalhos grandes e seguem redirects relativos com
   assert.deepEqual(await fetchJson(baseUrl + '/json'), { ok: true });
   assert.deepEqual(await fetchJson(baseUrl + '/redirect-json'), { ok: true });
   await assert.rejects(fetchJson(baseUrl + '/loop'), /muitos redirecionamentos/);
+
+  assert.equal((await fetchBuffer(baseUrl + '/buffer', {
+    maxBytes: 32,
+    allowedHosts: ['127.0.0.1'],
+  })).toString(), 'buffer-ok');
+  await assert.rejects(
+    fetchBuffer(baseUrl + '/large-stream', { maxBytes: 7 }),
+    /excede o limite/
+  );
+  await assert.rejects(
+    fetchBuffer(baseUrl + '/buffer', { maxBytes: 2 }),
+    /excede o limite/
+  );
+  await assert.rejects(
+    fetchBuffer(baseUrl + '/redirect-external', { allowedHosts: ['127.0.0.1'] }),
+    /host de destino não permitido/
+  );
 });

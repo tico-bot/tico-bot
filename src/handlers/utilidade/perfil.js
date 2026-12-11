@@ -7,12 +7,13 @@ const Usuario = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
 const { ACESSORIOS_CASAL } = require('../diversao/acessoriosCasal');
 
-const { resolveUsuarioInfo, resolveDisplayName } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
+const { resolveUsuarioInfo, normalizarJid, resolveIdentityAliases } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { calcularMensagensPerfil, calcularMensagensGrupoPerfil, somarContagensIdentidades } = require(path.join(__dirname, '..', '..', 'utils', 'message-count'));
 const { countGroupCounter, listGroupCounters } = require(path.join(__dirname, '..', '..', 'utils', 'group-activity'));
-const { normalizarJid, resolveIdentityAliases } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
-const { getCarteira, formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
+const { formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { logError } = require(path.join(__dirname, '..', '..', 'utils', 'logging'));
+const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require(path.join(__dirname, '..', '..', 'utils', 'mensagens'));
+const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 
 const PET_EMOJIS = {
   tubarao: '🦈', dragao: '🐉', falcao: '🦅', leao: '🦁', tigre: '🐯',
@@ -33,6 +34,86 @@ function isLidJid(jidStr) {
 function numeroSeguro(value, fallback = 0) {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function formatarCabecalhoPerfil() {
+  return compactarCabecalhoCartaoTico(
+    formatarCartaoTicoOrnamentado('👤 PERFIL DO USUÁRIO', [])
+  ).split('\n')[0];
+}
+
+function textoPerfilSeguro(value, maxLength = 120) {
+  return String(value ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength)
+    .replace(/([*_~\x60])/g, '\\$1');
+}
+
+function combinarCarteirasPerfil(carteiras) {
+  const validas = (Array.isArray(carteiras) ? carteiras : [])
+    .filter(item => item && typeof item === 'object');
+  if (!validas.length) return null;
+
+  const ordenadas = [...validas].sort((a, b) =>
+    numeroSeguro(b.gold) - numeroSeguro(a.gold) ||
+    numeroSeguro(b.xp) - numeroSeguro(a.xp)
+  );
+  const comBanco = ordenadas.find(item => numeroSeguro(item.banco?.amount) > 0);
+  const comPet = ordenadas.find(item => item.pet?.name || item.pet?.nome);
+
+  return {
+    ...ordenadas[0],
+    gold: Math.max(...ordenadas.map(item => numeroSeguro(item.gold))),
+    xp: Math.max(...ordenadas.map(item => numeroSeguro(item.xp))),
+    banco: comBanco?.banco ?? ordenadas[0].banco ?? null,
+    pet: comPet?.pet ?? null,
+  };
+}
+
+let birthdaysCache = { mtimeMs: -1, birthdays: null };
+
+function obterAniversarioIdentidades(identidades, dataPath = path.resolve(__dirname, '../../../data.json')) {
+  let stat;
+  try {
+    stat = fs.statSync(dataPath);
+  } catch (error) {
+    console.warn('⚠️ Não foi possível localizar os aniversários do perfil:', error.message);
+    return null;
+  }
+
+  if (!birthdaysCache.birthdays || birthdaysCache.mtimeMs !== stat.mtimeMs) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(dataPath, 'utf8') || '{}');
+      birthdaysCache = {
+        mtimeMs: stat.mtimeMs,
+        birthdays: parsed?.birthdays && typeof parsed.birthdays === 'object'
+          ? parsed.birthdays
+          : {},
+      };
+    } catch (error) {
+      // Memoriza também a falha até o ficheiro mudar, evitando reler um JSON inválido
+      // a cada execução do comando /perfil.
+      birthdaysCache = { mtimeMs: stat.mtimeMs, birthdays: {} };
+      console.warn('⚠️ Não foi possível carregar o aniversário do perfil:', error.message);
+      return null;
+    }
+  }
+
+  for (const id of identidades || []) {
+    const aniversario = birthdaysCache.birthdays?.[id]?.date;
+    if (aniversario) return aniversario;
+  }
+  return null;
+}
+
+function deveExibirTelefone({ userData, usuariosEquivalentes = [], alvoJid, senderJid, identities } = {}) {
+  const proprioPerfil = alvoJid === senderJid ||
+    (normalizarJid(senderJid) && identities?.has?.(normalizarJid(senderJid)));
+  const telefonePrivado = userData?.mostrarTelefonePublico === false ||
+    usuariosEquivalentes.some(usuario => usuario?.mostrarTelefonePublico === false);
+  return !telefonePrivado || Boolean(proprioPerfil);
 }
 
 function jidEquivalentes(userInfo, alvoJid) {
@@ -72,49 +153,63 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     return;
   }
 
-  // Resolve informações completas do usuário (LID, PN, Telefone, Nome, Model Usuario)
-  const userInfo = await resolveUsuarioInfo(alvoJid, sock, contactNames);
+  // Resolve informações completas do usuário (LID, PN, telefone, nome e registo).
+  let userInfo;
+  try {
+    userInfo = await resolveUsuarioInfo(alvoJid, sock, contactNames);
+  } catch (error) {
+    logError('handlePerfil', error, 'Falha ao resolver a identidade do perfil');
+    await sock.sendMessage(jid, {
+      text: '⚠️ Não consegui carregar a identidade deste perfil agora. Tente novamente.',
+    }, { quoted: msg });
+    return;
+  }
   const { resolvedJid, number, formattedNumber, userData } = userInfo;
-  const nome = await resolveDisplayName(alvoJid, sock, contactNames, {
-    candidateJids: [userInfo.resolvedJid, userInfo.pnJid, userInfo.lidJid],
-    preferredName: userData?.displayName || userData?.nome || userData?.username,
-    fallback: 'Usuário',
-  });
+  const nome = textoPerfilSeguro(userInfo.nome || userData?.displayName || userData?.nome || 'Usuário', 80) || 'Usuário';
 
   const mentionsList = [];
-  if (resolvedJid && resolvedJid.endsWith('@s.whatsapp.net')) {
-    mentionsList.push(resolvedJid);
-  }
-
-  let userGold = 0;
-  let walletInfo = null;
-  let bankText = '❌ Sem investimento ativo';
-  try {
-    const carteira = await getCarteira(resolvedJid, jid);
-
-    userGold = carteira?.gold ?? 0;
-    walletInfo = carteira;
-    const banco = carteira?.banco;
-    if (banco?.amount > 0) {
-      const msLeft = Math.max(0, new Date(banco.startDate).getTime() + 3 * 60 * 60 * 1000 - Date.now());
-      const status = msLeft > 0
-        ? `⏳ Faltam ${Math.ceil(msLeft / 60000)}min`
-        : '✅ Pronto para resgatar!';
-      bankText = `💳 ${formatarSaldo(banco.amount, carteira)} investido (${banco.interest}% juros)  ${status}`;
-    }
-  } catch (error) {
-    logError('handlePerfil', error, 'Falha ao consultar carteira e saldo');
-  }
 
   const identities = jidEquivalentes(userInfo, alvoJid);
   const findCount = (map, field = null) => somarContagensIdentidades(
     map, identities, normalizarJid, field,
   );
 
+  let userGold = 0;
+  let walletInfo = null;
+  let bankText = '❌ Sem investimento ativo';
+  try {
+    // Leitura pura: não chama getCarteira(), que pode consolidar e apagar
+    // documentos PN/LID durante uma simples consulta ao perfil.
+    const carteiras = await CarteiraGrupo.find({
+      idWhatsApp: { $in: [...identities] },
+      idGrupo: jid,
+    }).select('idWhatsApp gold banco pet xp').sort({ gold: -1, xp: -1 }).lean();
+
+    walletInfo = combinarCarteirasPerfil(carteiras);
+    userGold = numeroSeguro(walletInfo?.gold);
+
+    const banco = walletInfo?.banco;
+    const valorBanco = numeroSeguro(banco?.amount);
+    if (valorBanco > 0) {
+      const inicio = new Date(banco.startDate).getTime();
+      const msLeft = Number.isFinite(inicio)
+        ? Math.max(0, inicio + 3 * 60 * 60 * 1000 - Date.now())
+        : null;
+      const status = msLeft === null
+        ? '⚠️ Prazo indisponível'
+        : msLeft > 0
+          ? `⏳ Faltam ${Math.ceil(msLeft / 60000)}min`
+          : '✅ Pronto para resgatar!';
+      bankText = `💳 ${formatarSaldo(valorBanco, walletInfo)} investido (${numeroSeguro(banco.interest)}% juros)  ${status}`;
+    }
+  } catch (error) {
+    logError('handlePerfil', error, 'Falha ao consultar carteira e saldo');
+  }
+
   let usuariosEquivalentes = userData ? [userData] : [];
   try {
     const docs = await Usuario.find({ idWhatsApp: { $in: [...identities] } })
-      .select('idWhatsApp mensagens').lean();
+      .select('idWhatsApp mensagens mostrarTelefonePublico').lean();
     if (Array.isArray(docs) && docs.length) usuariosEquivalentes = docs;
   } catch (err) {
     console.warn('⚠️ Não foi possível consolidar mensagens PN/LID no perfil:', err.message);
@@ -173,36 +268,30 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     }
   }
 
-  let xp       = 0;
-  let level    = 1;
-  let xpNext   = 100;
-  let xpPct    = 0;
-  let xpBar    = '░'.repeat(10);
+  let xp = numeroSeguro(walletInfo?.xp);
+  let level = 1;
+  let xpNext = 100;
+  let xpPct = 0;
+  let xpBar = '░'.repeat(10);
 
   try {
-    const carteiraXp =
-      await CarteiraGrupo.findOne({ idWhatsApp: resolvedJid, idGrupo: jid }) ||
-      await CarteiraGrupo.findOne({ idWhatsApp: alvoJid,     idGrupo: jid }) ||
-      (userInfo.lidJid ? await CarteiraGrupo.findOne({ idWhatsApp: userInfo.lidJid, idGrupo: jid }) : null);
-
-    if (carteiraXp) {
-      const prog = carteiraXp.getProgressoXp();
-      xp      = numeroSeguro(prog.xp);
-      level   = Math.max(1, Math.floor(numeroSeguro(prog.level, 1)));
-      xpNext  = Math.max(1, numeroSeguro(prog.xpNecessario, 100));
-      xpPct   = Math.min(100, numeroSeguro(prog.progresso));
-      const barsOn = Math.max(0, Math.min(10, Math.floor(xpPct / 10)));
-      xpBar   = '█'.repeat(barsOn) + '░'.repeat(10 - barsOn);
-    }
+    level = Math.max(1, CarteiraGrupo.levelFromXp(xp));
+    const xpAnterior = CarteiraGrupo.xpParaLevel(level);
+    const xpProximo = CarteiraGrupo.xpParaLevel(level + 1);
+    xpNext = Math.max(1, xpProximo - xpAnterior);
+    xpPct = Math.min(100, Math.floor((Math.max(0, xp - xpAnterior) / xpNext) * 100));
+    const barsOn = Math.max(0, Math.min(10, Math.floor(xpPct / 10)));
+    xpBar = '█'.repeat(barsOn) + '░'.repeat(10 - barsOn);
   } catch (error) {
-    logError('handlePerfil', error, 'Falha ao carregar XP e nível');
+    logError('handlePerfil', error, 'Falha ao calcular XP e nível');
+    xp = 0;
   }
 
   let isAdmin   = false;
   let groupName = '';
   if (jid.endsWith('@g.us')) {
     try {
-      groupName = (await sock.groupMetadata(jid)).subject || '';
+      groupName = textoPerfilSeguro((await sock.groupMetadata(jid)).subject || '', 80);
     } catch (error) {
       logError('handlePerfil', error, 'Falha ao consultar nome do grupo');
     }
@@ -232,12 +321,12 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
 
   let petText = '❌ Sem pet';
   try {
-    // Pets são persistidos por grupo em CarteiraGrupo. getCarteira() já resolve
-    // aliases PN/LID para a carteira atual, enquanto Usuario.pet pode estar vazio.
+    // Pets são persistidos por grupo em CarteiraGrupo. A leitura agregada acima
+    // já combina aliases PN/LID sem alterar os documentos originais.
     const petPerfil = walletInfo?.pet && (walletInfo.pet.name || walletInfo.pet.nome)
       ? walletInfo.pet
       : (jid?.endsWith('@g.us') ? null : userData?.pet);
-    const nomePet = petPerfil?.name ?? petPerfil?.nome;
+    const nomePet = textoPerfilSeguro(petPerfil?.name ?? petPerfil?.nome, 40);
     if (nomePet) {
       const emoji = PET_EMOJIS[petPerfil.type] ?? '🐾';
       const hap   = petPerfil.happiness ?? 60;
@@ -247,19 +336,8 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   } catch {}
 
   let birthdayText = '';
-  try {
-    const dataPath = path.resolve(__dirname, '../../../data.json');
-    if (fs.existsSync(dataPath)) {
-      const dataFile = JSON.parse(fs.readFileSync(dataPath, 'utf8') || '{}');
-      let birthday = null;
-      for (const id of identities) {
-        if (dataFile?.birthdays?.[id]?.date) { birthday = dataFile.birthdays[id].date; break; }
-      }
-      if (birthday) birthdayText = formatarDataAniversario(birthday);
-    }
-  } catch (err) {
-    console.warn('⚠️ Não foi possível carregar o aniversário do perfil:', err.message);
-  }
+  const birthday = obterAniversarioIdentidades(identities);
+  if (birthday) birthdayText = formatarDataAniversario(birthday);
 
   let relStatus   = '💔 Solteiro(a)';
   let parceiroJid = null;
@@ -273,11 +351,35 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
         if (ehA === ehB) continue;
 
         parceiroJid = ehA ? rel.jidB : rel.jidA;
-        const parceiroNumero = extractNumber(parceiroJid);
+        let parceiroNumero = isLidJid(parceiroJid) ? '' : extractNumber(parceiroJid);
+        let parceiroPn = parceiroJid?.endsWith('@s.whatsapp.net') ? parceiroJid : null;
+        let parceiroPodeSerMencionado = false;
+
+        try {
+          const parceiroInfo = await resolveUsuarioInfo(parceiroJid, sock, contactNames);
+          parceiroPn = parceiroInfo.pnJid ||
+            (parceiroInfo.resolvedJid?.endsWith('@s.whatsapp.net') ? parceiroInfo.resolvedJid : null);
+          parceiroPodeSerMencionado = parceiroInfo.userData?.mostrarTelefonePublico !== false;
+          parceiroNumero = parceiroPodeSerMencionado && parceiroInfo.number !== 'N/D'
+            ? parceiroInfo.number
+            : '';
+        } catch (error) {
+          // Sem identidade PN confirmada, não transforma dígitos de LID numa menção.
+          if (!parceiroPn) parceiroNumero = '';
+          console.warn('⚠️ Não foi possível resolver o parceiro do perfil:', error.message);
+        }
+
         const tipo = rel.tipo === 'casamento' ? 'casamento' : 'namoro';
+        const mencaoParceiro = parceiroPn && parceiroPodeSerMencionado && parceiroNumero
+          ? ` com @${parceiroNumero}`
+          : '';
         relStatus = tipo === 'casamento'
-          ? `💍 Casado(a) com @${parceiroNumero}`
-          : `❤️ Namorando com @${parceiroNumero}`;
+          ? `💍 Casado(a)${mencaoParceiro}`
+          : `❤️ Namorando${mencaoParceiro}`;
+
+        if (parceiroPn && parceiroPodeSerMencionado && parceiroNumero && !mentionsList.includes(parceiroPn)) {
+          mentionsList.push(parceiroPn);
+        }
         break;
       }
     }
@@ -286,7 +388,7 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     // Não usar Usuario.casadoCom como fallback: dados persistidos antigos/inconsistentes
     // podem continuar exibindo "casado" depois que o casal terminou.
 
-    if (parceiroJid) mentionsList.push(parceiroJid);
+    // Não anexar directamente o JID original: a menção exige PN resolvido e autorização pública.
   } catch (error) {
     logError('handlePerfil', error, 'Falha ao consultar relacionamento');
   }
@@ -306,7 +408,7 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     logError('handlePerfil', error, 'Falha ao montar acessórios do casal');
   }
 
-  let bio = typeof userData?.bio === 'string' ? userData.bio.trim().slice(0, 150) : '';
+  let bio = typeof userData?.bio === 'string' ? textoPerfilSeguro(userData.bio, 150) : '';
   if (perfilPorGrupo) {
     // Em grupo, a bio é totalmente independente da bio global e das demais comunidades.
     bio = '';
@@ -315,7 +417,7 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
         idGrupo: jid,
         idWhatsApp: { $in: [...identities] },
       }).select('bio').lean();
-      bio = typeof bioGrupo?.bio === 'string' ? bioGrupo.bio.trim().slice(0, 150) : '';
+      bio = typeof bioGrupo?.bio === 'string' ? textoPerfilSeguro(bioGrupo.bio, 150) : '';
     } catch (error) {
       logError('handlePerfil', error, 'Falha ao consultar bio específica do grupo');
     }
@@ -326,20 +428,33 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   try {
     const photoJid = (resolvedJid && resolvedJid.endsWith('@s.whatsapp.net')) ? resolvedJid : alvoJid;
     const url = await sock.profilePictureUrl(photoJid, 'image');
-    if (url) picBuffer = await fetchBuffer(url);
-  } catch {}
+    if (url) {
+      if (new URL(url).protocol !== 'https:') throw new Error('URL da fotografia não é HTTPS.');
+      const imagem = await fetchBuffer(url, { timeout: 10_000, maxBytes: 6 * 1024 * 1024 });
+      if (Buffer.isBuffer(imagem) && imagem.length > 0) picBuffer = imagem;
+    }
+  } catch (error) {
+    // A fotografia é opcional; o perfil continua disponível em texto.
+    console.warn('⚠️ Não foi possível carregar a fotografia do perfil:', error.message);
+  }
 
-  const displayPhone = (number && number !== 'N/D')
-    ? `@${number}` + (formattedNumber !== 'N/D' && formattedNumber !== `+${number}` ? ` (${formattedNumber})` : '')
-    : 'N/D';
+  const podeExibirTelefone = deveExibirTelefone({
+    userData,
+    usuariosEquivalentes: userData ? [...usuariosEquivalentes, userData] : usuariosEquivalentes,
+    alvoJid,
+    senderJid,
+    identities,
+  });
+  const displayPhone = !podeExibirTelefone
+    ? '🔒 Oculto por privacidade'
+    : (number && number !== 'N/D')
+      ? `@${number}` + (formattedNumber !== 'N/D' && formattedNumber !== `+${number}` ? ` (${formattedNumber})` : '')
+      : 'N/D';
+  if (podeExibirTelefone && number && number !== 'N/D' && resolvedJid?.endsWith('@s.whatsapp.net')) {
+    mentionsList.push(resolvedJid);
+  }
 
-  const L = [
-    '╭━━━〔 🔥 TICO BOT 🔥 〕━━━╮',
-    '╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯',
-    '',
-    '┏━━〔 👤 PERFIL DO USUÁRIO 〕━━┓',
-    '┗━━━━━━━━━━━━━━━━━━━━━━━━━━━┛',
-  ];
+  const L = [formatarCabecalhoPerfil()];
 
   const adicionarSecao = (titulo, linhas) => {
     const conteudo = linhas.filter(linha => linha !== null && linha !== undefined && String(linha).trim() !== '');
@@ -388,15 +503,17 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   const texto = L.join('\n');
 
   try {
+    // O perfil já constrói o próprio cabeçalho compacto e as secções.
+    // Envia fora do decorador global para não acrescentar uma segunda moldura.
     if (picBuffer) {
-      await sock.sendMessage(jid, { image: picBuffer, caption: texto, mentions: mentionsList }, { quoted: msg });
+      await enviarMensagemSemCartao(sock, jid, { image: picBuffer, caption: texto, mentions: mentionsList }, { quoted: msg });
     } else {
-      await sock.sendMessage(jid, { text: texto, mentions: mentionsList }, { quoted: msg });
+      await enviarMensagemSemCartao(sock, jid, { text: texto, mentions: mentionsList }, { quoted: msg });
     }
   } catch (e) {
     console.error('⚠️ Erro ao enviar perfil:', e.message);
     try {
-      await sock.sendMessage(jid, { text: texto, mentions: mentionsList }, { quoted: msg });
+      await enviarMensagemSemCartao(sock, jid, { text: texto, mentions: mentionsList }, { quoted: msg });
     } catch (fallbackError) {
       logError('handlePerfil', fallbackError, 'Falha também ao enviar perfil como texto');
     }
@@ -472,4 +589,11 @@ async function handleBio(sock, msg, jid, caption) {
 module.exports = {
   handlePerfil,
   handleBio,
+  formatarDataAniversario,
+  numeroSeguro,
+  textoPerfilSeguro,
+  combinarCarteirasPerfil,
+  obterAniversarioIdentidades,
+  deveExibirTelefone,
+  formatarCabecalhoPerfil,
 };

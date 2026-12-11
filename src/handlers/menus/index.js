@@ -4,7 +4,7 @@
 
 const { handleMenu }                         = require('./principal');
 const { handleMenuUtil, handleMenuBaixar }   = require('./utilidades');
-const { handleMenuJogos, handleBrincadeiras } = require('./jogos');
+const { handleMenuJogos } = require('./jogos');
 const { handleMenuPrata, handleSistemaPrata } = require('./prata');
 const { handleMenuPet, handleSistemaPet }    = require('./pet');
 const { handleMenuPPP }                      = require('./ppp');
@@ -20,7 +20,6 @@ module.exports = {
   handleMenuUtil,
   handleMenuBaixar,
   handleMenuJogos,
-  handleBrincadeiras,
   handleMenuPrata,
   handleSistemaPrata,
   // Aliases internos mantidos para compatibilidade.

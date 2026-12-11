@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const stringWidth = require('string-width');
+const { envolverSocketTico } = require('../diversao/tico-ui');
 const {
   handleBan,
   handleMute,
@@ -42,7 +44,18 @@ function makeHarness(participants = [
       contextInfo: { mentionedJid: [target] },
     },
   };
-  return { sock, msg, content, updates, replies };
+  return { sock: envolverSocketTico(sock), msg, content, updates, replies };
+}
+
+function assertCartaoCompacto(texto, titulo) {
+  const linhas = String(texto || '').split(/\r?\n/u);
+  const cabecalho = `┏━ ${titulo} ━┓`;
+  const separador = `┋${'━'.repeat(Math.max(1, stringWidth(cabecalho) - 1))}`;
+
+  assert.equal(linhas[0], cabecalho);
+  assert.equal(linhas.at(-1), separador);
+  assert.equal(linhas.filter(linha => linha === cabecalho).length, 1);
+  assert.doesNotMatch(texto, /⋆｡𖦹|⭒/u);
 }
 
 test('ADM comum pode usar /promover sem autorização especial e não é rebaixado', async () => {
@@ -74,11 +87,13 @@ test('ADM comum pode usar /mute e /desmute', async () => {
   const h = makeHarness();
   h.content.extendedTextMessage.text = '/mute @5511999999999';
   await handleMute(h.sock, h.msg, h.content, group, bot, {});
-  assert.match(h.replies.at(-1).text, /foi mutado/);
+  assert.match(h.replies.at(-1).text, /foi silenciado/);
+  assertCartaoCompacto(h.replies.at(-1).text, '🔇 PARTICIPANTE SILENCIADO');
 
   h.content.extendedTextMessage.text = '/desmute @5511999999999';
   await handleDesmute(h.sock, h.msg, h.content, group, bot, {});
   assert.match(h.replies.at(-1).text, /foi desmutado/);
+  assertCartaoCompacto(h.replies.at(-1).text, '🔊 PARTICIPANTE LIBERADO');
 });
 
 test('ADM comum pode usar /ban', async () => {
@@ -88,6 +103,65 @@ test('ADM comum pode usar /ban', async () => {
   await handleBan(h.sock, h.msg, h.content, group, bot, {});
 
   assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
+  const aviso = h.replies.find(reply => typeof reply.text === 'string');
+  assertCartaoCompacto(aviso.text, '🔨 PARTICIPANTE BANIDO');
+});
+
+test('/mute @all e /desmute @all usam cartões compactos', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/mute @all';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [];
+
+  await handleMute(h.sock, h.msg, h.content, group, bot, {});
+  assertCartaoCompacto(h.replies.at(-1).text, '🔇 PARTICIPANTES SILENCIADOS');
+  assert.match(h.replies.at(-1).text, /administradores.*preservados/i);
+
+  h.content.extendedTextMessage.text = '/desmute @all';
+  await handleDesmute(h.sock, h.msg, h.content, group, bot, {});
+  assertCartaoCompacto(h.replies.at(-1).text, '🔊 PARTICIPANTES LIBERADOS');
+});
+
+test('/mute sem alvo mostra a ajuda com cabeçalho compacto', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/mute';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [];
+
+  await handleMute(h.sock, h.msg, h.content, group, bot, {});
+
+  assertCartaoCompacto(h.replies.at(-1).text, '🔇 SILENCIAR PARTICIPANTES');
+  assert.match(h.replies.at(-1).text, /COMO USAR/u);
+});
+
+test('/ban sem alvo mostra a ajuda com cabeçalho compacto', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/ban';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [];
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assertCartaoCompacto(h.replies.at(-1).text, '🔨 REMOVER UM PARTICIPANTE');
+  assert.match(h.replies.at(-1).text, /@all/u);
+});
+
+test('/ban não permite remover o próprio Tico', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/ban @5511777777777';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [bot];
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, []);
+  assertCartaoCompacto(h.replies.at(-1).text, '🤖 BOT PROTEGIDO');
+});
+
+test('/mute não permite silenciar o próprio Tico', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/mute @5511777777777';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [bot];
+
+  await handleMute(h.sock, h.msg, h.content, group, bot, {});
+
+  assertCartaoCompacto(h.replies.at(-1).text, '🤖 BOT PROTEGIDO');
 });
 
 
@@ -102,6 +176,7 @@ test('não anuncia /ban como sucesso quando o WhatsApp devolve status 403', asyn
   assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
   assert.match(h.replies.at(-1).text, /não consegui confirmar a remoção/i);
   assert.match(h.replies.at(-1).text, /status 403/i);
+  assertCartaoCompacto(h.replies.at(-1).text, '❌ REMOÇÃO NÃO CONFIRMADA');
   assert.equal(h.replies.some(reply => /foi banido/.test(reply.text || '')), false);
 });
 
@@ -113,6 +188,7 @@ test('não considera o /ban concluído quando a API não devolve confirmação',
 
   assert.match(h.replies.at(-1).text, /não consegui confirmar a remoção/i);
   assert.match(h.replies.at(-1).text, /não confirmou a remoção/i);
+  assertCartaoCompacto(h.replies.at(-1).text, '❌ REMOÇÃO NÃO CONFIRMADA');
 });
 
 test('/ban @all conta apenas os participantes confirmados pelo WhatsApp', async () => {
@@ -131,6 +207,7 @@ test('/ban @all conta apenas os participantes confirmados pelo WhatsApp', async 
   const resposta = h.replies.at(-1).text;
   assert.match(resposta, /Removidos confirmados: \*1\*/);
   assert.match(resposta, /Não removidos\/sem confirmação: \*1\*/);
+  assertCartaoCompacto(resposta, '🔨 BANIMENTO EM MASSA CONCLUÍDO');
   assert.equal(h.updates.length, 1);
   assert.deepEqual(h.updates[0].jids, [target, '5511777777666@s.whatsapp.net']);
 });
@@ -143,10 +220,12 @@ test('/ban não espera o envio do vídeo e do áudio para confirmar a remoção'
   h.content.extendedTextMessage.text = '/ban @5511999999999';
 
   h.sock.sendMessage = async (_jid, payload) => {
-    if (payload.video || payload.image || payload.audio) {
+    if (payload.video || payload.image) {
       tentativaDeMidia = true;
+      assertCartaoCompacto(payload.caption, '🔨 PARTICIPANTE BANIDO');
       return new Promise(() => {});
     }
+    if (payload.audio) return new Promise(() => {});
     h.replies.push(payload);
   };
   fs.promises.readFile = async () => Buffer.from('media');

@@ -6,6 +6,7 @@ const stringWidth = require('string-width');
 const GrupoConfig = require('../../models/GrupoConfig');
 const CarteiraGrupo = require('../../models/CarteiraGrupo');
 const router = require('../../router');
+const { envolverSocketTico } = require('../diversao/tico-ui');
 const { handleBotToggle } = require('./configuracao');
 
 const group = '120363000000000000@g.us';
@@ -51,24 +52,22 @@ test.after(() => {
 });
 
 function socket() {
-  return { async sendMessage(_jid, payload) { response = payload; } };
+  // Replica o router: o handler recebe o socket com a formatação global do Tico.
+  return envolverSocketTico({
+    async sendMessage(_jid, payload) { response = payload; },
+  });
 }
 
 function assertCabecalhoCompacto(texto, titulo) {
   const linhas = texto.split(/\r?\n/u);
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const molduraBase = `┏┉${ornamento}┉┓`;
-  const extensao = Math.ceil(Math.max(0, stringWidth(titulo) - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(1 + extensao);
-  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
-  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
+  const cabecalho = `┏━ ${titulo} ━┓`;
+  const separadorFinal = `┋${'━'.repeat(Math.max(1, stringWidth(cabecalho) - 1))}`;
 
-  assert.equal(linhas[0], molduraSuperior);
-  assert.equal(linhas[1], titulo);
-  assert.equal(linhas[2], molduraInferior);
-  assert.ok(stringWidth(linhas[0]) >= stringWidth(titulo));
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+  assert.equal(linhas[0], cabecalho);
+  assert.equal(linhas.at(-1), separadorFinal);
+  assert.equal(linhas.filter(linha => linha === cabecalho).length, 1);
+  assert.ok(linhas.slice(1, -1).every(linha => linha.startsWith('┋')));
+  assert.ok(linhas.every(linha => !linha.includes('⋆｡𖦹')));
 }
 
 test('bot off saves the disabled state and immediately invalidates the router cache', async () => {
@@ -85,7 +84,7 @@ test('bot off saves the disabled state and immediately invalidates the router ca
   ]);
   assert.equal(invalidated, group);
   assert.match(response.text, /Bot desligado neste grupo/);
-  assertCabecalhoCompacto(response.text, '┋✦ 🔕 BOT DESLIGADO ✦');
+  assertCabecalhoCompacto(response.text, '🔕 BOT DESLIGADO');
 });
 
 test('bot on restores the enabled state and immediately invalidates the router cache', async () => {
@@ -99,7 +98,7 @@ test('bot on restores the enabled state and immediately invalidates the router c
   ]);
   assert.equal(invalidated, group);
   assert.match(response.text, /Bot ligado neste grupo/);
-  assertCabecalhoCompacto(response.text, '┋✦ 🤖 BOT LIGADO ✦');
+  assertCabecalhoCompacto(response.text, '🤖 BOT LIGADO');
 });
 
 test('non-admins cannot change the group bot state', async () => {
@@ -109,14 +108,14 @@ test('non-admins cannot change the group bot state', async () => {
   assert.equal(walletsUpdate, null);
   assert.equal(invalidated, null);
   assert.match(response.text, /Apenas administradores/);
-  assertCabecalhoCompacto(response.text, '┋✦ 🔒 ACESSO RESTRITO ✦');
+  assertCabecalhoCompacto(response.text, '🔒 ACESSO RESTRITO');
   assert.doesNotMatch(response.text, /┋✦﹝/);
 });
 
 test('bot without arguments shows the compact control header and both options', async () => {
   await handleBotToggle(socket(), msg, group, '', true);
 
-  assertCabecalhoCompacto(response.text, '┋✦ 🤖 CONTROLE DO BOT ✦');
+  assertCabecalhoCompacto(response.text, '🤖 CONTROLE DO BOT');
   assert.match(response.text, /!bot on — ativar o bot/u);
   assert.match(response.text, /!bot off — desativar o bot/u);
 });
@@ -126,5 +125,39 @@ test('repeated bot state uses a slightly wider compact header when needed', asyn
   await handleBotToggle(socket(), msg, group, 'off', true);
 
   assert.match(response.text, /já está desativado/u);
-  assertCabecalhoCompacto(response.text, '┋✦ 🔕 BOT JÁ ESTÁ DESLIGADO ✦');
+  assertCabecalhoCompacto(response.text, '🔕 BOT JÁ ESTÁ DESLIGADO');
+});
+
+test('repeating bot on returns the compact already-enabled card', async () => {
+  await handleBotToggle(socket(), msg, group, 'on', true);
+
+  assert.match(response.text, /já está ativo neste grupo/u);
+  assertCabecalhoCompacto(response.text, '🤖 BOT JÁ ESTÁ LIGADO');
+});
+
+test('bot toggle outside a group returns the compact unavailable card', async () => {
+  const privateJid = '5511999999999@s.whatsapp.net';
+  await handleBotToggle(socket(), msg, privateJid, 'on', true);
+
+  assert.equal(configUpdate, null);
+  assert.equal(walletsUpdate, null);
+  assert.match(response.text, /só pode ser usado em grupos/u);
+  assertCabecalhoCompacto(response.text, '⚠️ COMANDO INDISPONÍVEL');
+});
+
+test('configuration write failure returns a compact error card', async () => {
+  const originalUpdateMany = CarteiraGrupo.updateMany;
+  const originalConsoleError = console.error;
+  CarteiraGrupo.updateMany = async () => { throw new Error('falha simulada'); };
+  console.error = () => {};
+
+  try {
+    await handleBotToggle(socket(), msg, group, 'off', true);
+  } finally {
+    CarteiraGrupo.updateMany = originalUpdateMany;
+    console.error = originalConsoleError;
+  }
+
+  assert.match(response.text, /Não foi possível salvar a configuração/u);
+  assertCabecalhoCompacto(response.text, '❌ FALHA AO ATUALIZAR');
 });

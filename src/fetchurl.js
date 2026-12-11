@@ -14,34 +14,85 @@ function fetchBuffer(url, options = {}, _redirects = 0) {
   return new Promise((resolve, reject) => {
     if (_redirects > MAX_REDIRECTS) return reject(new Error('fetchBuffer: muitos redirecionamentos'));
 
-    const lib = url.startsWith('https') ? https : http;
-    const req = lib.get(url, {
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(url);
+    } catch {
+      return reject(new Error('fetchBuffer: URL inválida'));
+    }
+
+    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+      return reject(new Error('fetchBuffer: protocolo não suportado'));
+    }
+
+    // Opcional: restringe o destino e também cada redirecionamento.
+    if (Array.isArray(options.allowedHosts) && options.allowedHosts.length) {
+      const allowed = options.allowedHosts.some(host => {
+        const candidate = String(host).toLowerCase();
+        const hostname = parsedUrl.hostname.toLowerCase();
+        return candidate.startsWith('.')
+          ? hostname.endsWith(candidate)
+          : hostname === candidate;
+      });
+      if (!allowed) return reject(new Error('fetchBuffer: host de destino não permitido'));
+    }
+
+    const maxBytes = Number(options.maxBytes);
+    const hasMaxBytes = Number.isFinite(maxBytes) && maxBytes > 0;
+    const lib = parsedUrl.protocol === 'https:' ? https : http;
+    const req = lib.get(parsedUrl, {
       timeout: options.timeout || DEFAULT_TIMEOUT,
       maxHeaderSize: MAX_HEADER_SIZE,
       headers: { 'User-Agent': DEFAULT_UA, ...(options.headers || {}) },
     }, res => {
-      // Segue redirect 301/302/303/307/308
+      // Segue redirect 301/302/303/307/308, validando o novo destino na chamada seguinte.
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
         res.resume();
         let redirectUrl;
-        try { redirectUrl = new URL(res.headers.location, url).toString(); }
+        try { redirectUrl = new URL(res.headers.location, parsedUrl).toString(); }
         catch { return reject(new Error('fetchBuffer: redirecionamento inválido')); }
         return resolve(fetchBuffer(redirectUrl, options, _redirects + 1));
       }
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
         res.resume();
-        return reject(new Error(`fetchBuffer: HTTP ${res.statusCode} em ${url}`));
+        return reject(new Error(`fetchBuffer: HTTP ${res.statusCode} em ${parsedUrl.hostname}`));
+      }
+
+      const declaredLength = Number(res.headers['content-length']);
+      if (hasMaxBytes && Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+        res.once('error', () => {});
+        res.destroy();
+        return reject(new Error(`fetchBuffer: resposta excede o limite de ${maxBytes} bytes`));
       }
 
       const chunks = [];
-      res.on('data',  c => chunks.push(c));
-      res.on('end',   () => resolve(Buffer.concat(chunks)));
-      res.on('error', reject);
+      let receivedBytes = 0;
+      let exceededLimit = false;
+      res.on('data', chunk => {
+        if (exceededLimit) return;
+        receivedBytes += chunk.length;
+        if (hasMaxBytes && receivedBytes > maxBytes) {
+          exceededLimit = true;
+          res.destroy();
+          reject(new Error(`fetchBuffer: resposta excede o limite de ${maxBytes} bytes`));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      res.on('end', () => {
+        if (!exceededLimit) resolve(Buffer.concat(chunks));
+      });
+      res.on('error', error => {
+        if (!exceededLimit) reject(error);
+      });
     });
 
-    req.on('error',   reject);
-    req.on('timeout', () => { req.destroy(); reject(new Error(`fetchBuffer: timeout em ${url}`)); });
+    req.on('error', reject);
+    req.on('timeout', () => {
+      req.destroy();
+      reject(new Error(`fetchBuffer: timeout em ${parsedUrl.hostname}`));
+    });
   });
 }
 

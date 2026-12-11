@@ -75,9 +75,13 @@ test('a saudação padrão marca o novo usuário usando PN ou LID', () => {
     'Grupo Tico',
     ''
   );
-  assert.match(mensagem, /^┏┉+⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉*┓/u);
+  const linhasMensagem = mensagem.split('\n');
+  const stringWidth = require('string-width');
+  assert.equal(linhasMensagem[0], '┏━ CHEGOU GENTE NOVA ━┓');
+  assert.equal(stringWidth(linhasMensagem[0]), stringWidth(linhasMensagem.at(-1)));
+  assert.doesNotMatch(linhasMensagem.slice(0, 3).join('\n'), /𖦹|⭒/u);
   assert.doesNotMatch(mensagem, /┋✦﹝[^﹞]+﹞/u);
-  assert.ok(mensagem.includes('┋✦ CHEGOU GENTE NOVA ✦'));
+  assert.doesNotMatch(mensagem, /┋✦ CHEGOU GENTE NOVA ✦/u);
   assert.ok(mensagem.includes('┋• 👋 E aí, @123456789!'));
   assert.ok(lid.mentions.includes(lid.jid));
 });
@@ -164,7 +168,7 @@ test('usa a mensagem padrão e substitui o nome e o grupo', () => {
     '',
     'Visitante'
   );
-  assert.match(final, /^┏┉+⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉*┓/u);
+  assert.match(final, /^┏━ CHEGOU GENTE NOVA ━┓\n/u);
   assert.doesNotMatch(final, /┋✦﹝[^﹞]+﹞/u);
   assert.ok(final.includes('┋• 👋 E aí, @5511999999999!'));
   assert.ok(final.includes('@5511999999999'));

@@ -9,6 +9,7 @@ const { resolveDisplayName, resolveUsuarioInfo, getParticipantJids } = require('
 const {
   somenteGrupo,
   checkAdmin,
+  isAdmin,
   isBotJid,
   normalizeJidBase,
   resolveTargetJid,
@@ -22,7 +23,11 @@ const {
 } = require('./helpers');
 const { getAlternateSenderJids } = require('../../utils/identity');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
-const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
+const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+const {
+  formatarCartaoTicoOrnamentado,
+  compactarCabecalhoCartaoTico,
+} = require('../../utils/mensagens');
 
 const BAN_IMAGE_PATH = path.join(__dirname, '..', '..', '..', 'Audio-Image', 'imageban.jpg');
 const BAN_VIDEO_PATH = path.join(__dirname, '..', '..', '..', 'Audio-Image', 'ban.mp4');
@@ -100,7 +105,7 @@ async function enviarMidiasBan(sock, jid, targetJid, legenda) {
   let videoEnviado = false;
   try {
     const video = await fs.promises.readFile(BAN_VIDEO_PATH);
-    await sock.sendMessage(jid, {
+    await enviarMensagemSemCartao(sock, jid, {
       video,
       gifPlayback: true,
       caption: legenda,
@@ -116,7 +121,7 @@ async function enviarMidiasBan(sock, jid, targetJid, legenda) {
   if (!videoEnviado) {
     try {
       const imagem = await fs.promises.readFile(BAN_IMAGE_PATH);
-      await sock.sendMessage(jid, {
+      await enviarMensagemSemCartao(sock, jid, {
         image: imagem,
         caption: legenda,
         mentions: [targetJid],
@@ -130,7 +135,7 @@ async function enviarMidiasBan(sock, jid, targetJid, legenda) {
 
   try {
     const audio = await fs.promises.readFile(BAN_AUDIO_PATH);
-    await sock.sendMessage(jid, {
+    await enviarMensagemSemCartao(sock, jid, {
       audio,
       mimetype: 'audio/mp4',
       ptt: false,
@@ -157,10 +162,12 @@ function getSenderIdentity(msg) {
 
 async function handleBan(sock, msg, content, jid, botJid, contactNames) {
   if (!somenteGrupo(jid)) {
-    await sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg });
+    await enviarCartaoModeracao(sock, jid, msg, '⚠️ COMANDO APENAS EM GRUPOS', [
+      'O comando de banimento só pode ser usado em grupos.',
+    ]);
     return;
   }
-  if (!await checkAdmin(sock, msg, jid, 'ban')) return;
+  if (!await checkAdminModeracao(sock, msg, jid, '/ban')) return;
 
   const senderJid  = msg.key.participant || msg.key.remoteJid;
   const senderBases = new Set([senderJid, ...getAlternateSenderJids(msg)].map(normalizarJidUsuario).filter(Boolean));
@@ -174,12 +181,16 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
       meta = await getGroupMetadataCached(sock, jid);
     } catch (err) {
       console.error('[handleBan @all] Erro ao buscar metadata:', err.message);
-      await sock.sendMessage(jid, { text: '❌ Não consegui buscar membros.' }, { quoted: msg });
+      await enviarCartaoModeracao(sock, jid, msg, '❌ FALHA AO BUSCAR MEMBROS', [
+        'Não consegui consultar os participantes deste grupo.',
+      ]);
       return;
     }
 
     if (!meta?.participants) {
-      await sock.sendMessage(jid, { text: '❌ Não consegui buscar membros.' }, { quoted: msg });
+      await enviarCartaoModeracao(sock, jid, msg, '❌ FALHA AO BUSCAR MEMBROS', [
+        'Não consegui consultar os participantes deste grupo.',
+      ]);
       return;
     }
 
@@ -194,13 +205,18 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
       .map(p => p.id);
 
     if (targets.length === 0) {
-      await sock.sendMessage(jid, { text: '⚠️ Nenhum membro comum para remover.' }, { quoted: msg });
+      await enviarCartaoModeracao(sock, jid, msg, '⚠️ NENHUM MEMBRO PARA REMOVER', [
+        'Não há participantes comuns disponíveis para banimento.',
+        'Administradores e o próprio Tico são preservados.',
+      ]);
       return;
     }
 
-    await sock.sendMessage(jid, {
-      text: `🔨 *Removendo ${targets.length} membro(s) (admins preservados)...*\n_Aguarde um momento._`,
-    }, { quoted: msg });
+    await enviarCartaoModeracao(sock, jid, msg, '🔨 BANIMENTO EM MASSA', [
+      `Removendo ${targets.length} participante(s)...`,
+      'Administradores e o próprio Tico serão preservados.',
+      '_Aguarde a confirmação do WhatsApp._',
+    ]);
 
     let ok = 0, fail = 0;
     const falhas = [];
@@ -257,18 +273,30 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
 
     for (const participante of removidos) unmuteUser(jid, participante);
 
-    const resumoFalhas = falhas.slice(0, 5).map(resultado =>
-      `• @${normalizeJidBase(resultado.jid)}: ${resultado.erro || descreverFalhaRemocao(resultado)}`
-    ).join('\n');
-    await sock.sendMessage(jid, {
-      text:
-        `🔨 *Ban em massa finalizado*\n\n` +
-        `✅ Removidos confirmados: *${ok}*\n` +
-        `❌ Não removidos/sem confirmação: *${fail}*\n` +
-        (fail ? `\n*Detalhes das falhas:*\n${resumoFalhas}\n\n⚠️ Verifique se o Tico é administrador e se os alvos não são administradores protegidos.` : '') +
-        `\n_(Admins e o bot foram preservados)_`,
-      mentions: falhas.slice(0, 5).map(resultado => resultado.jid),
-    }, { quoted: msg });
+    const linhasResumo = [
+      `Removidos confirmados: *${ok}*`,
+      `Não removidos/sem confirmação: *${fail}*`,
+    ];
+    if (fail) {
+      linhasResumo.push(
+        '',
+        '*DETALHES DAS FALHAS*',
+        ...falhas.slice(0, 5).map(resultado =>
+          `@${normalizeJidBase(resultado.jid)}: ${resultado.erro || descreverFalhaRemocao(resultado)}`
+        ),
+        '',
+        'Verifique se o Tico é administrador e se os alvos não são administradores protegidos.'
+      );
+    }
+    linhasResumo.push('', '_Administradores e o bot foram preservados._');
+    await enviarCartaoModeracao(
+      sock,
+      jid,
+      msg,
+      '🔨 BANIMENTO EM MASSA CONCLUÍDO',
+      linhasResumo,
+      { mentions: falhas.slice(0, 5).map(resultado => resultado.jid) }
+    );
     return;
   }
 
@@ -276,25 +304,29 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
   const targetJid = await resolveTargetJid(sock, msg, content, jid);
   if (!targetJid) {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
-    await enviarAjudaTico(sock, msg, jid, {
+    await enviarAjudaModeracao(sock, msg, jid, {
       comando: 'ban',
       prefixo: prefixoDoComando(textoComando, 'ban'),
-      titulo: 'REMOVER UM PARTICIPANTE',
       descricao: 'Remova uma pessoa do grupo ou aplique a ação aos participantes que não são administradores.',
       formato: '@pessoa',
       exemplos: ['@fulano', '@all'],
       observacoes: ['Você também pode responder à mensagem da pessoa e usar o comando sem marcar ninguém.', 'O Tico preserva os administradores e a própria conta do bot.'],
-    });
+      cabecalhoCompacto: true,
+    }, '🔨 REMOVER UM PARTICIPANTE');
     return;
   }
 
   if (await sameGroupParticipant(sock, jid, senderJid, targetJid, getAlternateSenderJids(msg))) {
-    await sock.sendMessage(jid, { text: '🤡 Você não pode banir a si mesmo.' }, { quoted: msg });
+    await enviarCartaoModeracao(sock, jid, msg, '🚫 AÇÃO NÃO PERMITIDA', [
+      'Você não pode banir a si mesmo.',
+    ]);
     return;
   }
 
   if (isBotJid(targetJid, botJid)) {
-    await sock.sendMessage(jid, { text: '🤖 Não é possível banir o bot!' }, { quoted: msg });
+    await enviarCartaoModeracao(sock, jid, msg, '🤖 BOT PROTEGIDO', [
+      'Não é possível banir o próprio Tico.',
+    ]);
     return;
   }
 
@@ -310,11 +342,10 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
         'status:',
         resultado?.status || 'sem confirmação'
       );
-      return sock.sendMessage(jid, {
-        text: '❌ Não consegui confirmar a remoção de @' + normalizeJidBase(targetJid) + '.\n' +
-          descreverFalhaRemocao(resultado || { status: 'sem confirmação' }),
-        mentions: [targetJid],
-      }, { quoted: msg });
+      return enviarCartaoModeracao(sock, jid, msg, '❌ REMOÇÃO NÃO CONFIRMADA', [
+        'Não consegui confirmar a remoção de @' + normalizeJidBase(targetJid) + '.',
+        descreverFalhaRemocao(resultado || { status: 'sem confirmação' }),
+      ], { mentions: [targetJid] });
     }
   } catch (err) {
     console.error('[handleBan] Erro ao remover:', err?.stack || err?.message || err);
@@ -322,16 +353,18 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
     const detalhe = status
       ? descreverFalhaRemocao({ status })
       : 'Ocorreu um erro de comunicação com o WhatsApp. Tente novamente.';
-    return sock.sendMessage(jid, {
-      text: '❌ Não consegui remover @' + normalizeJidBase(targetJid) + '.\n' + detalhe,
-      mentions: [targetJid],
-    }, { quoted: msg });
+    return enviarCartaoModeracao(sock, jid, msg, '❌ FALHA AO REMOVER PARTICIPANTE', [
+      'Não consegui remover @' + normalizeJidBase(targetJid) + '.',
+      detalhe,
+    ], { mentions: [targetJid] });
   }
 
   // O servidor confirmou a remoção. Limpeza e resposta não dependem do envio de mídia.
   unmuteUser(jid, targetJid, getContextTargetJids(content));
-  const banCaption = `🔨 @${normalizeJidBase(targetJid)} foi banido(a) do grupo! Tchau! 👋`;
-  await sock.sendMessage(jid, {
+  const banCaption = formatarCartaoModeracaoCompacto('🔨 PARTICIPANTE BANIDO', [
+    `@${normalizeJidBase(targetJid)} foi banido(a) do grupo. Tchau! 👋`,
+  ]);
+  await enviarMensagemSemCartao(sock, jid, {
     text: banCaption,
     mentions: [targetJid],
   }, { quoted: msg }).catch(err => {
@@ -350,10 +383,12 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
 
 async function handleMute(sock, msg, content, jid, botJid, contactNames) {
   if (!somenteGrupo(jid)) {
-    await sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg });
+    await enviarCartaoModeracao(sock, jid, msg, '⚠️ COMANDO APENAS EM GRUPOS', [
+      'O comando de mute só pode ser usado em grupos.',
+    ]);
     return;
   }
-  if (!await checkAdmin(sock, msg, jid, 'mute')) return;
+  if (!await checkAdminModeracao(sock, msg, jid, '/mute')) return;
 
   const senderJid  = msg.key.participant || msg.key.remoteJid;
   const senderBases = new Set([senderJid, ...getAlternateSenderJids(msg)].map(normalizarJidUsuario).filter(Boolean));
@@ -367,12 +402,16 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
       meta = await getGroupMetadataCached(sock, jid);
     } catch (err) {
       console.error('[handleMute @all] Erro:', err.message);
-      await sock.sendMessage(jid, { text: '❌ Não consegui buscar membros.' }, { quoted: msg });
+      await enviarCartaoModeracao(sock, jid, msg, '❌ FALHA AO BUSCAR MEMBROS', [
+        'Não consegui consultar os participantes deste grupo.',
+      ]);
       return;
     }
 
     if (!meta?.participants) {
-      await sock.sendMessage(jid, { text: '❌ Não consegui buscar membros.' }, { quoted: msg });
+      await enviarCartaoModeracao(sock, jid, msg, '❌ FALHA AO BUSCAR MEMBROS', [
+        'Não consegui consultar os participantes deste grupo.',
+      ]);
       return;
     }
 
@@ -387,17 +426,21 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
       .map(p => p.id);
 
     if (targets.length === 0) {
-      await sock.sendMessage(jid, {
-        text: '⚠️ Nenhum membro comum para mutar.',
-      }, { quoted: msg });
+      await enviarCartaoModeracao(sock, jid, msg, '⚠️ NENHUM MEMBRO PARA SILENCIAR', [
+        'Não há participantes comuns disponíveis para mute.',
+        'Administradores e o próprio Tico são preservados.',
+      ]);
       return;
     }
 
     for (const t of targets) muteUser(jid, t);
 
-    await sock.sendMessage(jid, {
-      text: `🔇 *${targets.length} membro(s) mutados (admins preservados)!*\n_Se falarem, o Tico tentará removê-los em 20s. Para isso, precisa ser administrador do grupo._`,
-    }, { quoted: msg });
+    await enviarCartaoModeracao(sock, jid, msg, '🔇 PARTICIPANTES SILENCIADOS', [
+      `${targets.length} participante(s) foram silenciados.`,
+      'Administradores e o próprio Tico foram preservados.',
+      'Se falarem, o Tico tentará removê-los em 20 segundos.',
+      '_Para isso, o Tico precisa ser administrador do grupo._',
+    ]);
     return;
   }
 
@@ -405,38 +448,42 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
   const targetJid = await resolveTargetJid(sock, msg, content, jid);
   if (!targetJid) {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
-    await enviarAjudaTico(sock, msg, jid, {
+    await enviarAjudaModeracao(sock, msg, jid, {
       comando: 'mute',
       prefixo: prefixoDoComando(textoComando, 'mute'),
-      titulo: 'SILENCIAR PARTICIPANTES',
       descricao: 'Impede que um participante continue enviando mensagens no grupo.',
       formato: '@pessoa',
       exemplos: ['@fulano', '@all'],
       observacoes: ['Para selecionar uma pessoa, mencione-a ou responda a uma mensagem dela.', 'Use @all para silenciar participantes comuns; administradores são preservados.'],
       relacionados: [prefixoDoComando(textoComando, 'mute') + 'desmute @pessoa', prefixoDoComando(textoComando, 'mute') + 'desmute @all'],
-    });
+      cabecalhoCompacto: true,
+    }, '🔇 SILENCIAR PARTICIPANTES');
     return;
   }
 
   if (isBotJid(targetJid, botJid)) {
-    await sock.sendMessage(jid, { text: '🤖 Não é possível mutar o bot.' }, { quoted: msg });
+    await enviarCartaoModeracao(sock, jid, msg, '🤖 BOT PROTEGIDO', [
+      'Não é possível silenciar o próprio Tico.',
+    ]);
     return;
   }
 
   const nomeAlvo = await resolveDisplayName(targetJid, sock, contactNames, { fallback: 'Participante' });
 
   if (isMuted(jid, targetJid)) {
-    await sock.sendMessage(jid, {
-      text: `ℹ️ *${nomeAlvo}* já está mutado(a).`,
-    }, { quoted: msg });
+    await enviarCartaoModeracao(sock, jid, msg, 'ℹ️ PARTICIPANTE JÁ SILENCIADO', [
+      `${nomeAlvo} já está silenciado(a) neste grupo.`,
+    ]);
     return;
   }
 
   muteUser(jid, targetJid);
 
-  await sock.sendMessage(jid, {
-    text: `🔇 *${nomeAlvo}* foi mutado(a)!\n_Se falar, o Tico tentará removê-lo(a) em 20s. Para isso, precisa ser administrador do grupo._`,
-  }, { quoted: msg });
+  await enviarCartaoModeracao(sock, jid, msg, '🔇 PARTICIPANTE SILENCIADO', [
+    `${nomeAlvo} foi silenciado(a) neste grupo.`,
+    'Se falar, o Tico tentará removê-lo(a) em 20 segundos.',
+    '_Para isso, o Tico precisa ser administrador do grupo._',
+  ]);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -445,10 +492,12 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
 
 async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
   if (!somenteGrupo(jid)) {
-    await sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg });
+    await enviarCartaoModeracao(sock, jid, msg, '⚠️ COMANDO APENAS EM GRUPOS', [
+      'O comando desmute só pode ser usado em grupos.',
+    ]);
     return;
   }
-  if (!await checkAdmin(sock, msg, jid, 'desmute')) return;
+  if (!await checkAdminModeracao(sock, msg, jid, '/desmute')) return;
 
   const textCmd = (content.conversation || content.extendedTextMessage?.text || '').toLowerCase();
   const isAll   = /@all/.test(textCmd);
@@ -457,16 +506,17 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
   if (isAll) {
     const count = mutedCount(jid);
     if (count === 0) {
-      await sock.sendMessage(jid, {
-        text: 'ℹ️ Nenhum membro está mutado neste grupo.',
-      }, { quoted: msg });
+      await enviarCartaoModeracao(sock, jid, msg, 'ℹ️ NINGUÉM ESTÁ SILENCIADO', [
+        'Não há participantes mutados neste grupo.',
+      ]);
       return;
     }
 
     clearMuted(jid);
-    await sock.sendMessage(jid, {
-      text: `🔊 *${count} membro(s) desmutados!* Podem falar! 🎤`,
-    }, { quoted: msg });
+    await enviarCartaoModeracao(sock, jid, msg, '🔊 PARTICIPANTES LIBERADOS', [
+      `${count} participante(s) foram desmutados.`,
+      'Todos já podem voltar a falar! 🎤',
+    ]);
     return;
   }
 
@@ -474,24 +524,24 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
   const targetJid = await resolveTargetJid(sock, msg, content, jid);
   if (!targetJid) {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
-    await enviarAjudaTico(sock, msg, jid, {
+    await enviarAjudaModeracao(sock, msg, jid, {
       comando: 'desmute',
       prefixo: prefixoDoComando(textoComando, 'desmute'),
-      titulo: 'LIBERAR PARTICIPANTES',
       descricao: 'Retire o silêncio de uma pessoa ou de todos os participantes que estão mutados.',
       formato: '@pessoa',
       exemplos: ['@fulano', '@all'],
       observacoes: ['Mencione a pessoa ou responda a uma mensagem dela.', 'Use @all para liberar todos os participantes mutados neste grupo.'],
-    });
+      cabecalhoCompacto: true,
+    }, '🔊 LIBERAR PARTICIPANTES');
     return;
   }
 
   const nome = await resolveDisplayName(targetJid, sock, contactNames, { candidateJids: getContextTargetJids(content) });
 
   if (!unmuteUser(jid, targetJid)) {
-    await sock.sendMessage(jid, {
-      text: `ℹ️ *${nome}* não está mutado(a) neste grupo.`,
-    }, { quoted: msg });
+    await enviarCartaoModeracao(sock, jid, msg, 'ℹ️ PARTICIPANTE NÃO SILENCIADO', [
+      `${nome} não está mutado(a) neste grupo.`,
+    ]);
     return;
   }
 
@@ -504,10 +554,9 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
     }
   }
 
-  await sock.sendMessage(jid, {
-    text: `🔊 *${nome}* foi desmutado(a)! Pode falar! 🎤`,
-    mentions: [targetJid],
-  });
+  await enviarCartaoModeracao(sock, jid, msg, '🔊 PARTICIPANTE LIBERADO', [
+    `${nome} foi desmutado(a) e já pode voltar a falar! 🎤`,
+  ], { mentions: [targetJid] });
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -692,6 +741,27 @@ function formatarCartaoModeracao(titulo, linhas = []) {
   return formatarCartaoTicoOrnamentado(titulo, linhas);
 }
 
+function formatarCartaoModeracaoCompacto(titulo, linhas = []) {
+  return compactarCabecalhoCartaoTico(formatarCartaoTicoOrnamentado(titulo, linhas));
+}
+
+async function enviarCartaoModeracao(sock, jid, msg, titulo, linhas = [], metadados = {}) {
+  const texto = formatarCartaoModeracaoCompacto(titulo, linhas);
+  const payload = { ...metadados, text: texto };
+  await enviarMensagemSemCartao(sock, jid, payload, msg ? { quoted: msg } : {});
+  return texto;
+}
+
+async function checkAdminModeracao(sock, msg, jid, comando) {
+  const remetente = msg?.key?.participant || msg?.key?.remoteJid;
+  if (await isAdmin(sock, jid, remetente, getAlternateSenderJids(msg))) return true;
+
+  await enviarCartaoModeracao(sock, jid, msg, '🔒 ACESSO RESTRITO', [
+    `Apenas administradores podem usar ${comando}.`,
+  ]);
+  return false;
+}
+
 async function enviarAjudaModeracao(sock, msg, jid, opcoes, tituloCartao) {
   const {
     comando,
@@ -701,6 +771,7 @@ async function enviarAjudaModeracao(sock, msg, jid, opcoes, tituloCartao) {
     exemplos = [],
     observacoes = [],
     relacionados = [],
+    cabecalhoCompacto = false,
   } = opcoes;
   const linhas = [];
 
@@ -716,8 +787,12 @@ async function enviarAjudaModeracao(sock, msg, jid, opcoes, tituloCartao) {
   if (observacoes.length) linhas.push('', '*OBSERVAÇÕES*', ...observacoes);
   if (relacionados.length) linhas.push('', '*COMANDOS RELACIONADOS*', ...relacionados);
 
-  const texto = formatarCartaoModeracao(tituloCartao, linhas);
-  await sock.sendMessage(jid, { text: texto }, msg ? { quoted: msg } : {});
+  const texto = cabecalhoCompacto
+    ? formatarCartaoModeracaoCompacto(tituloCartao, linhas)
+    : formatarCartaoModeracao(tituloCartao, linhas);
+  // Os cartões de moderação já possuem cabeçalho próprio; não os passe
+  // novamente pelo formatador global do socket.
+  await enviarMensagemSemCartao(sock, jid, { text: texto }, msg ? { quoted: msg } : {});
   return texto;
 }
 
@@ -738,6 +813,7 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
       formato: '@pessoa',
       exemplos: ['@fulano'],
       observacoes: ['Você também pode responder diretamente à mensagem da pessoa e usar o comando.', 'Ao acumular três advertências, o participante pode ser removido automaticamente.'],
+      cabecalhoCompacto: true,
     }, '⚠️ ADVERTIR PARTICIPANTE');
     return;
   }
@@ -776,8 +852,8 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
         { $unset: { [`warnings.${groupKey}`]: '' } },
       );
 
-      await sock.sendMessage(jid, {
-        text: formatarCartaoModeracao('🚫 PARTICIPANTE REMOVIDO', [
+      await enviarMensagemSemCartao(sock, jid, {
+        text: formatarCartaoModeracaoCompacto('🚫 PARTICIPANTE REMOVIDO', [
           `👤 *${nome}* foi removido(a)!`,
           '_Motivo: 3 advertências acumuladas. Mereceu!_ 👋',
         ]),
@@ -785,8 +861,8 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
       });
     } catch (err) {
       console.error('[handleReportar] Erro ao remover:', err.message);
-      await sock.sendMessage(jid, {
-        text: formatarCartaoModeracao('⚠️ FALHA NA REMOÇÃO', [
+      await enviarMensagemSemCartao(sock, jid, {
+        text: formatarCartaoModeracaoCompacto('⚠️ FALHA NA REMOÇÃO', [
           `*${nome}* chegou a 3 advertências, mas não consegui removê-lo(a).`,
           '_O Tico Bot precisa ser administrador do grupo para remover participantes._',
         ]),
@@ -797,8 +873,8 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
     const remaining  = 3 - current;
     const nivelEmoji = current === 1 ? '🟡' : '🟠';
     const nivelLabel = current === 1 ? 'PRIMEIRA' : 'SEGUNDA';
-    await sock.sendMessage(jid, {
-      text: formatarCartaoModeracao(`⚠️ ${nivelLabel} ADVERTÊNCIA`, [
+    await enviarMensagemSemCartao(sock, jid, {
+      text: formatarCartaoModeracaoCompacto(`⚠️ ${nivelLabel} ADVERTÊNCIA`, [
         `👤 Usuário: *@${reportedBase}*`,
         `${nivelEmoji} Advertências: *${current}/3*`,
         `⏳ Mais *${remaining}* para ser removido!`,
@@ -833,6 +909,7 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
       formato: '@pessoa',
       exemplos: ['@fulano'],
       observacoes: ['Mencione a pessoa ou responda a uma mensagem dela.', 'O comando remove apenas uma advertência por uso.'],
+      cabecalhoCompacto: true,
     }, '↩️ REMOVER ADVERTÊNCIA');
   }
 
@@ -858,8 +935,8 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
   const atual = Number(userData?.warnings?.[groupKey] ?? 0);
 
   if (!userData || atual <= 0) {
-    return sock.sendMessage(jid, {
-      text: formatarCartaoModeracao('✅ SEM ADVERTÊNCIAS', [
+    return enviarMensagemSemCartao(sock, jid, {
+      text: formatarCartaoModeracaoCompacto('✅ SEM ADVERTÊNCIAS', [
         `*${nome}* não possui advertências neste grupo.`,
       ]),
       mentions: [targetJid],
@@ -885,8 +962,8 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
     ? `🎉 *${nome}* está limpo(a)! Sem advertências neste grupo.`
     : `${nivelEmoji} *${nome}* agora tem *${novoValor}/3* advertência(s).`;
 
-  await sock.sendMessage(jid, {
-    text: formatarCartaoModeracao('✅ ADVERTÊNCIA REMOVIDA', [
+  await enviarMensagemSemCartao(sock, jid, {
+    text: formatarCartaoModeracaoCompacto('✅ ADVERTÊNCIA REMOVIDA', [
       `👤 Usuário: *@${targetBase}*`,
       `📉 Era: *${atual}/3* → Agora: *${novoValor}/3*`,
       textoStatus,
@@ -937,7 +1014,7 @@ async function handleApagarMsg(sock, msg, content, jid) {
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
   } catch (err) {
     console.error('[handleApagarMsg] Erro ao apagar mensagem:', err.message);
-    await sock.sendMessage(jid, {
+    await enviarMensagemSemCartao(sock, jid, {
       text: formatarCartaoModeracao('⚠️ FALHA AO APAGAR', [
         'Não consegui apagar a mensagem.',
         'O *Tico Bot precisa ser administrador do grupo* para apagar mensagens de outros participantes.',
@@ -969,8 +1046,8 @@ async function handleLimparWarns(sock, msg, content, jid, botJid) {
       },
       { $unset: { [warningsKey]: '' } }
     );
-    await sock.sendMessage(jid, {
-      text: formatarCartaoModeracao('🧹 ADVERTÊNCIAS ZERADAS', [
+    await enviarMensagemSemCartao(sock, jid, {
+      text: formatarCartaoModeracaoCompacto('🧹 ADVERTÊNCIAS ZERADAS', [
         'Advertências dos demais membros foram zeradas!',
         'As suas foram preservadas.',
       ]),
@@ -988,6 +1065,7 @@ async function handleLimparWarns(sock, msg, content, jid, botJid) {
       formato: '@pessoa',
       exemplos: ['@fulano', '@all'],
       observacoes: ['Mencione a pessoa ou responda à mensagem dela.', 'Use @all para limpar as advertências dos demais participantes, preservando as suas.'],
+      cabecalhoCompacto: true,
     }, '🧹 LIMPAR ADVERTÊNCIAS');
     return;
   }
@@ -1009,8 +1087,8 @@ async function handleLimparWarns(sock, msg, content, jid, botJid) {
     { $unset: { [`warnings.${groupKey}`]: '' } }
   );
 
-  await sock.sendMessage(jid, {
-    text: formatarCartaoModeracao('🧹 ADVERTÊNCIAS ZERADAS', [
+  await enviarMensagemSemCartao(sock, jid, {
+    text: formatarCartaoModeracaoCompacto('🧹 ADVERTÊNCIAS ZERADAS', [
       `Advertências de *@${targetBase}* foram totalmente zeradas!`,
     ]),
     mentions: [targetJid],

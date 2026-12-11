@@ -7,6 +7,7 @@ const {
   buildPlayInteractiveRelayNodes,
   extractPlayInteractiveCommand,
   shouldProcessPlayInteractiveUpsert,
+  shouldProcessMessageUpsert,
   sendPlayInteractiveMenu,
 } = require('./play-interactive');
 
@@ -29,7 +30,8 @@ test('monta a ficha e os botões como mensagem interactiveMessage nativa', () =>
 
   assert.ok(interactive);
   assert.equal(generated.message.viewOnceMessage, null);
-  assert.match(interactive.header.title, /Tico/);
+  assert.equal(interactive.header.title, '🎧 /PLAY');
+  assert.equal(interactive.header.subtitle, 'Escolha o formato');
   assert.equal(interactive.header.hasMediaAttachment, true);
   assert.equal(interactive.header.imageMessage.url, imageMessage.url);
   assert.equal(interactive.body.text, DETAILS + '\n\n🎛️ Escolha uma opção nos botões abaixo.');
@@ -122,6 +124,8 @@ test('envia o cartão e os nós nativos no mesmo relayMessage, sem mensagem extr
 
   assert.equal(await sendPlayInteractiveMenu(sock, GROUP, { bodyText: DETAILS }), true);
   assert.equal(relayed.jid, GROUP);
+  assert.equal(relayed.message.interactiveMessage.header.title, '🎧 /PLAY');
+  assert.equal(relayed.message.interactiveMessage.header.subtitle, 'Escolha o formato');
   assert.equal(relayed.message.interactiveMessage.body.text, DETAILS);
   assert.equal(relayed.message.interactiveMessage.nativeFlowMessage.buttons.length, 2);
   assert.ok(relayed.options.messageId);
@@ -222,6 +226,7 @@ test('reconhece Native Flow, botão legado e resposta de lista dos clientes What
 test('aceita resposta conhecida do menu /play mesmo se o upsert vier como append', () => {
   const response = {
     key: { remoteJid: GROUP, participant: USER, fromMe: false },
+    messageTimestamp: Math.floor(Date.now() / 1000),
     message: {
       interactiveResponseMessage: {
         nativeFlowResponseMessage: {
@@ -238,6 +243,44 @@ test('aceita resposta conhecida do menu /play mesmo se o upsert vier como append
   }]), false);
   assert.equal(shouldProcessPlayInteractiveUpsert('append', []), false);
   assert.equal(shouldProcessPlayInteractiveUpsert('replace', [response]), true);
+});
+
+test('append processa apenas comandos recentes e respostas interactivas mensagem a mensagem', () => {
+  const now = 1_800_000_000;
+  const recente = {
+    key: { remoteJid: GROUP, participant: USER, id: 'RECENT', fromMe: false },
+    messageTimestamp: now,
+    message: { conversation: '/ping' },
+  };
+  const antigo = {
+    key: { remoteJid: GROUP, participant: USER, id: 'OLD', fromMe: false },
+    messageTimestamp: now - 11 * 60,
+    message: { conversation: '/menu' },
+  };
+  const normal = {
+    key: { remoteJid: GROUP, participant: USER, id: 'CHAT', fromMe: false },
+    messageTimestamp: now,
+    message: { conversation: 'conversa antiga' },
+  };
+
+  assert.equal(shouldProcessMessageUpsert('append', recente, now), true);
+  assert.equal(shouldProcessMessageUpsert('append', antigo, now), false);
+  assert.equal(shouldProcessMessageUpsert('append', normal, now), false);
+  const interativa = {
+    message: {
+      interactiveResponseMessage: {
+        nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id: 'tico:play:mp4' }) },
+      },
+    },
+  };
+
+  const interativaRecente = { ...interativa, messageTimestamp: now };
+  const interativaAntiga = { ...interativa, messageTimestamp: now - 11 * 60 };
+
+  assert.equal(shouldProcessMessageUpsert('notify', normal, now), true);
+  assert.equal(shouldProcessMessageUpsert('replace', interativa, now), true);
+  assert.equal(shouldProcessMessageUpsert('append', interativaRecente, now), true);
+  assert.equal(shouldProcessMessageUpsert('append', interativaAntiga, now), false);
 });
 
 test('mapeia as escolhas do PPP para acoes seguras ligadas ao codigo do perfil', () => {
@@ -270,6 +313,7 @@ test('mapeia as escolhas do PPP para acoes seguras ligadas ao codigo do perfil',
 
 test('aceita respostas interativas PPP reconhecidas em eventos append', () => {
   const response = {
+    messageTimestamp: Math.floor(Date.now() / 1000),
     message: {
       interactiveResponseMessage: {
         nativeFlowResponseMessage: {
@@ -362,6 +406,7 @@ test('mapeia as novas listas e confirmações para comandos internos limitados',
 test('as respostas Native Flow de Quiz e compras também passam pelo filtro de upsert', () => {
   const makeResponse = id => ({
     key: { remoteJid: GROUP, participant: USER, fromMe: false },
+    messageTimestamp: Math.floor(Date.now() / 1000),
     message: {
       interactiveResponseMessage: {
         nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }) },

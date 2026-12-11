@@ -173,6 +173,16 @@ function extractInteractiveCommand(rawContent) {
 const APPEND_COMMAND_MAX_AGE_SECONDS = 10 * 60;
 const APPEND_COMMAND_PREFIXES = ['!', '.', '/', ',', '#'];
 
+function isRecentAppendMessage(message, nowSeconds = Date.now() / 1000) {
+  const timestamp = Number(
+    message?.messageTimestamp?.toNumber?.() ?? message?.messageTimestamp
+  );
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return false;
+
+  const age = nowSeconds - timestamp;
+  return age >= -60 && age <= APPEND_COMMAND_MAX_AGE_SECONDS;
+}
+
 function isRecentPrefixedCommand(message, nowSeconds = Date.now() / 1000) {
   const content = unwrapMessageContent(message?.message) || {};
   const text = [
@@ -183,37 +193,41 @@ function isRecentPrefixedCommand(message, nowSeconds = Date.now() / 1000) {
     content.documentMessage?.caption,
   ].find(value => typeof value === 'string' && value.trim());
 
-  if (!text || !APPEND_COMMAND_PREFIXES.some(prefix => text.trimStart().startsWith(prefix))) {
-    return false;
-  }
-
-  const timestamp = Number(
-    message?.messageTimestamp?.toNumber?.() ?? message?.messageTimestamp
+  return Boolean(
+    text &&
+    APPEND_COMMAND_PREFIXES.some(prefix => text.trimStart().startsWith(prefix)) &&
+    isRecentAppendMessage(message, nowSeconds)
   );
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return false;
-
-  const age = nowSeconds - timestamp;
-  return age >= -60 && age <= APPEND_COMMAND_MAX_AGE_SECONDS;
 }
 
 /**
  * Notify upserts are live. Append upserts can contain offline delivery/history,
  * so only recent prefixed commands and recognised Tico interactive replies pass.
+ * The predicate is per-message: a single valid command must never authorise the
+ * other historical messages in the same append batch.
  */
+function shouldProcessMessageUpsert(type, message, nowSeconds = Date.now() / 1000) {
+  if (type === 'notify') return true;
+
+  const isInteractive = Boolean(extractInteractiveCommand(message?.message));
+  if (type === 'replace') return isInteractive;
+  if (type !== 'append' || !isRecentAppendMessage(message, nowSeconds)) return false;
+
+  // Respostas interactivas históricas também expiram: não executar botões
+  // antigos apenas porque o WhatsApp voltou a sincronizar a conversa.
+  return isInteractive || isRecentPrefixedCommand(message, nowSeconds);
+}
+
 function shouldProcessInteractiveUpsert(type, messages, nowSeconds = Date.now() / 1000) {
   if (type === 'notify') return true;
   if (!Array.isArray(messages)) return false;
-
-  return messages.some(msg =>
-    Boolean(extractInteractiveCommand(msg?.message)) ||
-    (type === 'append' && isRecentPrefixedCommand(msg, nowSeconds))
-  );
+  return messages.some(message => shouldProcessMessageUpsert(type, message, nowSeconds));
 }
 
 function buildPlayInteractiveMessage(jid, userJid, { bodyText, imageMessage = null } = {}) {
   return buildNativeFlowMessage(jid, userJid, {
-    title: 'Tico · Resultado do /play',
-    subtitle: 'Escolha como deseja receber a música',
+    title: '🎧 /PLAY',
+    subtitle: 'Escolha o formato',
     bodyText: bodyText || 'O que deseja fazer com esta música?',
     footer: 'Tico · Opções disponíveis por 10 minutos',
     imageMessage,
@@ -402,8 +416,8 @@ async function sendPlayInteractiveMenu(sock, jid, {
   interactiveToken = null,
 } = {}) {
   return sendNativeFlowMenu(sock, jid, {
-    title: 'Tico · Resultado do /play',
-    subtitle: 'Escolha como deseja receber a música',
+    title: '🎧 /PLAY',
+    subtitle: 'Escolha o formato',
     bodyText,
     footer: 'Tico · Opções disponíveis por 10 minutos',
     imageBuffer,
@@ -423,6 +437,7 @@ module.exports = {
   extractInteractiveCommand,
   extractPlayInteractiveCommand: extractInteractiveCommand,
   shouldProcessInteractiveUpsert,
+  shouldProcessMessageUpsert,
   shouldProcessPlayInteractiveUpsert: shouldProcessInteractiveUpsert,
   sendNativeFlowMenu,
   sendNativeFlowList,

@@ -1,6 +1,6 @@
 'use strict';
 
-const { obterPrefixo, enviarMenuComandos } = require('./helpers');
+const { obterPrefixo } = require('./helpers');
 const { sendNativeFlowMenu } = require('../utilidade/play-interactive');
 
 function obterPartesMenuPPP(P) {
@@ -73,54 +73,6 @@ function obterPartesMenuPPP(P) {
   ];
 }
 
-function montarMenuCompletoPPP(P, aviso = '') {
-  const linhas = [
-    '🪪 *CADASTRO & PERFIL*',
-    '  ▸ ' + P + 'menuppp 1',
-    '  ▸ ' + P + 'regppp <idade> [apelido]',
-    '  ▸ ' + P + 'nomeppp <nome>',
-    '  ▸ ' + P + 'idadeppp <idade>',
-    '  ▸ ' + P + 'generoppp <gênero>',
-    '  ▸ ' + P + 'sexoppp <orientação>',
-    '  ▸ ' + P + 'fotoppp',
-    '  ▸ ' + P + 'pppbio <texto>',
-    '  ▸ ' + P + 'interesseppp <gênero>',
-    '  ▸ ' + P + 'numeroppp <número/nenhum>',
-    '  ▸ ' + P + 'filtroppp <+18/-18>',
-    '  ▸ ' + P + 'sairppp',
-    '',
-    '🔎 *DESCOBERTA & MATCHES*',
-    '  ▸ ' + P + 'menuppp 2',
-    '  ▸ ' + P + 'ppp',
-    '  ▸ ' + P + 'pegopensopasso',
-    '  ▸ ' + P + 'pego <ID>',
-    '  ▸ ' + P + 'penso <ID>',
-    '  ▸ ' + P + 'passo <ID>',
-    '  ▸ ' + P + 'verppp <ID>',
-    '  ▸ ' + P + 'mepegam',
-    '  ▸ ' + P + 'matchs',
-    '  ▸ ' + P + 'meuppp',
-    '  ▸ ' + P + 'vercontato <ID>',
-    '',
-    '🏆 *RANKINGS & SEGURANÇA*',
-    '  ▸ ' + P + 'menuppp 3',
-    '  ▸ ' + P + 'rankppp',
-    '  ▸ ' + P + 'rankpasso',
-    '  ▸ ' + P + 'rankpenso',
-    '  ▸ ' + P + 'denunciar <ID> <motivo>',
-    '',
-    '📌 *REGRAS*',
-    '  • Perfis de menores e adultos permanecem separados.',
-    '  • Orientação e contato são recursos exclusivos para maiores de 18 anos.',
-    '  • O número fica oculto por padrão.',
-    '  • O contato exige Match e consentimento mútuo.',
-    '  • Preferências e consultas de contato devem ser feitas no privado.',
-  ];
-
-  if (aviso) linhas.unshift('• ' + aviso, '');
-  return linhas.join('\n');
-}
-
 function montarMenuPrincipalPPP(P, aviso = '') {
   const linhas = [
     'Escolha uma opção:',
@@ -149,22 +101,25 @@ const BOTOES_MENU_PPP = Object.freeze([
   { label: 'Rankings e segurança', id: 'tico:menuppp:3' },
 ]);
 
-async function enviarMenuPPP(sock, msg, jid, texto, titulo, interfaceOptions = {}, buttons = BOTOES_MENU_PPP) {
-  if (interfaceOptions?.modoInterface === 'interativo') {
-    const enviado = await sendNativeFlowMenu(sock, jid, {
-      title: titulo || 'PPP — MENU',
-      subtitle: 'Navegação do PPP Tico',
-      bodyText: texto,
-      footer: 'PPP Tico · Escolha uma opção',
-      buttons,
-    }).catch(error => {
-      console.warn('[PPP] Não foi possível enviar o menu interativo:', error.message);
-      return false;
-    });
-    if (enviado) return;
-  }
+async function enviarMenuPPP(sock, msg, jid, texto, titulo, _interfaceOptions = {}, buttons = BOTOES_MENU_PPP) {
+  const enviado = await sendNativeFlowMenu(sock, jid, {
+    title: titulo || 'PPP — MENU',
+    subtitle: 'Navegação do PPP Tico',
+    bodyText: texto,
+    footer: 'PPP Tico · Escolha uma opção',
+    buttons,
+  }).catch(error => {
+    console.warn('[PPP] Não foi possível enviar o menu interativo:', error.message);
+    return false;
+  });
 
-  await enviarMenuComandos(sock, msg, jid, texto, titulo);
+  if (!enviado) {
+    await sock.sendMessage(jid, {
+      text: '⚠️ Não foi possível abrir o menu PPP de forma interativa. Actualize o WhatsApp e tente novamente.',
+    }, msg ? { quoted: msg } : {}).catch(error => {
+      console.warn('[PPP] Não foi possível enviar o aviso:', error.message);
+    });
+  }
 }
 
 async function handleMenuPPP(sock, msg, jid, getPrefix, opcao = '', interfaceOptions = {}) {
@@ -177,7 +132,7 @@ async function handleMenuPPP(sock, msg, jid, getPrefix, opcao = '', interfaceOpt
       sock,
       msg,
       jid,
-      interfaceOptions?.modoInterface === 'interativo' ? montarMenuPrincipalPPP(P) : montarMenuCompletoPPP(P),
+      montarMenuPrincipalPPP(P),
       '💘 PPP — MENU',
       interfaceOptions
     );
@@ -191,7 +146,7 @@ async function handleMenuPPP(sock, msg, jid, getPrefix, opcao = '', interfaceOpt
       sock,
       msg,
       jid,
-      interfaceOptions?.modoInterface === 'interativo' ? montarMenuPrincipalPPP(P, aviso) : montarMenuCompletoPPP(P, aviso),
+      montarMenuPrincipalPPP(P, aviso),
       '💘 PPP — MENU',
       interfaceOptions
     );

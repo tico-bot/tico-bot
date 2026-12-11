@@ -68,9 +68,9 @@ test('modelo aceita os limites máximos documentados', () => {
   assert.equal(config.validateSync(), undefined);
 });
 
-test('modo de interface começa tradicional por padrão', () => {
+test('modo de interface começa interativo por padrão', () => {
   const config = new GrupoConfig({ idGrupo: '120363000000000000@g.us' });
-  assert.equal(config.modoInterface, 'tradicional');
+  assert.equal(config.modoInterface, 'interativo');
 });
 
 test('fiscalização de figurinhas banidas começa activa por padrão', () => {
@@ -102,11 +102,11 @@ test('consequência de figurinha aceita apenas advertência ou banimento', () =>
   assert.ok(invalida.validateSync()?.errors?.figurinhaBanidaConsequencia);
 });
 
-test('modo de interface aceita somente tradicional ou interativo', () => {
+test('modo de interface aceita somente a opção interativa', () => {
   const interativo = new GrupoConfig({ idGrupo: '120363000000000000@g.us', modoInterface: 'interativo' });
   const tradicional = new GrupoConfig({ idGrupo: '120363000000000000@g.us', modoInterface: 'tradicional' });
   const invalido = new GrupoConfig({ idGrupo: '120363000000000000@g.us', modoInterface: 'automatico' });
   assert.equal(interativo.validateSync(), undefined);
-  assert.equal(tradicional.validateSync(), undefined);
+  assert.ok(tradicional.validateSync()?.errors?.modoInterface);
   assert.ok(invalido.validateSync()?.errors?.modoInterface);
 });

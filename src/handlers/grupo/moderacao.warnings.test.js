@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const stringWidth = require('string-width');
 const Usuario = require('../../models/Usuario');
 const LidMapping = require('../../models/LidMapping');
+const { envolverSocketTico } = require('../diversao/tico-ui');
 const {
   handleReportar,
   handleRemoverReporte,
@@ -56,19 +57,11 @@ function mockModels(t, {
 
 function assertCabecalhoModeracao(texto, titulo) {
   const linhas = texto.split(/\r?\n/u);
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const molduraBase = `┏┉${ornamento}┉┓`;
-  const extensao = Math.ceil(Math.max(0, stringWidth(`┋✦ ${titulo} ✦`) - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(1 + extensao);
-  const superior = `┏${margem}${ornamento}${margem}┓`;
-  const inferior = `┗${margem}${ornamento}${margem}┛`;
+  const cabecalhoCompacto = `┏━ ${titulo} ━┓`;
 
-  assert.equal(linhas[0], superior);
-  assert.equal(linhas[1], `┋✦ ${titulo} ✦`);
-  assert.equal(linhas[2], inferior);
-  assert.ok(stringWidth(superior) >= stringWidth(linhas[1]));
-  assert.equal(stringWidth(superior), stringWidth(inferior));
-  assert.equal(stringWidth(superior), stringWidth(linhas.at(-1)));
+  assert.equal(linhas[0], cabecalhoCompacto);
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+  assert.doesNotMatch(linhas.slice(0, 3).join('\n'), /𖦹|⭒/u);
 }
 
 function makeHarness({ sender = admin, senderPn = null, command = '', targetJid = target } = {}) {
@@ -100,7 +93,8 @@ function makeHarness({ sender = admin, senderPn = null, command = '', targetJid 
       contextInfo: { mentionedJid: [targetJid] },
     },
   };
-  return { sock, msg, content, replies };
+  // Replica o router: os handlers recebem o socket com o formatador global.
+  return { sock: envolverSocketTico(sock), msg, content, replies };
 }
 
 test('ADM pode usar /reportar em outro membro', async t => {

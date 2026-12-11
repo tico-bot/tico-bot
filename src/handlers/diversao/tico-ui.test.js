@@ -167,6 +167,50 @@ test('cabeçalhos legados são convertidos com margem visual e não deixam títu
   assert.doesNotMatch(texto, /MENSAGEM DO TICO|RESPOSTA/u);
 });
 
+test('preserva cartões com cabeçalho compacto sem acrescentar outra moldura', async () => {
+  const exemplos = [
+    [
+      '┏━ 👤 PERFIL DO USUÁRIO ━┓',
+      '',
+      '┏━━〔 🪪 IDENTIFICAÇÃO 〕━━┓',
+      '┃ 👤 Nome: Teste',
+      '┗━━━━━━━━━━━━━━━━━━━━━━━┛',
+      '┋━━━━━━━━━━━━━━━━━━━━━━━━',
+    ].join('\n'),
+    [
+      '┏━ 🧠 AJUDA DO QUIZ ━┓',
+      '',
+      '┋✧ COMO JOGAR ✧',
+      '┋• Escolha uma alternativa.',
+      '┋━━━━━━━━━━━━━━━━━━━━',
+    ].join('\n'),
+    [
+      '┏━ 👋 CHEGOU GENTE NOVA ━┓',
+      '',
+      '┋• Bem-vindo ao grupo!',
+      '┋━━━━━━━━━━━━━━━━━━━━',
+    ].join('\n'),
+  ];
+  const chamadas = [];
+  const sock = envolverSocketTico({
+    async sendMessage(...args) {
+      chamadas.push(args);
+      return true;
+    },
+  });
+
+  for (const texto of exemplos) {
+    await sock.sendMessage('grupo@g.us', { text: texto });
+  }
+
+  assert.equal(chamadas.length, exemplos.length);
+  for (let i = 0; i < exemplos.length; i++) {
+    assert.equal(chamadas[i][1].text, exemplos[i]);
+    assert.doesNotMatch(chamadas[i][1].text, /^┏┉|^┋✦ ┏━/mu);
+    assert.equal(chamadas[i][1].text.split('\n')[0], exemplos[i].split('\n')[0]);
+  }
+});
+
 test('a formatação é idempotente e não duplica títulos', () => {
   const primeira = montarCartaoTico('✅ *DEPÓSITO REALIZADO*');
   assert.equal(montarCartaoTico(primeira), primeira);

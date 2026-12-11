@@ -10,8 +10,8 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
 ╰━━━━━━━━━━━━━━━━━━━━━━╯
 
 💍 *COMEÇAR OU GERENCIAR*
-  ▸ ${P}namorar @pessoa — pedir em namoro
-  ▸ ${P}casar @pessoa — pedir em casamento
+  ▸ ${P}namorar
+  ▸ ${P}casar
   ▸ ${P}euaceito — aceitar um pedido recebido
   ▸ ${P}eurecuso — recusar um pedido recebido
   ▸ ${P}cancelarpedido — cancelar seu pedido pendente
@@ -27,7 +27,8 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   _Os usos diários podem render XP e alguns exigem itens._
 
 💝 *MOMENTOS A DOIS*
-  ▸ ${P}abraço @pessoa / ${P}abraco @pessoa
+  ▸ ${P}abraço
+  ▸ ${P}abraco
   ▸ ${P}presente — presentear seu par
   ▸ ${P}jantar — jantar romântico
   ▸ ${P}cinema (alias: cinematel)
@@ -43,7 +44,7 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   ▸ ${P}aniversariocasal — conferir a data do relacionamento
   ▸ ${P}xpdobro — 200 Pratas: dobra o XP dos carinhos e surpresas por 1h (vale para os dois; não acumula)
   ▸ ${P}rankcasais — ranking de casais
-  ▸ ${P}duelodecasais @pessoa — desafiar outro casal
+  ▸ ${P}duelodecasais
 
 🛍️ *ITENS E ACESSÓRIOS*
   ▸ ${P}lojacasal
@@ -68,7 +69,7 @@ async function handleMenuFilho(sock, msg, jid, getPrefix) {
 👨‍👩‍👧 *FAMÍLIA*
   ▸ ${P}tentarfilho — tentar ter um filho biológico
   ▸ ${P}adotarfilho [nome] — adotar uma criança fictícia
-  ▸ ${P}adotarfilho @pessoa — propor a adoção de alguém do grupo
+  ▸ ${P}adotarfilho
   ▸ ${P}adotarfilho aceitar — aprovar o pedido ou aceitar um convite
   ▸ ${P}adotarfilho recusar — recusar o pedido ou o convite
   ▸ ${P}adotarfilho cancelar — cancelar um pedido iniciado por você

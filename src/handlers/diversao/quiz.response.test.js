@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   mensagemQuizAcerto,
   mensagemQuizErro,
+  montarCartaoQuiz,
 } = require('./quiz');
 
 const state = {
@@ -12,7 +13,15 @@ const state = {
   textoCorreto: 'Brasil',
 };
 
-test('a mensagem de acerto usa o cartão do Tico e destaca pontos e recompensa', () => {
+test('cartões auxiliares do Quiz usam cabeçalhos de uma só linha', () => {
+  const pontuacao = montarCartaoQuiz('PONTUAÇÃO DE QUIZ', ['Pontos acumulados: 20'], '😴');
+  const ranking = montarCartaoQuiz('RANKING DE QUIZ — ESTE GRUPO', ['Nenhum ponto registrado'], '🏆');
+
+  assert.ok(pontuacao.startsWith('┏━ 😴 PONTUAÇÃO DE QUIZ ━┓'));
+  assert.ok(ranking.startsWith('┏━ 🏆 RANKING DE QUIZ — ESTE GRUPO ━┓'));
+});
+
+test('a mensagem de acerto usa o cartão compacto e destaca pontos e recompensa', () => {
   const mensagem = mensagemQuizAcerto('Jogador', state, {
     pontos: 120,
     recompensa: 450,
@@ -20,7 +29,8 @@ test('a mensagem de acerto usa o cartão do Tico e destaca pontos e recompensa',
     incentivoDiario: { acertos: 2, meta: 3, bonusConcedido: false },
   });
 
-  assert.match(mensagem, /🔥 Tico 🔥/);
+  assert.match(mensagem, /^┏━ 🏆 RESPOSTA CERTA! ━┓/);
+  assert.doesNotMatch(mensagem, /🔥 Tico 🔥/);
   assert.match(mensagem, /RESPOSTA CERTA!/);
   assert.match(mensagem, /Boa, \*Jogador\*! Você acertou em cheio/);
   assert.match(mensagem, /\*Resposta:\* B\) \*Brasil\*/);
@@ -62,7 +72,8 @@ test('a mensagem não oferece novamente um bônus diário já resgatado', () => 
 test('a mensagem de erro incentiva o jogador sem revelar a resposta correta', () => {
   const mensagem = mensagemQuizErro('Jogador');
 
-  assert.match(mensagem, /🔥 Tico 🔥/);
+  assert.match(mensagem, /^┏━ 📝 QUASE LÁ! ━┓/);
+  assert.doesNotMatch(mensagem, /🔥 Tico 🔥/);
   assert.match(mensagem, /QUASE LÁ!/);
   assert.match(mensagem, /Dessa vez não foi, \*Jogador\*!/);
   assert.match(mensagem, /Continue tentando para conquistar pontos e Pratas/);

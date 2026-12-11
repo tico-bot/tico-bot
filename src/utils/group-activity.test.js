@@ -7,6 +7,7 @@ const {
   incrementGroupCounter,
   countGroupCounter,
   listGroupCounters,
+  agruparContadoresPorIdentidade,
 } = require('./group-activity');
 
 const groupA = '120363000000000001@g.us';
@@ -32,10 +33,28 @@ test('activity counters stay separated between groups', () => {
 
 test('counts known PN/LID aliases only inside the requested group', () => {
   const counts = new Map([
-    [`${groupA}|${pn}`, 3],
-    [`${groupA}|${lid}`, 2],
-    [`${groupB}|${pn}`, 99],
+    [`${groupA}|${pn}`, 56],
+    [`${groupA}|${lid}`, 1],
+    [`${groupB}|${pn}`, 999],
   ]);
-  assert.equal(countGroupCounter(counts, groupA, new Set([pn, lid]), normalize), 5);
-  assert.deepEqual(listGroupCounters(counts, groupA, normalize), [[pn, 3], [lid, 2]]);
+  const apenasGrupoA = listGroupCounters(counts, groupA, normalize);
+  assert.equal(countGroupCounter(counts, groupA, new Set([pn, lid]), normalize), 57);
+  assert.deepEqual(apenasGrupoA, [[pn, 56], [lid, 1]]);
+  assert.deepEqual(
+    agruparContadoresPorIdentidade(apenasGrupoA, [{ lid, pn }]),
+    [[pn, 57]],
+  );
+});
+
+test('does not merge different users merely because they share the same display name', () => {
+  const outroPn = '5511888888888@s.whatsapp.net';
+  const entradas = [[pn, 56], [outroPn, 1]];
+  assert.deepEqual(agruparContadoresPorIdentidade(entradas, []), entradas);
+});
+
+test('does not merge PN/LID pairs when the mapping is ambiguous', () => {
+  const outroPn = '5511888888888@s.whatsapp.net';
+  const entradas = [[pn, 56], [lid, 1]];
+  const mapeamentosConflitantes = [{ lid, pn }, { lid, pn: outroPn }];
+  assert.deepEqual(agruparContadoresPorIdentidade(entradas, mapeamentosConflitantes), entradas);
 });

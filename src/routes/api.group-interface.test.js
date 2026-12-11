@@ -86,15 +86,14 @@ async function patchConfig(body) {
   });
 }
 
-test('GET /grupos exposes the saved interface mode and defaults missing groups to traditional', async () => {
-  configDoc.modoInterface = 'interativo';
+test('GET /grupos reports interactive mode for saved and unconfigured groups', async () => {
+  configDoc.modoInterface = 'tradicional';
   const response = await fetch(`${baseUrl}/grupos`);
   assert.equal(response.status, 200);
   const { grupos } = await response.json();
 
   assert.equal(grupos[0].config.modoInterface, 'interativo');
-  assert.equal(grupos[1].config.modoInterface, 'tradicional');
-  configDoc.modoInterface = 'tradicional';
+  assert.equal(grupos[1].config.modoInterface, 'interativo');
 });
 
 test('admin can activate interactive mode directly in GrupoConfig', async () => {
@@ -108,11 +107,15 @@ test('admin can activate interactive mode directly in GrupoConfig', async () => 
   assert.equal(carteiraUpdates.length, 0, 'modoInterface não deve ser gravado nas carteiras individuais');
 });
 
-test('admin can return a group to traditional mode', async () => {
+test('admin cannot restore the removed traditional interface', async () => {
+  const before = configDoc.modoInterface;
+  const countBefore = configUpdates.length;
   const response = await patchConfig({ modoInterface: 'tradicional' });
-  assert.equal(response.status, 200);
-  assert.equal(configDoc.modoInterface, 'tradicional');
-  assert.deepEqual(configUpdates.at(-1).update, { $set: { modoInterface: 'tradicional' } });
+
+  assert.equal(response.status, 400);
+  assert.equal(configDoc.modoInterface, before);
+  assert.equal(configUpdates.length, countBefore);
+  assert.match((await response.json()).error, /modo tradicional foi removido/u);
 });
 
 test('API rejects unsupported interface modes without changing the saved preference', async () => {

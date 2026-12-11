@@ -17,7 +17,7 @@ const AuthData = mongoose.models.AuthData || mongoose.model('AuthData', authSche
 // já o adquire em bot.js → main()). Antes havia um segundo lock aqui, com
 // heartbeat próprio, que podia divergir do primeiro. `releaseLock` continua
 // exportado por compatibilidade.
-const { releaseLock } = require('./utils/instanceLock');
+const { releaseLock, assertLockOwnership } = require('./utils/instanceLock');
 
 // ─── Cache em memória das chaves Signal ──────────────────────────────────────
 // Só UM processo (o dono do lock) escreve estas chaves, então um cache
@@ -41,10 +41,65 @@ function cacheSet(id, json) {
 }
 
 const stats = { sessoesCuradas: 0, cacheHits: 0, cacheMiss: 0 };
+let authWriteQueue = Promise.resolve();
+
+function enqueueAuthWrite(operation) {
+  const pending = authWriteQueue.then(operation, operation);
+  // Uma falha não envenena a fila: a próxima gravação poderá tentar novamente.
+  authWriteQueue = pending.catch(() => {});
+  return pending;
+}
+
+function parseAuthData(id, json) {
+  try {
+    return JSON.parse(json, BufferJSON.reviver);
+  } catch (error) {
+    const wrapped = new Error(`Registo de autenticação inválido no MongoDB: ${id}.`);
+    wrapped.cause = error;
+    throw wrapped;
+  }
+}
+
+function assertAuthStateConsistency(creds, storedRecords) {
+  if (creds) return true;
+  if (storedRecords > 0) {
+    throw new Error(
+      'Estado de autenticação incompleto: há chaves Signal no MongoDB, mas o registo "creds" está ausente. ' +
+      'A sessão foi preservada e o bot não criará credenciais novas automaticamente.'
+    );
+  }
+  return false;
+}
+
+async function withAuthRetry(operation, label) {
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await assertLockOwnership();
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (/lock.*perdido|não possui o lock/i.test(String(error?.message || '')) || attempt === 2) {
+        break;
+      }
+      console.warn(`[AuthState] Falha temporária ao ${label} (tentativa ${attempt + 1}/3): ${error.message}`);
+      await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
 
 // ─── useMongoAuthState ────────────────────────────────────────────────────────
 
-async function useMongoAuthState() {
+async function useMongoAuthState({ onStorageError } = {}) {
+  // O socket nunca deve iniciar sem confirmar que este processo é o único
+  // proprietário do estado criptográfico partilhado.
+  await assertLockOwnership();
+
+  function reportStorageError(error, operation) {
+    try { onStorageError?.(error, operation); } catch {}
+  }
+
   async function readJson(id) {
     const cached = keyCache.get(id);
     if (cached !== undefined) { stats.cacheHits++; return cached; }
@@ -56,38 +111,60 @@ async function useMongoAuthState() {
   }
 
   async function readData(id) {
-    try {
-      const json = await readJson(id);
-      if (json == null) return null;
-      return JSON.parse(json, BufferJSON.reviver);
-    } catch {
-      return null;
-    }
+    const json = await readJson(id);
+    if (json == null) return null;
+    return parseAuthData(id, json);
   }
 
   async function writeData(id, data) {
     const json = JSON.stringify(data, BufferJSON.replacer);
-    await AuthData.findByIdAndUpdate(id, { data: json }, { upsert: true });
-    return json;
+    try {
+      return await enqueueAuthWrite(async () => {
+        await withAuthRetry(
+          () => AuthData.findByIdAndUpdate(id, { data: json }, { upsert: true }),
+          `guardar ${id}`
+        );
+        cacheSet(id, json);
+        return json;
+      });
+    } catch (error) {
+      keyCache.delete(id);
+      reportStorageError(error, `guardar ${id}`);
+      throw error;
+    }
   }
 
   let creds = await readData('creds');
-  if (!creds) creds = initAuthCreds();
+  if (!creds) {
+    const storedRecords = await AuthData.countDocuments({});
+    assertAuthStateConsistency(creds, storedRecords);
+    creds = initAuthCreds();
+    // Persiste o estado inicial antes de o socket começar a negociar chaves.
+    await writeData('creds', creds);
+  }
 
   return {
     state: {
       creds,
       keys: {
         async get(type, ids) {
-          const result = {};
-          await Promise.all(ids.map(async (id) => {
-            let val = await readData(`${type}-${id}`);
-            if (type === 'app-state-sync-key' && val) {
-              val = proto.Message.AppStateSyncKeyData.fromObject(val);
-            }
-            result[id] = val;
-          }));
-          return result;
+          try {
+            await authWriteQueue;
+            return await withAuthRetry(async () => {
+              const result = {};
+              await Promise.all(ids.map(async (id) => {
+                let val = await readData(`${type}-${id}`);
+                if (type === 'app-state-sync-key' && val) {
+                  val = proto.Message.AppStateSyncKeyData.fromObject(val);
+                }
+                result[id] = val;
+              }));
+              return result;
+            }, `ler chaves ${type}`);
+          } catch (error) {
+            reportStorageError(error, `ler chaves ${type}`);
+            throw error;
+          }
         },
         async set(data) {
           const ops     = [];
@@ -108,8 +185,27 @@ async function useMongoAuthState() {
           }
 
           if (!ops.length) return;
-          await AuthData.bulkWrite(ops, { ordered: false });
-          depois.forEach(fn => fn());
+
+          try {
+            await enqueueAuthWrite(async () => {
+              try {
+                // ordered mantém a ordem e o retry repete operações idempotentes.
+                await withAuthRetry(
+                  () => AuthData.bulkWrite(ops, { ordered: true }),
+                  'guardar chaves Signal'
+                );
+                depois.forEach(fn => fn());
+              } catch (error) {
+                for (const [type, ids] of Object.entries(data)) {
+                  for (const id of Object.keys(ids)) keyCache.delete(`${type}-${id}`);
+                }
+                throw error;
+              }
+            });
+          } catch (error) {
+            reportStorageError(error, 'guardar chaves Signal');
+            throw error;
+          }
         },
       },
     },
@@ -118,13 +214,13 @@ async function useMongoAuthState() {
 }
 
 async function clearMongoAuthState() {
-  try {
-    await AuthData.deleteMany({});
+  // Mesmo o fluxo de logout só pode apagar a sessão se ainda for o dono
+  // exclusivo do lock. Um processo antigo jamais pode limpar a sessão nova.
+  await enqueueAuthWrite(async () => {
+    await withAuthRetry(() => AuthData.deleteMany({}), 'limpar credenciais');
     keyCache.clear();
-    console.log('🧹 Credenciais da sessão do WhatsApp limpas com sucesso no MongoDB.');
-  } catch (err) {
-    console.error('⚠️ Erro ao limpar credenciais da sessão no MongoDB:', err.message);
-  }
+  });
+  console.log('🧹 Credenciais da sessão do WhatsApp limpas com sucesso no MongoDB.');
 }
 
 /**
@@ -139,13 +235,18 @@ async function removeSessionsForUser(user) {
   if (!clean) return 0;
 
   const prefixo = `session-${clean}`;
-  for (const k of Array.from(keyCache.keys())) {
-    if (k.startsWith(prefixo) && /^[._]/.test(k.slice(prefixo.length))) keyCache.delete(k);
-  }
 
   try {
-    const res = await AuthData.deleteMany({ _id: { $regex: new RegExp(`^session-${clean}[._]`) } });
-    const n = res.deletedCount || 0;
+    const n = await enqueueAuthWrite(async () => {
+      const res = await withAuthRetry(
+        () => AuthData.deleteMany({ _id: { $regex: new RegExp(`^session-${clean}[._]`) } }),
+        `remover sessões de ${clean}`
+      );
+      for (const k of Array.from(keyCache.keys())) {
+        if (k.startsWith(prefixo) && /^[._]/.test(k.slice(prefixo.length))) keyCache.delete(k);
+      }
+      return res.deletedCount || 0;
+    });
     if (n > 0) stats.sessoesCuradas++;
     return n;
   } catch (err) {
@@ -164,4 +265,6 @@ module.exports = {
   releaseLock,
   removeSessionsForUser,
   getAuthStats,
+  _parseAuthData: parseAuthData,
+  _assertAuthStateConsistency: assertAuthStateConsistency,
 };
