@@ -19,8 +19,7 @@ const { unwrapMessageContent } = require('../utils/message-content');
 const { contarSticker: registrarSticker } = require('../utils/persistence');
 const { createTicoStickerMessage } = require('../utils/sticker-metadata');
 const downloadsHandler = require('./utilidade/downloads');
-const stringWidth = require('string-width');
-const { formatarCartaoTico } = require('../utils/mensagens');
+const { formatarCartaoTicoOrnamentado } = require('../utils/mensagens');
 
 const MAX_SOUND_SECONDS = 10;
 const MAX_CUT_AUDIO_SECONDS = 10 * 60;
@@ -243,19 +242,7 @@ function getVideoSoundAccelerationNotice(durationSeconds) {
 function formatarAvisoFigurinhaSonora(texto) {
   const linhas = String(texto || '').split(/\r?\n/u);
   const titulo = (linhas.shift() || '🎧 FIGURINHA SONORA').replace(/\*/gu, '').trim();
-  const saida = formatarCartaoTico(titulo, linhas, { margemLargura: 0 }).split(/\r?\n/u);
-
-  // Moldura compacta aprovada para permanecer inteira em telas de telemóvel.
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margem = '┉'.repeat(7);
-  const molduraSuperior = '┏' + margem + ornamento + margem + '┓';
-  const molduraInferior = '┗' + margem + ornamento + margem + '┛';
-
-  saida[0] = molduraSuperior;
-  saida[2] = molduraInferior;
-  saida[saida.length - 1] = '┋' + '━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1));
-
-  return saida.join('\n');
+  return formatarCartaoTicoOrnamentado(titulo, linhas);
 }
 
 function getVideoOnlyAccelerationNotice(durationSeconds) {

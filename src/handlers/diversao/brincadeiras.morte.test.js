@@ -38,8 +38,12 @@ test('handleMorte envia o novo cartão, idade dentro do intervalo e causa sortea
   assert.equal(sent.length, 1);
   const [jid, payload, options] = sent[0];
   assert.equal(jid, GROUP);
+  const linhas = payload.text.split(/\r?\n/u);
   assert.match(payload.text, /DESTINO REVELADO/);
-  assert.match(payload.text, /PREVISÃO DE MORTE/);
+  assert.equal(linhas[1], '┋✦ 🔮 DESTINO REVELADO ✦');
+  assert.match(linhas[0], /^┏┉.*┓$/u);
+  assert.match(linhas[2], /^┗┉.*┛$/u);
+  assert.equal(linhas[3], '┋✧ 💀 PREVISÃO DE MORTE ✧');
   assert.match(payload.text, /Pessoa Teste/);
   assert.match(payload.text, /Idade prevista:\* 20 anos/);
   assert.match(payload.text, /CAUSA MORTIS/);

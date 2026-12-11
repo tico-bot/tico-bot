@@ -1376,9 +1376,7 @@ async function handleMorte(sock, msg, content, jid, author, contactNames) {
     : '*' + display + '*';
 
   await sock.sendMessage(jid, {
-    text: [
-      '╭━━━〔 🔮 DESTINO REVELADO 〕━━━╮',
-      '',
+    text: formatarCartaoTicoOrnamentado('🔮 DESTINO REVELADO', [
       '💀 *PREVISÃO DE MORTE*',
       '',
       '👤 *Vítima:* ' + vitima,
@@ -1389,9 +1387,7 @@ async function handleMorte(sock, msg, content, jid, author, contactNames) {
       '',
       '📜 *LAUDO OFICIAL DO TICO*',
       '_Uma previsão completamente aleatória, feita só para a brincadeira. Não leve a sério!_',
-      '',
-      '╰━━━━━━━━━━━━━━━━━━━━━━━━╯',
-    ].join('\n'),
+    ]),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }

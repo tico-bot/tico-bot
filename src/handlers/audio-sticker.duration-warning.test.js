@@ -30,17 +30,14 @@ test('aviso da figurinha sonora usa a moldura compacta aprovada e mantém as lin
   const aviso = formatarAvisoFigurinhaSonora(getVideoSoundAccelerationNotice(10.7));
   const linhas = aviso.split(/\r?\n/u);
   const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margem = '┉'.repeat(7);
-  const molduraSuperior = '┏' + margem + ornamento + margem + '┓';
-  const molduraInferior = '┗' + margem + ornamento + margem + '┛';
 
-  assert.equal(linhas[0], molduraSuperior);
+  assert.ok(linhas[0].startsWith('┏┉') && linhas[0].includes(ornamento) && linhas[0].endsWith('┓'));
   assert.equal(linhas[1], '┋✦ 🎧 FIGURINHA SONORA ✦');
-  assert.equal(linhas[2], molduraInferior);
+  assert.ok(linhas[2].startsWith('┗┉') && linhas[2].includes(ornamento) && linhas[2].endsWith('┛'));
   assert.ok(stringWidth(linhas[0]) > stringWidth(linhas[1]));
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
-  assert.ok(stringWidth(linhas[0]) <= 36, 'the compact header should fit a narrow mobile display');
+  assert.ok(stringWidth(linhas[0]) <= 28, 'the more compact header should fit a narrow mobile display');
   assert.match(aviso, /10,7 segundos/);
   assert.match(aviso, /1,19x/);
   assert.match(aviso, /não vou cortar nenhum pedaço/);
