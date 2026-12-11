@@ -26,6 +26,58 @@ function patchSection(text, startMarker, endMarker, patcher, label) {
   return text.slice(0, start) + patcher(text.slice(start, end)) + text.slice(end);
 }
 
+// Baileys 7.x já inclui audioMessage no StickerMessage. Nessa versão,
+ // só instalamos o construtor de envio e a declaração da opção customizada.
+const installedPackage = JSON.parse(read('package.json'));
+const installedMajor = Number(String(installedPackage.version || '0').split('.')[0]);
+
+if (installedMajor >= 7) {
+  const rel = 'lib/Utils/messages.js';
+  let source = read(rel);
+  const anchor = "    else if (hasNonNullishProperty(message, 'sharePhoneNumber')) {";
+  const branch = [
+    "    else if (hasNonNullishProperty(message, 'stickerAudio') && hasNonNullishProperty(message, 'sticker')) {",
+    '        const audioPayload = Buffer.isBuffer(message.stickerAudio)',
+    '            ? { audio: message.stickerAudio }',
+    '            : message.stickerAudio;',
+    '        if (!audioPayload || !audioPayload.audio) {',
+    "            throw new Boom('stickerAudio must contain an audio buffer', { statusCode: 400 });",
+    '        }',
+    '        const preparedSticker = await prepareWAMessageMedia({ sticker: message.sticker }, options);',
+    '        const preparedAudio = await prepareWAMessageMedia({',
+    '            audio: audioPayload.audio,',
+    '            seconds: audioPayload.seconds,',
+    '            ptt: false,',
+    "            mimetype: audioPayload.mimetype || MIMETYPE_MAP.audio",
+    '        }, options);',
+    '        if (!preparedSticker.stickerMessage || !preparedAudio.audioMessage) {',
+    "            throw new Boom('Unable to prepare sound sticker media', { statusCode: 500 });",
+    '        }',
+    '        preparedSticker.stickerMessage.audioMessage = preparedAudio.audioMessage;',
+    '        m = preparedSticker;',
+    '    }',
+  ].join('\n');
+
+  source = replaceOnce(source, anchor, branch + '\n' + anchor, 'Baileys 7 stickerAudio message builder');
+  write(rel, source);
+
+  const typesRel = 'lib/Types/Message.d.ts';
+  const typesFile = path.join(baileys, typesRel);
+  if (fs.existsSync(typesFile)) {
+    let types = read(typesRel);
+    types = replaceOnce(
+      types,
+      '    sticker: WAMediaUpload;\n    isAnimated?: boolean;',
+      '    sticker: WAMediaUpload;\n    stickerAudio?: WAMediaUpload | { audio: WAMediaUpload; seconds?: number; mimetype?: string };\n    isAnimated?: boolean;',
+      'Baileys 7 stickerAudio type declaration'
+    );
+    write(typesRel, types);
+  }
+
+  console.log('[sticker-audio-patch] Baileys 7 native StickerMessage.audioMessage + stickerAudio send pipeline installed.');
+  process.exit(0);
+}
+
 // 1) Canonical proto schema.
 {
   const rel = 'WAProto/WAProto.proto';

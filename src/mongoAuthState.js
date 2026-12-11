@@ -60,6 +60,7 @@ function parseAuthData(id, json) {
   }
 }
 
+
 function assertAuthStateConsistency(creds, storedRecords) {
   if (creds) return true;
   if (storedRecords > 0) {
@@ -164,6 +165,29 @@ async function useMongoAuthState({ onStorageError } = {}) {
           } catch (error) {
             reportStorageError(error, `ler chaves ${type}`);
             throw error;
+          }
+        },
+        // O Baileys 7.2 usa listIds para eliminar todos os segredos de mensagens
+        // associados a uma conversa quando o histórico é limpo ou apagado.
+        async *listIds(type) {
+          const prefix = `${type}-`;
+          let cursor;
+          try {
+            await authWriteQueue;
+            await assertLockOwnership();
+            cursor = AuthData.find({
+              _id: { $gte: prefix, $lt: prefix + String.fromCharCode(0xffff) },
+            }).select({ _id: 1 }).lean().cursor();
+
+            for await (const doc of cursor) {
+              const recordId = String(doc?._id || '');
+              if (recordId.startsWith(prefix)) yield recordId.slice(prefix.length);
+            }
+          } catch (error) {
+            reportStorageError(error, `listar chaves ${type}`);
+            throw error;
+          } finally {
+            if (cursor) await cursor.close().catch(() => {});
           }
         },
         async set(data) {

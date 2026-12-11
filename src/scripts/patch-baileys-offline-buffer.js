@@ -36,6 +36,12 @@ const replacement = [
 
 let source = fs.readFileSync(file, 'utf8');
 
+// Baileys 7.x already buffers and flushes each offline node in its processor.
+if (source.includes('ev.buffer();') && source.includes('ev.flush();') && source.includes('finally {')) {
+  console.log('[baileys-offline-buffer-patch] Baileys already flushes offline events safely; skipping.');
+  process.exit(0);
+}
+
 if (source.includes(replacement)) {
   console.log('[baileys-offline-buffer-patch] Offline event buffer flush already installed.');
   process.exit(0);
