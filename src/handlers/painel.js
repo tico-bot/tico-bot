@@ -7,8 +7,6 @@ const { normalizarJid, normalizarJidUsuario, extrairNumero } = require('../utils
 const { getAlternateSenderJids, resolvePhoneAndJid, resolveDisplayName } = require('../utils/identity');
 const { getPublicApiUrl } = require('../utils/publicApiTunnel');
 
-const BASE_SITE_URL = 'https://tico-bot.github.io/tico-bot-site';
-
 async function handleMeuPainel(sock, msg, jid) {
   try {
     const remetente = msg.key.participant || msg.key.remoteJid;
@@ -33,26 +31,28 @@ async function handleMeuPainel(sock, msg, jid) {
     const apiUrl = await getPublicApiUrl();
 
     // Gera token único de acesso automático (válido por 30min)
-    const tokenStr  = crypto.randomBytes(16).toString('hex');
+    const tokenStr = crypto.randomBytes(16).toString('hex');
+    const shortCode = crypto.randomBytes(9).toString('base64url');
+    const shortCodeHash = crypto.createHash('sha256').update(shortCode).digest('hex');
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
 
     await AuthToken.create({
       telefone:   rawNum || 'N/D',
       idWhatsApp: senderJid,
-      token:      tokenStr,
+      token: tokenStr,
+      shortCodeHash,
+      apiUrl,
       expiresAt,
     });
 
-    const magicUrl = new URL(`${BASE_SITE_URL}/perfil.html`);
-    magicUrl.searchParams.set('token', tokenStr);
-    magicUrl.searchParams.set('api', apiUrl);
+    const shortUrl = new URL(`/api/q/${shortCode}`, apiUrl);
 
     await sock.sendMessage(jid, {
       text:
         `🌐 *PAINEL DO SITE — LOGIN AUTOMÁTICO*\n\n` +
         `Olá *${nome}*!\n` +
         `Clique no link abaixo para entrar no site com seu **login reconhecido automaticamente**:\n\n` +
-        `👉 ${magicUrl}\n\n` +
+        `👉 ${shortUrl}\n\n` +
         `⏰ *Link de acesso rápido válido por 30 minutos.*`,
     }, { quoted: msg });
 

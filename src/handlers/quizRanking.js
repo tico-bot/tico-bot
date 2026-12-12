@@ -3,7 +3,7 @@
 const CarteiraGrupo = require('../models/CarteiraGrupo');
 const ExtraState = require('../models/ExtraState');
 const { resolveDisplayName, normalizarJidUsuario } = require('../utils/identity');
-const { TZ, agoraLocal } = require('../utils/tempo');
+const { agoraLocal, criarDataNoFuso, adicionarDiasDataLocal } = require('../utils/tempo');
 const { enviarMensagemTico } = require('./diversao/tico-ui');
 
 const PREMIOS_PRATA = [10000, 5000, 3500];
@@ -77,32 +77,13 @@ function formatarPremiosPrata() {
   ).join('\n');
 }
 
-function obterOffsetMinutos(instante) {
-  const nome = new Intl.DateTimeFormat('en-US', {
-    timeZone: TZ,
-    timeZoneName: 'longOffset',
-  }).formatToParts(instante).find(parte => parte.type === 'timeZoneName')?.value || 'GMT';
-  const match = nome.match(/^GMT(?:(\+|-)0?(\d{1,2}):?(\d{2})?)?$/);
-  if (!match || !match[1]) return 0;
-  const sinal = match[1] === '-' ? -1 : 1;
-  return sinal * (Number(match[2] || 0) * 60 + Number(match[3] || 0));
-}
-
 function converterHorarioLocalParaDate(dataLocal, hora, minuto) {
   const [ano, mes, dia] = dataLocal.split('-').map(Number);
-  const horarioSemFuso = Date.UTC(ano, mes - 1, dia, hora, minuto, 0, 0);
-  let instante = horarioSemFuso;
-  // Itera para aplicar o offset da zona de destino, sem depender do TZ do host.
-  for (let i = 0; i < 3; i++) {
-    instante = horarioSemFuso - obterOffsetMinutos(new Date(instante)) * 60_000;
-  }
-  return new Date(instante);
+  return criarDataNoFuso(ano, mes, dia, hora, minuto);
 }
 
 function adicionarDiaLocal(dataLocal) {
-  const data = new Date(`${dataLocal}T00:00:00.000Z`);
-  data.setUTCDate(data.getUTCDate() + 1);
-  return data.toISOString().slice(0, 10);
+  return adicionarDiasDataLocal(dataLocal, 1);
 }
 
 function formatarHorario(hora, minuto) {

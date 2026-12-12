@@ -6,8 +6,7 @@ const { version } = require('../../../package.json');
 
 const { getSock } = require('../extras/_shared');
 const { sendNativeFlowMenu, sendNativeFlowList } = require('../utilidade/play-interactive');
-
-const FUSO_HORARIO = 'America/Cuiaba';
+const { formatarData, formatarHora } = require('../../utils/tempo');
 const CAMINHO_IMAGEM_TICO = path.resolve(__dirname, '../../../TicoNatal2.png');
 
 const CATEGORIAS = Object.freeze([
@@ -95,19 +94,8 @@ function formatarTempoAtivo(segundos) {
 }
 
 function obterResumoMenu(sock, agora = new Date()) {
-  const data = agora.toLocaleDateString('pt-BR', {
-    timeZone: FUSO_HORARIO,
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
-  const hora = agora.toLocaleTimeString('pt-BR', {
-    timeZone: FUSO_HORARIO,
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
+  const data = formatarData(agora);
+  const hora = formatarHora(agora, { second: '2-digit' });
   const online = Boolean(sock?.user || getSock()?.user);
 
   return [

@@ -178,7 +178,7 @@ async function processarConsultas(sock, idGrupo) {
         estado.leis.push({
           id: 'lei-' + crypto.randomBytes(4).toString('hex'),
           titulo: 'Criação de imposto: ' + impostoCriado.nome,
-          texto: 'Imposto de ' + impostoCriado.aliquota + '% sobre ' + impostoCriado.base + ', aprovado em consulta popular. Entrada em vigor às 00:00 do próximo dia fiscal de Cuiabá.',
+          texto: 'Imposto de ' + impostoCriado.aliquota + '% sobre ' + impostoCriado.base + ', aprovado em consulta popular. Entrada em vigor às 00:00 do próximo dia fiscal de Brasília.',
           autorId: consulta.autorId, aprovadaEm: new Date(), ativa: true,
         });
         if (estado.leis.length > 100) estado.leis.splice(0, estado.leis.length - 100);
@@ -233,7 +233,7 @@ async function processarConsultas(sock, idGrupo) {
         '❌ Não: *' + consulta.totalNao + '*\n' +
         '📊 Quórum exigido: *' + quorum + '* de ' + cadastrados + ' membros registados\n\n' +
         (aprovada ? '✅ *PROPOSTA APROVADA E EXECUTADA*' : '❌ *PROPOSTA NÃO APROVADA*') +
-        (consulta.tipo === 'novo_imposto' && aprovada ? '\n🕛 O novo imposto entra em vigor às 00:00 do próximo dia fiscal de Cuiabá.' : '') +
+        (consulta.tipo === 'novo_imposto' && aprovada ? '\n🕛 O novo imposto entra em vigor às 00:00 do próximo dia fiscal de Brasília.' : '') +
         (motivoExecucao ? '\n' + motivoExecucao : ''),
     }).catch(() => {});
   }
@@ -292,7 +292,7 @@ async function mostrarImpostos(sock, msg, idGrupo) {
   }
   const linhas = [
     '🧾 *SISTEMA TRIBUTÁRIO DO MODO REPÚBLICA*',
-    '*Alíquotas em vigor hoje (' + vigentes.dia + ' — Cuiabá):*',
+    '*Alíquotas em vigor hoje (' + vigentes.dia + ' — Brasília):*',
     '📈 IRPF-Tico (progressivo): ajuste de *' + (vigentes.ajusteIrpfPp >= 0 ? '+' : '') + (vigentes.ajusteIrpfPp || 0) + ' p.p.*',
     '🛒 CBS: *' + vigentes.cbs + '%*',
     '🏙️ IBS: *' + vigentes.ibs + '%*',
@@ -306,7 +306,7 @@ async function mostrarImpostos(sock, msg, idGrupo) {
     linhas.push('', '*Alterações já publicadas para o próximo dia fiscal:*');
     linhas.push(...futuras.map(x => '• ' + x));
   }
-  linhas.push('', '_Alterações anunciadas durante o dia entram em vigor às 00:00 do próximo dia fiscal de Cuiabá. Nunca são retroactivas._');
+  linhas.push('', '_Alterações anunciadas durante o dia entram em vigor às 00:00 do próximo dia fiscal de Brasília. Nunca são retroactivas._');
   return sock.sendMessage(idGrupo, { text: linhas.join('\n') }, { quoted: msg });
 }
 
@@ -340,7 +340,7 @@ async function ajustarImposto(sock, msg, idGrupo, usuarioRaw, nomeTaxa, deltaRaw
   const lei = {
     id: 'lei-' + crypto.randomBytes(4).toString('hex'),
     titulo: 'Alteração de imposto: ' + taxa.toUpperCase(),
-    texto: 'Ajuste de ' + (deltaAplicado > 0 ? '+' : '') + deltaAplicado + ' p.p. Nova configuração: ' + novo + '. Entra em vigor às 00:00 do próximo dia fiscal de Cuiabá.',
+    texto: 'Ajuste de ' + (deltaAplicado > 0 ? '+' : '') + deltaAplicado + ' p.p. Nova configuração: ' + novo + '. Entra em vigor às 00:00 do próximo dia fiscal de Brasília.',
     autorId: papel.usuario, aprovadaEm: new Date(), ativa: true,
   };
   const atualizado = await RepublicaEstado.findOneAndUpdate(
@@ -365,7 +365,7 @@ async function ajustarImposto(sock, msg, idGrupo, usuarioRaw, nomeTaxa, deltaRaw
       '🧾 Imposto: *' + taxa.toUpperCase() + '*\n' +
       '📊 Ajuste aplicado: *' + (deltaAplicado > 0 ? '+' : '') + deltaAplicado + ' p.p.*\n' +
       '✅ Novo valor publicado: *' + novo + (taxa === 'irpf' ? ' p.p. de ajuste' : '%') + '*\n' +
-      '🕛 Entrada em vigor: *00:00 do próximo dia fiscal de Cuiabá*.\n\n' +
+      '🕛 Entrada em vigor: *00:00 do próximo dia fiscal de Brasília*.\n\n' +
       '_A alíquota em vigor hoje não muda. Transacções anteriores não são alteradas._',
   }, { quoted: msg });
 }
@@ -384,7 +384,7 @@ async function proporNovoImposto(sock, msg, idGrupo, usuarioRaw, nome, aliquotaR
     text: '🗳️ *CONSULTA POPULAR ABERTA*\n\n' +
       'Proposta: *' + nome + '*\nAlíquota: *' + aliquota + '%*\nBase: *' + base + '*\n' +
       'ID: ' + resultado.consulta._id + '\nPrazo: *12 horas*\n' +
-      '🕛 Se aprovada, a cobrança começa às 00:00 do próximo dia fiscal de Cuiabá.\n\n' +
+      '🕛 Se aprovada, a cobrança começa às 00:00 do próximo dia fiscal de Brasília.\n\n' +
       'Vote com /republica votarconsulta ' + resultado.consulta._id + ' sim ou nao.',
   }, { quoted: msg });
 }

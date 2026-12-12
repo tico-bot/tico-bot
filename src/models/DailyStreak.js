@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 // ─── Sequência diária + conquistas ───────────────────────────────────────────
 const schema = new mongoose.Schema({
   idWhatsApp:   { type: String, required: true, unique: true, trim: true, lowercase: true },
-  lastClaim:    { type: String, default: null },   // 'YYYY-MM-DD' (fuso America/Cuiaba)
+  lastClaim:    { type: String, default: null },   // 'YYYY-MM-DD' (fuso America/Sao_Paulo)
   streak:       { type: Number, default: 0, min: 0 },
   best:         { type: Number, default: 0, min: 0 },
   totalClaims:  { type: Number, default: 0, min: 0 },

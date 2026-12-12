@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { normalizarJid, extrairNumero, sameWhatsAppIdentity, gerarVariantesTelefone } = require('../utils/identity');
 const { unwrapMessageContent } = require('../utils/message-content');
+const { TZ } = require('../utils/tempo');
 const { invalidateVipSubscriptionCache } = require('./tico-vip');
 const { isIncludedVipGroup, getIncludedVipGroupsForOwner } = require('../config/tico-vip-groups');
 
@@ -682,7 +683,7 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
         '',
         '👥 Grupo: *' + (groupName || groupId) + '*',
         '📦 Plano: *' + PLANS[payment.plan].label + '*',
-        '📅 Vencimento: *' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*',
+        '📅 Vencimento: *' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }) + '*',
         '',
         'O Tico já entrou no grupo e está pronto para uso.',
         'Obrigado por escolher o Tico Bot! ❤️',
@@ -1038,7 +1039,7 @@ async function handlePaymentStatus(sock, msg, jid, identity, models, command) {
       '🧾 *' + payment.requestId + '*',
       '📦 ' + PLANS[payment.plan].label + ' — ' + formatMoney(payment.amountCents),
       '📍 Status: *' + paymentStatusLabel(payment.status, payment.fulfillmentStatus) + '*',
-      '📅 Solicitação: ' + new Date(payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }),
+      '📅 Solicitação: ' + new Date(payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }),
       '',
       '────────────────────────'
     );
@@ -1068,7 +1069,7 @@ async function handleMySubscriptions(sock, msg, jid, identity, models, command =
       '🆔 ID: ' + sub.groupId,
       '📦 Plano contratado: *' + PLANS[sub.plan].label + '*',
       '💰 Mensalidade: *' + formatMoney(sub.amountCents) + '*',
-      '📆 Vencimento: *' + new Date(sub.expiresAt).toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*',
+      '📆 Vencimento: *' + new Date(sub.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }) + '*',
       '📍 Status: *' + (isActive ? 'Ativa' : 'Vencida') + '*',
       '',
       '────────────────────────'
@@ -1191,7 +1192,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
         '*' + payment.requestId + '* — ' + (payment.ownerName || 'Usuário'),
         '📱 ' + (payment.ownerPhone || payment.ownerJid),
         '📦 ' + PLANS[payment.plan].label + ' — ' + formatMoney(payment.amountCents),
-        '📅 ' + new Date(payment.paymentReportedAt || payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }),
+        '📅 ' + new Date(payment.paymentReportedAt || payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }),
         ''
       );
     }
@@ -1218,7 +1219,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
         '👤 ' + (sub.ownerName || sub.ownerJid),
         '📦 ' + PLANS[sub.plan].label + ' — ' + formatMoney(sub.amountCents),
         '📍 ' + (sub.status === 'active' && new Date(sub.expiresAt) > new Date() ? 'Ativa' : 'Vencida') +
-          ' · vence em ' + new Date(sub.expiresAt).toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }),
+          ' · vence em ' + new Date(sub.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }),
         ''
       );
     }
@@ -1252,8 +1253,8 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
       '📌 Etapa de ativação: ' + (payment.fulfillmentStatus || 'Não se aplica'),
       '👥 Grupo atual: ' + (payment.groupId || 'Não informado'),
       '🔗 Convite: ' + (payment.inviteLink || 'Não informado'),
-      '📅 Criado em: ' + new Date(payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }),
-      '📅 Informado em: ' + (payment.paymentReportedAt ? new Date(payment.paymentReportedAt).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }) : 'Ainda não informado'),
+      '📅 Criado em: ' + new Date(payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }),
+      '📅 Informado em: ' + (payment.paymentReportedAt ? new Date(payment.paymentReportedAt).toLocaleString('pt-BR', { timeZone: TZ }) : 'Ainda não informado'),
     ], '🔎', { admin: true }), msg);
     return;
   }
@@ -1516,7 +1517,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
         text: billingCard('PAGAMENTO CONFIRMADO', [
           '✅ A solicitação *' + payment.requestId + '* foi aprovada.',
           isMonthly ? 'O acesso ao Tico está liberado por um mês. Renove antes do vencimento.' : 'A transferência para o novo grupo foi concluída.',
-          subscription?.expiresAt ? '📅 Vencimento: *' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*.' : '',
+          subscription?.expiresAt ? '📅 Vencimento: *' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }) + '*.' : '',
           '',
           'Obrigado por utilizar o Tico Bot! ❤️',
         ].filter(Boolean), '✅'),
@@ -1728,7 +1729,7 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
       await sock.sendMessage(sub.groupId, {
         text: billingCard('LEMBRETE DE RENOVAÇÃO', [
           '⏰ Atenção: a mensalidade deste grupo está próxima do vencimento.',
-          '📅 Data de vencimento: *' + expiresAt.toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*.',
+          '📅 Data de vencimento: *' + expiresAt.toLocaleDateString('pt-BR', { timeZone: TZ }) + '*.',
           'Para manter o Tico no grupo, solicite a renovação no privado antes do vencimento.',
         ], '⏰'),
       }).catch(() => {});
@@ -1736,7 +1737,7 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
         await sock.sendMessage(sub.ownerJid, {
           text: billingCard('LEMBRETE DE RENOVAÇÃO', [
             '⏰ A mensalidade do grupo *' + (sub.groupName || sub.groupId) + '* vence em *' +
-              expiresAt.toLocaleDateString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*.',
+              expiresAt.toLocaleDateString('pt-BR', { timeZone: TZ }) + '*.',
             'Renove antes do vencimento para evitar a interrupção do acesso.',
           ], '⏰'),
         }).catch(() => {});

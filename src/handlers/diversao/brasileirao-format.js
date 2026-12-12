@@ -1,5 +1,7 @@
 'use strict';
 
+const { formatarDataHora } = require('../../utils/tempo');
+
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 
 function numeroSeguro(...valores) {
@@ -114,9 +116,7 @@ function formatarClassificacaoBrasileirao({
 
   const dataConsulta = consultadoEm instanceof Date ? consultadoEm : new Date(consultadoEm);
   if (!Number.isNaN(dataConsulta.getTime())) {
-    linhas.push('', '🔄 Consultado em ' + dataConsulta.toLocaleString('pt-BR', {
-      timeZone: 'America/Cuiaba',
-    }));
+    linhas.push('', '🔄 Consultado em ' + formatarDataHora(dataConsulta));
   }
 
   const temporadaFormatada = formatarTemporada(temporada);

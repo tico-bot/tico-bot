@@ -3,6 +3,7 @@
 const path = require('path');
 const { unwrapMessageContent, isCountableMessageContent } = require('./utils/message-content');
 const { avaliarResultadoRemocaoGrupo } = require('./utils/group-rate-limits');
+const antiFloodPolicy = require('./utils/anti-flood-policy');
 
 // ─── Estado persistido (data.json — cache local; Mongo é a fonte de verdade) ─
 const {
@@ -577,6 +578,71 @@ async function handleMessage(sock, msg) {
       .catch(error => logError('router', error, 'Falha ao salvar vínculo PN/LID em segundo plano'));
   }
 
+  // ── Restrição temporária do Anti-Flood ───────────────────────
+  // Mensagens posteriores à reincidência são apagadas por 60 segundos.
+  // Só removemos a pessoa se ela continuar a enviar conteúdo durante a restrição.
+  if (isGroup && cfgGrupo?.antiFloodAtivo === true &&
+      cfgGrupo?.atividadeSemanalAtiva !== true &&
+      senderJid && mensagemContavel && !isAnyCmd(raw)) {
+    try {
+      const temRestricao = antiFloodPolicy.temRestricao(jid, senderJid, senderAlternateJids);
+      const ehAdmin = temRestricao
+        ? await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => true)
+        : true;
+      if (temRestricao && !ehAdmin) {
+        const restricao = antiFloodPolicy.verificarRestricao(
+          jid, senderJid, senderAlternateJids
+        );
+        if (restricao.ativo) {
+          if (restricao.remover) {
+            try {
+              const resposta = await sock.groupParticipantsUpdate(jid, [senderJid], 'remove');
+              const resultadoRemocao = avaliarResultadoRemocaoGrupo(
+                resposta, senderJid, normalizarJid
+              );
+              if (resultadoRemocao.confirmado) {
+                antiFloodPolicy.limpar(jid, senderJid, senderAlternateJids);
+                await sock.sendMessage(jid, {
+                  text:
+                    '╔══════════════════════╗\n' +
+                    '       🔥 Tico 🔥\n' +
+                    '╚══════════════════════╝\n\n' +
+                    '🚫 *PARTICIPANTE REMOVIDO*\n' +
+                    '━━━━━━━━━━━━━━━━━━━━━━━━\n\n' +
+                    `*${author}* continuou a enviar mensagens durante a restrição temporária do Anti-Flood.`,
+                }).catch(() => {});
+              } else {
+                await sock.sendMessage(jid, {
+                  text: `⚠️ O Anti-Flood detectou reincidência de *${author}*, mas o WhatsApp não confirmou a remoção. Verifique as permissões do Tico.`,
+                }).catch(() => {});
+              }
+            } catch (error) {
+              console.error('[AntiFlood] Falha ao remover participante após reincidência:', error?.message || error);
+              await sock.sendMessage(jid, {
+                text: `⚠️ O Anti-Flood detectou reincidência de *${author}*, mas não conseguiu concluir a remoção. Verifique se o Tico é administrador.`,
+              }).catch(() => {});
+            }
+            return;
+          }
+
+          try {
+            await sock.sendMessage(jid, { delete: msg.key });
+          } catch (error) {
+            console.warn('[AntiFlood] Não consegui apagar mensagem durante a restrição:', error?.message || error);
+            if (restricao.tentativas === 1) {
+              await sock.sendMessage(jid, {
+                text: '⚠️ O Anti-Flood está a restringir temporariamente este participante, mas o Tico precisa ser administrador para apagar as mensagens.',
+              }).catch(() => {});
+            }
+          }
+          return;
+        }
+      }
+    } catch (error) {
+      logError('AntiFlood', error, 'Falha ao aplicar restrição temporária');
+    }
+  }
+
   // ── Slow Mode ────────────────────────────────────────────────
   if (isGroup && !isAnyCmd(raw)) {
     try {
@@ -602,16 +668,52 @@ async function handleMessage(sock, msg) {
     } catch (error) {
       logError('AtividadeAntiFlood', error, 'Falha ao fiscalizar actividade semanal');
     }
-  } else if (isGroup) {
+  } else if (isGroup && senderJid && mensagemContavel && !isAnyCmd(raw)) {
     try {
-      const flood = await grupoHandler.verificarAntiFlood(sock, jid, senderJid, botJid, senderAlternateJids);
+      const tipoMensagemAntiFlood = antiFloodPolicy.classificarTipoMensagem(content);
+      const flood = await grupoHandler.verificarAntiFlood(
+        sock, jid, senderJid, botJid, senderAlternateJids, tipoMensagemAntiFlood
+      );
       if (flood) {
         // Só uma instância tenta remover o mesmo participante durante o cooldown.
         // Eventos adicionais continuam bloqueados, mas não repetem a ação no WhatsApp.
         const podeRemover = await grupoHandler.reivindicarAcaoAntiFlood(
           jid, senderJid, senderAlternateJids
         );
-        if (!podeRemover) return;
+        if (!podeRemover) {
+          // Durante a mesma rajada, apaga novas mensagens sem repetir avisos.
+          await sock.sendMessage(jid, { delete: msg.key }).catch(() => {});
+          return;
+        }
+
+        const sancao = antiFloodPolicy.registrarViolacao(jid, senderJid, senderAlternateJids);
+        if (sancao.acao === 'aviso') {
+          await sock.sendMessage(jid, {
+            text:
+              '╔══════════════════════╗\n' +
+              '       🔥 Tico 🔥\n' +
+              '╚══════════════════════╝\n\n' +
+              '⚠️ *AVISO DE ANTI-FLOOD*\n' +
+              '━━━━━━━━━━━━━━━━━━━━━━━━\n\n' +
+              `*${author}*, estás a enviar mensagens demasiado depressa. Reduz o ritmo para evitar uma restrição temporária.`,
+            mentions: [senderJid],
+          }).catch(() => {});
+          return;
+        }
+        if (sancao.acao === 'restricao') {
+          await sock.sendMessage(jid, {
+            text:
+              '╔══════════════════════╗\n' +
+              '       🔥 Tico 🔥\n' +
+              '╚══════════════════════╝\n\n' +
+              '🔇 *RESTRIÇÃO TEMPORÁRIA*\n' +
+              '━━━━━━━━━━━━━━━━━━━━━━━━\n\n' +
+              `*${author}* voltou a exceder o limite. As próximas mensagens serão apagadas durante 60 segundos. Se insistir, poderá ser removido do grupo.`,
+            mentions: [senderJid],
+          }).catch(() => {});
+          return;
+        }
+        if (sancao.acao !== 'remocao') return;
 
         try {
           const resposta = await sock.groupParticipantsUpdate(jid, [senderJid], 'remove');
@@ -1174,10 +1276,34 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'bv') || matchCmdStart(cmd, 'bv ') ||
       matchCmd(cmdWord, 'boasvindas') || matchCmdStart(cmd, 'boasvindas '))
     { await grupoHandler.handleBoasVindasFoto(sock, msg, jid, caption); return; }
-  if (matchCmd(cmdWord, 'fechar'))
-    { await grupoHandler.handleFecharAbrir(sock, msg, jid, true); return; }
-  if (matchCmd(cmdWord, 'abrir'))
-    { await grupoHandler.handleFecharAbrir(sock, msg, jid, false); return; }
+  if (matchPrefixCmd(caption, 'autofechar', jid)) {
+    if (senderJid) contarCmd(senderJid, jid);
+    const args = extractPrefixArgs(caption, 'autofechar', jid);
+    await grupoHandler.handleAutoFecharToggle(sock, msg, jid, args);
+    return;
+  }
+  if (matchPrefixCmd(caption, 'horarios', jid)) {
+    if (senderJid) contarCmd(senderJid, jid);
+    await grupoHandler.handleHorariosAutoFechar(sock, msg, jid);
+    return;
+  }
+  if (matchPrefixCmd(caption, 'limparhorarios', jid)) {
+    if (senderJid) contarCmd(senderJid, jid);
+    await grupoHandler.handleLimparHorariosAutoFechar(sock, msg, jid);
+    return;
+  }
+  if (matchPrefixCmd(caption, 'fechar', jid)) {
+    if (senderJid) contarCmd(senderJid, jid);
+    const args = extractPrefixArgs(caption, 'fechar', jid);
+    await grupoHandler.handleFecharAbrir(sock, msg, jid, true, args);
+    return;
+  }
+  if (matchPrefixCmd(caption, 'abrir', jid)) {
+    if (senderJid) contarCmd(senderJid, jid);
+    const args = extractPrefixArgs(caption, 'abrir', jid);
+    await grupoHandler.handleFecharAbrir(sock, msg, jid, false, args);
+    return;
+  }
   if (matchCmd(cmdWord, 'linkgrupo') || matchCmd(cmdWord, 'linkgp'))
     { await grupoHandler.handleLinkGrupo(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'regras') || matchCmd(cmdWord, 'regrasgrupo'))

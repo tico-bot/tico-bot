@@ -20,7 +20,7 @@
     "test:gimage": "node --test src/handlers/utilidade/google-images.test.js",
     "test:fotogp": "node --test src/handlers/grupo/foto.test.js",
     "test:boasvindas": "node --test src/handlers/grupo/boasvindas.test.js",
-    "test:profile-api": "node --test src/routes/api.display-name.test.js",
+    "test:profile-api": "node --test src/routes/api.display-name.test.js src/routes/api.bio.test.js",
     "test:ranking": "node --test src/routes/api.ranking.test.js",
     "test:games-api": "node --test src/routes/api.games.test.js",
     "test:menus": "node --test --test-force-exit src/handlers/menus/menus.test.js",

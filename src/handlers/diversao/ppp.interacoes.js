@@ -7,7 +7,37 @@ const {
   obterMembrosGrupo, membroConfirmado, responder,
   localizarPerfilDoUsuario,
 } = require('./ppp.shared');
+const Notification = require('../../models/Notification');
+const mongoose = require('mongoose');
+const identidade = require('../../utils/identity');
 
+async function registrarNotificacaoPPP({ recipientId, actorId = null, type, dedupeKey }) {
+  try {
+    if (!recipientId || !dedupeKey) return;
+    // O perfil PPP pode estar gravado sob PN ou LID. A caixa de entrada web
+    // pertence ao idWhatsApp canÃ³nico da conta autenticada.
+    const resolverConta = async jid => {
+      if (!jid || mongoose.connection.readyState !== 1) return jid;
+      try {
+        return await identidade.resolveCanonicalUserId(jid) || jid;
+      } catch {
+        return jid;
+      }
+    };
+    const [destinatario, atorResolvido] = await Promise.all([
+      resolverConta(recipientId),
+      resolverConta(actorId),
+    ]);
+    await Notification.updateOne(
+      { dedupeKey },
+      { $setOnInsert: { recipientId: destinatario, actorId: atorResolvido, type, dedupeKey } },
+      { upsert: true, setDefaultsOnInsert: true },
+    );
+  } catch (error) {
+    // A notificaÃ§Ã£o Ã© complementar: uma falha nÃ£o pode desfazer a interaÃ§Ã£o PPP.
+    console.warn('[PPP notifications] NÃ£o foi possÃ­vel guardar uma notificaÃ§Ã£o:', error?.message || error);
+  }
+}
 async function criarMatch(sock, autor, alvo, grupoAnuncio) {
   const participantes = [autor, alvo].sort((a, b) => a.userJid.localeCompare(b.userJid));
   const chave = gerarChaveMatch('rede-ppp', autor.codigo, alvo.codigo);
@@ -37,6 +67,21 @@ async function criarMatch(sock, autor, alvo, grupoAnuncio) {
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
+  const chaveNotificacao = 'ppp_match:' + String(match.chave || chave);
+  await Promise.all([
+    registrarNotificacaoPPP({
+      recipientId: participantes[0].userJid,
+      actorId: participantes[1].userJid,
+      type: 'ppp_match',
+      dedupeKey: chaveNotificacao + ':' + participantes[0].userJid,
+    }),
+    registrarNotificacaoPPP({
+      recipientId: participantes[1].userJid,
+      actorId: participantes[0].userJid,
+      type: 'ppp_match',
+      dedupeKey: chaveNotificacao + ':' + participantes[1].userJid,
+    }),
+  ]);
   const mensagem = [
     '🎉 *MATCH CONFIRMADO NA REDE PPP TICO!*',
     '',
@@ -116,8 +161,9 @@ async function handleEscolha(sock, msg, jid, senderJid, aliases, escolha, args) 
     return;
   }
 
+  let acaoRegistada;
   try {
-    await PPPAcao.create({
+    acaoRegistada = await PPPAcao.create({
       grupoId: alvo.grupoId,
       avaliadorJid: autor.userJid,
       avaliadorAliases: idsDoPerfil(autor),
@@ -151,6 +197,14 @@ async function handleEscolha(sock, msg, jid, senderJid, aliases, escolha, args) 
     }
   }
 
+  if (escolha === 'pega' && acaoRegistada?._id) {
+    await registrarNotificacaoPPP({
+      recipientId: alvo.userJid,
+      actorId: null,
+      type: 'ppp_interest',
+      dedupeKey: 'ppp_interest:' + String(acaoRegistada._id),
+    });
+  }
   const mensagens = {
     pega: '🎉 Interesse registrado na rede PPP Tico. Se a outra pessoa também escolher PEGO, haverá um Match.',
     pensa: '🤔 Sua escolha PENSA foi registrada na rede PPP Tico.',

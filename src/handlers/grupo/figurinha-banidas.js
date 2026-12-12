@@ -6,6 +6,7 @@ const { unwrapMessageContent } = require('../../utils/message-content');
 const { getAlternateSenderJids } = require('../../utils/identity');
 const { isAdmin } = require('./helpers');
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
+const { formatarData: formatarDataBrasilia } = require('../../utils/tempo');
 const { sendNativeFlowList } = require('../utilidade/play-interactive');
 const {
   aplicarConsequenciaFigurinha,
@@ -56,14 +57,7 @@ function montarCartao(titulo, linhas = [], opcoes = {}) {
 }
 
 function formatarData(valor) {
-  const data = valor instanceof Date ? valor : new Date(valor);
-  if (Number.isNaN(data.getTime())) return 'data indisponível';
-  return data.toLocaleDateString('pt-BR', {
-    timeZone: 'America/Cuiaba',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
+  try { return formatarDataBrasilia(valor); } catch { return 'data indisponível'; }
 }
 
 function gerarCodigoCurto() {
@@ -393,14 +387,7 @@ async function handleFigBanidas(sock, msg, jid, args = '', prefix = '/', modoInt
 }
 
 function formatarData(valor) {
-  const data = valor instanceof Date ? valor : new Date(valor);
-  if (Number.isNaN(data.getTime())) return 'data indisponível';
-  return data.toLocaleDateString('pt-BR', {
-    timeZone: 'America/Cuiaba',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
+  try { return formatarDataBrasilia(valor); } catch { return 'data indisponível'; }
 }
 
 module.exports = {

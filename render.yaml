@@ -18,3 +18,7 @@ services:
         sync: false
       - key: BOT_BRIDGE_SECRET
         sync: false
+      - key: ADMIN_BOOTSTRAP_EMAIL
+        sync: false
+      - key: ADMIN_BOOTSTRAP_PHONE
+        sync: false

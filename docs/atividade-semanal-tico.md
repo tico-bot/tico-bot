@@ -8,7 +8,7 @@ A funcionalidade começa desactivada. Um administrador activa-a em cada grupo co
 
 ## Semana e meta
 
-- Fuso horário: \`America/Cuiaba\`.
+- Fuso horário: \`America/Sao_Paulo\`.
 - Ciclo: domingo às 20h até ao domingo seguinte às 20h.
 - Meta padrão: 100 mensagens válidas.
 - A contagem é isolada por grupo, participante e semana.

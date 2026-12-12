@@ -13,9 +13,11 @@ const {
 } = require('../../utils/identity');
 const { isOwnerIdentity } = require('../extras/_shared');
 const { criarEstadoRateLimitGrupo, escolherChaveParticipante } = require('../../utils/group-rate-limits');
+const antiFloodPolicy = require('../../utils/anti-flood-policy');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 const {
   formatarCartaoTico,
+  formatarCartaoTicoOrnamentado,
   compactarCabecalhoCartaoTico,
 } = require('../../utils/mensagens');
 
@@ -139,6 +141,7 @@ function limparSlowModeDoGrupo(jid) {
 
 function limparAntiFloodDoGrupo(jid) {
   estadoRateLimit.limparAntiFloodGrupo(jid);
+  antiFloodPolicy.limparGrupo(jid);
   global._antiFloodCache.delete(jid);
 }
 
@@ -379,6 +382,7 @@ async function handleAntiFlood(sock, msg, jid, caption) {
       { upsert: true }
     );
     limparAntiFloodDoGrupo(jid);
+    try { require('../../router').invalidateGrupoConfigCache(jid); } catch {}
     await sock.sendMessage(jid, { text: '🛡️❌ *Anti-Flood desativado!*' }, { quoted: msg });
     return;
   }
@@ -391,13 +395,13 @@ async function handleAntiFlood(sock, msg, jid, caption) {
     if (!cfg?.antiFloodAtivo) {
       await sock.sendMessage(jid, { text: 'ℹ️ Anti-Flood está *desativado* neste grupo.' }, { quoted: msg });
     } else {
-      const limite = limitarInteiro(cfg.antiFloodLimite, 5, 2, 50);
-      const janelaMs = limitarInteiro(cfg.antiFloodJanelaMs, 10_000, 2000, 24 * 60 * 60 * 1000);
+      const limite = limitarInteiro(cfg.antiFloodLimite, 5, 5, 50);
+      const janelaMs = limitarInteiro(cfg.antiFloodJanelaMs, 10_000, 5_000, 60_000);
       await sock.sendMessage(jid, {
         text:
           `ℹ️ Anti-Flood está *ativo*!\n` +
           `_Limite: *${limite} mensagens* em *${janelaMs / 1000}s* por participante._\n` +
-          `_Administradores e o Tico são isentos. O excesso confirmado gera uma única tentativa de remoção._`,
+          `_Administradores e o Tico são isentos. Primeiro excesso: aviso; reincidência: restrição temporária; persistência: remoção._`,
       }, { quoted: msg });
     }
     return;
@@ -409,19 +413,20 @@ async function handleAntiFlood(sock, msg, jid, caption) {
   const janela = segundos * 1000;
 
   if (!Number.isSafeInteger(limite) || !Number.isSafeInteger(segundos) ||
-      limite < 2 || limite > 50 || segundos < 2 || segundos > 24 * 60 * 60) {
+      limite < 5 || limite > 50 || segundos < 5 || segundos > 60) {
     await enviarAjudaTico(sock, msg, jid, {
       comando: 'antiflood',
       prefixo: prefixoDoComando(caption, 'antiflood'),
       titulo: 'CONFIGURAR O ANTI-FLOOD',
-      descricao: 'Defina quantas mensagens um participante pode enviar dentro de uma janela deslizante.',
+      descricao: 'Defina quantas mensagens um participante pode enviar numa janela curta de detecção de rajadas.',
       formato: '<quantidade>/<segundos>',
-      exemplos: ['5/10', 'status', 'off'],
+      exemplos: ['8/10', 'status', 'off'],
       observacoes: [
-        'Quantidade permitida: 2 a 50 mensagens inteiras.',
-        'Intervalo: de 2 segundos a 24 horas.',
-        'A contagem usa uma janela deslizante, não blocos fixos.',
+        'Quantidade permitida: 5 a 50 mensagens inteiras.',
+        'Janela: de 5 a 60 segundos; valores maiores são limitados a 60 segundos.',
+        'Figurinhas têm margem mínima de 10 envios por janela; mídias, 8.',
         'Administradores e o Tico são isentos.',
+        'Primeira violação gera aviso; reincidência, restrição temporária; flood persistente, remoção.',
         'Use status para consultar e off para desativar.',
       ],
     });
@@ -434,15 +439,16 @@ async function handleAntiFlood(sock, msg, jid, caption) {
     { upsert: true }
   );
   limparAntiFloodDoGrupo(jid);
+  try { require('../../router').invalidateGrupoConfigCache(jid); } catch {}
   await sock.sendMessage(jid, {
     text:
       `🛡️✅ *Anti-Flood ativado!*\n` +
       `_Limite: *${limite} mensagens* em *${segundos}s* por participante._\n\n` +
-      `_Administradores e o Tico são isentos. Ao ultrapassar o limite, o Tico tenta remover o participante uma única vez por intervalo._`,
+      `_Administradores e o Tico são isentos. A primeira violação gera aviso; a reincidência aplica restrição de 60 segundos; a persistência pode levar à remoção._`,
   }, { quoted: msg });
 }
 
-async function verificarAntiFlood(sock, jid, userJid, botJid, alternateJids = []) {
+async function verificarAntiFlood(sock, jid, userJid, botJid, alternateJids = [], tipoMensagem = 'texto') {
   if (!jid || !jid.endsWith('@g.us') || !userJid) return false;
 
   const cfg = await obterConfigRateLimit(
@@ -451,8 +457,8 @@ async function verificarAntiFlood(sock, jid, userJid, botJid, alternateJids = []
     { antiFloodAtivo: 1, antiFloodLimite: 1, antiFloodJanelaMs: 1 },
     (doc, fetchedAt) => ({
       ativo: doc?.antiFloodAtivo === true,
-      limite: limitarInteiro(doc?.antiFloodLimite, 5, 2, 50),
-      janelaMs: limitarInteiro(doc?.antiFloodJanelaMs, 10_000, 2000, 24 * 60 * 60 * 1000),
+      limite: limitarInteiro(doc?.antiFloodLimite, 5, 5, 50),
+      janelaMs: limitarInteiro(doc?.antiFloodJanelaMs, 10_000, 5_000, 60_000),
       fetchedAt,
     }),
   );
@@ -463,13 +469,24 @@ async function verificarAntiFlood(sock, jid, userJid, botJid, alternateJids = []
 
   const userKey = await resolverChaveRateLimit(userJid, alternateJids);
   if (!userKey) return false;
-  const resultado = estadoRateLimit.verificarAntiFlood(
+  const tipo = ['figurinha', 'midia', 'texto'].includes(tipoMensagem) ? tipoMensagem : 'texto';
+  const limiteAplicado = tipo === 'figurinha'
+    ? Math.max(cfg.limite, 10)
+    : tipo === 'midia' ? Math.max(cfg.limite, 8) : cfg.limite;
+  const chaveTipo = userKey + ':' + tipo;
+  const resultadoTipo = estadoRateLimit.verificarAntiFlood(
     jid,
-    userKey,
-    cfg.limite,
+    chaveTipo,
+    limiteAplicado,
     cfg.janelaMs,
   );
-  return resultado.excedido;
+  const resultadoGeral = estadoRateLimit.verificarAntiFlood(
+    jid,
+    userKey + ':geral',
+    Math.max(cfg.limite, 12),
+    cfg.janelaMs,
+  );
+  return resultadoTipo.excedido || resultadoGeral.excedido;
 }
 
 async function reivindicarAcaoAntiFlood(jid, userJid, alternateJids = []) {
@@ -1004,22 +1021,281 @@ async function processarBemVindo(sock, jid, novoMembro, nomeDisplay, participant
 // ─── !fechar / !abrir ──────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleFecharAbrir(sock, msg, jid, fechar) {
+const ORNAMENTO_AUTOFECHAR = '┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉';
+
+function formatarCartaoAutoFechar(titulo, linhas) {
+  return formatarCartaoTicoOrnamentado(titulo, linhas, {
+    ornamento: ORNAMENTO_AUTOFECHAR,
+  });
+}
+
+function invalidarCacheGrupo(jid) {
+  try { require('../../router').invalidateGrupoConfigCache(jid); } catch {}
+}
+
+function validarHorarioAutoFechar(valor) {
+  return /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(String(valor || '').trim());
+}
+
+async function enviarCartaoAutoFechar(sock, msg, jid, titulo, linhas) {
+  await sock.sendMessage(jid, {
+    text: formatarCartaoAutoFechar(titulo, linhas),
+  }, { quoted: msg });
+}
+
+async function handleFecharAbrir(sock, msg, jid, fechar, args = '') {
   if (!somenteGrupo(jid)) {
-    await sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg }); return;
+    await sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg });
+    return;
   }
   if (!await checkAdmin(sock, msg, jid, fechar ? 'fechar' : 'abrir')) return;
 
+  const horario = String(args || '').trim();
+  if (horario) {
+    if (!validarHorarioAutoFechar(horario)) {
+      await enviarCartaoAutoFechar(sock, msg, jid, '⏰ HORÁRIO INVÁLIDO', [
+        'Informe um horário válido no formato *HH:MM* (24 horas).',
+        '',
+        fechar ? 'Exemplo: */fechar 22:00*' : 'Exemplo: */abrir 08:00*',
+      ]);
+      return;
+    }
+
+    const campoHorario = fechar ? 'horaFechar' : 'horaAbrir';
+    try {
+      const cfgAtual = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+      const horarioOposto = fechar ? cfgAtual?.horaAbrir : cfgAtual?.horaFechar;
+      if (horarioOposto === horario) {
+        await enviarCartaoAutoFechar(sock, msg, jid, '⏰ HORÁRIOS IGUAIS', [
+          'A abertura e o fecho não podem ocorrer no mesmo minuto.',
+          '',
+          'Escolha horários diferentes para evitar conflitos.',
+        ]);
+        return;
+      }
+
+      await GrupoConfig.findOneAndUpdate(
+        { idGrupo: jid },
+        { $set: { idGrupo: jid, [campoHorario]: horario } },
+        { upsert: true, new: true },
+      );
+      invalidarCacheGrupo(jid);
+
+      const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+      const autoAtivo = cfg?.autoFecharAtivo === true;
+      await enviarCartaoAutoFechar(
+        sock,
+        msg,
+        jid,
+        fechar ? '🌙 HORÁRIO DE FECHO' : '☀️ HORÁRIO DE ABERTURA',
+        [
+          fechar ? '✅ Horário de fecho definido!' : '✅ Horário de abertura definido!',
+          '',
+          `🕒 *Horário:* ${horario}`,
+          '🔄 *Frequência:* Todos os dias',
+          `🤖 *Sistema automático:* ${autoAtivo ? 'ACTIVADO' : 'DESACTIVADO'}`,
+          '',
+          fechar
+            ? 'O Tico usará este horário para fechar o grupo automaticamente.'
+            : 'O Tico usará este horário para abrir o grupo automaticamente.',
+          autoAtivo ? '' : 'Active com */autofechar on* depois de configurar os dois horários.',
+        ].filter(Boolean),
+      );
+    } catch (error) {
+      console.error('[AutoFechar] Erro ao guardar horário:', error?.message || error);
+      await enviarCartaoAutoFechar(sock, msg, jid, '❌ FALHA AO GUARDAR', [
+        'Não foi possível guardar este horário.',
+        'Tente novamente em instantes.',
+      ]);
+    }
+    return;
+  }
+
   try {
     await sock.groupSettingUpdate(jid, fechar ? 'announcement' : 'not_announcement');
-    await sock.sendMessage(jid, {
-      text: fechar
-        ? '🔒 *Grupo fechado!* Apenas admins podem enviar mensagens.'
-        : '🔓 *Grupo aberto!* Todos podem enviar mensagens.',
-    }, { quoted: msg });
+    await enviarCartaoAutoFechar(
+      sock,
+      msg,
+      jid,
+      fechar ? '🔒 GRUPO FECHADO' : '🔓 GRUPO ABERTO',
+      [
+        fechar
+          ? 'Apenas administradores podem enviar mensagens.'
+          : 'Todos os participantes podem enviar mensagens.',
+        '',
+        'Esta alteração foi executada imediatamente.',
+      ],
+    );
   } catch (err) {
     console.error('[handleFecharAbrir] Erro:', err.message);
-    await sock.sendMessage(jid, { text: '❌ Não consegui alterar as configurações. O *Tico Bot precisa ser administrador do grupo* para fechar ou abrir o grupo.' }, { quoted: msg });
+    await enviarCartaoAutoFechar(sock, msg, jid, '❌ NÃO FOI POSSÍVEL ALTERAR', [
+      'Não consegui alterar as configurações do grupo.',
+      'Verifique se o Tico Bot é administrador e tem permissão para fechar ou abrir o grupo.',
+    ]);
+  }
+}
+
+async function handleAutoFecharToggle(sock, msg, jid, args = '') {
+  if (!somenteGrupo(jid)) {
+    await enviarCartaoAutoFechar(sock, msg, jid, '⚠️ COMANDO INDISPONÍVEL', [
+      'Este comando só pode ser utilizado em grupos.',
+    ]);
+    return;
+  }
+  if (!await checkAdmin(sock, msg, jid, 'autofechar')) return;
+
+  const acao = String(args || '').trim().toLowerCase();
+  if (!['on', 'off'].includes(acao)) {
+    try {
+      const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+      await enviarCartaoAutoFechar(sock, msg, jid, '🤖 CONTROLO AUTOFECHAR', [
+        `*Estado:* ${cfg?.autoFecharAtivo ? 'ACTIVADO' : 'DESACTIVADO'}`,
+        '',
+        'Use */autofechar on* para activar.',
+        'Use */autofechar off* para desactivar.',
+      ]);
+    } catch (error) {
+      console.error('[AutoFechar] Erro ao consultar o estado:', error?.message || error);
+      await enviarCartaoAutoFechar(sock, msg, jid, '❌ FALHA NA CONSULTA', [
+        'Não foi possível consultar o estado do sistema automático.',
+      ]);
+    }
+    return;
+  }
+
+  try {
+    const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+    const jaAtivo = cfg?.autoFecharAtivo === true;
+
+    if (acao === 'on' && jaAtivo) {
+      await enviarCartaoAutoFechar(sock, msg, jid, '🤖 AUTOFECHAR JÁ ACTIVADO', [
+        'O sistema automático já está activo neste grupo.',
+      ]);
+      return;
+    }
+    if (acao === 'off' && !jaAtivo) {
+      await enviarCartaoAutoFechar(sock, msg, jid, '🤖 AUTOFECHAR JÁ DESACTIVADO', [
+        'O sistema automático já está desactivado neste grupo.',
+        'Os horários guardados foram mantidos.',
+      ]);
+      return;
+    }
+    if (acao === 'on' && (!validarHorarioAutoFechar(cfg?.horaFechar) || !validarHorarioAutoFechar(cfg?.horaAbrir))) {
+      await enviarCartaoAutoFechar(sock, msg, jid, '⏰ CONFIGURE OS HORÁRIOS', [
+        'Antes de activar, defina os dois horários:',
+        '',
+        '🌙 */fechar 22:00* — horário de fecho.',
+        '☀️ */abrir 08:00* — horário de abertura.',
+        '',
+        'Depois, use */autofechar on*.',
+      ]);
+      return;
+    }
+
+    const ativo = acao === 'on';
+    await GrupoConfig.findOneAndUpdate(
+      { idGrupo: jid },
+      { $set: { idGrupo: jid, autoFecharAtivo: ativo } },
+      { upsert: true, new: true },
+    );
+    invalidarCacheGrupo(jid);
+
+    if (ativo) {
+      await enviarCartaoAutoFechar(sock, msg, jid, '🤖 AUTOFECHAR ACTIVADO', [
+        '✅ Sistema automático ACTIVADO!',
+        '',
+        `🌙 *Fechamento:* ${cfg.horaFechar}`,
+        `☀️ *Abertura:* ${cfg.horaAbrir}`,
+        '🔄 *Frequência:* Diariamente',
+        '',
+        'O Tico controlará automaticamente os horários deste grupo.',
+      ]);
+    } else {
+      await enviarCartaoAutoFechar(sock, msg, jid, '🤖 AUTOFECHAR DESACTIVADO', [
+        '⏸️ Sistema automático desactivado!',
+        '',
+        'Os horários foram mantidos, mas nenhuma abertura ou fecho automático será executado.',
+        '',
+        'Use */autofechar on* para reactivar.',
+      ]);
+    }
+  } catch (error) {
+    console.error('[AutoFechar] Erro ao alterar o estado:', error?.message || error);
+    await enviarCartaoAutoFechar(sock, msg, jid, '❌ FALHA AO ACTUALIZAR', [
+      'Não foi possível guardar o estado do sistema automático.',
+      'Tente novamente em instantes.',
+    ]);
+  }
+}
+
+async function handleHorariosAutoFechar(sock, msg, jid) {
+  if (!somenteGrupo(jid)) {
+    await enviarCartaoAutoFechar(sock, msg, jid, '⚠️ COMANDO INDISPONÍVEL', [
+      'Este comando só pode ser utilizado em grupos.',
+    ]);
+    return;
+  }
+  if (!await checkAdmin(sock, msg, jid, 'horarios')) return;
+
+  try {
+    const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+    await enviarCartaoAutoFechar(sock, msg, jid, '📅 HORÁRIOS DO GRUPO', [
+      `🌙 *Fechamento:* ${cfg?.horaFechar || 'Não configurado'}`,
+      `☀️ *Abertura:* ${cfg?.horaAbrir || 'Não configurado'}`,
+      '',
+      '🔄 *Repetição:* Diariamente',
+      `🤖 *Sistema:* ${cfg?.autoFecharAtivo ? 'ACTIVADO' : 'DESACTIVADO'}`,
+      '',
+      cfg?.autoFecharAtivo
+        ? 'O Tico está a gerir os horários deste grupo automaticamente.'
+        : 'Configure os horários e use */autofechar on* para activar.',
+    ]);
+  } catch (error) {
+    console.error('[AutoFechar] Erro ao consultar horários:', error?.message || error);
+    await enviarCartaoAutoFechar(sock, msg, jid, '❌ FALHA NA CONSULTA', [
+      'Não foi possível consultar os horários deste grupo.',
+    ]);
+  }
+}
+
+async function handleLimparHorariosAutoFechar(sock, msg, jid) {
+  if (!somenteGrupo(jid)) {
+    await enviarCartaoAutoFechar(sock, msg, jid, '⚠️ COMANDO INDISPONÍVEL', [
+      'Este comando só pode ser utilizado em grupos.',
+    ]);
+    return;
+  }
+  if (!await checkAdmin(sock, msg, jid, 'limparhorarios')) return;
+
+  try {
+    await GrupoConfig.findOneAndUpdate(
+      { idGrupo: jid },
+      {
+        $set: { idGrupo: jid, autoFecharAtivo: false },
+        $unset: {
+          horaFechar: 1,
+          horaAbrir: 1,
+          autoFecharUltimoFechoDia: 1,
+          autoFecharUltimaAberturaDia: 1,
+        },
+      },
+      { upsert: true, new: true },
+    );
+    invalidarCacheGrupo(jid);
+    await enviarCartaoAutoFechar(sock, msg, jid, '🧹 HORÁRIOS REMOVIDOS', [
+      '✅ Programação removida!',
+      '',
+      'Os horários automáticos de abertura e fecho foram apagados.',
+      'O sistema automático também foi desactivado.',
+      '',
+      'Poderá configurar novos horários a qualquer momento.',
+    ]);
+  } catch (error) {
+    console.error('[AutoFechar] Erro ao limpar horários:', error?.message || error);
+    await enviarCartaoAutoFechar(sock, msg, jid, '❌ FALHA AO LIMPAR', [
+      'Não foi possível remover os horários deste grupo.',
+      'Tente novamente em instantes.',
+    ]);
   }
 }
 
@@ -1158,4 +1434,7 @@ module.exports = {
   processarBemVindo,
   handleBotToggle,
   handleFecharAbrir,
+  handleAutoFecharToggle,
+  handleHorariosAutoFechar,
+  handleLimparHorariosAutoFechar,
 };

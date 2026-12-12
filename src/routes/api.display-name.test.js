@@ -18,6 +18,7 @@ const idWhatsApp = '5511999999999@s.whatsapp.net';
 let server;
 let baseUrl;
 let lastUpdate = null;
+let updateError = null;
 
 Usuario.findOne = () => ({
   select() { return this; },
@@ -30,7 +31,14 @@ Usuario.findOneAndUpdate = (filtro, atualizacao, opcoes) => {
   lastUpdate = { filtro, atualizacao, opcoes };
   return {
     select() { return this; },
-    async lean() { return { displayName: atualizacao.$set.displayName }; },
+    async lean() {
+      if (updateError) {
+        const error = updateError;
+        updateError = null;
+        throw error;
+      }
+      return { ...atualizacao.$set };
+    },
   };
 };
 
@@ -64,6 +72,56 @@ async function patchName(displayName) {
   });
 }
 
+async function patchUsername(username) {
+  const token = jwt.sign({ idWhatsApp, tokenVersion: 0 }, process.env.JWT_SECRET, { expiresIn: '1m' });
+  return fetch(baseUrl + '/user/username', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + token,
+    },
+    body: JSON.stringify({ username }),
+  });
+}
+
+test('persists a normalized username for the authenticated user', async () => {
+  lastUpdate = null;
+  const response = await patchUsername('  New_User  ');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { username: 'new_user' });
+  assert.deepEqual(lastUpdate.filtro, { idWhatsApp });
+  assert.deepEqual(lastUpdate.atualizacao, { $set: { username: 'new_user' } });
+  assert.equal(lastUpdate.opcoes.runValidators, true);
+  assert.equal(lastUpdate.opcoes.new, true);
+});
+
+test('rejects malformed usernames before writing to MongoDB', async () => {
+  for (const username of ['', 'ab', 'has space', 'not-valid', 'x'.repeat(31)]) {
+    lastUpdate = null;
+    const response = await patchUsername(username);
+    assert.equal(response.status, 400);
+    assert.equal(lastUpdate, null);
+  }
+});
+
+test('returns conflict when the MongoDB unique username index rejects a duplicate', async () => {
+  const duplicate = new Error('E11000 duplicate key error index: username_1');
+  duplicate.code = 11000;
+  duplicate.keyPattern = { username: 1 };
+  updateError = duplicate;
+  const response = await patchUsername('someone_else');
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /uso/);
+});
+
+test('rejects an unauthenticated username update', async () => {
+  const response = await fetch(baseUrl + '/user/username', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'new_user' }),
+  });
+  assert.equal(response.status, 401);
+});
 test('persists a trimmed display name for the authenticated user', async () => {
   lastUpdate = null;
   const response = await patchName('  Meu nome novo  ');

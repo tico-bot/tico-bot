@@ -12,18 +12,18 @@ const {
   ANTI_FLOOD_LIMITE_FIGURINHAS,
 } = require('./atividade-semanal');
 
-test('a semana começa domingo às 20h no horário de Cuiabá', () => {
-  const antesDoInicio = obterSemanaAtual(new Date('2026-12-06T23:59:00.000Z'));
-  const depoisDoInicio = obterSemanaAtual(new Date('2026-12-07T00:01:00.000Z'));
+test('a semana começa domingo às 20h no horário de Brasília', () => {
+  const antesDoInicio = obterSemanaAtual(new Date('2026-12-06T22:59:00.000Z'));
+  const depoisDoInicio = obterSemanaAtual(new Date('2026-12-06T23:01:00.000Z'));
 
   assert.equal(antesDoInicio.id, '2026-11-29');
   assert.equal(depoisDoInicio.id, '2026-12-06');
-  assert.equal(depoisDoInicio.inicio.toISOString(), '2026-12-07T00:00:00.000Z');
-  assert.equal(depoisDoInicio.fim.toISOString(), '2026-12-14T00:00:00.000Z');
+  assert.equal(depoisDoInicio.inicio.toISOString(), '2026-12-06T23:00:00.000Z');
+  assert.equal(depoisDoInicio.fim.toISOString(), '2026-12-13T23:00:00.000Z');
 });
 
 test('domingo antes das 20h ainda pertence à semana que está a terminar', () => {
-  const semana = obterSemanaAtual(new Date('2026-12-06T23:30:00.000Z'));
+  const semana = obterSemanaAtual(new Date('2026-12-06T22:30:00.000Z'));
   assert.equal(semana.id, '2026-11-29');
 });
 

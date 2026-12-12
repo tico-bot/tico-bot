@@ -2298,18 +2298,14 @@ async function tentarSpawnComRetry(sock, jid, tentativas = 3, delayMs = 15_000) 
 // ─── SCHEDULER PRINCIPAL ──────────────────────────────────────────────────────
 
 const PetSpawn = require('../../models/PetSpawn');
+const { agoraLocal, TZ: FUSO_PET } = require('../../utils/tempo');
 
 const INTERVALO_MS = 30 * 60 * 1000; // 30 minutos
 const CHECK_INTERVAL = 30 * 1000; // verifica cooldowns a cada 30s
 const GROUP_REFRESH_INTERVAL = 10 * 60 * 1000; // atualiza grupos no máximo a cada 10 min
-const FUSO_PET = 'America/Cuiaba';
-
-// Pausa automática das 22:00 às 09:00, no fuso de Cuiabá.
+// Pausa automática das 22:00 às 09:00, no fuso central de Brasília.
 function dentroDaPausaDeSpawn(data = new Date()) {
-  const partes = new Intl.DateTimeFormat('en-GB', {
-    timeZone: FUSO_PET, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-  }).formatToParts(data);
-  const hora = Number(partes.find(p => p.type === 'hour')?.value ?? 0);
+  const hora = agoraLocal(data).hora;
   return hora >= 22 || hora < 9;
 }
 
@@ -2380,7 +2376,7 @@ function initPetScheduler(sock) {
     }
 
     if (dentroDaPausaDeSpawn()) {
-      console.log('[PetScheduler] Pausa noturna ativa (22:00–09:00, horário de Cuiabá); spawns automáticos suspensos.');
+      console.log('[PetScheduler] Pausa noturna ativa (22:00–09:00, horário de Brasília); spawns automáticos suspensos.');
       return;
     }
 

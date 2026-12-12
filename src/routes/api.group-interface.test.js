@@ -7,18 +7,22 @@ process.env.JWT_SECRET = 'group-interface-api-test-secret-2026';
 
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const Usuario = require('../models/Usuario');
 const CarteiraGrupo = require('../models/CarteiraGrupo');
 const GrupoConfig = require('../models/GrupoConfig');
 const apiRouter = require('./api');
 
 const groupId = '120363000000000001@g.us';
+const adminId = '5511999999999@s.whatsapp.net';
+const adminAccount = { idWhatsApp: adminId, role: 'admin', tokenVersion: 0, banido: false };
 const adminToken = jwt.sign(
-  { tokenType: 'admin-session', role: 'admin', sessionId: 'group-interface-test' },
+  { idWhatsApp: adminId, tokenVersion: 0, tokenType: 'admin-session', role: 'admin', sessionId: 'group-interface-test' },
   process.env.JWT_SECRET,
   { expiresIn: '5m' }
 );
 
 const originals = {
+  usuarioFindOne: Usuario.findOne,
   aggregate: CarteiraGrupo.aggregate,
   updateMany: CarteiraGrupo.updateMany,
   find: GrupoConfig.find,
@@ -34,6 +38,10 @@ let gruposAgregados;
 
 test.before(async () => {
   configDoc = { idGrupo: groupId, modoInterface: 'tradicional' };
+  Usuario.findOne = () => ({
+    select() { return this; },
+    lean: async () => ({ ...adminAccount }),
+  });
   carteiraUpdates = [];
   configUpdates = [];
   gruposAgregados = [
@@ -68,6 +76,7 @@ test.before(async () => {
 });
 
 test.after(async () => {
+  Usuario.findOne = originals.usuarioFindOne;
   CarteiraGrupo.aggregate = originals.aggregate;
   CarteiraGrupo.updateMany = originals.updateMany;
   GrupoConfig.find = originals.find;

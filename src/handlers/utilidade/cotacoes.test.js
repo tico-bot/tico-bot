@@ -68,7 +68,7 @@ test('monta o boletim do Tico com seis ativos, variações e faixa mínima/máxi
   assert.match(message, /▼ -0,01% \(Caiu\)/);
   assert.match(message, /▲ \+1,26% \(Subiu\)/);
   assert.match(message, /Mín: R\$\s*.*\s+\| Máx: R\$\s*/);
-  assert.match(message, /Atualizado às 12:00 \(Cuiabá\)/);
+  assert.match(message, /Atualizado às 13:00 \(Brasília\)/);
   assert.doesNotMatch(message, /🐾/);
 });
 

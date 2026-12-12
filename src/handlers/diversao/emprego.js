@@ -11,6 +11,7 @@ const path = require('path');
 const { enviarMensagemTico } = require('./tico-ui');
 const { normalizarNomeComando, extrairArgumentosComando } = require('../../utils/commandItem');
 const { randomUUID } = require('node:crypto');
+const { obterMinutosDia } = require('../../utils/tempo');
 let CarteiraGrupo;
 let getCarteira;
 let alterarGold;
@@ -437,13 +438,9 @@ function formatMs(ms) {
   return `${m}min`;
 }
 
-/**
- * Retorna os minutos desde meia-noite em Brasília (UTC-3).
- * Cálculo determinístico imune a locale de OS.
- */
+/** Compatibilidade com os chamadores existentes; o cálculo vive em utils/tempo. */
 function getMinutosBrasilia(ts = Date.now()) {
-  const dateBrasilia = new Date(ts - 3 * 3600 * 1000);
-  return dateBrasilia.getUTCHours() * 60 + dateBrasilia.getUTCMinutes();
+  return obterMinutosDia(new Date(ts));
 }
 
 /**

@@ -10,6 +10,7 @@ const { incrementMission } = require('./missoes');
 const { BANCO_CONFIG } = require(path.join(__dirname, '..', '..', 'config', 'banco'));
 const { getWalletBalance } = require(path.join(__dirname, '..', '..', 'utils', 'carteira', 'wallet'));
 const { normalizarJid } = require(path.join(__dirname, '..', '..', 'utils', 'jid'));
+const { hojeStr, formatarDataHora } = require('../../utils/tempo');
 const republicaEconomia = require('../republica/economia');
 
 // ─── Helpers puros ────────────────────────────────────────────────────────────
@@ -112,7 +113,7 @@ async function handleBanco(sock, msg, jid, caption) {
 
   const carteira = await getCarteiraGrupo(userId, idGrupo);
   const banco    = carteira.banco ?? {};
-  const today    = new Date().toISOString().split('T')[0];
+  const today    = hojeStr();
 
   // ── Calcula o level DINAMICAMENTE a partir do xp — o campo carteira.level
   // só é atualizado via CarteiraGrupo.incrementXp() ou .save(), mas o ganho
@@ -550,7 +551,7 @@ async function handleHistoricoBanco(sock, msg, jid) {
     .slice()
     .reverse()
     .map((h, i) => {
-      const data = new Date(h.data).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' });
+      const data = formatarDataHora(h.data);
       return (
         `*${i + 1}.* ${data}\n` +
         `   💵 ${carteiraService.formatarSaldo(h.investido, carteira)} → 💎 ${carteiraService.formatarSaldo(h.resgate, carteira)} (+${carteiraService.formatarSaldo(h.lucro, carteira)}) | ${h.juros}%`

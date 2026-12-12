@@ -5,7 +5,7 @@ const mongoose = require('mongoose');
 const jogoRequestSchema = new mongoose.Schema({
   idWhatsApp: { type: String, required: true, trim: true, lowercase: true },
   requestId:  { type: String, required: true, trim: true, lowercase: true },
-  jogo:       { type: String, required: true, enum: ['slots', 'corrida'] },
+  jogo:       { type: String, required: true, enum: ['slots', 'corrida', 'coinflip'] },
   idGrupo:    { type: String, required: true, trim: true, lowercase: true },
   aposta:     { type: Number, required: true, min: 10, max: 100000 },
   escolha:    { type: Number, default: null, min: 0, max: 5 },

@@ -3,7 +3,7 @@
 // Integração do Tico com a Futebol API própria.
 // Em desenvolvimento usa localhost; em produção configure FUTEBOL_API_URL.
 const DEFAULT_API_URL = 'https://brasileirao-api-dczc.onrender.com';
-const TIME_ZONE = 'America/Cuiaba';
+const { TZ: TIME_ZONE, hojeStr, adicionarDiasDataLocal, formatarDataHora } = require('../utils/tempo');
 
 const { enviarMenuComandos } = require('./menus/helpers');
 const { formatarCartaoTicoOrnamentado } = require('../utils/mensagens');
@@ -114,22 +114,16 @@ async function requestApi(endpoint) {
 }
 
 function localDate(offsetDays = 0) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit'
-  }).formatToParts(new Date());
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  const date = new Date(Number(values.year), Number(values.month) - 1, Number(values.day) + offsetDays);
-  return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+  return adicionarDiasDataLocal(hojeStr(), offsetDays);
 }
 
 function displayDate(value) {
   if (!value) return 'data a definir';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return new Intl.DateTimeFormat('pt-BR', {
-    timeZone: TIME_ZONE, day: '2-digit', month: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-  }).format(date);
+  return formatarDataHora(date, {
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+  });
 }
 
 function validDate(value) {

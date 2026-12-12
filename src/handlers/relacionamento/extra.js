@@ -1,5 +1,7 @@
 'use strict';
 
+const { TZ } = require('../../utils/tempo');
+
 const path = require('path');
 
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
@@ -22,7 +24,7 @@ const CONFIG = {
   COOLDOWN_CIUMENTO_MS: 60 * 60 * 1000,
   LIMITE_DECLARACAO:    500,
   RANK_CASAIS_TOP:      10,
-  FUSO:                 'America/Cuiaba',
+  FUSO:                 TZ,
 };
 
 const SURPRESAS = [
@@ -321,7 +323,7 @@ async function handleStatus(sock, msg, jid, senderJid, relacionamentos) {
   const nivelInfo = infoNivel(xp);
 
   const texto = formatarCartaoTicoOrnamentado(
-    `${tipoEmoji} STATUS DO RELACIONAMENTO ${tipoEmoji}`,
+    `${tipoEmoji} STATUS DO CASAL ${tipoEmoji}`,
     [
       '👤 *Parceiro(a):* *' + nomeParceiro + '*',
       `📅 *Juntos há:* ${tempoStr}`,
@@ -329,7 +331,8 @@ async function handleStatus(sock, msg, jid, senderJid, relacionamentos) {
       `🏅 *Nível do Casal:* Nível ${nivelInfo.nivel} (${nivelInfo.titulo})`,
       '',
       '💪 _Continuem trocando carinhos diariamente para subir de nível!_',
-    ]
+    ],
+    { ornamento: '┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉' }
   );
 
   // O cartão já está formatado; envia sem passar pelo formatador geral novamente.
@@ -683,11 +686,16 @@ async function handleGroupParticipantLeave(sock, groupJid, participants, action,
         ? '*' + nomeA + '* ' + (action === 'leave' ? 'saiu' : 'foi removido(a)')
         : '*' + nomeB + '* ' + (action === 'leave' ? 'saiu' : 'foi removido(a)');
     const tipoRelacionamento = relacionamento.tipo === 'namoro' ? 'namoro' : 'casamento';
-    const text =
-      '💔 *RELACIONAMENTO ENCERRADO AUTOMATICAMENTE* 💔\n\n' +
-      'O ' + tipoRelacionamento + ' de *' + nomeA + '* e *' + nomeB + '* foi encerrado automaticamente porque ' + quemSaiu +
-      ' do grupo onde o vínculo foi iniciado.\n\n' +
-      'O XP do casal e eventuais bônus ativos também foram encerrados.';
+    const text = [
+      '┏┉┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┓',
+      '┋✦ 💔 RELACIONAMENTO ENCERRADO AUTOMATICAMENTE',
+      '┗┉┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┛',
+      '┋• O ' + tipoRelacionamento + ' de *' + nomeA + '* e *' + nomeB + '* foi encerrado automaticamente porque ' + quemSaiu +
+        ' do grupo onde o vínculo começou.',
+      '┋',
+      '┋• O XP do casal e os bônus ativos também foram encerrados.',
+      '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+    ].join('\n');
 
     try {
       await sock.sendMessage(groupJid, { text, mentions: [jidA, jidB] });

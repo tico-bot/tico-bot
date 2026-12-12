@@ -12,7 +12,7 @@ const RepublicaRenda = require('../../models/RepublicaRenda');
 const RepublicaEstado = require('../../models/RepublicaEstado');
 const { alterarGold, getCarteira } = require('../../utils/carteira');
 const { resolveJidComLid } = require('../../utils/identity');
-const { diaCuiaba, modoAtivo } = require('./economia');
+const { diaBrasilia, modoAtivo } = require('./economia');
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 const LICENCA_MS = 2 * DIA_MS;
@@ -117,7 +117,7 @@ async function solicitarBolsa(idGrupo, usuarioId) {
 
 async function rendaDiariaMedia(idGrupo, adultos, dias = 7) {
   const chaves = [];
-  for (let i = 0; i < dias; i++) chaves.push(diaCuiaba(new Date(Date.now() - i * DIA_MS)));
+  for (let i = 0; i < dias; i++) chaves.push(diaBrasilia(new Date(Date.now() - i * DIA_MS)));
   const rendas = await RepublicaRenda.find({
     idGrupo, usuarioId: { $in: adultos }, dia: { $in: chaves },
   }).select('totalBruto').lean();
@@ -128,7 +128,7 @@ async function rendaDiariaMedia(idGrupo, adultos, dias = 7) {
 async function salarioDiarioMedio(idGrupo, usuarioId, dias = 7) {
   const desde = new Date(Date.now() - dias * DIA_MS);
   const chaves = [];
-  for (let i = 0; i < dias; i++) chaves.push(diaCuiaba(new Date(Date.now() - i * DIA_MS)));
+  for (let i = 0; i < dias; i++) chaves.push(diaBrasilia(new Date(Date.now() - i * DIA_MS)));
   const rendas = await RepublicaRenda.find({
     idGrupo, usuarioId, dia: { $in: chaves },
   }).select('totalSalario').lean();
@@ -149,7 +149,7 @@ async function avaliarBolsa(beneficio) {
   const renda = await rendaDiariaMedia(beneficio.idGrupo, beneficio.adultos, 7);
   const pessoas = Math.max(1, beneficio.adultos.length + beneficio.dependentes.length);
   const perCapita = renda.mediaDia / pessoas;
-  const hoje = diaCuiaba();
+  const hoje = diaBrasilia();
   let percentual = 100;
   let situacao = 'elegivel';
 
@@ -159,7 +159,7 @@ async function avaliarBolsa(beneficio) {
       percentual = 50;
       situacao = 'regra_de_protecao';
     } else if (perCapita <= LIMITE_PROTECAO_DIA && !beneficio.protecaoAte) {
-      const ate = diaCuiaba(new Date(Date.now() + 7 * DIA_MS));
+      const ate = diaBrasilia(new Date(Date.now() + 7 * DIA_MS));
       beneficio.protecaoAte = ate;
       await beneficio.save();
       percentual = 50;
@@ -245,7 +245,7 @@ async function pagarDoFundoSocial(idGrupo, fundo, valor, tipo, categoria, usuari
 
 async function processarBolsaGrupo(idGrupo) {
   const beneficios = await RepublicaBeneficio.find({ idGrupo, ativo: true }).lean();
-  const hoje = diaCuiaba();
+  const hoje = diaBrasilia();
   const pagamentos = [];
   for (const beneficio of beneficios) {
     const chave = 'bolsa:' + beneficio._id + ':' + hoje;
@@ -363,7 +363,7 @@ async function processarLicencasGrupo(idGrupo) {
   const licencas = await RepublicaLicenca.find({
     idGrupo, salarioDiario: { $gt: 0 }, pagamentosRealizados: { $lt: 2 }, inicio: { $lte: agora },
   }).lean();
-  const hoje = diaCuiaba();
+  const hoje = diaBrasilia();
   const pagamentos = [];
   for (const licenca of licencas) {
     const parcelasPagas = licenca.pagamentosRealizados || 0;

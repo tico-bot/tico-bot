@@ -15,7 +15,7 @@ const apiRouter = require('./api');
 const userId = '5511999999999@s.whatsapp.net';
 const groupId = '120363000000000001@g.us';
 const adminToken = jwt.sign(
-  { tokenType: 'admin-session', role: 'admin', sessionId: 'inventory-test-session' },
+  { idWhatsApp: userId, tokenVersion: 0, tokenType: 'admin-session', role: 'admin', sessionId: 'inventory-test-session' },
   process.env.JWT_SECRET,
   { expiresIn: '5m' }
 );
@@ -62,7 +62,7 @@ function removerCampos(target, update) {
 test.before(async () => {
   updatesGlobal = [];
   updatesGrupo = [];
-  usuarioDoc = { idWhatsApp: userId, inventory: {} };
+  usuarioDoc = { idWhatsApp: userId, inventory: {}, role: 'admin', tokenVersion: 0, banido: false };
   carteiraDoc = { idWhatsApp: userId, idGrupo: groupId, itensPets: {}, itensPesca: {}, itensRoubo: {}, itensRouboBanco: {}, itensSec: {}, inventario: {} };
 
   Usuario.findOne = () => queryResult({ ...usuarioDoc, inventory: { ...usuarioDoc.inventory } });

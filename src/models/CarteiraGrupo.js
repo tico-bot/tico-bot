@@ -1,6 +1,7 @@
 'use strict';
 
 const mongoose = require('mongoose');
+const { hojeStr } = require('../utils/tempo');
 // A carteira é exclusivamente local: saldos e históricos são persistidos no MongoDB.
 
 // ─── Sub-schemas ──────────────────────────────────────────────────────────────
@@ -306,7 +307,7 @@ carteiraGrupoSchema.statics.incrementXp = async function (idWhatsApp, idGrupo, a
   if (!idWhatsApp || !idGrupo) return null;
   if (!Number.isFinite(amount) || amount === 0) return null;
 
-  const hojeISO = new Date().toISOString().slice(0, 10);
+  const hojeISO = hojeStr();
   const atualizado = await this.findOneAndUpdate(
     { idWhatsApp, idGrupo },
     {

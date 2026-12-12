@@ -408,20 +408,7 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     logError('handlePerfil', error, 'Falha ao montar acessórios do casal');
   }
 
-  let bio = typeof userData?.bio === 'string' ? textoPerfilSeguro(userData.bio, 150) : '';
-  if (perfilPorGrupo) {
-    // Em grupo, a bio é totalmente independente da bio global e das demais comunidades.
-    bio = '';
-    try {
-      const bioGrupo = await CarteiraGrupo.findOne({
-        idGrupo: jid,
-        idWhatsApp: { $in: [...identities] },
-      }).select('bio').lean();
-      bio = typeof bioGrupo?.bio === 'string' ? textoPerfilSeguro(bioGrupo.bio, 150) : '';
-    } catch (error) {
-      logError('handlePerfil', error, 'Falha ao consultar bio específica do grupo');
-    }
-  }
+  const bio = typeof userData?.bio === 'string' ? textoPerfilSeguro(userData.bio, 150) : '';
 
 
   let picBuffer = null;
@@ -533,7 +520,7 @@ async function handleBio(sock, msg, jid, caption) {
 
   if (!bio) {
     await sock.sendMessage(jid, {
-      text: '⚠️ Digite sua bio!\nExemplo: *!bio Amo jogar e ouvir música*\n\n_Máximo: 150 caracteres_',
+      text: '⚠️ Digite sua bio!\nExemplo: *!bio Amo jogar e ouvir música*\n\n_Essa apresentação também aparece no site em Editar Perfil > Sobre você._\n_Máximo: 150 caracteres_',
     }, { quoted: msg });
     return;
   }
@@ -546,39 +533,23 @@ async function handleBio(sock, msg, jid, caption) {
   }
 
   try {
-    // Resolve PN/LID aliases once. In a group the bio is stored only in that group's
-    // CarteiraGrupo records; in private chat it remains the global Usuario bio.
+    // A bio do comando é a mesma apresentação global usada em Editar Perfil > Sobre você.
+    // Sincroniza os aliases PN/LID para que o site e o bot sempre leiam o mesmo valor.
     const idsBio = await resolveIdentityAliases([senderOriginal, senderPn, senderJid]);
-
-    if (jid?.endsWith('@g.us')) {
-      const atualizacao = await CarteiraGrupo.updateMany(
-        { idGrupo: jid, idWhatsApp: { $in: idsBio } },
+    const atualizacao = idsBio.length
+      ? await Usuario.updateMany({ idWhatsApp: { $in: idsBio } }, { $set: { bio } })
+      : { matchedCount: 0 };
+    if (!Number(atualizacao?.matchedCount ?? atualizacao?.n ?? 0)) {
+      const idExistenteOriginal = senderOriginal || senderJid;
+      await Usuario.findOneAndUpdate(
+        { idWhatsApp: idExistenteOriginal },
         { $set: { bio } },
+        { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
       );
-      const encontrados = Number(atualizacao?.matchedCount ?? atualizacao?.n ?? 0);
-      if (!encontrados) {
-        await CarteiraGrupo.findOneAndUpdate(
-          { idWhatsApp: senderOriginal || senderJid, idGrupo: jid },
-          { $set: { bio } },
-          { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
-        );
-      }
-    } else {
-      const atualizacao = idsBio.length
-        ? await Usuario.updateMany({ idWhatsApp: { $in: idsBio } }, { $set: { bio } })
-        : { matchedCount: 0 };
-      if (!Number(atualizacao?.matchedCount ?? atualizacao?.n ?? 0)) {
-        const idExistenteOriginal = senderOriginal || senderJid;
-        await Usuario.findOneAndUpdate(
-          { idWhatsApp: idExistenteOriginal },
-          { $set: { bio } },
-          { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
-        );
-      }
     }
 
     await sock.sendMessage(jid, {
-      text: `✅ *Bio atualizada${jid?.endsWith('@g.us') ? ' neste grupo' : ''}!*\n\n📝 "${bio}"`,
+      text: `✅ *Bio do perfil atualizada!*\n\n📝 "${bio}"`,
     }, { quoted: msg });
   } catch (err) {
     console.error('⚠️ Erro ao salvar bio:', err.message);

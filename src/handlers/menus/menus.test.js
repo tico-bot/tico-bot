@@ -393,7 +393,7 @@ test('menus de economia e jogos preservam os comandos centrais e opções', asyn
     '!menuprata', '!missao', '!garimpar', '!minerar', '!explorar',
     '!pesquisar', '!minerios', '!banco', '!resgatar', '!extrato', '!rankprata',
     '!quiz', '!quizhelp', '!quizfut', '!quizfutebol', '!quizgeo', '!quizhis',
-    '!quizmat', '!quizctec', '!quizbsq (basquete)', '!quizanime', '!quiztiktok',
+    '!quizmat', '!quizctec', '!quizbsq', '!quizanime', '!quiztiktok',
     '!quizmoda', '!anagrama', '!ppt', '!forca', '!forca ajuda', '!forca dica',
     '!forca status', '!letra <letra>', '!chutar <palavra>', '!adivinha',
     '!contas', '!charada', '!termo', '!palpite', '!resp', '!tentar <palavra>',
@@ -406,13 +406,13 @@ test('menus de economia e jogos preservam os comandos centrais e opções', asyn
     '!eununca', '!verdadeoudesafio', '!confissao', '!fortuna', '!brincadeiras',
     '!menuppp', '!ship', '!compatibilidade', '!crush', '!aura', '!gay',
     '!hetero', '!hétero', '!lesbica', '!trans', '!sexo', '!mimica',
-    '!baterfalta', '!roletarussa2', '!roletarussa3 (somente em grupos)',
-    '!tapa', '!tapa respondendo uma mensagem', '!matar',
-    '!matar respondendo uma mensagem', '!elogio', '!cantada', '!xingar',
+    '!baterfalta', '!roletarussa2', '!roletarussa3',
+    '!tapa', '!matar',
+    '!elogio', '!cantada', '!xingar',
     '!julgamento', '!maldizer', '!fofoca', '!podre', '!frango', '!safadeza',
     '!corno', '!gado', '!peitudo', '!pauzudo', '!bundudo', '!gordo', '!cuzudo',
     '!bucetudo', '!apostar <valor>', '!slots [valor]', '!corrida [valor]',
-    '!roletarussa (privado ou grupo)', '!morte', '!tiro', '!falta',
+    '!roletarussa', '!morte', '!tiro', '!falta',
     '!pontos', '!rankjogos', '!pescar', '!varas', '!iscas', '!inventariopesca',
     '!sellpesca', '!givepesca', '!rankingpesca', '!statspesca', '!menufutebol',
     '!brasileirao [A/B/C/D]', '!brasileiraojg', '!rodada [A/B/C/D] [grupo]',
@@ -424,6 +424,12 @@ test('menus de economia e jogos preservam os comandos centrais e opções', asyn
 
   assert.ok(jogos.includes('┋⟡ !julgamento\n┋⟡ !maldizer\n┋⟡ !fofoca'));
   assert.ok(!jogos.includes('@'), 'menujogos must not display @ mentions');
+  assert.doesNotMatch(jogos, /┋• (Categoria: basquete|Somente em grupos|No privado e em grupos|Requer responder a uma mensagem)/u, 'menujogos must show commands without usage observations');
+
+
+
+
+  assert.doesNotMatch(jogos, /!quizbsq \\(basquete\\)|!roletarussa3 \\(somente em grupos\\)|!tapa respondendo uma mensagem|!matar respondendo uma mensagem|!roletarussa \\(privado ou grupo\\)/u);
   assert.ok(!jogos.includes('marque uma pessoa'), 'menujogos must show command names only');
   assert.ok(jogos.includes('┋• Cada acerto: +450 Pratas e +10 pontos'));
   assert.ok(jogos.includes('┋• Bônus diário: 3 acertos = +500 Pratas extras'));

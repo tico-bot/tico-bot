@@ -34,7 +34,7 @@ test.beforeEach(() => {
     slowModeAtivo: false,
     slowModeSegundos: 30,
     antiFloodAtivo: false,
-    antiFloodLimite: 2,
+    antiFloodLimite: 5,
     antiFloodJanelaMs: 10_000,
   };
   metadata = { participants: [{ id: participante, admin: null }] };
@@ -77,13 +77,29 @@ test('Slow Mode limita membros e não renova o bloqueio após tentativas barrada
   assert.equal(await configuracao.verificarSlowMode({}, jid, participante, bot), false);
 });
 
-test('Anti-Flood limita somente depois de ultrapassar a quantidade configurada', async () => {
+test('Anti-Flood só sinaliza depois de ultrapassar as cinco mensagens configuradas', async () => {
   const jid = group();
   config.antiFloodAtivo = true;
 
-  assert.equal(await configuracao.verificarAntiFlood({}, jid, participante, bot), false);
-  assert.equal(await configuracao.verificarAntiFlood({}, jid, participante, bot), false);
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal(await configuracao.verificarAntiFlood({}, jid, participante, bot), false);
+  }
   assert.equal(await configuracao.verificarAntiFlood({}, jid, participante, bot), true);
+});
+
+test('figurinhas recebem uma margem maior e a contagem não se mistura com texto', async () => {
+  const jid = group();
+  config.antiFloodAtivo = true;
+
+  for (let i = 0; i < 10; i += 1) {
+    assert.equal(await configuracao.verificarAntiFlood({}, jid, participante, bot, [], 'figurinha'), false);
+  }
+  assert.equal(await configuracao.verificarAntiFlood({}, jid, participante, bot, [], 'figurinha'), true);
+  // A 12.ª mensagem ainda respeita o limite agregado; outro participante
+  // começa com janelas independentes para cada categoria.
+  assert.equal(await configuracao.verificarAntiFlood({}, jid, participante, bot, [], 'midia'), false);
+  const outroParticipante = '5511999999002@s.whatsapp.net';
+  assert.equal(await configuracao.verificarAntiFlood({}, jid, outroParticipante, bot, [], 'texto'), false);
 });
 
 test('falha ao consultar permissões deixa a proteção temporariamente permissiva', async () => {

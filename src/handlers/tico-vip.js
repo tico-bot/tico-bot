@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { isAdmin } = require('./grupo/helpers');
 const { normalizarJid } = require('../utils/identity');
+const { TZ } = require('../utils/tempo');
 const { montarCartaoTico } = require('./diversao/tico-ui');
 const {
   TICO_VIP_INCLUDED_GROUPS,
@@ -262,7 +263,7 @@ async function handleGroupCommand(sock, msg, jid, caption, senderJid, alternateJ
       text: billingCard('BACKUP CRIADO', [
         '✅ Backup concluído! As configurações atuais do grupo foram salvas.',
         '📦 Cópias armazenadas: *' + Math.min(backups.length, MAX_BACKUPS_PER_GROUP) + '/' + MAX_BACKUPS_PER_GROUP + '*.',
-        '🕒 Data: *' + new Date(backup.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*.',
+        '🕒 Data: *' + new Date(backup.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }) + '*.',
         '',
         'Para recuperar esta versão, use *' + command.prefix + 'restaurarvip*.',
         'Antes da restauração, o Tico salvará o estado atual em outra cópia de segurança. Assim, será possível voltar atrás.',
@@ -295,7 +296,7 @@ async function handleGroupCommand(sock, msg, jid, caption, senderJid, alternateJ
   await sock.sendMessage(jid, {
     text: billingCard('CONFIGURAÇÕES RESTAURADAS', [
       '✅ Restauração concluída! O backup mais recente foi aplicado ao grupo.',
-      '🕒 Backup utilizado: *' + new Date(latest.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }) + '*.',
+      '🕒 Backup utilizado: *' + new Date(latest.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }) + '*.',
       '',
       'O estado que existia antes da restauração também foi guardado em uma cópia de segurança.',
     ], '♻️'),
@@ -428,7 +429,7 @@ async function handleAdminCommand(sock, msg, jid, command, overrides = {}) {
       lines.push(
         '🧾 *' + ticket.ticketId + '* — ' + (ticket.ownerName || 'Cliente VIP'),
         '📱 ' + (ticket.ownerPhone || 'Telefone não informado'),
-        '🕒 ' + new Date(ticket.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }),
+        '🕒 ' + new Date(ticket.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }),
         '📝 ' + String(ticket.message || '').slice(0, 180),
         ''
       );

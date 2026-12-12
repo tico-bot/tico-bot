@@ -74,6 +74,7 @@ const usuarioSchema = new mongoose.Schema({
   mostrarTelefonePublico: { type: Boolean, default: true },
   uid:          { type: String, unique: true,   sparse: true, default: () => new mongoose.Types.ObjectId().toHexString() },
   bio:          { type: String, default: null,  trim: true, maxlength: 150 },
+  profilePrivate: { type: Boolean, default: false, index: true },
 
   // ── Conta do painel (login com usuário e senha) ──────────────
   // Sem `default: null` aqui de propósito: com sparse:true no índice, o Mongo
@@ -85,6 +86,7 @@ const usuarioSchema = new mongoose.Schema({
   passwordHash: { type: String, default: null },
   tokenVersion: { type: Number, default: 0, min: 0 },
   email:        { type: String, trim: true, lowercase: true },
+  role:         { type: String, enum: ['user', 'admin'], default: 'user', index: true },
 
   // ── Banimento global ─────────────────────────────────────────
   // Necessário para PATCH /api/admin/usuario/:id/ban funcionar.

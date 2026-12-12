@@ -1,6 +1,7 @@
 'use strict';
 
 const { logError } = require('../../utils/logging');
+const { formatarHora } = require('../../utils/tempo');
 
 const CACHE_TTL_MS = 60_000;
 const MAX_STALE_MS = 15 * 60_000;
@@ -183,15 +184,11 @@ function formatMarketMessage(snapshot) {
   const updatedAt = new Date(snapshot.fetchedAt);
   const updatedTime = Number.isNaN(updatedAt.getTime())
     ? '—'
-    : updatedAt.toLocaleTimeString('pt-BR', {
-      timeZone: 'America/Cuiaba',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    : formatarHora(updatedAt);
 
   lines.push(
     '━━━━━━━━━━━━━━━━━━━━━━━━',
-    (snapshot.stale ? '⚠️ Dados em cache — ' : '🕒 Atualizado às ') + updatedTime + (snapshot.stale ? '' : ' (Cuiabá)'),
+    (snapshot.stale ? '⚠️ Dados em cache — ' : '🕒 Atualizado às ') + updatedTime + (snapshot.stale ? '' : ' (Brasília)'),
     '📈 Moedas: variação do dia | Criptoativos: últimas 24 horas.',
     '_Cotações informativas. Consulte a instituição financeira antes de realizar operações._'
   );

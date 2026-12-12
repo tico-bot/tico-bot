@@ -5,15 +5,9 @@ const { getCarteira } = require(path.join(__dirname, '..', '..', '..', 'utils', 
 const identidade = require(path.join(__dirname, '..', '..', '..', 'utils', 'identity'));
 const { resolveUserFromMsg, normalizarJidUsuario } = identidade;
 const { formatWalletAmount } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira', 'wallet'));
+const { formatarData, formatarHora } = require('../../../utils/tempo');
 
 const EXTRATO_LIMITE = 10;
-const TIME_ZONE = 'America/Cuiaba';
-const DATE_FORMATTER = new Intl.DateTimeFormat('pt-BR', {
-  day: '2-digit', month: '2-digit', timeZone: TIME_ZONE,
-});
-const TIME_FORMATTER = new Intl.DateTimeFormat('pt-BR', {
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: TIME_ZONE,
-});
 
 const EXTRATO_ICONES = Object.freeze({
   recebido: '📈',
@@ -35,7 +29,10 @@ function formatarDataHora(value) {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return { data: '??/??', hora: '??:??' };
   try {
-    return { data: DATE_FORMATTER.format(date), hora: TIME_FORMATTER.format(date) };
+    return {
+      data: formatarData(date, { day: '2-digit', month: '2-digit' }),
+      hora: formatarHora(date),
+    };
   } catch {
     return { data: '??/??', hora: '??:??' };
   }

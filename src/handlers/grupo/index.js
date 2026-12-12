@@ -28,6 +28,9 @@ const {
   processarBemVindo,
   handleBotToggle,
   handleFecharAbrir,
+  handleAutoFecharToggle,
+  handleHorariosAutoFechar,
+  handleLimparHorariosAutoFechar,
 } = require('./configuracao');
 
 const {
@@ -111,6 +114,9 @@ module.exports = {
   activePolls,
   handleTodos,
   handleFecharAbrir,
+  handleAutoFecharToggle,
+  handleHorariosAutoFechar,
+  handleLimparHorariosAutoFechar,
   handleLinkGrupo,
   handleApagarMsg,
 

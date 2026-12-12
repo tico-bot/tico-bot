@@ -12,8 +12,8 @@ const { getSock } = require('./_shared');
 const { entregarLembretesVencidos } = require('./lembretes');
 const { enviarMensagemTico } = require('../diversao/tico-ui');
 
-const HORA_ANIVERSARIO = 9;   // a partir das 09:00 (Cuiabá)
-const HORA_RANKING     = 20;  // domingo a partir das 20:00 (Cuiabá)
+const HORA_ANIVERSARIO = 9;   // a partir das 09:00 (Brasília)
+const HORA_RANKING     = 20;  // domingo a partir das 20:00 (Brasília)
 
 const MEDALHAS = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'];
 

@@ -50,12 +50,12 @@ test('modelo rejeita limites de Slow Mode e Anti-Flood fora dos intervalos aceit
     idGrupo: '120363000000000000@g.us',
     slowModeSegundos: 3601,
     antiFloodLimite: 51,
-    antiFloodJanelaMs: 86_400_001,
+    antiFloodJanelaMs: 60_001,
   });
   const erro = config.validateSync();
   assert.ok(erro?.errors?.slowModeSegundos, 'Slow Mode deve limitar até 3.600 segundos');
   assert.ok(erro?.errors?.antiFloodLimite, 'Anti-Flood deve limitar até 50 mensagens');
-  assert.ok(erro?.errors?.antiFloodJanelaMs, 'Anti-Flood deve limitar a janela até 24 horas');
+  assert.ok(erro?.errors?.antiFloodJanelaMs, 'Anti-Flood deve limitar a janela até 60 segundos');
 });
 
 test('modelo aceita os limites máximos documentados', () => {
@@ -63,7 +63,7 @@ test('modelo aceita os limites máximos documentados', () => {
     idGrupo: '120363000000000000@g.us',
     slowModeSegundos: 3600,
     antiFloodLimite: 50,
-    antiFloodJanelaMs: 86_400_000,
+    antiFloodJanelaMs: 60_000,
   });
   assert.equal(config.validateSync(), undefined);
 });

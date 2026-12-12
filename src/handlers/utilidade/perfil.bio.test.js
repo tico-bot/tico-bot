@@ -2,10 +2,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const Usuario = require('../../models/Usuario');
 const LidMapping = require('../../models/LidMapping');
 const CarteiraGrupo = require('../../models/CarteiraGrupo');
 const { handleBio } = require('./perfil');
+const perfilHandlerSource = fs.readFileSync(require.resolve('./perfil'), 'utf8');
 
 const originals = {
   usuarioUpdateMany: Usuario.updateMany,
@@ -88,29 +90,40 @@ function mockSocket() {
   return { async sendMessage(_jid, content) { lastMessage = content; } };
 }
 
-test('!bio em grupo salva a bio somente nas carteiras daquele grupo e sincroniza PN/LID', async () => {
+test('!bio em grupo atualiza a apresentação global e sincroniza aliases PN/LID', async () => {
   const bio = 'Gosto de jogos e <filosofia>.';
   await handleBio(mockSocket(), {
     key: { participant: lid, participantPn: pn },
   }, group, `!bio ${bio}`);
 
   assert.deepEqual(lastMappingQuery, { $or: [{ pn: { $in: [pn] } }, { lid: { $in: [lid] } }] });
-  assert.deepEqual(groupUpdate.filter, { idGrupo: group, idWhatsApp: { $in: [lid, pn] } });
-  assert.deepEqual(groupUpdate.update, { $set: { bio } });
-  assert.equal(globalUpdate, null, 'a group bio must not overwrite the global bio');
+  assert.deepEqual(globalUpdate.filter, { idWhatsApp: { $in: [lid, pn] } });
+  assert.deepEqual(globalUpdate.update, { $set: { bio } });
+  assert.equal(groupUpdate, null, 'a bio do perfil não deve ser gravada na carteira do grupo');
   assert.equal(groupUpsert, null);
-  assert.match(lastMessage.text, /Bio atualizada neste grupo/);
+  assert.equal(globalUpsert, null);
+  assert.match(lastMessage.text, /Bio do perfil atualizada!/);
 });
 
-test('!bio em grupo cria uma carteira com a bio quando o usuário ainda não tem registro ali', async () => {
-  groupMatchedCount = 0;
+test('!bio em grupo cria a apresentação global quando o usuário ainda não tem registro', async () => {
+  globalMatchedCount = 0;
   await handleBio(mockSocket(), {
     key: { participant: lid, participantPn: pn },
-  }, group, '!bio Bio desta comunidade');
-  assert.deepEqual(groupUpsert.filter, { idWhatsApp: lid, idGrupo: group });
-  assert.deepEqual(groupUpsert.update, { $set: { bio: 'Bio desta comunidade' } });
-  assert.equal(groupUpsert.options.upsert, true);
-  assert.equal(globalUpdate, null);
+  }, group, '!bio Bio desta apresentação');
+  assert.deepEqual(globalUpsert.filter, { idWhatsApp: lid });
+  assert.deepEqual(globalUpsert.update, { $set: { bio: 'Bio desta apresentação' } });
+  assert.equal(globalUpsert.options.upsert, true);
+  assert.equal(groupUpdate, null);
+  assert.equal(groupUpsert, null);
+});
+
+test('!perfil exibe a apresentação global tanto no privado quanto em grupos', () => {
+  const inicio = perfilHandlerSource.indexOf("  const bio = typeof userData?.bio === 'string'");
+  const fim = perfilHandlerSource.indexOf('  let picBuffer = null;', inicio);
+  assert.ok(inicio >= 0 && fim > inicio);
+  const leituraDaBio = perfilHandlerSource.slice(inicio, fim);
+  assert.match(leituraDaBio, /userData\?\.bio/);
+  assert.doesNotMatch(leituraDaBio, /CarteiraGrupo|perfilPorGrupo/);
 });
 
 test('!bio no privado continua atualizando a bio global do usuário', async () => {
@@ -118,7 +131,7 @@ test('!bio no privado continua atualizando a bio global do usuário', async () =
   assert.deepEqual(globalUpdate.filter, { idWhatsApp: { $in: [pn, lid] } });
   assert.deepEqual(globalUpdate.update, { $set: { bio: 'Bio global' } });
   assert.equal(groupUpdate, null);
-  assert.match(lastMessage.text, /Bio atualizada!/);
+  assert.match(lastMessage.text, /Bio do perfil atualizada!/);
 });
 
 test('!bio rejeita textos acima de 150 caracteres sem escrever no banco', async () => {

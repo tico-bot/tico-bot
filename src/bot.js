@@ -4,9 +4,10 @@
  */
 require('dotenv').config();
 
-// Fuso horário padrão de todo o processo: Cuiabá (MT).
+// Fuso horário padrão de todo o processo: Brasília (America/Sao_Paulo).
 // Datas persistidas como Date continuam sendo instantes UTC no MongoDB.
-process.env.TZ = 'America/Cuiaba';
+const { TZ } = require('./utils/tempo');
+process.env.TZ = TZ;
 
 const dns = require('dns');
 dns.setServers(['8.8.8.8', '1.1.1.1']);
@@ -53,6 +54,7 @@ const { processarBemVindo }       = require('./handlers/grupo');
 const { shouldProcessMessageUpsert } = require('./handlers/utilidade/play-interactive');
 const { createMessageUpsertDeduper } = require('./utils/message-upsert-deduper');
 const atividadeSemanalHandler = require('./handlers/grupo/atividade-semanal');
+const { iniciarAgendadorAutoFechar } = require('./handlers/grupo/autofechar');
 
 const { initPetScheduler, registerActiveGroup, initFilhosScheduler } = require('./handlers/diversao');
 const { initQuizRankingScheduler }                                   = require('./handlers/quizRanking');
@@ -62,6 +64,38 @@ const { iniciarAgendadorAvisosEmprego, pararAgendadorAvisosEmprego } = require('
 // ─── Silenciar logs ruidosos ──────────────────────────────────────────────────
 const _log = console.log.bind(console);
 const _err = console.error.bind(console);
+const _warn = console.warn.bind(console);
+const BotLog = require('./models/BotLog');
+
+function persistirLogBot(tipo, args) {
+  try {
+    if (mongoose.connection.readyState !== 1) return;
+    let mensagem = args.map(x => {
+      if (x instanceof Error) return x.stack || x.message;
+      if (typeof x === 'string') return x;
+      try { return JSON.stringify(x); } catch { return String(x); }
+    }).join(' ').slice(0, 2000);
+    // Não persistir credenciais ou identificadores pessoais completos nos logs.
+    mensagem = mensagem
+      .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+      .replace(/([?&](?:token|key|secret|password)=)[^&\s]+/gi, '$1[REDACTED]')
+      .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '[EMAIL]')
+      .replace(/\\+?\\d{10,15}/g, '[TELEFONE]');
+    const prefixo = mensagem.startsWith('[') ? mensagem.split(']')[0].slice(1, 33) : '';
+    const ehComando = ['comando', 'command', 'executou', 'executando'].some(p => mensagem.toLowerCase().includes(p)) || ['!', '/', '.'].includes(mensagem.trim()[0]);
+    const categoria = tipo === 'erro' ? 'erro' : tipo === 'warn' ? 'warn' : ehComando ? 'cmd' : 'info';
+    BotLog.create({
+      tipo: categoria,
+      mensagem,
+      comando: ehComando ? mensagem.slice(0, 180) : null,
+      origem: prefixo || 'bot',
+      timestamp: new Date(),
+    }).catch(err => _err('[BotLog] Falha ao persistir registro:', err.message));
+  } catch (err) {
+    _err('[BotLog] Falha ao preparar registro:', err.message);
+  }
+}
+
 const NOISE = [
   'Closing open session', 'Closing session:', 'SessionEntry', '_chains',
   'registrationId', 'currentRatchet', 'indexInfo', 'ephemeralKeyPair',
@@ -89,8 +123,10 @@ const isNoise = (...args) => {
     return NOISE.some(p => s.includes(p));
   } catch { return false; }
 };
-console.log   = (...a) => { if (!isNoise(...a)) _log(...a); };
-console.error = (...a) => { if (!isNoise(...a)) _err(...a); };
+console.log   = (...a) => { if (!isNoise(...a)) { _log(...a); persistirLogBot('info', a); } };
+console.info  = (...a) => { if (!isNoise(...a)) { _log(...a); persistirLogBot('info', a); } };
+console.warn  = (...a) => { if (!isNoise(...a)) { _warn(...a); persistirLogBot('warn', a); } };
+console.error = (...a) => { if (!isNoise(...a)) { _err(...a); persistirLogBot('erro', a); } };
 
 // ─── Diretórios ───────────────────────────────────────────────────────────────
 const SESSION_DIR = path.resolve(__dirname, '../session');
@@ -485,6 +521,9 @@ async function startBot() {
       _rejectedWaVersions.clear();
       setBotJid(botIdentidades);
       console.log(`✅ Bot conectado! JID: ${bJid || 'indisponível'}\n`);
+
+      // Actualiza o socket em cada reconexão sem criar intervalos duplicados.
+      iniciarAgendadorAutoFechar(sock);
 
       if (!schedulersIniciados) {
         // Restaura XP dos casais e XP Dobro ativo (estavam só em memória)

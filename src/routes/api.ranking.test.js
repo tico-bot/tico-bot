@@ -23,6 +23,8 @@ const telefoneTeste = '5511888777666';
 const pnJidTeste = `${telefoneTeste}@s.whatsapp.net`;
 let walletJid = idWhatsApp;
 let resolverAliasPn = false;
+let rankingRows = null;
+let rankingUsers = null;
 const bioTeste = 'Gosto de jogos e filosofia.';
 
 const originals = {
@@ -41,6 +43,10 @@ Usuario.aggregate = async () => [{ _id: null, totalMensagens: mensagensGlobais }
 Usuario.find = query => ({
   select() { return this; },
   async lean() {
+    if (rankingUsers) {
+      const requested = query?.idWhatsApp?.$in;
+      return rankingUsers.filter(user => !Array.isArray(requested) || requested.includes(user.idWhatsApp));
+    }
     if (Array.isArray(query?.idWhatsApp?.$in) && !query.idWhatsApp.$in.includes(idWhatsApp)) return [];
     return [{
       idWhatsApp,
@@ -67,9 +73,13 @@ CarteiraGrupo.aggregate = async pipeline => {
   if (match.idGrupo?.$regex) {
     const group = pipeline.find(stage => stage.$group)?.$group || {};
     if (group._id === '$idWhatsApp') {
-      return [{ _id: walletJid, xp: 9150, gold: 59516006427, mensagens: 0 }];
+      return rankingRows || [{ _id: walletJid, xp: 9150, gold: 59516006427, mensagens: 0 }];
     }
-    return [{ _id: null, totalMensagens: 0, totalUsuarios: [walletJid] }];
+    return [{
+      _id: null,
+      totalMensagens: 0,
+      totalUsuarios: rankingRows ? rankingRows.map(item => item._id) : [walletJid],
+    }];
   }
   return [];
 };
@@ -120,6 +130,88 @@ test('ranking global usa mensagens do Usuario quando as carteiras antigas têm z
   const data = await response.json();
   assert.equal(data.ranking[0].mensagens, mensagensGlobais);
   assert.equal(data.totalMensagens, mensagensGlobais);
+});
+
+test('cada critério produz uma classificação global ordenada com os contadores consolidados', async () => {
+  const idA = '5511999990001@s.whatsapp.net';
+  const idB = '5511999990002@s.whatsapp.net';
+  const idC = '5511999990003@s.whatsapp.net';
+  rankingRows = [
+    { _id: idA, xp: 150, gold: 100, mensagens: 2 },
+    { _id: idB, xp: 900, gold: 500, mensagens: 50 },
+    { _id: idC, xp: 80, gold: 900, mensagens: 20 },
+  ];
+  rankingUsers = [
+    { idWhatsApp: idA, displayName: 'Alice', mensagens: 120, mostrarTelefonePublico: false },
+    { idWhatsApp: idB, displayName: 'Bruno', mensagens: 5, mostrarTelefonePublico: false },
+    { idWhatsApp: idC, displayName: 'Carla', mensagens: 1, mostrarTelefonePublico: false },
+  ];
+
+  try {
+    const xpResponse = await fetch(baseUrl + '/user/ranking?sort=xp&limit=10');
+    const goldResponse = await fetch(baseUrl + '/user/ranking?sort=gold&limit=10');
+    const messagesResponse = await fetch(baseUrl + '/user/ranking?sort=mensagens&limit=10');
+    const [xpData, goldData, messagesData] = await Promise.all([
+      xpResponse.json(), goldResponse.json(), messagesResponse.json(),
+    ]);
+
+    assert.deepEqual(xpData.ranking.map(user => user.nome), ['Bruno', 'Alice', 'Carla']);
+    assert.deepEqual(goldData.ranking.map(user => user.nome), ['Carla', 'Bruno', 'Alice']);
+    assert.deepEqual(messagesData.ranking.map(user => user.nome), ['Alice', 'Bruno', 'Carla']);
+    assert.deepEqual(messagesData.ranking.map(user => user.posicao), [1, 2, 3]);
+    assert.equal(messagesData.ranking[0].mensagens, 120);
+    assert.equal(typeof xpData.ranking[0].xpProgresso, 'number');
+    assert.equal(Object.hasOwn(xpData.ranking[0], 'idWhatsApp'), false);
+  } finally {
+    rankingRows = null;
+    rankingUsers = null;
+  }
+});
+
+test('a rota do ranking valida critério e limite antes de consultar os dados', async () => {
+  const invalidSort = await fetch(baseUrl + '/user/ranking?sort=telefone');
+  const invalidLimit = await fetch(baseUrl + '/user/ranking?limit=abc');
+  assert.equal(invalidSort.status, 400);
+  assert.deepEqual((await invalidSort.json()).allowedSorts, ['xp', 'gold', 'mensagens']);
+  assert.equal(invalidLimit.status, 400);
+});
+test('ranking usa o identificador central e prioriza o perfil social sobre o cadastro PN/LID legado', async () => {
+  const uidLegado = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+  const uidSocial = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+  walletJid = idWhatsApp;
+  resolverAliasPn = true;
+  rankingRows = [{ _id: idWhatsApp, xp: 500, gold: 20, mensagens: 5 }];
+  rankingUsers = [
+    {
+      idWhatsApp,
+      uid: uidLegado,
+      nome: 'Cadastro legado LID',
+      mensagens: 5,
+      mostrarTelefonePublico: true,
+    },
+    {
+      idWhatsApp: pnJidTeste,
+      uid: uidSocial,
+      username: 'felipe',
+      displayName: 'Perfil social',
+      bio: bioTeste,
+      mensagens: 5,
+      mostrarTelefonePublico: true,
+    },
+  ];
+
+  try {
+    const response = await fetch(baseUrl + '/user/ranking?limit=10');
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.ranking[0].username, 'felipe');
+    assert.equal(data.ranking[0].profileId, uidSocial);
+  } finally {
+    walletJid = idWhatsApp;
+    resolverAliasPn = false;
+    rankingRows = null;
+    rankingUsers = null;
+  }
 });
 
 test('ranking público inclui telefone e bio quando a pessoa permite exibição', async () => {

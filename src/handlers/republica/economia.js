@@ -7,6 +7,7 @@ const RepublicaRenda = require('../../models/RepublicaRenda');
 const RepublicaLancamento = require('../../models/RepublicaLancamento');
 const GrupoConfig = require('../../models/GrupoConfig');
 const { alterarGold, getCarteira } = require('../../utils/carteira');
+const { hojeStr } = require('../../utils/tempo');
 
 const locks = new Map();
 // Receitas destinadas a fundos independentes: Bolsa, licença parental,
@@ -26,13 +27,8 @@ const FAIXAS_IRPF = Object.freeze([
   { ate: null, aliquota: 12 },
 ]);
 
-function diaCuiaba(data = new Date()) {
-  const partes = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Cuiaba',
-    year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(data);
-  const p = Object.fromEntries(partes.map(x => [x.type, x.value]));
-  return p.year + '-' + p.month + '-' + p.day;
+function diaBrasilia(data = new Date()) {
+  return hojeStr(data);
 }
 
 async function modoAtivo(idGrupo) {
@@ -49,7 +45,7 @@ async function getEstado(idGrupo) {
 }
 
 async function obterTaxasEfetivas(idGrupo) {
-  const hoje = diaCuiaba();
+  const hoje = diaBrasilia();
   const estado = await getEstado(idGrupo);
   if (estado.impostos?.vigenciaDiaria?.dia !== hoje) {
     const impostos = estado.impostos || {};
@@ -270,12 +266,12 @@ async function liquidarRenda(idWhatsApp, idGrupo, valorCredito, baseTributavel, 
   }
 
   const taxasEfetivas = await obterTaxasEfetivas(idGrupo);
-  const chave = idGrupo + ':' + idWhatsApp + ':' + diaCuiaba();
+  const chave = idGrupo + ':' + idWhatsApp + ':' + diaBrasilia();
   const requestIdImposto = 'irpf:' + crypto.randomUUID();
   return comLock(chave, async () => {
     await getEstado(idGrupo);
     return executarTransacao(async session => {
-      const dia = diaCuiaba();
+      const dia = diaBrasilia();
       const filtro = { idGrupo, usuarioId: idWhatsApp, dia };
       let renda = await RepublicaRenda.findOne(filtro).session(session).lean();
       if (!renda) {
@@ -328,7 +324,7 @@ async function aplicarMultiplicadorRecompensa(idGrupo, valor) {
 }
 
 module.exports = {
-  ALOCACAO, FAIXAS_IRPF, diaCuiaba, modoAtivo, getEstado, obterTaxasEfetivas,
+  ALOCACAO, FAIXAS_IRPF, diaBrasilia, modoAtivo, getEstado, obterTaxasEfetivas,
   arrecadar, despesa, calcularIrpfProgressivo, calcularArrecadacao,
   calcularImpostoConsumo, calcularIOF, registarImpostoConsumo,
   liquidarRenda, aplicarMultiplicadorRecompensa,

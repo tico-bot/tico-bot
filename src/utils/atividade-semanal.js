@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 
-const TIME_ZONE = 'America/Cuiaba';
+const { TZ: TIME_ZONE, agoraLocal: obterPartesLocais, criarDataNoFuso } = require('./tempo');
 const HORA_INICIO_SEMANA = 20;
 const META_MENSAGENS_PADRAO = 100;
 
@@ -32,51 +32,6 @@ const TIPOS_MIDIA_CONTABILIZAVEIS = new Set([
   'templateButtonReplyMessage',
 ]);
 
-function obterPartesLocais(data = new Date()) {
-  const partes = new Intl.DateTimeFormat('en-CA', {
-    timeZone: TIME_ZONE,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    weekday: 'short',
-  }).formatToParts(data).reduce((acc, parte) => {
-    acc[parte.type] = parte.value;
-    return acc;
-  }, {});
-
-  return {
-    ano: Number(partes.year),
-    mes: Number(partes.month),
-    dia: Number(partes.day),
-    hora: Number(partes.hour),
-    minuto: Number(partes.minute),
-    segundo: Number(partes.second),
-    diaSemana: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
-      .indexOf(String(partes.weekday).toLowerCase().slice(0, 3)),
-  };
-}
-
-function obterOffsetFuso(data) {
-  const partes = obterPartesLocais(data);
-  const localComoUtc = Date.UTC(
-    partes.ano, partes.mes - 1, partes.dia,
-    partes.hora, partes.minuto, partes.segundo,
-  );
-  return localComoUtc - Math.floor(data.getTime() / 1000) * 1000;
-}
-
-function criarDataNoFuso(ano, mes, dia, hora = 0, minuto = 0) {
-  const horarioLocalComoUtc = Date.UTC(ano, mes - 1, dia, hora, minuto, 0);
-  let timestamp = horarioLocalComoUtc;
-  for (let tentativa = 0; tentativa < 3; tentativa += 1) {
-    timestamp = horarioLocalComoUtc - obterOffsetFuso(new Date(timestamp));
-  }
-  return new Date(timestamp);
-}
 
 function formatarDataLocal(ano, mes, dia) {
   return [ano, String(mes).padStart(2, '0'), String(dia).padStart(2, '0')].join('-');
@@ -84,7 +39,7 @@ function formatarDataLocal(ano, mes, dia) {
 
 /**
  * Semana do grupo: domingo às 20h até ao domingo seguinte às 20h,
- * sempre no fuso America/Cuiaba.
+ * sempre no fuso America/Sao_Paulo.
  */
 function obterSemanaAtual(data = new Date()) {
   const partes = obterPartesLocais(data);

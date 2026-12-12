@@ -26,8 +26,8 @@ const grupoConfigSchema = new mongoose.Schema(
     slowModeAtivo:     { type: Boolean, default: false },
     slowModeSegundos:  { type: Number,  default: 30,  min: 1, max: 3600 },
     antiFloodAtivo:    { type: Boolean, default: false },
-    antiFloodLimite:   { type: Number,  default: 5,   min: 2, max: 50 },
-    antiFloodJanelaMs: { type: Number,  default: 10000, min: 2000, max: 86400000 },
+    antiFloodLimite:   { type: Number,  default: 5,   min: 5, max: 50 },
+    antiFloodJanelaMs: { type: Number,  default: 10000, min: 5000, max: 60000 },
 
     // ── Sistemas ─────────────────────────────────────────────────
     sistemaAniversario: { type: Boolean, default: false },
@@ -40,6 +40,13 @@ const grupoConfigSchema = new mongoose.Schema(
     rankingSemanal:     { type: Boolean, default: false },
     atividadeSemanalAtiva: { type: Boolean, default: false },
     atividadeMinimaSemanal: { type: Number, default: 100, min: 1, max: 10000 },
+
+    // Abertura e fecho automáticos, configurados separadamente por grupo.
+    autoFecharAtivo: { type: Boolean, default: false },
+    horaFechar: { type: String, default: null, trim: true },
+    horaAbrir: { type: String, default: null, trim: true },
+    autoFecharUltimoFechoDia: { type: String, default: null },
+    autoFecharUltimaAberturaDia: { type: String, default: null },
 
     // ── Boas-vindas por grupo ────────────────────────────────────
     boasVindasFotoAtivo:    { type: Boolean, default: false },

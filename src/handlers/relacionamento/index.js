@@ -11,6 +11,7 @@
 const path = require('path');
 const fs   = require('fs');
 const crypto = require('node:crypto');
+const { hojeStr } = require('../../utils/tempo');
 const mongoose = require('mongoose');
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CasalEstado   = require(path.join(__dirname, '..', '..', 'models', 'CasalEstado'));
@@ -134,17 +135,9 @@ const xpBonus       = new Map(); // relKey → { ativo: bool, expiry: number }
 // ─── HELPERS ──────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-const FUSO = 'America/Cuiaba';
-
-
-/** Data de hoje (YYYY-MM-DD) no fuso de Brasília, independente do fuso do servidor. */
+/** Data de hoje no fuso comum de Brasília. */
 function hoje() {
-  try {
-    return new Date().toLocaleDateString('sv-SE', { timeZone: FUSO });
-  } catch {
-    // Fallback se o Node estiver sem suporte a fuso: UTC-3 fixo (o Brasil não usa horário de verão).
-    return new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  }
+  return hojeStr();
 }
 
 // ─── Limpeza periódica de memória ─────────────────────────────

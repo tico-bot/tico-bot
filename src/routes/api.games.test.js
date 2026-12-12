@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-secret-for-game-routes';
 process.env.ADMIN_KEY = 'test-admin-key';
 process.env.CONTAS_KEY = 'test-contas-key';
@@ -82,6 +83,34 @@ test('slots rejeita aposta abaixo do mínimo e números não inteiros/ambíguos'
   }
 });
 
+test('cara ou coroa rejeita escolha, grupo, aposta e requestId inválidos sem consultar a carteira', async () => {
+  const requestId = '123e4567-e89b-42d3-a456-426614174000';
+  for (const escolha of [-1, 2, 1.5, '0x', '']) {
+    const response = await post('/cassino/cara-ou-coroa', {
+      idGrupo, escolha, aposta: 100, requestId,
+    });
+    assert.equal(response.status, 400, 'deveria rejeitar escolha ' + JSON.stringify(escolha));
+  }
+
+  for (const aposta of [0, 9, 10.5, '10abc', '1e2', 100001]) {
+    const response = await post('/cassino/cara-ou-coroa', {
+      idGrupo, escolha: 0, aposta, requestId,
+    });
+    assert.equal(response.status, 400, 'deveria rejeitar aposta ' + JSON.stringify(aposta));
+  }
+
+  const grupo = await post('/cassino/cara-ou-coroa', {
+    idGrupo: 'grupo-invalido', escolha: 0, aposta: 100, requestId,
+  });
+  assert.equal(grupo.status, 400);
+
+  const uuid = await post('/cassino/cara-ou-coroa', {
+    idGrupo, escolha: 1, aposta: 100, requestId: 'nao-e-uuid',
+  });
+  assert.equal(uuid.status, 400);
+  assert.equal(databaseLookups, 0, 'inputs inválidos não podem consultar carteira ou debitar saldo');
+});
+
 test('slots rejeita grupos inválidos e aposta acima do limite', async () => {
   const grupoResponse = await post('/cassino/slots', { idGrupo: 'não-é-um-grupo', aposta: 10 });
   assert.equal(grupoResponse.status, 400);
@@ -107,6 +136,72 @@ test('apostas válidas exigem um UUID de requisição', async () => {
   const corrida = await post('/corrida/apostar', { idGrupo, escolha: 0, aposta: 10, requestId: 'nao-e-uuid' });
   assert.equal(corrida.status, 400);
   assert.equal(databaseLookups, 0);
+});
+
+test('Minas rejeita apostas, grupos, dificuldades e identificadores inválidos sem consultar carteiras', async () => {
+  const requestId = '123e4567-e89b-42d3-a456-426614174000';
+  for (const aposta of [0, 9, 10.5, '10abc', '1e2', 100001]) {
+    const response = await post('/minas/iniciar', {
+      idGrupo, aposta, quantidadeMinas: 5, requestId,
+    });
+    assert.equal(response.status, 400, 'deveria rejeitar aposta ' + JSON.stringify(aposta));
+  }
+
+  for (const quantidadeMinas of [0, 4, 13, '5x']) {
+    const response = await post('/minas/iniciar', {
+      idGrupo, aposta: 100, quantidadeMinas, requestId,
+    });
+    assert.equal(response.status, 400, 'deveria rejeitar quantidade de minas ' + JSON.stringify(quantidadeMinas));
+  }
+
+  const grupo = await post('/minas/iniciar', {
+    idGrupo: 'grupo-invalido', aposta: 100, quantidadeMinas: 5, requestId,
+  });
+  assert.equal(grupo.status, 400);
+
+  const uuid = await post('/minas/iniciar', {
+    idGrupo, aposta: 100, quantidadeMinas: 5, requestId: 'not-a-uuid',
+  });
+  assert.equal(uuid.status, 400);
+
+  const semUuid = await post('/minas/iniciar', {
+    idGrupo, aposta: 100, quantidadeMinas: 5,
+  });
+  assert.equal(semUuid.status, 400);
+
+  const abrir = await post('/minas/not-an-object-id/abrir', { indice: 0, versao: 1 });
+  assert.equal(abrir.status, 400);
+  const sacar = await post('/minas/not-an-object-id/sacar', { versao: 1 });
+  assert.equal(sacar.status, 400);
+  assert.equal(databaseLookups, 0, 'inputs inválidos não devem consultar carteiras nem debitar saldo');
+});
+
+test('repetir a mesma rodada de Cara ou Coroa retorna o resultado salvo sem novo débito', async () => {
+  const anterior = JogoRequest.findOne;
+  const requestId = '123e4567-e89b-42d3-a456-426614174000';
+  const resultadoSalvo = {
+    escolhaIdx: 0, resultadoIdx: 0, escolha: 'cara', resultado: 'cara',
+    ganhou: true, aposta: 50, premio: 100, lucroLiq: 50, saldoFinal: 150,
+  };
+  const registro = {
+    idWhatsApp, requestId, jogo: 'coinflip', idGrupo, aposta: 50, escolha: 0,
+    status: 'completed', httpStatus: 200, response: resultadoSalvo,
+  };
+  JogoRequest.findOne = () => ({ async lean() { return registro; } });
+  try {
+    const response = await post('/cassino/cara-ou-coroa', {
+      idGrupo, escolha: 0, aposta: 50, requestId,
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), resultadoSalvo);
+    const mismatch = await post('/cassino/cara-ou-coroa', {
+      idGrupo, escolha: 1, aposta: 50, requestId,
+    });
+    assert.equal(mismatch.status, 409);
+    assert.equal(databaseLookups, 0, 'replays não podem consultar carteiras nem debitar saldo');
+  } finally {
+    JogoRequest.findOne = anterior;
+  }
 });
 
 test('odds da corrida mantêm retorno teórico próximo de 90% para cada animal', async () => {

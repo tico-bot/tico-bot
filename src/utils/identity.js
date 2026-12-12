@@ -510,20 +510,59 @@ async function resolveIdentityAliases(rawJids = [], options = {}) {
 }
 
 /**
- * Escolhe o documento de usuário canônico para um JID, dando preferência
- * ao LID quando o perfil antigo está armazenado sob ele e o WhatsApp já
- * confirmou o vínculo com o telefone.
+ * Escolhe o documento canônico de uma identidade PN/LID.
+ * Quando existe uma conta social ativa, ela é preferida ao cadastro legado;
+ * caso contrário, mantém a preferência pelo LID validado.
  */
-async function resolveCanonicalUserId(rawJid) {
+async function resolveCanonicalUserId(rawJid, context = {}) {
   const input = normalizarJidUsuario(rawJid);
   if (!input) return null;
 
-  const info = await resolvePhoneAndJid(input);
-  const candidates = input.endsWith('@lid')
-    ? [input, info.lidJid, info.pnJid, info.resolvedJid]
-    : [info.lidJid, info.pnJid, input, info.resolvedJid];
+  // Chamadores que já resolveram os vínculos e carregaram os usuários podem
+  // reutilizar esse contexto, mantendo a regra central sem consultas por linha.
+  const mappings = Array.isArray(context.identityMappings) ? context.identityMappings : null;
+  let info;
+  if (mappings) {
+    const mapping = input.endsWith('@lid')
+      ? mappings.find(item => item?.lid === input)
+      : mappings.find(item => item?.pn === input);
+    info = {
+      resolvedJid: input.endsWith('@lid') && mapping ? mapping.pn : input,
+      pnJid: mapping?.pn || (input.endsWith('@s.whatsapp.net') ? input : null),
+      lidJid: mapping?.lid || (input.endsWith('@lid') ? input : null),
+    };
+  } else {
+    info = await resolvePhoneAndJid(input);
+  }
 
-  for (const candidate of [...new Set(candidates.map(normalizarJidUsuario).filter(Boolean))]) {
+  const candidates = [...new Set((input.endsWith('@lid')
+    ? [input, info.lidJid, info.pnJid, info.resolvedJid]
+    : [info.lidJid, info.pnJid, input, info.resolvedJid])
+    .map(normalizarJidUsuario).filter(Boolean))];
+  const usersByJid = context.usersByJid instanceof Map ? context.usersByJid : null;
+
+  // Em cadastros duplicados, o perfil com credenciais sociais é o perfil
+  // efetivamente utilizado no site (username/e-mail/senha), não o registro legado.
+  if (usersByJid) {
+    const account = candidates
+      .map(candidate => usersByJid.get(candidate))
+      .find(user => user && (user.username || user.email || user.passwordHash));
+    if (account?.idWhatsApp) return normalizarJidUsuario(account.idWhatsApp);
+  }
+
+  const existingUserIds = context.existingUserIds instanceof Set
+    ? context.existingUserIds
+    : (Array.isArray(context.existingUserIds) ? new Set(context.existingUserIds) : null);
+
+  for (const candidate of candidates) {
+    if (usersByJid) {
+      if (usersByJid.has(candidate)) return candidate;
+      continue;
+    }
+    if (existingUserIds) {
+      if (existingUserIds.has(candidate)) return candidate;
+      continue;
+    }
     try {
       if (await Usuario.exists({ idWhatsApp: candidate })) return candidate;
     } catch {

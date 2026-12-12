@@ -180,7 +180,7 @@ async function handleAtividade(sock, msg, jid, senderJid, args = '', prefix = '/
       '┋• Mensagens válidas: *' + formatarNumero(mensagens) + '/' + formatarNumero(meta) + '*',
       '┋• Violações Anti-Flood: *' + formatarNumero(registro?.violacoesAntiFlood) + '*',
       '┋• Progresso: ' + formatarBarra(mensagens, meta),
-      '┋• Semana: domingo, 20h → domingo, 20h (Cuiabá)',
+      '┋• Semana: domingo, 20h → domingo, 20h (Brasília)',
     ];
     if (!ativo) linhas.push('┋', '┋Use *' + prefix + 'atividade on* para activar (administradores).');
     await enviarCartao(sock, jid, '📊 ACTIVIDADE SEMANAL', linhas, msg);

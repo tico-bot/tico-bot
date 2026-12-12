@@ -3,7 +3,8 @@
 const mongoose = require('mongoose');
 
 const pppPerfilSchema = new mongoose.Schema({
-  grupoId: { type: String, required: true, trim: true, index: true },
+  // Campo legado opcional; novos perfis são universais e não pertencem a um grupo.
+  grupoId: { type: String, trim: true, index: true },
   userJid: { type: String, required: true, trim: true },
   identificadores: { type: [String], default: [] },
   codigo: { type: String, required: true, unique: true, uppercase: true, trim: true },
@@ -34,6 +35,8 @@ const pppPerfilSchema = new mongoose.Schema({
   fotoTipo: { type: String, enum: ['whatsapp', 'custom', 'none'], default: 'whatsapp' },
   fotoCustom: { type: Buffer, default: undefined, select: false },
   bloqueados: { type: [String], default: [] },
+  bloqueioAdminEm: { type: Date, default: null },
+  bloqueioAdminPor: { type: String, default: null, trim: true },
   ativo: { type: Boolean, default: true, index: true },
 }, { timestamps: true, collection: 'ppp_perfis' });
 

@@ -23,6 +23,7 @@ const { montarCartaoJogo } = require('./cartao-jogo');
 const { TIROS_EXTRA } = require('./tiro-extra');
 const { formatarClassificacaoBrasileirao } = require('./brasileirao-format');
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
+const { formatarDataHora } = require('../../utils/tempo');
 const { FRASES_TAPA } = require('./tapa-frases');
 const { FRASES_MATAR } = require('./matar-frases');
 const { MALDICOES_EXTRA } = require('./maldizer-extra');
@@ -240,7 +241,15 @@ async function handleGay(sock, msg, content, jid, author, contactNames) {
   const barra = buildBar(pct);
 
   await sock.sendMessage(jid, {
-    text: `${faixa.emoji} *GAYÔMETRO DE ${display.toUpperCase()}*\n\n${barra} *${pct}%*\n\n_${frase}_`,
+    text: [
+      '?????????????????????????',
+      `? ${faixa.emoji} GAYÔMETRO DE ${display}`,
+      '?????????????????????????',
+      `?? ${barra} *${pct}%*`,
+      '?',
+      `?? _${frase}_`,
+      '?????????????????????????',
+    ].join('\n'),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -394,7 +403,15 @@ async function handleLesbica(sock, msg, content, jid, author, contactNames) {
   const barra = buildBar(pct);
 
   await sock.sendMessage(jid, {
-    text: `${faixa.emoji} *LESBÔMETRO DE ${display.toUpperCase()}*\n\n${barra} *${pct}%*\n\n_${frase}_`,
+    text: [
+      '?????????????????????????',
+      `? ${faixa.emoji} LESBÔMETRO DE ${display}`,
+      '?????????????????????????',
+      `?? ${barra} *${pct}%*`,
+      '?',
+      `?? _${frase}_`,
+      '?????????????????????????',
+    ].join('\n'),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -461,6 +478,18 @@ async function handleDado(sock, msg, jid, caption) {
       comentario,
     ]),
   }, { quoted: msg });
+}
+
+function montarCartaoMedidorBrincadeira({ emoji, titulo, display, indicador, frase }) {
+  return [
+    '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓',
+    '┋ ' + emoji + ' ' + titulo + ' DE ' + display,
+    '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛',
+    '┋• ' + indicador,
+    '┋',
+    '┋• _' + frase + '_',
+    '┋━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join(String.fromCharCode(10));
 }
 
 // ─── !bucetudo
@@ -550,7 +579,7 @@ async function handleBucetudo(sock, msg, content, jid, author, contactNames) {
   const barra = buildBar(pct);
 
   await sock.sendMessage(jid, {
-    text: `${faixa.emoji} *BUCETÔMETRO DE ${display.toUpperCase()}*\n\n${barra} *${pct}%*\n\n_${frase}_`,
+    text: montarCartaoMedidorBrincadeira({ emoji: faixa.emoji, titulo: 'BUCETÔMETRO', display, indicador: barra + ' *' + pct + '%*', frase }),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -1289,10 +1318,7 @@ async function handleSafadeza(sock, msg, content, jid, author, contactNames) {
   const barra = buildBar(pct, '🟥');
 
   await sock.sendMessage(jid, {
-    text:
-      `${faixa.emoji} *SAFADÔMETRO DE ${display.toUpperCase()}* ${faixa.emoji}\n\n` +
-      `${barra} *${pct}%*\n\n` +
-      `💬 _${frase}_`,
+    text: montarCartaoMedidorBrincadeira({ emoji: faixa.emoji, titulo: 'SAFADÔMETRO', display, indicador: barra + ' *' + pct + '%*', frase }),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -2251,7 +2277,15 @@ async function handleTrans(sock, msg, content, jid, author, contactNames) {
   const barra = buildBar(pct);
 
   await sock.sendMessage(jid, {
-    text: `${faixa.emoji} *TRANSÔMETRO DE ${display.toUpperCase()}*\n\n${barra} *${pct}%*\n\n_${frase}_`,
+    text: [
+      '?????????????????????????',
+      `? ${faixa.emoji} TRANSÔMETRO DE ${display}`,
+      '?????????????????????????',
+      `?? ${barra} *${pct}%*`,
+      '?',
+      `?? _${frase}_`,
+      '?????????????????????????',
+    ].join('\n'),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -2342,7 +2376,7 @@ async function handleCorno(sock, msg, content, jid, author, contactNames) {
   const barra = buildBar(pct, '🟫');
 
   await sock.sendMessage(jid, {
-    text: `🦌 *CORNÔMETRO DE ${display.toUpperCase()}*\n\n${barra} *${pct}%*\n\n_${frase}_`,
+    text: montarCartaoMedidorBrincadeira({ emoji: '🦌', titulo: 'CORNÔMETRO', display, indicador: barra + ' *' + pct + '%*', frase }),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -2433,7 +2467,7 @@ async function handleGado(sock, msg, content, jid, author, contactNames) {
   const barra = buildBar(pct, '🟤');
 
   await sock.sendMessage(jid, {
-    text: `🐄 *GADÔMETRO DE ${display.toUpperCase()}*\n\n${barra} *${pct}%*\n\n_${frase}_`,
+    text: montarCartaoMedidorBrincadeira({ emoji: '🐄', titulo: 'GADÔMETRO', display, indicador: barra + ' *' + pct + '%*', frase }),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -2524,7 +2558,7 @@ async function handlePeitudo(sock, msg, content, jid, author, contactNames) {
   const barra = buildBar(pct, '🟪');
 
   await sock.sendMessage(jid, {
-    text: `${faixa.emoji} *PEITÔMETRO DE ${display.toUpperCase()}*\n\n${barra} *${pct}%*\n\n_${frase}_`,
+    text: montarCartaoMedidorBrincadeira({ emoji: faixa.emoji, titulo: 'PEITÔMETRO', display, indicador: barra + ' *' + pct + '%*', frase }),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -2615,7 +2649,7 @@ async function handlePauzudo(sock, msg, content, jid, author, contactNames) {
   const barra = buildBar(Math.round((cm / 35) * 100), '🟦');
 
   await sock.sendMessage(jid, {
-    text: `${faixa.emoji} *PAUZÔMETRO DE ${display.toUpperCase()}*\n\n${barra} *${cm} cm*\n\n_${frase}_`,
+    text: montarCartaoMedidorBrincadeira({ emoji: faixa.emoji, titulo: 'PAUZÔMETRO', display, indicador: barra + ' *' + cm + ' cm*', frase }),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -2706,7 +2740,7 @@ async function handleBundudo(sock, msg, content, jid, author, contactNames) {
   const barra = buildBar(pct, '🟤');
 
   await sock.sendMessage(jid, {
-    text: `🍑 *BUNDÔMETRO DE ${display.toUpperCase()}*\n\n${barra} *${pct}%*\n\n_${frase}_`,
+    text: montarCartaoMedidorBrincadeira({ emoji: '🍑', titulo: 'BUNDÔMETRO', display, indicador: barra + ' *' + pct + '%*', frase }),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -2797,7 +2831,7 @@ async function handleGordo(sock, msg, content, jid, author, contactNames) {
   const frase = faixa.frases[Math.floor(Math.random() * faixa.frases.length)];
 
   await sock.sendMessage(jid, {
-    text: `${faixa.emoji} *GORDÔMETRO DE ${display.toUpperCase()}*\n\n⚖️ *${kg} kg*\n\n_${frase}_`,
+    text: montarCartaoMedidorBrincadeira({ emoji: faixa.emoji, titulo: 'GORDÔMETRO', display, indicador: '⚖️ *' + kg + ' kg*', frase }),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -2888,7 +2922,7 @@ async function handleCuzudo(sock, msg, content, jid, author, contactNames) {
   const barra = buildBar(pct, '🟥');
 
   await sock.sendMessage(jid, {
-    text: `${faixa.emoji} *CUZÔMETRO DE ${display.toUpperCase()}*\n\n${barra} *${pct}%*\n\n_${frase}_`,
+    text: montarCartaoMedidorBrincadeira({ emoji: faixa.emoji, titulo: 'CUZÔMETRO', display, indicador: barra + ' *' + pct + '%*', frase }),
     mentions: mentionedJid ? [alvoJid] : [],
   }, { quoted: msg });
 }
@@ -3173,7 +3207,7 @@ async function handleWorldCupGroups(sock, msg, jid) {
       }
     }
 
-    linhas.push('', '🔄 _' + new Date().toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }) + '_');
+    linhas.push('', '🔄 _' + formatarDataHora(new Date()) + '_');
     await sock.sendMessage(jid, {
       text: formatarCartaoCopa('⚽ COPA DO MUNDO 2026', linhas),
     }, { quoted: msg });
@@ -3240,8 +3274,8 @@ function formatMatchLine(match) {
     return `🔴 *AO VIVO* — ${home} ${ft.home ?? 0}-${ft.away ?? 0} ${away}`;
   }
 
-  const data = new Date(match.utcDate).toLocaleString('pt-BR', {
-    timeZone: 'America/Cuiaba', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+  const data = formatarDataHora(match.utcDate, {
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
   });
   return `${home} 🆚 ${away}  _(🗓️ ${data})_`;
 }
@@ -3290,7 +3324,7 @@ async function handleWorldCupKnockout(sock, msg, jid) {
       }
     }
 
-    linhas.push('', '🔄 _' + new Date().toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }) + '_');
+    linhas.push('', '🔄 _' + formatarDataHora(new Date()) + '_');
     await sock.sendMessage(jid, {
       text: formatarCartaoCopa('⚽ COPA DO MUNDO 2026 — MATA-MATA', linhas),
     }, { quoted: msg });

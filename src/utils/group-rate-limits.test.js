@@ -69,6 +69,17 @@ test('Anti-Flood usa janela deslizante e só excede depois do limite configurado
   assert.equal(janelaRenovada.excedido, false);
 });
 
+test('oito mensagens distribuídas por dez minutos não caracterizam flood', () => {
+  let agora = 1000;
+  const state = criarEstadoRateLimitGrupo({ now: () => agora });
+
+  for (let i = 0; i < 8; i += 1) {
+    const resultado = state.verificarAntiFlood(grupoA, usuario, 10, 60_000);
+    assert.equal(resultado.excedido, false);
+    agora += 75_000;
+  }
+});
+
 test('Anti-Flood não mistura grupos nem participantes diferentes', () => {
   let agora = 1000;
   const state = criarEstadoRateLimitGrupo({ now: () => agora });

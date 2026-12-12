@@ -9,6 +9,7 @@ const Usuario    = require(path.join(__dirname, '..', '..', 'models', 'Usuario')
 const { normalizarJid, resolveCanonicalUserId } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const carteiraService = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { formatarSaldo } = carteiraService;
+const { hojeStr } = require('../../utils/tempo');
 
 // ─── DEFINIÇÃO DAS MISSÕES ──────────────────────────────────────────────────
 
@@ -40,12 +41,7 @@ async function getUserId(msg) {
 // "viravam o dia" às 21h de Brasília (meia-noite UTC) em vez de à meia-noite
 // local, 3h antes do que o texto "Missões renovam à meia-noite" promete.
 function getTodayStr(ts = Date.now()) {
-  const partes = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Cuiaba',
-    year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date(ts));
-  const map = Object.fromEntries(partes.map(p => [p.type, p.value]));
-  return `${map.year}-${map.month}-${map.day}`;
+  return hojeStr(new Date(ts));
 }
 
 function buildDefaultMissions() {

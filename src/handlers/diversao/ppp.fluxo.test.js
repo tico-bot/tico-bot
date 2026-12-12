@@ -6,6 +6,7 @@ const shared = require('./ppp.shared');
 const PPPPerfil = shared.PPPPerfil;
 const PPPAcao = shared.PPPAcao;
 const PPPMatch = shared.PPPMatch;
+const Notification = require('../../models/Notification');
 const { handleCommand } = require('./ppp');
 
 function substituir(t, objeto, chave, valor) {
@@ -92,6 +93,11 @@ test('!pego regista escolha e confirma Match entre perfis de grupos diferentes s
   substituir(t,PPPAcao,'create',async dados=>{acaoCriada=dados;return dados;});
   substituir(t,PPPMatch,'findOne',()=>({lean:async()=>null}));
   substituir(t,PPPMatch,'findOneAndUpdate',async query=>({chave:query.chave}));
+  const notificacoes = [];
+  substituir(t, Notification, 'updateOne', async (filtro, update) => {
+    notificacoes.push({ filtro, dados: update.$setOnInsert });
+    return { upsertedCount: 1 };
+  });
   const c=criarSocket({
     [grupoA]:[{id:autor.userJid}],
     [grupoB]:[{id:alvo.userJid}],
@@ -104,6 +110,15 @@ test('!pego regista escolha e confirma Match entre perfis de grupos diferentes s
   assert.equal(c.enviados.length,1);
   assert.equal(c.enviados[0].jid,grupoA);
   assert.match(c.enviados[0].payload.text,/MATCH CONFIRMADO/);
+  assert.equal(notificacoes.length, 2);
+  assert.ok(notificacoes.every(item => item.dados.type === 'ppp_match'));
+  assert.deepEqual(
+    notificacoes.map(item => item.dados.recipientId).sort(),
+    [autor.userJid, alvo.userJid].sort(),
+  );
+  const porDestinatario = new Map(notificacoes.map(item => [item.dados.recipientId, item.dados.actorId]));
+  assert.equal(porDestinatario.get(autor.userJid), alvo.userJid);
+  assert.equal(porDestinatario.get(alvo.userJid), autor.userJid);
   assert.doesNotMatch(c.enviados[0].payload.text,/Alex|Sam|AAAAAAAA|BBBBBBBB|5511999999999|5511888888888/);
 });
 
@@ -116,6 +131,7 @@ test('quando há Match no mesmo grupo, o aviso continua público e anónimo', as
   substituir(t, PPPAcao, 'create', async () => ({}));
   substituir(t, PPPMatch, 'findOne', () => ({ lean: async () => null }));
   substituir(t, PPPMatch, 'findOneAndUpdate', async () => ({ chave: 'match-teste' }));
+  substituir(t, Notification, 'updateOne', async () => ({ upsertedCount: 1 }));
   const { sock, enviados } = criarSocket();
   const msg = { key: { remoteJid: autor.grupoId, participant: autor.userJid } };
   const handled = await handleCommand(sock, msg, autor.grupoId, autor.userJid, [autor.userJid], autor.nome, '!pego BBBBBBBB', () => '!');
@@ -140,4 +156,35 @@ test('/matchs no privado revela a identidade do Match de qualquer grupo apenas a
   assert.equal(enviados[0].jid,autor.userJid);
   assert.match(enviados[0].payload.text,/SEUS MATCHES PPP/);
   assert.match(enviados[0].payload.text,/Sam/);
+});
+
+test('!pego sem reciprocidade cria notificaÃ§Ã£o PPP anÃ³nima para o perfil interessado', async t => {
+  const grupoA = 'grupo-interesse-a@g.us';
+  const grupoB = 'grupo-interesse-b@g.us';
+  const autor = criarPerfil('5511999999999@s.whatsapp.net', 'Alex', 'AAAAAAAA', grupoA);
+  const alvo = criarPerfil('5511888888888@s.whatsapp.net', 'Sam', 'BBBBBBBB', grupoB);
+
+  substituir(t, PPPPerfil, 'findOne', async query => query.codigo ? alvo : autor);
+  substituir(t, PPPAcao, 'findOne', () => ({ lean: async () => null }));
+  substituir(t, PPPAcao, 'create', async () => ({ _id: 'acao-ppp-interesse-001' }));
+
+  const notificacoes = [];
+  substituir(t, Notification, 'updateOne', async (filtro, update) => {
+    notificacoes.push({ filtro, dados: update.$setOnInsert });
+    return { upsertedCount: 1 };
+  });
+
+  const c = criarSocket({
+    [grupoA]: [{ id: autor.userJid }],
+    [grupoB]: [{ id: alvo.userJid }],
+  });
+  const msg = { key: { remoteJid: grupoA, participant: autor.userJid } };
+  await handleCommand(c.sock, msg, grupoA, autor.userJid, [autor.userJid], 'Alex', '!pego BBBBBBBB', () => '!');
+
+  assert.equal(notificacoes.length, 1);
+  assert.equal(notificacoes[0].dados.recipientId, alvo.userJid);
+  assert.equal(notificacoes[0].dados.actorId, null);
+  assert.equal(notificacoes[0].dados.type, 'ppp_interest');
+  assert.equal(notificacoes[0].dados.dedupeKey, 'ppp_interest:acao-ppp-interesse-001');
+  assert.match(c.enviados[0].payload.text, /Interesse registrado/);
 });

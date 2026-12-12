@@ -1,0 +1,108 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const GrupoConfig = require('../../models/GrupoConfig');
+const scheduler = require('./autofechar');
+
+const originalFind = GrupoConfig.find;
+const originalUpdateOne = GrupoConfig.updateOne;
+
+let grupos;
+let atualizacoes;
+let acoes;
+let mensagens;
+
+GrupoConfig.find = filtro => ({
+  select() { return this; },
+  lean: async () => grupos.filter(grupo => filtro.autoFecharAtivo === undefined || grupo.autoFecharAtivo === filtro.autoFecharAtivo),
+});
+GrupoConfig.updateOne = async (filtro, atualizacao) => {
+  atualizacoes.push({ filtro, atualizacao });
+  const grupo = grupos.find(item => item.idGrupo === filtro.idGrupo);
+  if (grupo) Object.assign(grupo, atualizacao.$set || {});
+  return { modifiedCount: grupo ? 1 : 0 };
+};
+
+function criarSocket() {
+  return {
+    user: { id: '5511999999999@s.whatsapp.net' },
+    async groupSettingUpdate(jid, estado) {
+      acoes.push({ jid, estado });
+    },
+    async sendMessage(jid, payload) {
+      mensagens.push({ jid, payload });
+    },
+  };
+}
+
+test.beforeEach(() => {
+  scheduler.pararAgendadorAutoFechar();
+  grupos = [{
+    idGrupo: '120363000000000000@g.us',
+    autoFecharAtivo: true,
+    horaFechar: '22:00',
+    horaAbrir: '08:00',
+    autoFecharUltimoFechoDia: null,
+    autoFecharUltimaAberturaDia: null,
+  }];
+  atualizacoes = [];
+  acoes = [];
+  mensagens = [];
+});
+
+test.after(() => {
+  scheduler.pararAgendadorAutoFechar();
+  GrupoConfig.find = originalFind;
+  GrupoConfig.updateOne = originalUpdateOne;
+});
+
+test('converte o instante UTC para o fuso de Brasília', () => {
+  const local = scheduler.obterDataHoraLocal(new Date('2026-12-12T01:00:00.000Z'));
+  assert.deepEqual(local, { dia: '2026-12-11', hora: '22:00' });
+});
+
+test('fecha o grupo no horário programado e não repete a acção no mesmo dia', async () => {
+  const sock = criarSocket();
+  const instanteFecho = new Date('2026-12-12T01:00:00.000Z');
+
+  const resultado = await scheduler.executarCicloAutoFechar(sock, instanteFecho);
+  assert.equal(resultado.executados, 1);
+  assert.deepEqual(acoes, [{
+    jid: grupos[0].idGrupo,
+    estado: 'announcement',
+  }]);
+  assert.equal(grupos[0].autoFecharUltimoFechoDia, '2026-12-11');
+  assert.match(mensagens[0].payload.text, /GRUPO FECHADO/u);
+
+  await scheduler.executarCicloAutoFechar(sock, instanteFecho);
+  assert.equal(acoes.length, 1);
+  assert.equal(mensagens.length, 1);
+});
+
+test('abre o grupo no horário programado e persiste a execução diária', async () => {
+  const sock = criarSocket();
+  const instanteAbertura = new Date('2026-12-11T11:00:00.000Z');
+
+  const resultado = await scheduler.executarCicloAutoFechar(sock, instanteAbertura);
+  assert.equal(resultado.executados, 1);
+  assert.deepEqual(acoes, [{
+    jid: grupos[0].idGrupo,
+    estado: 'not_announcement',
+  }]);
+  assert.equal(grupos[0].autoFecharUltimaAberturaDia, '2026-12-11');
+  assert.match(mensagens[0].payload.text, /GRUPO ABERTO/u);
+});
+
+test('não executa horários de grupos com a automação desligada', async () => {
+  grupos[0].autoFecharAtivo = false;
+  const resultado = await scheduler.executarCicloAutoFechar(
+    criarSocket(),
+    new Date('2026-12-12T01:00:00.000Z'),
+  );
+
+  assert.equal(resultado.executados, 0);
+  assert.equal(acoes.length, 0);
+  assert.equal(mensagens.length, 0);
+  assert.equal(atualizacoes.length, 0);
+});

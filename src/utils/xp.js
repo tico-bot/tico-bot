@@ -4,21 +4,16 @@ const Usuario       = require('../models/Usuario');
 const CarteiraGrupo = require('../models/CarteiraGrupo');
 const { normalizarJid, resolveCanonicalUserId } = require('./identity');
 const { prepareDailyMissionState, incrementMission } = require('../handlers/diversao/missoes');
+const { hojeStr, agoraLocal } = require('./tempo');
 
 /**
- * Retorna a hora atual no fuso horário oficial de Brasília (America/Cuiaba / UTC-3).
+ * Retorna a hora atual no fuso horário oficial de Brasília (America/Sao_Paulo / UTC-3).
  *
  * @param {Date} [date]
  * @returns {number} hora de 0 a 23
  */
 function getHorarioBrasilia(date = new Date()) {
-  try {
-    const horaStr = date.toLocaleTimeString('pt-BR', { timeZone: 'America/Cuiaba', hour: '2-digit', hour12: false });
-    const hora = parseInt(horaStr, 10);
-    return Number.isNaN(hora) ? date.getHours() : hora;
-  } catch {
-    return date.getHours();
-  }
+  return agoraLocal(date).hora;
 }
 
 /**
@@ -137,7 +132,7 @@ async function addUserXp(userId, xpOverride = null, pushName = null) {
     // prepareDailyMissionState + missões podem rodar em paralelo com o update de XP
     const dailyPromise = prepareDailyMissionState(idAlvo).catch(() => {});
 
-    const hojeISO = new Date().toISOString().slice(0, 10);
+    const hojeISO = hojeStr();
 
     const update = {
       $inc: {

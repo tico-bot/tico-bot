@@ -126,10 +126,10 @@ test('os horários dos grupos avançam em intervalos de 40 minutos', () => {
   assert.equal(obterHorarioGrupo(3).texto, '20h30');
 
   // Os horários continuam em sequência após a meia-noite.
-  const proximoDia = calcularProximaPremiacao(new Date('2026-11-14T03:55:00.000Z'), 9);
+  const proximoDia = calcularProximaPremiacao(new Date('2026-11-14T02:55:00.000Z'), 9);
   assert.equal(proximoDia.horario.texto, '00h30');
   assert.equal(proximoDia.data, '2026-11-14');
-  assert.equal(proximoDia.instante.toISOString(), '2026-11-14T04:30:00.000Z');
+  assert.equal(proximoDia.instante.toISOString(), '2026-11-14T03:30:00.000Z');
 });
 
 test('os horários atribuídos aos grupos permanecem estáveis e novos grupos recebem o próximo intervalo', async t => {
@@ -193,14 +193,14 @@ test('a apuração de um grupo não bloqueia a de outro, mesmo com estado global
   assert.equal(eventos.get(idB).status, 'completed');
 });
 
-test('próxima premiação é calculada diariamente às 18h30 de Cuiabá', () => {
-  // 17h00 em Cuiabá (21h UTC): ainda será hoje às 18h30 (22h30 UTC).
+test('próxima premiação é calculada diariamente às 18h30 de Brasília', () => {
+  // 18h00 em Brasília (21h UTC): ainda será hoje às 18h30 (21h30 UTC).
   const antes = calcularProximaPremiacao(new Date('2026-11-13T21:00:00.000Z'));
   assert.equal(antes.data, '2026-11-13');
-  assert.equal(antes.instante.toISOString(), '2026-11-13T22:30:00.000Z');
+  assert.equal(antes.instante.toISOString(), '2026-11-13T21:30:00.000Z');
 
-  // 19h00 em Cuiabá: a próxima execução será amanhã, no mesmo horário local.
+  // 20h00 em Brasília: a próxima execução será amanhã, no mesmo horário local.
   const depois = calcularProximaPremiacao(new Date('2026-11-13T23:00:00.000Z'));
   assert.equal(depois.data, '2026-11-14');
-  assert.equal(depois.instante.toISOString(), '2026-11-14T22:30:00.000Z');
+  assert.equal(depois.instante.toISOString(), '2026-11-14T21:30:00.000Z');
 });

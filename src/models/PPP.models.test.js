@@ -27,6 +27,18 @@ test('perfil PPP exige idade mínima e faixa etária coerente', () => {
   assert.ok(faixaIncoerente.validateSync());
 });
 
+test('perfil PPP universal não exige grupo de origem', () => {
+  const perfil = new PPPPerfil({
+    userJid: '5511999999998@s.whatsapp.net',
+    codigo: 'A1B2C3D9',
+    nome: 'Universal',
+    idade: 22,
+    faixaEtaria: '18+',
+  });
+  assert.equal(perfil.validateSync(), undefined);
+  assert.equal(perfil.grupoId, undefined);
+});
+
 test('perfil PPP aceita sexo, género e origem de foto opcionais', () => {
   const perfil = new PPPPerfil({
     grupoId: 'grupo@g.us',
