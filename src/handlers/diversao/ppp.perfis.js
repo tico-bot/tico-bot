@@ -4,73 +4,25 @@ const crypto = require('node:crypto');
 const { enviarPerfilPPP } = require('./ppp.detalhes');
 const {
   PPPPerfil, PPPAcao, PPPMatch, PPPDenuncia,
-  obterFaixaEtaria, sanitizarTexto, gerarCodigoPPP, idsUnicos,
+  sanitizarTexto, idsUnicos,
   formatarPerfilPPP, perfilAtendePreferenciasPPP, isGroupJid, idsDoPerfil, temIntersecao,
   obterMembrosGrupo, membroConfirmado, responder, responderPrivado,
   localizarPerfilDoUsuario,
 } = require('./ppp.shared');
+const { mensagemCadastroPPP, mensagemDescobertaPPP } = require('../../utils/ppp-site');
 
-async function handleCadastro(sock, msg, jid, senderJid, aliases, author, args) {
-  if (!isGroupJid(jid)) {
-    await responder(sock, jid, 'Para cadastrar seu perfil, use !regppp <idade> [apelido] dentro do grupo em que deseja participar.', msg);
-    return;
-  }
-
-  const partes = String(args || '').trim().split(/\s+/).filter(Boolean);
-  const idade = Number(partes.shift());
-  const faixaEtaria = obterFaixaEtaria(idade);
-  if (!faixaEtaria) {
-    await responder(sock, jid, 'Informe uma idade válida a partir de 13 anos. Exemplo: !regppp 18 Alex', msg);
-    return;
-  }
-
-  const aliasesUsuario = idsUnicos(senderJid, aliases);
-  const existente = await localizarPerfilDoUsuario(jid, aliasesUsuario);
-  if (existente) {
-    await responder(sock, jid, 'Você já tem um perfil PPP neste grupo. Use !meuppp, !nomeppp ou !pppbio para administrá-lo.', msg);
-    return;
-  }
-
-  const nome = sanitizarTexto(partes.join(' ') || author || 'Participante', 32);
-  if (!nome) {
-    await responder(sock, jid, 'Escolha um apelido com até 32 caracteres.', msg);
-    return;
-  }
-
-  let perfil = null;
-  for (let tentativa = 0; tentativa < 4 && !perfil; tentativa++) {
-    try {
-      perfil = await PPPPerfil.create({
-        grupoId: jid,
-        userJid: aliasesUsuario[0],
-        identificadores: aliasesUsuario,
-        codigo: gerarCodigoPPP(),
-        nome,
-        idade,
-        faixaEtaria,
-      });
-    } catch (error) {
-      if (error?.code === 11000 && tentativa < 3) continue;
-      throw error;
-    }
-  }
-
-  await responder(sock, jid,
-    '*PPP TICO — CADASTRO CONCLUÍDO*\n\n' +
-    'Seu perfil está ativo na rede PPP Tico, *' + nome + '*!\n' +
-    'Pessoas de outros grupos onde o Tico participa também poderão encontrar seu perfil.\n\n' +
-    'Use !menuppp para ver os comandos e !ppp para descobrir perfis da rede neste grupo.',
-    msg);
+async function handleCadastro(sock, msg, jid) {
+  await responder(sock, jid, mensagemCadastroPPP(), msg);
 }
 
 async function handleEditarPerfil(sock, msg, jid, senderJid, aliases, command, args) {
   if (!isGroupJid(jid)) {
-    await responder(sock, jid, 'Este comando deve ser usado no grupo em que você se cadastrou.', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
   const perfil = await localizarPerfilDoUsuario(jid, idsUnicos(senderJid, aliases));
   if (!perfil) {
-    await responder(sock, jid, 'Você ainda não tem perfil neste grupo. Use !regppp <idade> [apelido].', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
 
@@ -95,12 +47,12 @@ async function handleEditarPerfil(sock, msg, jid, senderJid, aliases, command, a
 
 async function handleVerPerfil(sock, msg, jid, senderJid, aliases, getPrefix) {
   if (!isGroupJid(jid)) {
-    await responder(sock, jid, 'Use !meuppp no grupo em que você se cadastrou.', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
   const perfil = await localizarPerfilDoUsuario(jid, idsUnicos(senderJid, aliases));
   if (!perfil) {
-    await responder(sock, jid, 'Você ainda não tem perfil neste grupo. Use !regppp <idade> [apelido].', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
   const prefixo = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
@@ -125,14 +77,14 @@ async function handleVerPerfil(sock, msg, jid, senderJid, aliases, getPrefix) {
 
 async function handleDescobrir(sock, msg, jid, senderJid, aliases, getPrefix, interfaceOptions = {}) {
   if (!isGroupJid(jid)) {
-    await responder(sock, jid, 'Para receber perfis da rede PPP Tico, use !ppp em um grupo onde o Tico participa.', msg);
+    await responder(sock, jid, mensagemDescobertaPPP(), msg);
     return;
   }
 
   const identidade = idsUnicos(senderJid, aliases);
   const autor = await localizarPerfilDoUsuario(jid, identidade);
   if (!autor) {
-    await responder(sock, jid, 'Antes de participar, cadastre seu perfil neste grupo com !regppp <idade> [apelido].', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
 
@@ -216,13 +168,13 @@ async function handleDescobrir(sock, msg, jid, senderJid, aliases, getPrefix, in
 
 async function handleSair(sock, msg, jid, senderJid, aliases) {
   if (!isGroupJid(jid)) {
-    await responder(sock, jid, 'Use !sairppp no grupo em que deseja excluir seu perfil.', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
   const identidade = idsUnicos(senderJid, aliases);
   const perfil = await localizarPerfilDoUsuario(jid, identidade);
   if (!perfil) {
-    await responder(sock, jid, 'Você não possui perfil PPP ativo neste grupo.', msg);
+    await responder(sock, jid, 'Não encontrei um perfil PPP associado à sua conta. ' + mensagemCadastroPPP(), msg);
     return;
   }
   await Promise.all([

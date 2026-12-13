@@ -5,6 +5,7 @@ const {
   sanitizarTexto, obterMembrosGrupo, membroConfirmado, responder,
   localizarPerfilDoUsuario,
 } = require('./ppp.shared');
+const { mensagemCadastroPPP } = require('../../utils/ppp-site');
 const { enviarPerfilPPP } = require('./ppp.detalhes');
 
 async function handleVerPerfil(sock, msg, jid, senderJid, aliases, args, prefixo = '!') {
@@ -42,12 +43,12 @@ async function handleVerPerfil(sock, msg, jid, senderJid, aliases, args, prefixo
 
 async function handleEstatisticas(sock, msg, jid, senderJid, aliases) {
   if (!jid.endsWith('@g.us')) {
-    await responder(sock, jid, 'Use !meuppp no grupo onde seu perfil está cadastrado.', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
   const perfil = await localizarPerfilDoUsuario(jid, idsUnicos(senderJid, aliases));
   if (!perfil) {
-    await responder(sock, jid, 'Você ainda não tem perfil neste grupo.', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
   const recebidos = await Promise.all(['pega', 'pensa', 'passa'].map(escolha =>
@@ -74,7 +75,7 @@ async function handleRanking(sock, msg, jid, senderJid, aliases, escolha, titulo
   }
   const autor = await localizarPerfilDoUsuario(jid, idsUnicos(senderJid, aliases));
   if (!autor) {
-    await responder(sock, jid, 'Cadastre seu perfil neste grupo antes de consultar o ranking.', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
 

@@ -250,8 +250,11 @@ function sanitizarPerfilInput(body = {}) {
   return body;
 }
 
-function validarCamposPerfil(perfil, body, { creating = false } = {}) {
+function validarCamposPerfil(perfil, body, { creating = false, photoProvided = false } = {}) {
   const input = sanitizarPerfilInput(body);
+  if (creating && !Object.hasOwn(input, 'fotoTipo')) {
+    fail(400, 'A foto é obrigatória. Escolha a foto do WhatsApp ou envie uma imagem personalizada.', 'PHOTO_REQUIRED');
+  }
   const faixaAtual = creating ? null : faixaEtariaSegura(perfil);
   if (!creating && !faixaAtual) {
     fail(409, 'Este perfil contém uma idade e uma faixa etária inconsistentes. Corrija o cadastro antes de editá-lo.', 'PROFILE_AGE_DATA_INCONSISTENT');
@@ -279,8 +282,11 @@ function validarCamposPerfil(perfil, body, { creating = false } = {}) {
     if (!['whatsapp', 'none', 'custom'].includes(value)) {
       fail(400, 'Escolha uma origem de foto válida.', 'INVALID_PHOTO_TYPE');
     }
-    if (creating && value === 'custom') {
-      fail(400, 'Envie a foto personalizada depois de criar o perfil.', 'PHOTO_UPLOAD_REQUIRED');
+    if (creating && !['whatsapp', 'custom'].includes(value)) {
+      fail(400, 'A foto é obrigatória. Escolha a foto do WhatsApp ou envie uma imagem personalizada.', 'PHOTO_REQUIRED');
+    }
+    if (creating && value === 'custom' && !photoProvided) {
+      fail(400, 'Envie a foto personalizada para concluir o cadastro.', 'PHOTO_UPLOAD_REQUIRED');
     }
     if (!creating && value === 'custom' && perfil.fotoTipo !== 'custom') {
       fail(400, 'Envie uma nova foto personalizada antes de selecionar essa opção.', 'PHOTO_UPLOAD_REQUIRED');

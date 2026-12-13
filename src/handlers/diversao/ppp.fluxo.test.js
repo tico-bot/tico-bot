@@ -40,6 +40,31 @@ function criarSocket(grupos = {}) {
   };
 }
 
+test('!regppp não cria mais perfis no WhatsApp e encaminha ao site', async t => {
+  const enviados = [];
+  const originalCreate = PPPPerfil.create;
+  let tentativasDeCadastro = 0;
+  PPPPerfil.create = async () => {
+    tentativasDeCadastro++;
+    throw new Error('O cadastro não deve ser feito pelo WhatsApp.');
+  };
+  t.after(() => { PPPPerfil.create = originalCreate; });
+
+  const sock = {
+    sendMessage: async (jid, payload) => enviados.push({ jid, payload }),
+  };
+  const jid = '120363000000000000@g.us';
+  const msg = { key: { remoteJid: jid, participant: '5511999999999@s.whatsapp.net' } };
+  await handleCommand(sock, msg, jid, '5511999999999@s.whatsapp.net', ['5511999999999@s.whatsapp.net'], 'Alex', '!regppp 18 Alex', () => '!');
+
+  assert.equal(tentativasDeCadastro, 0);
+  assert.equal(enviados.length, 1);
+  assert.ok(enviados[0].payload.text.startsWith('┏┉'));
+  assert.match(enviados[0].payload.text, /CADASTRO PPP NO SITE/);
+  assert.match(enviados[0].payload.text, /COMO ACESSAR/);
+  assert.match(enviados[0].payload.text, /https:\/\/tico-bot\.github\.io\/tico-bot-site\/ppp\.html/);
+});
+
 test('/ppp publica o perfil directamente no grupo', async t => {
   const autor = criarPerfil('5511999999999@s.whatsapp.net', 'Alex', 'AAAAAAAA');
   const alvo = criarPerfil('5511888888888@s.whatsapp.net', 'Sam', 'BBBBBBBB');

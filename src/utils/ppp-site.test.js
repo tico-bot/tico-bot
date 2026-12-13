@@ -1,0 +1,25 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { PPP_SITE_URL, mensagemCadastroPPP, mensagemDescobertaPPP } = require('./ppp-site');
+const { formatarSaidaTico } = require('../handlers/diversao/tico-ui');
+
+test('mensagem de cadastro PPP usa o cartão visual oficial do Tico', () => {
+  const message = mensagemCadastroPPP();
+  assert.ok(message.startsWith('┏┉'));
+  assert.match(message, /CADASTRO PPP NO SITE/);
+  assert.match(message, /COMO ACESSAR/);
+  assert.match(message, /ACESSAR O PPP/);
+  assert.ok(message.includes(PPP_SITE_URL));
+  assert.equal(formatarSaidaTico(message), message);
+});
+
+test('mensagem de descoberta PPP segue o mesmo cartão visual do Tico', () => {
+  const message = mensagemDescobertaPPP();
+  assert.ok(message.startsWith('┏┉'));
+  assert.match(message, /DESCOBERTA PPP/);
+  assert.match(message, /Buscar perfis/);
+  assert.ok(message.includes(PPP_SITE_URL));
+  assert.equal(formatarSaidaTico(message), message);
+});

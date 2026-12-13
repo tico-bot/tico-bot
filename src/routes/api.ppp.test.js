@@ -23,11 +23,11 @@ const { processarFotoPPP } = require('./api.ppp.mutations');
 const apiRouter = require('./api');
 
 test('cadastro PPP valida idade declarada e mantém as duas faixas isoladas', () => {
-  const menor = validarCamposPerfil({}, { nome: 'Alex', idade: 17 }, { creating: true });
-  const adulto = validarCamposPerfil({}, { nome: 'Sam', idade: 18 }, { creating: true });
+  const menor = validarCamposPerfil({}, { nome: 'Alex', idade: 17, fotoTipo: 'whatsapp' }, { creating: true });
+  const adulto = validarCamposPerfil({}, { nome: 'Sam', idade: 18, fotoTipo: 'whatsapp' }, { creating: true });
   assert.equal(menor.faixaEtaria, '13-17');
   assert.equal(adulto.faixaEtaria, '18+');
-  assert.throws(() => validarCamposPerfil({}, { nome: 'Inválido', idade: 12 }, { creating: true }), /idade declarada/i);
+  assert.throws(() => validarCamposPerfil({}, { nome: 'Inválido', idade: 12, fotoTipo: 'whatsapp' }, { creating: true }), /idade declarada/i);
 });
 
 test('edição não permite mover perfil entre faixas etárias', () => {
@@ -113,8 +113,8 @@ test('identificadores de grupo precisam ter o domínio de grupo do WhatsApp', ()
 });
 
 test('o cadastro universal aceita apenas apelido e idade, sem grupo de origem', () => {
-  const fields = validarCadastroPerfil({ nome: 'Pessoa', idade: 21 });
-  assert.deepEqual(fields, { nome: 'Pessoa', idade: 21, faixaEtaria: '18+' });
+  const fields = validarCadastroPerfil({ nome: 'Pessoa', idade: 21, fotoTipo: 'whatsapp' });
+  assert.deepEqual(fields, { nome: 'Pessoa', idade: 21, faixaEtaria: '18+', fotoTipo: 'whatsapp' });
   assert.throws(
     () => validarCadastroPerfil({ nome: 'Pessoa', idade: 21, groupId: '120363000000000000@g.us' }),
     error => error.status === 400 && error.code === 'UNKNOWN_FIELDS'
@@ -134,7 +134,7 @@ test('cadastro universal aceita os campos opcionais já existentes no Tico', () 
     idadeBuscaMax: 30,
     orientacaoSexual: 'bissexual',
     permitirContato: true,
-    fotoTipo: 'none',
+    fotoTipo: 'whatsapp',
   });
   assert.equal(fields.bio, 'Gosto de cinema e música.');
   assert.equal(fields.sexo, 'feminino');
@@ -145,16 +145,16 @@ test('cadastro universal aceita os campos opcionais já existentes no Tico', () 
   assert.equal(fields.idadeBuscaMax, 30);
   assert.equal(fields.orientacaoSexual, 'bissexual');
   assert.equal(fields.permitirContato, true);
-  assert.equal(fields.fotoTipo, 'none');
+  assert.equal(fields.fotoTipo, 'whatsapp');
 });
 
 test('cadastro impede orientação e partilha de contacto para menores', () => {
   assert.throws(
-    () => validarCadastroPerfil({ nome: 'Pessoa', idade: 16, orientacaoSexual: 'bissexual' }),
+    () => validarCadastroPerfil({ nome: 'Pessoa', idade: 16, fotoTipo: 'whatsapp', orientacaoSexual: 'bissexual' }),
     error => error.status === 403 && error.code === 'ADULT_ONLY_FIELD'
   );
   assert.throws(
-    () => validarCadastroPerfil({ nome: 'Pessoa', idade: 16, permitirContato: true }),
+    () => validarCadastroPerfil({ nome: 'Pessoa', idade: 16, fotoTipo: 'whatsapp', permitirContato: true }),
     error => error.status === 403 && error.code === 'ADULT_ONLY_FIELD'
   );
 });
@@ -326,4 +326,38 @@ test('router PPP rejeita token de link de perfil como sessão de painel', async 
   const response = await fetch('http://127.0.0.1:' + server.address().port + '/ppp');
   assert.equal(response.status, 403);
   assert.match((await response.json()).error, /usuário e senha/i);
+});
+
+
+const { exigirFotoWhatsApp } = require('./api.ppp');
+
+test('o cadastro verifica se o Tico consegue baixar a foto do WhatsApp', async () => {
+  const image = await sharp({
+    create: { width: 48, height: 32, channels: 3, background: { r: 40, g: 80, b: 120 } },
+  }).png().toBuffer();
+  const jid = '5511999999999@s.whatsapp.net';
+  let downloaded = false;
+  const available = await exigirFotoWhatsApp({
+    async profilePictureUrl(requestedJid, type) {
+      assert.equal(requestedJid, jid);
+      assert.equal(type, 'image');
+      return 'https://mmg.whatsapp.net/profile.jpg';
+    },
+  }, [jid], async (url, options) => {
+    assert.equal(url, 'https://mmg.whatsapp.net/profile.jpg');
+    assert.equal(options.timeout, 10_000);
+    downloaded = true;
+    return image;
+  });
+  assert.equal(available, true);
+  assert.equal(downloaded, true);
+});
+
+test('o cadastro rejeita foto do WhatsApp que o Tico não consegue obter', async () => {
+  await assert.rejects(
+    () => exigirFotoWhatsApp({
+      async profilePictureUrl() { return null; },
+    }, ['5511999999999@s.whatsapp.net'], async () => null),
+    error => error.status === 422 && error.code === 'WHATSAPP_PHOTO_UNAVAILABLE'
+  );
 });

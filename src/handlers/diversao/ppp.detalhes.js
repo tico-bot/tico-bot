@@ -20,6 +20,7 @@ const {
   localizarPerfilDoUsuario,
   idsDoPerfil,
 } = require('./ppp.shared');
+const { mensagemCadastroPPP } = require('../../utils/ppp-site');
 
 const MAX_INPUT_BYTES = 8 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 360 * 1024;
@@ -72,13 +73,13 @@ async function processarFoto(buffer) {
 
 async function handleFotoPPP(sock, msg, jid, senderJid, aliases, args, content) {
   if (!isGroupJid(jid)) {
-    await responder(sock, jid, 'Use !fotoppp dentro do grupo em que o seu perfil PPP está cadastrado.', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
 
   const perfil = await localizarPerfilDoUsuario(jid, idsUnicos(senderJid, aliases));
   if (!perfil) {
-    await responder(sock, jid, 'Você ainda não tem perfil PPP neste grupo. Use !regppp <idade> [apelido].', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
 
@@ -139,12 +140,12 @@ async function handleFotoPPP(sock, msg, jid, senderJid, aliases, args, content) 
 
 async function atualizarPerfil(sock, msg, jid, senderJid, aliases) {
   if (!isGroupJid(jid)) {
-    await responder(sock, jid, 'Use este comando no grupo em que seu perfil PPP está cadastrado.', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return null;
   }
   const perfil = await localizarPerfilDoUsuario(jid, idsUnicos(senderJid, aliases));
   if (!perfil) {
-    await responder(sock, jid, 'Você ainda não tem perfil PPP neste grupo. Use !regppp <idade> [apelido].', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return null;
   }
   return perfil;

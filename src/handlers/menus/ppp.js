@@ -2,6 +2,7 @@
 
 const { obterPrefixo } = require('./helpers');
 const { sendNativeFlowMenu } = require('../utilidade/play-interactive');
+const { PPP_SITE_URL } = require('../../utils/ppp-site');
 
 function obterPartesMenuPPP(P) {
   return [
@@ -9,22 +10,18 @@ function obterPartesMenuPPP(P) {
       numero: '1',
       titulo: '💘 PPP 1 — PERFIL',
       linhas: [
-        '🪪 *CADASTRO*',
-        '▸ ' + P + 'regppp <idade> [apelido]',
-        '▸ ' + P + 'nomeppp <nome>',
-        '▸ ' + P + 'idadeppp <idade>',
-        '▸ ' + P + 'generoppp <gênero>',
-        '▸ ' + P + 'sexoppp <orientação>',
+        '🪪 *CADASTRO E PERFIL NO SITE*',
+        'Seu perfil PPP é criado e administrado diretamente na plataforma Tico.',
         '',
-        '🎨 *PERSONALIZAÇÃO*',
-        '▸ ' + P + 'fotoppp',
-        '▸ ' + P + 'pppbio <texto>',
+        '━━━━━━━━━━━━',
+        '*COMO ACESSAR*',
+        '▸ Entre na sua conta Tico.',
+        '▸ Abra a área PPP e conclua o cadastro.',
         '',
-        '⚙️ *PREFERÊNCIAS*',
-        '▸ ' + P + 'interesseppp <gênero>',
-        '▸ ' + P + 'numeroppp <numero/nenhum>',
-        '▸ ' + P + 'filtroppp <+18/-18>',
-        '▸ ' + P + 'sairppp'
+        '*ACESSAR O PPP*',
+        PPP_SITE_URL,
+        '',
+        'No site você também pode editar seus dados, foto e preferências.'
       ]
     },
     {
@@ -32,6 +29,15 @@ function obterPartesMenuPPP(P) {
       titulo: '💘 PPP 2 — DESCOBERTA',
       linhas: [
         '🔎 *DESCOBRIR PERFIS*',
+        'Conheça um perfil por vez na tela exclusiva do PPP.',
+        '',
+        '━━━━━━━━━━━━',
+        '*ABRIR A DESCOBERTA*',
+        '▸ Entre na sua conta e toque em Buscar perfis.',
+        PPP_SITE_URL,
+        '',
+        '━━━━━━━━━━━━',
+        '*CARTÕES PUBLICADOS NOS GRUPOS*',
         '▸ ' + P + 'ppp / ' + P + 'pegopensopasso',
         '▸ ' + P + 'pego <ID>',
         '▸ ' + P + 'penso <ID>',
@@ -78,11 +84,12 @@ function montarMenuPrincipalPPP(P, aviso = '') {
     'Escolha uma opção:',
     '',
     '🪪 *1. CADASTRO E PERFIL*',
-    'Criar e editar seu perfil.',
+    'Cadastre e administre seu perfil no site.',
     '↳ ' + P + 'menuppp 1',
+    PPP_SITE_URL,
     '',
     '🔎 *2. DESCOBRIR E MATCHES*',
-    'Ver perfis e consultar Matches.',
+    'Descubra perfis no site e consulte seus Matches.',
     '↳ ' + P + 'menuppp 2',
     '',
     '🏆 *3. RANKINGS E SEGURANÇA*',

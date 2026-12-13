@@ -7,6 +7,7 @@ const {
   obterMembrosGrupo, membroConfirmado, responder,
   localizarPerfilDoUsuario,
 } = require('./ppp.shared');
+const { mensagemCadastroPPP } = require('../../utils/ppp-site');
 const Notification = require('../../models/Notification');
 const mongoose = require('mongoose');
 const identidade = require('../../utils/identity');
@@ -116,7 +117,7 @@ async function handleEscolha(sock, msg, jid, senderJid, aliases, escolha, args) 
 
   const autor = await localizarPerfilDoUsuario(jid, identidade);
   if (!autor) {
-    await responder(sock, jid, 'Você precisa de um perfil PPP ativo neste grupo para participar da rede.', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return;
   }
   if (autor.codigo === alvo.codigo || temIntersecao(idsDoPerfil(autor), idsDoPerfil(alvo))) {

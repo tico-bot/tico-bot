@@ -24,7 +24,8 @@ const {
   gerarCodigoPPP,
 } = require('./ppp-api.shared');
 const { listarDescoberta, listarMatches, obterResumo } = require('./ppp-api.discovery');
-const { attachPppMutationRoutes } = require('./api.ppp.mutations');
+const { attachPppMutationRoutes, processarFotoPPP } = require('./api.ppp.mutations');
+const { fetchBuffer: fetchImageBuffer } = require('../fetchurl');
 
 const { normalizarJidUsuario } = require('../utils/identity');
 
@@ -86,11 +87,55 @@ async function profilesVisibleToOwner(PPPPerfil, aliases, sock) {
   return documents.map(perfilDoDono);
 }
 
-function validarCadastroPerfil(body = {}) {
+function validarCadastroPerfil(body = {}, { photoProvided = false } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     fail(400, 'O corpo do cadastro é inválido.', 'INVALID_BODY');
   }
-  return validarCamposPerfil({}, body, { creating: true });
+  return validarCamposPerfil({}, body, { creating: true, photoProvided });
+}
+
+async function exigirFotoWhatsApp(sock, aliases, downloadImage = fetchImageBuffer) {
+  const indisponivel = () => fail(
+    422,
+    'O Tico não conseguiu obter sua foto do WhatsApp. Verifique se sua foto está visível para seus contactos ou envie uma foto personalizada.',
+    'WHATSAPP_PHOTO_UNAVAILABLE'
+  );
+  if (typeof sock?.profilePictureUrl !== 'function' || typeof downloadImage !== 'function') indisponivel();
+
+  for (const jid of [...new Set((aliases || []).filter(value => typeof value === 'string' && value))]) {
+    try {
+      const url = await sock.profilePictureUrl(jid, 'image');
+      if (!url) continue;
+      const parsed = new URL(url);
+      const hostPermitido = parsed.hostname === 'whatsapp.net'
+        || parsed.hostname.endsWith('.whatsapp.net')
+        || parsed.hostname.endsWith('.fbcdn.net');
+      if (parsed.protocol !== 'https:' || !hostPermitido) continue;
+      const image = await downloadImage(parsed.toString(), {
+        timeout: 10_000,
+        maxBytes: 6 * 1024 * 1024,
+        allowedHosts: ['.whatsapp.net', '.fbcdn.net'],
+      });
+      if (!Buffer.isBuffer(image) || !image.length) continue;
+      await processarFotoPPP(image);
+      return true;
+    } catch {
+      // A foto pode estar privada, ausente ou inacessível para este identificador.
+    }
+  }
+  indisponivel();
+}
+
+async function processarImagemDoCadastro(dataUrl) {
+  const match = typeof dataUrl === 'string'
+    ? dataUrl.match(/^data:image\/(?:jpeg|png|webp|heif|avif|tiff|gif);base64,([A-Za-z0-9+/=]+)$/i)
+    : null;
+  if (!match) fail(400, 'Envie uma imagem válida em formato JPEG, PNG ou WebP.', 'INVALID_PHOTO');
+  const input = Buffer.from(match[1], 'base64');
+  if (!input.length || input.length > 768 * 1024) {
+    fail(413, 'A imagem enviada é muito grande. Reduza o tamanho e tente novamente.', 'PHOTO_TOO_LARGE');
+  }
+  return processarFotoPPP(input);
 }
 
 function createPppRouter(options = {}) {
@@ -185,7 +230,23 @@ function createPppRouter(options = {}) {
   router.post('/profiles', asyncRoute(async (req, res) => {
     await exigirIdentidadeNaRede(req.pppSock, req.pppAliases);
     await assertProfileSlotAvailable(PPPPerfil, req.pppAliases);
-    const fields = validarCadastroPerfil(req.body || {});
+    const payload = req.body || {};
+    const imageData = payload.image;
+    const profileInput = { ...payload };
+    delete profileInput.image;
+    if (imageData !== undefined && typeof imageData !== 'string') {
+      fail(400, 'A foto enviada possui um formato inválido.', 'INVALID_PHOTO');
+    }
+    const fields = validarCadastroPerfil(profileInput, { photoProvided: imageData !== undefined });
+    let customPhoto;
+    if (fields.fotoTipo === 'custom') {
+      customPhoto = await processarImagemDoCadastro(imageData);
+    } else {
+      if (imageData !== undefined) {
+        fail(400, 'Envie uma foto personalizada apenas quando essa opção estiver selecionada.', 'UNEXPECTED_PHOTO');
+      }
+      await exigirFotoWhatsApp(req.pppSock, req.pppAliases);
+    }
 
     let created = null;
     for (let attempt = 0; attempt < 4 && !created; attempt++) {
@@ -195,6 +256,7 @@ function createPppRouter(options = {}) {
           identificadores: req.pppAliases,
           codigo: gerarCodigoPPP(),
           ...fields,
+          ...(customPhoto ? { fotoCustom: customPhoto } : {}),
         });
       } catch (error) {
         if (error?.code === 11000 && attempt < 3) continue;
@@ -300,4 +362,4 @@ function createPppRouter(options = {}) {
   return router;
 }
 
-module.exports = { createPppRouter, codeFrom, queryOwnedProfile, queryOwnedActiveProfile, queryOwnedProfiles, assertProfileSlotAvailable, validarCadastroPerfil };
+module.exports = { createPppRouter, codeFrom, queryOwnedProfile, queryOwnedActiveProfile, queryOwnedProfiles, assertProfileSlotAvailable, validarCadastroPerfil, exigirFotoWhatsApp };

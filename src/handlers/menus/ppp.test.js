@@ -28,25 +28,25 @@ test('/menuppp apresenta navegação interativa com as três secções', async (
   assert.match(interactive.body.text, /CADASTRO E PERFIL/i);
   assert.match(interactive.body.text, /DESCOBRIR E MATCHES/i);
   assert.match(interactive.body.text, /RANKINGS E SEGURANÇA/i);
+  assert.match(interactive.body.text, /tico-bot\.github\.io\/tico-bot-site\/ppp\.html/);
   assert.deepEqual(
     interactive.nativeFlowMessage.buttons.map(button => JSON.parse(button.buttonParamsJson).id),
     ['tico:menuppp:1', 'tico:menuppp:2', 'tico:menuppp:3']
   );
 });
 
-test('/menuppp 1 abre a secção de cadastro, personalização e preferências', async () => {
+test('/menuppp 1 encaminha cadastro e administração do perfil para o site', async () => {
   const interactive = await executarMenuPPP('1', { modoInterface: 'tradicional' });
   const body = interactive.body.text;
 
   assert.match(interactive.header.title, /PPP 1 — PERFIL/i);
-  for (const comando of [
-    '#regppp <idade> [apelido]', '#nomeppp <nome>', '#idadeppp <idade>',
-    '#generoppp <gênero>', '#sexoppp <orientação>', '#fotoppp', '#pppbio <texto>',
-    '#interesseppp <gênero>', '#numeroppp <numero/nenhum>', '#filtroppp <+18/-18>', '#sairppp',
-  ]) assert.ok(body.includes(comando), 'o primeiro submenu deve conter ' + comando);
-  assert.match(body, /CADASTRO/);
-  assert.match(body, /PERSONALIZAÇÃO/);
-  assert.match(body, /PREFERÊNCIAS/);
+  assert.match(body, /CADASTRO E PERFIL NO SITE/);
+  assert.match(body, /Seu perfil PPP é criado e administrado/);
+  assert.match(body, /COMO ACESSAR/);
+  assert.match(body, /━━━━━━━━━━━━/);
+  assert.match(body, /editar seus dados, foto e preferências/);
+  assert.match(body, /https:\/\/tico-bot\.github\.io\/tico-bot-site\/ppp\.html/);
+  assert.doesNotMatch(body, /regppp <idade>|nomeppp|idadeppp|sairppp/);
   assert.deepEqual(
     interactive.nativeFlowMessage.buttons.map(button => JSON.parse(button.buttonParamsJson).id),
     ['tico:menuppp:back']
@@ -63,6 +63,10 @@ test('/menuppp 2 abre descoberta e Matches com botão para voltar', async () => 
     '#verppp <ID>', '#mepegam', '#matchs', '#meuppp', '#vercontato <ID>',
   ]) assert.ok(body.includes(comando), 'o segundo submenu deve conter ' + comando);
   assert.match(body, /DESCOBRIR PERFIS/);
+  assert.match(body, /Conheça um perfil por vez na tela exclusiva do PPP/);
+  assert.match(body, /ABRIR A DESCOBERTA/);
+  assert.match(body, /CARTÕES PUBLICADOS NOS GRUPOS/);
+  assert.match(body, /https:\/\/tico-bot\.github\.io\/tico-bot-site\/ppp\.html/);
   assert.match(body, /MATCHES/);
   assert.deepEqual(
     interactive.nativeFlowMessage.buttons.map(button => JSON.parse(button.buttonParamsJson).id),

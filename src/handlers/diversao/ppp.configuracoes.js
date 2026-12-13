@@ -4,6 +4,7 @@ const {
   PPPPerfil, obterFaixaEtaria, normalizarOpcao, obterGeneroPPP,
   idsUnicos, responder, localizarPerfilDoUsuario,
 } = require('./ppp.shared');
+const { mensagemCadastroPPP } = require('../../utils/ppp-site');
 
 function limitesDaFaixa(faixa) {
   return faixa === '13-17' ? { min: 13, max: 17 } : { min: 18, max: 100 };
@@ -11,12 +12,12 @@ function limitesDaFaixa(faixa) {
 
 async function obterPerfilDoGrupo(sock, msg, jid, senderJid, aliases) {
   if (!jid.endsWith('@g.us')) {
-    await responder(sock, jid, 'Use !idadeppp no grupo em que seu perfil está cadastrado.', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return null;
   }
   const perfil = await localizarPerfilDoUsuario(jid, idsUnicos(senderJid, aliases));
   if (!perfil) {
-    await responder(sock, jid, 'Você ainda não tem perfil neste grupo. Use !regppp <idade> [apelido].', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return null;
   }
   return perfil;
@@ -35,7 +36,7 @@ async function obterPerfisNoPrivado(sock, msg, jid, aliases, comando) {
     ],
   });
   if (!perfis.length) {
-    await responder(sock, jid, 'Você ainda não possui um perfil PPP activo. Cadastre-se primeiro em um grupo com !regppp.', msg);
+    await responder(sock, jid, mensagemCadastroPPP(), msg);
     return null;
   }
   return perfis;
