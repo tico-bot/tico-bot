@@ -67,25 +67,25 @@ test('sexoppp guarda orientação apenas para perfis adultos e só pelo privado'
  assert.match(m.enviados[0],/não está disponível para perfis de menores/i);
 });
 
-test('numeroppp exige perfil adulto e guarda consentimento explícito', async t=>{
+test('numeroppp guarda consentimento explícito para ambas as faixas etárias', async t=>{
  const adulto={faixaEtaria:'18+',permitirContato:false,save:async()=>{adulto.salvou=true;}};
  const menor={faixaEtaria:'13-17',permitirContato:false,save:async()=>{menor.salvou=true;}};
  const c=contextoPrivado(t,[adulto,menor]);
  await handleNumero(c.sock,c.msg,c.jid,c.jid,[c.jid],'numero');
  assert.equal(adulto.permitirContato,true);
- assert.equal(menor.permitirContato,false);
+ assert.equal(menor.permitirContato,true);
  assert.match(c.enviados[0],/ambos os participantes.*autorizado/i);
  await handleNumero(c.sock,c.msg,c.jid,c.jid,[c.jid],'nenhum');
  assert.equal(adulto.permitirContato,false);
  assert.equal(menor.permitirContato,false);
 });
 
-test('numeroppp não permite activar partilha quando só existem perfis de menores', async t=>{
+test('numeroppp pode ser activado por um perfil da faixa 13-17', async t=>{
  const menor={faixaEtaria:'13-17',permitirContato:false,save:async()=>{menor.salvou=true;}};
  const c=contextoPrivado(t,[menor]);
  await handleNumero(c.sock,c.msg,c.jid,c.jid,[c.jid],'numero');
- assert.equal(menor.permitirContato,false);
- assert.match(c.enviados[0],/só pode ser activada para perfis adultos/i);
+ assert.equal(menor.permitirContato,true);
+ assert.match(c.enviados[0],/ambos os participantes.*autorizado/i);
 });
 
 test('filtroppp só activa a faixa etária correspondente e mantém a separação', async t=>{

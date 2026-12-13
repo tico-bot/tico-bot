@@ -258,7 +258,7 @@ async function handleMatches(sock, msg, jid, senderJid, aliases) {
   }).filter(Boolean);
 
   await responder(sock, jid, '💘 *SEUS MATCHES PPP*\n\n' + [...new Set(linhas)].join('\n') +
-    '\n\nPara partilhar o número, ambos precisam ser adultos e activar !numeroppp numero. Depois use !vercontato <ID>.', msg);
+    '\n\nPara partilhar o número, os dois perfis precisam activar !numeroppp numero. Depois use !vercontato <ID>.', msg);
 }
 
 async function handleVerContato(sock, msg, jid, senderJid, aliases, args) {
@@ -282,7 +282,7 @@ async function handleVerContato(sock, msg, jid, senderJid, aliases, args) {
   }).lean();
   const alvo = await PPPPerfil.findOne({ codigo, ativo: true }).lean();
   if (!alvo) {
-    await responder(sock, jid, 'Não encontrei um Match adulto com autorização mútua para partilhar contacto.', msg);
+    await responder(sock, jid, 'Não encontrei um Match ativo com autorização mútua para partilhar contacto.', msg);
     return;
   }
 
@@ -298,11 +298,12 @@ async function handleVerContato(sock, msg, jid, senderJid, aliases, args) {
   const meuPerfil = meusPerfis.find(perfil => perfil.codigo === meuCodigo);
 
   if (!meuPerfil || meuPerfil.codigo === alvo.codigo ||
-      meuPerfil.faixaEtaria !== '18+' || alvo.faixaEtaria !== '18+' ||
+      !['13-17', '18+'].includes(meuPerfil.faixaEtaria) ||
+      meuPerfil.faixaEtaria !== alvo.faixaEtaria ||
       !meuPerfil.permitirContato || !alvo.permitirContato ||
       temIntersecao(meuPerfil.bloqueados || [], idsDoPerfil(alvo)) ||
       temIntersecao(alvo.bloqueados || [], idsDoPerfil(meuPerfil))) {
-    await responder(sock, jid, 'Não encontrei um Match adulto com autorização mútua para partilhar contacto.', msg);
+    await responder(sock, jid, 'Não encontrei um Match ativo com autorização mútua para partilhar contacto.', msg);
     return;
   }
 
@@ -329,7 +330,7 @@ async function handleVerContato(sock, msg, jid, senderJid, aliases, args) {
     await responder(sock, jid, 'O WhatsApp não disponibilizou um número telefónico verificável para este Match.', msg);
     return;
   }
-  await responder(sock, jid, '📱 Contacto autorizado do seu Match:\n+' + pn.split('@')[0] + '\n\nA partilha foi permitida pelos dois perfis adultos.', msg);
+  await responder(sock, jid, '📱 Contacto autorizado do seu Match:\n+' + pn.split('@')[0] + '\n\nA partilha foi permitida pelos dois perfis.', msg);
 }
 
 async function handleInteressesRecebidos(sock, msg, jid, senderJid, aliases) {

@@ -28,7 +28,7 @@ const pppPerfilSchema = new mongoose.Schema({
   genero: { type: String, enum: ['homem', 'mulher', 'nao-binario', 'agenero', 'outro', null], default: null },
   generoOutro: { type: String, default: '', trim: true, maxlength: 40 },
   orientacaoSexual: { type: String, enum: ['heterossexual', 'homossexual', 'bissexual', 'pansexual', 'assexual', 'demissexual', 'queer', 'outro', null], default: null, validate: { validator(value) { return !value || this.faixaEtaria === '18+'; }, message: 'Orientação sexual só pode ser guardada em perfis 18+.' } },
-  permitirContato: { type: Boolean, default: false, validate: { validator(value) { return !value || this.faixaEtaria === '18+'; }, message: 'Partilha de contacto só pode ser activada em perfis 18+.' } },
+  permitirContato: { type: Boolean, default: false },
   preferenciaGenero: { type: String, enum: ['todos', 'homem', 'mulher', 'nao-binario', 'agenero', 'outro'], default: 'todos' },
   idadeBuscaMin: { type: Number, min: 13, max: 100, default: null },
   idadeBuscaMax: { type: Number, min: 13, max: 100, default: null },

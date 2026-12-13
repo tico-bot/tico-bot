@@ -203,7 +203,7 @@ function createPppRouter(options = {}) {
         ageBands: ['13-17', '18+'],
         ageIsSelfDeclared: true,
         adultFieldsRestricted: true,
-        contactRequiresMutualAdultMatch: true,
+        contactRequiresMutualConsent: true,
         phoneVisibleByDefault: false,
         universalProfile: true,
         profileScope: 'global',
@@ -349,7 +349,7 @@ function createPppRouter(options = {}) {
 
   router.get('/matches', asyncRoute(async (req, res) => {
     const profiles = await queryOwnedProfiles(PPPPerfil, req.pppAliases).lean();
-    const matches = await listarMatches({ profiles, aliases: req.pppAliases, sock: req.pppSock });
+    const matches = await listarMatches({ profiles, aliases: req.pppAliases, sock: req.pppSock, Usuario });
     return res.json({ matches });
   }));
 

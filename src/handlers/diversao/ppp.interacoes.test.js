@@ -48,7 +48,7 @@ function configurar(t, destino = alvo, origem = meu, resultadoMatch = match) {
   substituir(t, PPPMatch, 'findOne', () => ({ lean: async () => resultadoMatch }));
 }
 
-test('vercontato só entrega número após Match adulto e autorização mútua', async t => {
+test('vercontato só entrega número após Match activo e autorização mútua', async t => {
   const sameGroupTarget = { ...alvo, grupoId: grupoA };
   configurar(t, sameGroupTarget, meu, match);
   const enviados = [];
@@ -90,13 +90,15 @@ test('vercontato não entrega número quando o outro perfil não autorizou', asy
   assert.doesNotMatch(enviados[0].payload.text, /5511888888888/);
 });
 
-test('vercontato nunca partilha contacto de perfil menor de 18 anos', async t => {
-  configurar(t, { ...alvo, faixaEtaria: '13-17' }, meu, match);
+test('vercontato permite partilha entre dois perfis 13-17 com Match e consentimento mútuo', async t => {
+  const menorMeu = { ...meu, faixaEtaria: '13-17', permitirContato: true };
+  const menorAlvo = { ...alvo, faixaEtaria: '13-17', permitirContato: true };
+  configurar(t, menorAlvo, menorMeu, match);
   const enviados = [];
-  const sock = { sendMessage: async (jid, payload) => enviados.push({ jid, payload }), groupMetadata: async () => ({ participants: [{ id: meu.userJid }, { id: alvo.userJid }] }) };
-  await handleVerContato(sock, { key: { remoteJid: meu.userJid } }, meu.userJid, meu.userJid, [meu.userJid], 'BBBBBBBB');
-  assert.match(enviados[0].payload.text, /autorização mútua/i);
-  assert.doesNotMatch(enviados[0].payload.text, /5511888888888/);
+  const sock = { sendMessage: async (jid, payload) => enviados.push({ jid, payload }), groupMetadata: async () => ({ participants: [{ id: menorMeu.userJid }, { id: menorAlvo.userJid }] }) };
+  await handleVerContato(sock, { key: { remoteJid: menorMeu.userJid } }, menorMeu.userJid, menorMeu.userJid, [menorMeu.userJid], 'BBBBBBBB');
+  assert.match(enviados[0].payload.text, /\+5511888888888/);
+  assert.match(enviados[0].payload.text, /permitida pelos dois perfis/i);
 });
 
 test('vercontato exige código de perfil válido e um Match activo', async t => {

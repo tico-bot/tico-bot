@@ -107,11 +107,11 @@ test('perfil PPP aceita preferências opcionais e filtro de idade dentro da faix
   assert.ok(preferenciaInvalida.validateSync());
 });
 
-test('orientação sexual e partilha de contacto só podem ser activadas em perfis 18+', () => {
+test('orientação sexual é adulta e consentimento de contacto pode ser activado em ambas as faixas', () => {
   const adulto=new PPPPerfil({grupoId:'grupo@g.us',userJid:'5511444444444@s.whatsapp.net',codigo:'D1D2D3D4',nome:'Adulto',idade:21,faixaEtaria:'18+',orientacaoSexual:'bissexual',permitirContato:true});
   assert.equal(adulto.validateSync(),undefined);
   const orientacaoMenor=new PPPPerfil({grupoId:'grupo@g.us',userJid:'5511555555555@s.whatsapp.net',codigo:'D1D2D3D5',nome:'Menor',idade:16,faixaEtaria:'13-17',orientacaoSexual:'homossexual'});
   assert.ok(orientacaoMenor.validateSync());
   const contatoMenor=new PPPPerfil({grupoId:'grupo@g.us',userJid:'5511666666666@s.whatsapp.net',codigo:'D1D2D3D6',nome:'Menor',idade:16,faixaEtaria:'13-17',permitirContato:true});
-  assert.ok(contatoMenor.validateSync());
+  assert.equal(contatoMenor.validateSync(),undefined);
 });

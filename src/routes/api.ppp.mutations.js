@@ -7,7 +7,7 @@ const {
   exigirPerfilMembro,
   perfilCompativel,
   bloqueioEntre,
-  perfilAdultoSeguro,
+  faixaEtariaSegura,
   gerarChaveMatch,
   resolveIdentityMappings,
 } = require('./ppp-api.shared');
@@ -200,7 +200,7 @@ function attachPppMutationRoutes(router, deps) {
   router.get('/contact/:profileCode', asyncRoute(async (req, res) => {
     const targetCode = codeFrom(req.params.profileCode);
     const target = await PPPPerfil.findOne({ codigo: targetCode, ativo: true }).lean();
-    if (!target) fail(404, 'Não foi encontrado um Match adulto com autorização mútua para partilhar contacto.', 'CONTACT_NOT_AVAILABLE');
+    if (!target) fail(404, 'Não foi encontrado um Match ativo com autorização mútua para partilhar contacto.', 'CONTACT_NOT_AVAILABLE');
     const ownProfiles = await queryOwnedProfiles(PPPPerfil, req.pppAliases).lean();
     const ownCodes = ownProfiles.map(profile => profile.codigo);
     const match = await PPPMatch.findOne({
@@ -212,11 +212,13 @@ function attachPppMutationRoutes(router, deps) {
     }).lean();
     const ownCode = match ? (match.codigoA === targetCode ? match.codigoB : match.codigoA) : null;
     const source = ownProfiles.find(profile => profile.codigo === ownCode);
-    if (!source || !perfilAdultoSeguro(source) || !perfilAdultoSeguro(target)
+    const sourceBand = faixaEtariaSegura(source);
+    const targetBand = faixaEtariaSegura(target);
+    if (!source || !sourceBand || sourceBand !== targetBand
         || source.permitirContato !== true || target.permitirContato !== true
         || (source.bloqueados || []).some(id => idsDoPerfil(target).includes(id))
         || (target.bloqueados || []).some(id => idsDoPerfil(source).includes(id))) {
-      fail(403, 'Não foi encontrado um Match adulto com autorização mútua para partilhar contacto.', 'CONTACT_NOT_AVAILABLE');
+      fail(403, 'Não foi encontrado um Match ativo com autorização mútua para partilhar contacto.', 'CONTACT_NOT_AVAILABLE');
     }
     await exigirPerfilMembro(req.pppSock, source, req.pppAliases);
     await exigirPerfilMembro(req.pppSock, target, idsDoPerfil(target));

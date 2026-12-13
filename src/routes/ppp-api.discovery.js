@@ -9,7 +9,6 @@ const {
   exigirIdentidadeNaRede,
   perfilPublico,
   faixaEtariaSegura,
-  perfilAdultoSeguro,
   bloqueioEntre,
   perfilCompativel,
   uniqueIds,
@@ -54,7 +53,7 @@ async function listarDescoberta({ source, aliases, sock, limit = 24 }) {
   };
 }
 
-async function listarMatches({ profiles, aliases, sock }) {
+async function listarMatches({ profiles, aliases, sock, Usuario, PPPMatchModel = PPPMatch, PPPPerfilModel = PPPPerfil }) {
   const meusPerfis = profiles.filter(Boolean);
   if (!meusPerfis.length) return [];
 
@@ -62,7 +61,7 @@ async function listarMatches({ profiles, aliases, sock }) {
   await exigirIdentidadeNaRede(sock, aliases, network);
 
   const codes = meusPerfis.map(perfil => perfil.codigo);
-  const matches = await PPPMatch.find({
+  const matches = await PPPMatchModel.find({
     ativo: true,
     $or: [
       { codigoA: { $in: codes } },
@@ -73,11 +72,18 @@ async function listarMatches({ profiles, aliases, sock }) {
   const partnerCodes = [...new Set(matches.map(match =>
     codes.includes(match.codigoA) ? match.codigoB : match.codigoA
   ))];
-  const partners = await PPPPerfil.find({
+  const partners = await PPPPerfilModel.find({
     codigo: { $in: partnerCodes },
     ativo: true,
   }).lean();
   const byCode = new Map(partners.map(perfil => [perfil.codigo, perfil]));
+  const partnerJids = [...new Set(partners.map(perfil => perfil.userJid).filter(Boolean))];
+  const accounts = Usuario && partnerJids.length
+    ? await Usuario.find({ idWhatsApp: { $in: partnerJids } })
+      .select('idWhatsApp uid username')
+      .lean()
+    : [];
+  const accountByJid = new Map(accounts.map(account => [account.idWhatsApp, account]));
   const result = [];
   const seenPairs = new Set();
 
@@ -94,16 +100,17 @@ async function listarMatches({ profiles, aliases, sock }) {
     if (!idsDoPerfil(partner).some(id => network.members.has(id))) continue;
 
     seenPairs.add(pair);
+    const account = accountByJid.get(partner.userJid);
     result.push({
       code: partner.codigo,
       name: partner.nome,
+      username: typeof account?.username === 'string' ? account.username : '',
+      profileId: typeof account?.uid === 'string' ? account.uid : '',
       age: partner.idade,
       ageBand: faixaB,
       bio: partner.bio || '',
       matchedAt: match.createdAt || null,
-      contactAvailable: perfilAdultoSeguro(own)
-        && perfilAdultoSeguro(partner)
-        && own.permitirContato === true
+      contactAvailable: own.permitirContato === true
         && partner.permitirContato === true,
     });
   }
