@@ -7,6 +7,8 @@ const PPPPerfil = shared.PPPPerfil;
 const PPPAcao = shared.PPPAcao;
 const PPPMatch = shared.PPPMatch;
 const Notification = require('../../models/Notification');
+const mongoose = require('mongoose');
+const identidade = require('../../utils/identity');
 const { handleCommand } = require('./ppp');
 
 function substituir(t, objeto, chave, valor) {
@@ -86,6 +88,51 @@ test('/ppp publica o perfil directamente no grupo', async t => {
   assert.match(enviados[0].payload.text, /pego BBBBBBBB/i);
   assert.match(enviados[0].payload.text, /penso BBBBBBBB/i);
   assert.match(enviados[0].payload.text, /passo BBBBBBBB/i);
+});
+
+test('/ppp reconhece cadastro universal usando a identidade PN/LID centralizada', async t => {
+  const grupo = 'grupo-universal@g.us';
+  const pn = '5511999999999@s.whatsapp.net';
+  const lid = '1234567890123@lid';
+  const autor = criarPerfil(pn, 'Alex', 'AAAAAAAA', grupo);
+  delete autor.grupoId;
+  autor.identificadores = [pn];
+  const alvo = criarPerfil('5511888888888@s.whatsapp.net', 'Sam', 'BBBBBBBB', grupo);
+
+  const readyStateOriginal = mongoose.connection.readyState;
+  const resolverOriginal = identidade.resolveIdentityAliases;
+  mongoose.connection.readyState = 1;
+  let identidadeConsultada;
+  identidade.resolveIdentityAliases = async ids => {
+    identidadeConsultada = ids;
+    return [lid, pn];
+  };
+  t.after(() => {
+    mongoose.connection.readyState = readyStateOriginal;
+    identidade.resolveIdentityAliases = resolverOriginal;
+  });
+
+  substituir(t, PPPPerfil, 'findOne', async query => {
+    const aliasesConsultados = query.$or.flatMap(condicao =>
+      condicao.userJid?.$in || condicao.identificadores?.$in || []
+    );
+    const consultaUniversal = query.grupoId?.$in?.some(valor => valor === null || valor === '');
+    return consultaUniversal && aliasesConsultados.includes(pn) ? autor : null;
+  });
+  substituir(t, PPPPerfil, 'find', () => ({ lean: async () => [alvo] }));
+  substituir(t, PPPAcao, 'find', () => ({ select: () => ({ lean: async () => [] }) }));
+
+  const c = criarSocket({
+    [grupo]: [{ id: pn }, { id: alvo.userJid }],
+  });
+  const msg = { key: { remoteJid: grupo, participant: lid } };
+  await handleCommand(c.sock, msg, grupo, lid, [], 'Alex', '/ppp', () => '/');
+
+  assert.deepEqual(identidadeConsultada, [lid]);
+  assert.equal(c.enviados.length, 1);
+  assert.equal(c.enviados[0].jid, grupo);
+  assert.match(c.enviados[0].payload.text, /Sam/);
+  assert.match(c.enviados[0].payload.text, /BBBBBBBB/);
 });
 
 test('/ppp descobre perfis de outros grupos da rede Tico', async t => {

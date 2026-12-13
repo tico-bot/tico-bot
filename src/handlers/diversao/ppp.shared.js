@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const mongoose = require('mongoose');
+const identidade = require('../../utils/identity');
 const PPPPerfil = require('../../models/PPPPerfil');
 const PPPAcao = require('../../models/PPPAcao');
 const PPPMatch = require('../../models/PPPMatch');
@@ -25,14 +27,26 @@ function isGroupJid(jid) {
 }
 
 function perfilQuery(grupoId, aliases) {
-  return {
-    grupoId,
+  const query = {
     ativo: true,
     $or: [
       { userJid: { $in: aliases } },
       { identificadores: { $in: aliases } },
     ],
   };
+  if (typeof grupoId === 'string' && grupoId.trim()) query.grupoId = grupoId;
+  return query;
+}
+
+async function resolverIdentificadoresPPP(identificadores) {
+  const ids = idsUnicos(identificadores);
+  if (!ids.length || mongoose.connection.readyState !== 1) return ids;
+  try {
+    const aliases = await identidade.resolveIdentityAliases(ids, { includeBrazilianVariants: true });
+    return idsUnicos(ids, aliases);
+  } catch {
+    return ids;
+  }
 }
 
 function idsDoPerfil(perfil) {
@@ -76,7 +90,26 @@ async function responderPrivado(sock, senderJid, texto) {
 }
 
 async function localizarPerfilDoUsuario(grupoId, aliases) {
-  return PPPPerfil.findOne(perfilQuery(grupoId, aliases));
+  const base = perfilQuery(null, idsUnicos(aliases));
+  const buscar = async filtro => {
+    const consulta = PPPPerfil.findOne({ ...base, ...filtro });
+    if (typeof consulta?.sort === 'function') consulta.sort({ updatedAt: -1, createdAt: -1 });
+    return consulta;
+  };
+
+  // Os cadastros feitos no site são universais e não possuem grupoId.
+  const universal = await buscar({ grupoId: { $in: [null, ''] } });
+  if (universal) return universal;
+
+  // Mantém compatibilidade com perfis antigos vinculados a um grupo.
+  if (typeof grupoId === 'string' && grupoId.endsWith('@g.us')) {
+    const local = await buscar({ grupoId });
+    if (local) return local;
+  }
+
+  // Se a pessoa ainda tiver um perfil legado em outro grupo, não a trate
+  // como alguém sem cadastro: o PPP agora é uma rede universal.
+  return buscar({});
 }
 
 module.exports = {
@@ -85,5 +118,5 @@ module.exports = {
   idsUnicos, formatarPerfilPPP, normalizarOpcao, obterGeneroPPP, perfilAtendePreferenciasPPP,
   isGroupJid, perfilQuery, idsDoPerfil, temIntersecao,
   obterMembrosGrupo, membroConfirmado, responder, responderPrivado,
-  localizarPerfilDoUsuario,
+  localizarPerfilDoUsuario, resolverIdentificadoresPPP,
 };

@@ -1,7 +1,7 @@
 'use strict';
 
 const { matchCmd, extractArgs } = require('../../utils/prefixos');
-const { idsUnicos, responder } = require('./ppp.shared');
+const { idsUnicos, responder, resolverIdentificadoresPPP } = require('./ppp.shared');
 const perfis = require('./ppp.perfis');
 const interacoes = require('./ppp.interacoes');
 const detalhes = require('./ppp.detalhes');
@@ -20,7 +20,7 @@ async function handleCommand(sock, msg, jid, senderJid, senderAliases, author, c
   const command = COMANDOS.find(name => matchCmd(caption, name, jid));
   if (!command) return false;
 
-  const aliases = idsUnicos(senderJid, senderAliases);
+  const aliases = await resolverIdentificadoresPPP(idsUnicos(senderJid, senderAliases));
   if (!senderJid || !aliases.length) {
     await responder(sock, jid, 'Não consegui identificar sua conta do WhatsApp.', msg);
     return true;
