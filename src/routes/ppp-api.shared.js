@@ -13,6 +13,8 @@ const {
   gerarCodigoPPP,
   gerarChaveMatch,
 } = require('../utils/ppp');
+const { getGroupMetadataCached } = require('../handlers/grupo/helpers');
+const { isRateLimitError } = require('../utils/group-query-cache');
 
 class PppApiError extends Error {
   constructor(status, message, code = 'PPP_ERROR') {
@@ -68,7 +70,7 @@ async function obterContextoGrupo(sock, grupoId) {
   if (!isGroupJid(grupoId)) fail(400, 'Informe um grupo válido.', 'INVALID_GROUP');
   let metadata;
   try {
-    metadata = await sock.groupMetadata(grupoId);
+    metadata = await getGroupMetadataCached(sock, grupoId);
   } catch {
     fail(503, 'Não foi possível confirmar a participação no grupo de origem.', 'GROUP_UNAVAILABLE');
   }
@@ -116,6 +118,8 @@ async function obterMembrosDaRede(sock) {
         break;
       } catch (error) {
         lastError = error;
+        // Limite do WhatsApp deve respeitar o cooldown central, sem novas tentativas imediatas.
+        if (isRateLimitError(error) || error?.code === 'WHATSAPP_RATE_LIMIT_COOLDOWN') break;
         if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 500 * attempt));
       }
     }
@@ -126,7 +130,9 @@ async function obterMembrosDaRede(sock) {
         .replace(/Bearer\s+[^\s]+/gi, 'Bearer [REDACTED]')
         .replace(/\b\d{5,}@(s\.whatsapp\.net|lid|g\.us)\b/gi, '[JID]')
         .slice(0, 240);
-      console.error('[API PPP] groupFetchAllParticipating falhou após 3 tentativas:', reason);
+      if (lastError?.code !== 'WHATSAPP_RATE_LIMIT_COOLDOWN') {
+        console.error('[API PPP] groupFetchAllParticipating falhou:', reason);
+      }
       fail(503, 'Não foi possível consultar os grupos que formam a rede PPP.', 'NETWORK_GROUPS_UNAVAILABLE');
     }
 

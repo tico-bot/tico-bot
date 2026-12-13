@@ -40,6 +40,8 @@ const { envolverSocketTico } = require('./handlers/diversao/tico-ui');
 const { acquireLock, startHeartbeat, releaseLock, getLockInfo } = require('./utils/instanceLock');
 const { acquireLockWithRetry } = require('./utils/acquireLockWithRetry');
 const { installTicoStickerMetadata } = require('./utils/sticker-metadata');
+const { installGroupQueryCache, invalidateGroupQueryCache } = require('./utils/group-query-cache');
+const { getGroupMetadataCached, invalidateGroupMetadataCached, clearGroupMetadataCache } = require('./handlers/grupo/helpers');
 const { saveData, relacionamentos } = require('./utils/persistence');
 const Usuario = require('./models/Usuario');
 const Relacionamento = require('./models/Relacionamento');
@@ -296,11 +298,20 @@ async function startBot() {
 
   console.log(`\n🤖 Iniciando bot com Baileys v${version.join('.')} (fonte: ${source})\n`);
 
-  let sock = makeWASocket({
+  let sock;
+  sock = makeWASocket({
     version,
     auth: state,
     logger,
     browser: ['Ubuntu', 'Chrome-Bot', '1.0.0'],
+    cachedGroupMetadata: async (jid) => {
+      if (!sock) return undefined;
+      try {
+        return await getGroupMetadataCached(sock, jid);
+      } catch {
+        return undefined;
+      }
+    },
     patchMessageBeforeSending: (message) => {
       const requiresPatch = !!(
         message.buttonsMessage  ||
@@ -329,6 +340,7 @@ async function startBot() {
   // Os metadados das figurinhas são instalados primeiro para manter a ordem dos interceptadores.
   installTicoStickerMetadata(sock);
   sock = envolverSocketTico(sock);
+  installGroupQueryCache(sock);
   _botSock = sock;
 
   sock.ev.on('creds.update', () => {
@@ -350,8 +362,9 @@ async function startBot() {
   const grupoHandler = require('./handlers/grupo');
   grupoHandler.registerPollVoteHandler(sock);
 
-  // Boas-Vindas e Saída de Grupos
+  // Invalida o cache de metadados quando os participantes de um grupo mudam.
   sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
+    invalidateGroupMetadataCached(id);
     if (action === 'add') {
       for (const p of participants) {
         await atividadeSemanalHandler.registrarEntradaGrupo(id, p).catch(error => {
@@ -464,6 +477,8 @@ async function startBot() {
     }
 
     if (connection === 'close') {
+      invalidateGroupQueryCache(sock);
+      clearGroupMetadataCache();
       if (_instanceLockLost || _fatalShutdown) return;
       pararAgendadorAvisosEmprego();
       republicaScheduler.pararCiclo();

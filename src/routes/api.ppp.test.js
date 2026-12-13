@@ -329,7 +329,7 @@ test('router PPP rejeita token de link de perfil como sessão de painel', async 
 });
 
 
-const { exigirFotoWhatsApp } = require('./api.ppp');
+const { exigirFotoWhatsApp, obterFotoWhatsAppPPP } = require('./api.ppp');
 
 test('o cadastro verifica se o Tico consegue baixar a foto do WhatsApp', async () => {
   const image = await sharp({
@@ -353,6 +353,22 @@ test('o cadastro verifica se o Tico consegue baixar a foto do WhatsApp', async (
   assert.equal(downloaded, true);
 });
 
+test('a API entrega a foto do WhatsApp em WebP para o perfil PPP', async () => {
+  const image = await sharp({ create: { width: 48, height: 32, channels: 3, background: { r: 40, g: 80, b: 120 } } }).png().toBuffer();
+  const jid = '5511999999999@s.whatsapp.net';
+  let downloaded = false;
+  const photo = await obterFotoWhatsAppPPP({ async profilePictureUrl(requestedJid, type) { assert.equal(requestedJid, jid); assert.equal(type, 'image'); return 'https://mmg.whatsapp.net/profile.jpg'; } }, [jid], async (url, options) => {
+    assert.equal(url, 'https://mmg.whatsapp.net/profile.jpg'); assert.equal(options.timeout, 10_000); downloaded = true; return image;
+  });
+  assert.equal(downloaded, true);
+  assert.equal((await sharp(photo).metadata()).format, 'webp');
+});
+
+test('a API não entrega foto PPP WhatsApp quando ela deixa de estar disponível', async () => {
+  const photo = await obterFotoWhatsAppPPP({ async profilePictureUrl() { return null; } }, ['5511999999999@s.whatsapp.net'], async () => null);
+  assert.equal(photo, null);
+});
+
 test('o cadastro rejeita foto do WhatsApp que o Tico não consegue obter', async () => {
   await assert.rejects(
     () => exigirFotoWhatsApp({
@@ -360,4 +376,20 @@ test('o cadastro rejeita foto do WhatsApp que o Tico não consegue obter', async
     }, ['5511999999999@s.whatsapp.net'], async () => null),
     error => error.status === 422 && error.code === 'WHATSAPP_PHOTO_UNAVAILABLE'
   );
+});
+
+test('rede PPP não repete imediatamente uma consulta após rate-overlimit', async () => {
+  let fetchCalls = 0;
+  const sock = {
+    async groupFetchAllParticipating() {
+      fetchCalls += 1;
+      throw new Error('rate-overlimit');
+    },
+  };
+
+  await assert.rejects(
+    () => obterMembrosDaRede(sock),
+    error => error.status === 503 && error.code === 'NETWORK_GROUPS_UNAVAILABLE',
+  );
+  assert.equal(fetchCalls, 1);
 });

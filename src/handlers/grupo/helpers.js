@@ -34,27 +34,64 @@ const mutedUsers = new Map();
 
 if (!global._groupMetadataCache) global._groupMetadataCache = new Map();
 const GROUP_METADATA_TTL_MS = 5 * 60 * 1000;
+const groupMetadataPending = new Map();
+const groupMetadataVersions = new Map();
+
+function invalidateGroupMetadataCached(groupJid) {
+  if (typeof groupJid !== 'string' || !groupJid) return false;
+  groupMetadataVersions.set(groupJid, (groupMetadataVersions.get(groupJid) || 0) + 1);
+  return global._groupMetadataCache.delete(groupJid);
+}
+
+function clearGroupMetadataCache() {
+  const keys = new Set([
+    ...global._groupMetadataCache.keys(),
+    ...groupMetadataPending.keys(),
+  ]);
+  for (const key of keys) {
+    groupMetadataVersions.set(key, (groupMetadataVersions.get(key) || 0) + 1);
+  }
+  global._groupMetadataCache.clear();
+  groupMetadataPending.clear();
+}
 
 async function getGroupMetadataCached(sock, groupJid, forceRefresh = false) {
   if (!groupJid || typeof groupJid !== 'string') return null;
 
   const agora = Date.now();
   const cached = global._groupMetadataCache.get(groupJid);
+  const version = groupMetadataVersions.get(groupJid) || 0;
 
   if (!forceRefresh && cached && (agora - cached.fetchedAt) < GROUP_METADATA_TTL_MS) {
     return cached.meta;
   }
 
-  try {
-    const meta = await sock.groupMetadata(groupJid);
-    if (meta) {
-      global._groupMetadataCache.set(groupJid, { meta, fetchedAt: agora });
+  const active = groupMetadataPending.get(groupJid);
+  if (active?.version === version) return active.promise;
+
+  const promise = (async () => {
+    try {
+      const meta = await sock.groupMetadata(groupJid);
+      if (meta && (groupMetadataVersions.get(groupJid) || 0) === version) {
+        global._groupMetadataCache.set(groupJid, { meta, fetchedAt: Date.now() });
+      }
+      return meta;
+    } catch (err) {
+      console.error(`[getGroupMetadataCached] Erro ao buscar metadata para ${groupJid}:`, err.message);
+      if (cached && (groupMetadataVersions.get(groupJid) || 0) === version) {
+        return cached.meta;
+      }
+      throw err;
     }
-    return meta;
-  } catch (err) {
-    console.error(`[getGroupMetadataCached] Erro ao buscar metadata para ${groupJid}:`, err.message);
-    if (cached) return cached.meta; // Fallback para cache antigo se a rede falhar
-    throw err;
+  })();
+
+  groupMetadataPending.set(groupJid, { version, promise });
+  try {
+    return await promise;
+  } finally {
+    if (groupMetadataPending.get(groupJid)?.promise === promise) {
+      groupMetadataPending.delete(groupJid);
+    }
   }
 }
 
@@ -317,6 +354,8 @@ module.exports = {
   setBemVindo,
 
   getGroupMetadataCached,
+  invalidateGroupMetadataCached,
+  clearGroupMetadataCache,
   isAdmin,
   getGroupOwner,
   normalizeJidBase,

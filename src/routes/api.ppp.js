@@ -138,6 +138,22 @@ async function processarImagemDoCadastro(dataUrl) {
   return processarFotoPPP(input);
 }
 
+async function obterFotoWhatsAppPPP(sock, aliases, downloadImage = fetchImageBuffer) {
+  if (typeof sock?.profilePictureUrl !== 'function' || typeof downloadImage !== 'function') return null;
+  for (const jid of [...new Set((aliases || []).filter(value => typeof value === 'string' && value))]) {
+    try {
+      const url = await sock.profilePictureUrl(jid, 'image');
+      if (!url) continue;
+      const parsed = new URL(url);
+      const hostPermitido = parsed.hostname === 'whatsapp.net' || parsed.hostname.endsWith('.whatsapp.net') || parsed.hostname.endsWith('.fbcdn.net');
+      if (parsed.protocol !== 'https:' || !hostPermitido) continue;
+      const image = await downloadImage(parsed.toString(), { timeout: 10_000, maxBytes: 6 * 1024 * 1024, allowedHosts: ['.whatsapp.net', '.fbcdn.net'] });
+      if (Buffer.isBuffer(image) && image.length) return await processarFotoPPP(image);
+    } catch { /* A foto pode ter sido ocultada ou removida depois do cadastro. */ }
+  }
+  return null;
+}
+
 function createPppRouter(options = {}) {
   const router = express.Router();
   const PPPPerfil = options.PPPPerfil || PPPPerfilDefault;
@@ -282,15 +298,10 @@ function createPppRouter(options = {}) {
       }
     }
     const photo = profile.fotoCustom;
-    const buffer = Buffer.isBuffer(photo) ? photo : (photo?.buffer ? Buffer.from(photo.buffer) : null);
-    if (profile.fotoTipo !== 'custom' || !buffer?.length) {
-      fail(404, 'Este perfil não possui uma foto personalizada disponível no site.', 'PHOTO_NOT_FOUND');
-    }
-    res.set({
-      'Content-Type': 'image/webp',
-      'Cache-Control': 'private, no-store',
-      'X-Content-Type-Options': 'nosniff',
-    });
+    let buffer = Buffer.isBuffer(photo) ? photo : (photo?.buffer ? Buffer.from(photo.buffer) : null);
+    if (profile.fotoTipo === 'whatsapp') buffer = await obterFotoWhatsAppPPP(req.pppSock, idsDoPerfil(profile));
+    if (!Buffer.isBuffer(buffer) || !buffer.length) fail(404, 'Este perfil não possui uma foto PPP disponível.', 'PHOTO_NOT_FOUND');
+    res.set({ 'Content-Type': 'image/webp', 'Content-Length': String(buffer.length), 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
     return res.send(buffer);
   }));
 
@@ -362,4 +373,4 @@ function createPppRouter(options = {}) {
   return router;
 }
 
-module.exports = { createPppRouter, codeFrom, queryOwnedProfile, queryOwnedActiveProfile, queryOwnedProfiles, assertProfileSlotAvailable, validarCadastroPerfil, exigirFotoWhatsApp };
+module.exports = { createPppRouter, codeFrom, queryOwnedProfile, queryOwnedActiveProfile, queryOwnedProfiles, assertProfileSlotAvailable, validarCadastroPerfil, exigirFotoWhatsApp, obterFotoWhatsAppPPP };
