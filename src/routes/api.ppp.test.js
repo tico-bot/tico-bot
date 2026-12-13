@@ -12,6 +12,7 @@ const {
   bloqueioEntre,
   isGroupJid,
   obterMembrosDaRede,
+  obterSocket,
   exigirIdentidadeNaRede,
 } = require('./ppp-api.shared');
 process.env.JWT_SECRET = 'ppp-api-test-secret-2026-with-enough-length';
@@ -197,6 +198,75 @@ test('a rede global reconhece membros de qualquer grupo em que o Tico participa'
     () => exigirIdentidadeNaRede(sock, ['5511777777777@s.whatsapp.net'], network),
     error => error.status === 403 && error.code === 'NETWORK_MEMBERSHIP_REQUIRED'
   );
+});
+
+test('socket PPP só fica disponível depois de o WhatsApp autenticar a conexão', async () => {
+  const readySocket = {
+    user: { id: '5511999999999@s.whatsapp.net' },
+    groupMetadata() {},
+    groupFetchAllParticipating() {},
+  };
+  assert.equal(await obterSocket(() => readySocket), readySocket);
+
+  await assert.rejects(
+    () => obterSocket(() => ({ ...readySocket, user: null })),
+    error => error.status === 503 && error.code === 'WHATSAPP_UNAVAILABLE'
+  );
+  await assert.rejects(
+    () => obterSocket(() => null),
+    error => error.status === 503 && error.code === 'WHATSAPP_UNAVAILABLE'
+  );
+});
+
+test('rede PPP repete uma consulta transitória e reutiliza o snapshot do mesmo socket', async () => {
+  const groupId = '120363000000009999@g.us';
+  const memberId = '5511999999999@s.whatsapp.net';
+  let fetchCalls = 0;
+  let metadataCalls = 0;
+  const sock = {
+    async groupFetchAllParticipating() {
+      fetchCalls++;
+      if (fetchCalls === 1) throw new Error('Connection Closed');
+      return { [groupId]: { id: groupId } };
+    },
+    async groupMetadata() {
+      metadataCalls++;
+      return { participants: [{ id: memberId }] };
+    },
+  };
+
+  const first = await obterMembrosDaRede(sock);
+  const second = await obterMembrosDaRede(sock);
+  assert.strictEqual(second, first);
+  assert.equal(fetchCalls, 2);
+  assert.equal(metadataCalls, 1);
+  assert.equal(first.members.has(memberId), true);
+});
+
+test('consultas simultâneas à rede PPP compartilham uma única leitura do WhatsApp', async () => {
+  const groupId = '120363000000008888@g.us';
+  let fetchCalls = 0;
+  let releaseFetch;
+  const gate = new Promise(resolve => { releaseFetch = resolve; });
+  const sock = {
+    async groupFetchAllParticipating() {
+      fetchCalls++;
+      await gate;
+      return { [groupId]: { id: groupId } };
+    },
+    async groupMetadata() {
+      return { participants: [{ id: '5511888888888@s.whatsapp.net' }] };
+    },
+  };
+
+  const firstPromise = obterMembrosDaRede(sock);
+  const secondPromise = obterMembrosDaRede(sock);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fetchCalls, 1);
+  releaseFetch();
+  const [first, second] = await Promise.all([firstPromise, secondPromise]);
+  assert.strictEqual(first, second);
+  assert.equal(fetchCalls, 1);
 });
 
 test('um número só pode manter um perfil PPP ativo, mesmo em grupos diferentes', async () => {

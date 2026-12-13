@@ -3,7 +3,7 @@
 const CarteiraGrupo = require('../models/CarteiraGrupo');
 const ExtraState = require('../models/ExtraState');
 const { resolveDisplayName, normalizarJidUsuario } = require('../utils/identity');
-const { agoraLocal, criarDataNoFuso, adicionarDiasDataLocal } = require('../utils/tempo');
+const { TZ, agoraLocal, criarDataNoFuso, adicionarDiasDataLocal } = require('../utils/tempo');
 const { enviarMensagemTico } = require('./diversao/tico-ui');
 
 const PREMIOS_PRATA = [10000, 5000, 3500];

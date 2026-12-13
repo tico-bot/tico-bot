@@ -27,6 +27,11 @@ function fail(status, message, code) {
   throw new PppApiError(status, message, code);
 }
 
+// Reutiliza a lista da rede por poucos segundos e compartilha consultas simultâneas.
+// A chave é o próprio socket: uma reconexão nunca herda membros de uma sessão anterior.
+const NETWORK_MEMBERS_CACHE_TTL_MS = 8_000;
+const networkMembersCache = new WeakMap();
+
 function isGroupJid(value) {
   return typeof value === 'string' && /^\d[\d-]{5,}@g\.us$/i.test(value);
 }
@@ -49,8 +54,12 @@ async function aliasesDaSessao(idWhatsApp) {
 async function obterSocket(getBotSock) {
   let sock = null;
   try { sock = typeof getBotSock === 'function' ? getBotSock() : null; } catch {}
-  if (!sock || typeof sock.groupMetadata !== 'function') {
-    fail(503, 'O serviço de grupos do WhatsApp está indisponível. Tente novamente.', 'WHATSAPP_UNAVAILABLE');
+  // O bot cria o socket antes do evento connection=open. Não expor esse socket
+  // intermediário à API evita consultas de grupo durante o handshake do WhatsApp.
+  if (!sock || typeof sock.groupMetadata !== 'function'
+      || typeof sock.groupFetchAllParticipating !== 'function'
+      || !sock.user?.id) {
+    fail(503, 'O WhatsApp ainda não está conectado. Aguarde alguns instantes e tente novamente.', 'WHATSAPP_UNAVAILABLE');
   }
   return sock;
 }
@@ -84,45 +93,83 @@ async function exigirMembro(sock, grupoId, ids, mensagem = 'Você precisa contin
 }
 
 async function obterMembrosDaRede(sock) {
-  if (typeof sock?.groupFetchAllParticipating !== 'function') {
+  if (!sock || typeof sock !== 'object' || typeof sock.groupFetchAllParticipating !== 'function') {
     fail(503, 'Não foi possível consultar os grupos que formam a rede PPP.', 'NETWORK_GROUPS_UNAVAILABLE');
   }
 
-  let groups;
-  try {
-    groups = await sock.groupFetchAllParticipating();
-  } catch {
-    fail(503, 'Não foi possível consultar os grupos que formam a rede PPP.', 'NETWORK_GROUPS_UNAVAILABLE');
+  let cache = networkMembersCache.get(sock);
+  const now = Date.now();
+  if (cache?.value && cache.expiresAt > now) return cache.value;
+  if (cache?.pending) return cache.pending;
+  if (!cache) {
+    cache = { value: null, expiresAt: 0, pending: null };
+    networkMembersCache.set(sock, cache);
   }
 
-  const groupIds = Object.entries(groups || {})
-    .filter(([groupId, cached]) => isGroupJid(groupId) && (!cached?.id || cached.id === groupId))
-    .map(([groupId]) => groupId);
-  const members = new Set();
-  let verifiedGroups = 0;
-
-  for (let index = 0; index < groupIds.length; index += 10) {
-    const batch = groupIds.slice(index, index + 10);
-    const contexts = await Promise.all(batch.map(async groupId => {
+  const pending = (async () => {
+    let groups;
+    let lastError = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        const { membros } = await obterContextoGrupo(sock, groupId);
-        return membros;
-      } catch {
-        return null;
+        groups = await sock.groupFetchAllParticipating();
+        lastError = null;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 500 * attempt));
       }
-    }));
-
-    for (const context of contexts) {
-      if (!context) continue;
-      verifiedGroups++;
-      for (const jid of context) members.add(jid);
     }
-  }
 
-  if (groupIds.length && verifiedGroups === 0) {
-    fail(503, 'Não foi possível confirmar os participantes dos grupos da rede PPP.', 'NETWORK_MEMBERS_UNAVAILABLE');
+    if (lastError) {
+      const reason = String(lastError?.message || lastError || 'erro desconhecido')
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/Bearer\s+[^\s]+/gi, 'Bearer [REDACTED]')
+        .replace(/\b\d{5,}@(s\.whatsapp\.net|lid|g\.us)\b/gi, '[JID]')
+        .slice(0, 240);
+      console.error('[API PPP] groupFetchAllParticipating falhou após 3 tentativas:', reason);
+      fail(503, 'Não foi possível consultar os grupos que formam a rede PPP.', 'NETWORK_GROUPS_UNAVAILABLE');
+    }
+
+    const groupIds = Object.entries(groups || {})
+      .filter(([groupId, cached]) => isGroupJid(groupId) && (!cached?.id || cached.id === groupId))
+      .map(([groupId]) => groupId);
+    const members = new Set();
+    let verifiedGroups = 0;
+
+    for (let index = 0; index < groupIds.length; index += 10) {
+      const batch = groupIds.slice(index, index + 10);
+      const contexts = await Promise.all(batch.map(async groupId => {
+        try {
+          const { membros } = await obterContextoGrupo(sock, groupId);
+          return membros;
+        } catch {
+          return null;
+        }
+      }));
+
+      for (const context of contexts) {
+        if (!context) continue;
+        verifiedGroups++;
+        for (const jid of context) members.add(jid);
+      }
+    }
+
+    if (groupIds.length && verifiedGroups === 0) {
+      fail(503, 'Não foi possível confirmar os participantes dos grupos da rede PPP.', 'NETWORK_MEMBERS_UNAVAILABLE');
+    }
+
+    const result = { members, verifiedGroups };
+    cache.value = result;
+    cache.expiresAt = Date.now() + NETWORK_MEMBERS_CACHE_TTL_MS;
+    return result;
+  })();
+
+  cache.pending = pending;
+  try {
+    return await pending;
+  } finally {
+    if (cache.pending === pending) cache.pending = null;
   }
-  return { members, verifiedGroups };
 }
 
 async function exigirIdentidadeNaRede(sock, aliases, network = null) {
