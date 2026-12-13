@@ -2,11 +2,16 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getSenderJid, getAlternateSenderJids, getParticipantJids, registrarLidEMapping, resolveIdentityMappings } = require('./identity');
+const { getSenderJid, getAlternateSenderJids, getParticipantJids, registrarLidEMapping, resolveIdentityMappings, formatarTelefone } = require('./identity');
 const { normalizarJid, normalizarJidUsuario } = require('./jid');
 const { isAdmin } = require('../handlers/grupo/helpers');
 const grupoHandler = require('../handlers/grupo');
 const router = require('../router');
+
+test('preserva números internacionais completos ao formatar telefones', () => {
+  assert.equal(formatarTelefone('351912345678'), '+351 912 345 678');
+  assert.equal(formatarTelefone('358401234567'), '+358401234567');
+});
 
 test('extrai e normaliza o JID telefônico alternativo em mensagens LID', () => {
   const result = getAlternateSenderJids({

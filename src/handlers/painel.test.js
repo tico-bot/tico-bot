@@ -54,6 +54,28 @@ function criarSocket() {
   };
 }
 
+function criarDependencias({ accounts = [], extraAliases = [] } = {}) {
+  const state = { query: null, fields: null };
+  const dependencies = {
+    Usuario: {
+      find(query) {
+        state.query = query;
+        return {
+          select(fields) {
+            state.fields = fields;
+            return this;
+          },
+          async lean() {
+            return accounts;
+          },
+        };
+      },
+    },
+    resolveIdentityAliases: async values => [...new Set([...values, ...extraAliases])],
+  };
+  return { state, dependencies };
+}
+
 test('meupainel em grupo apenas avisa no próprio grupo e não tenta enviar privado', async () => {
   phoneResolutionCalls = 0;
   displayNameCalls = 0;
@@ -77,7 +99,7 @@ test('meupainel em grupo apenas avisa no próprio grupo e não tenta enviar priv
   assert.equal(displayNameCalls, 0);
 });
 
-test('meupainel no privado envia o pré-cadastro somente na conversa atual', async () => {
+test('meupainel no privado envia pré-cadastro quando não encontra conta com credenciais', async () => {
   phoneResolutionCalls = 0;
   displayNameCalls = 0;
   const chat = criarSocket();
@@ -86,38 +108,120 @@ test('meupainel no privado envia o pré-cadastro somente na conversa atual', asy
     key: { remoteJid: pn, fromMe: false },
     pushName: 'Conta de teste',
   };
+  const { state, dependencies } = criarDependencias();
 
-  await handleMeuPainel(chat.sock, msg, pn);
+  await handleMeuPainel(chat.sock, msg, pn, dependencies);
 
   assert.equal(chat.sent.length, 1);
   assert.equal(chat.sent[0].destination, pn);
   assert.match(chat.sent[0].payload.text, /TICO • PRÉ-CADASTRO/);
   assert.match(chat.sent[0].payload.text, /nome=Conta\+de\+teste/);
   assert.match(chat.sent[0].payload.text, /telefone=5511999999999/);
+  assert.ok(state.query.idWhatsApp.$in.includes(pn));
+  assert.equal(state.fields, 'idWhatsApp username email passwordHash');
   assert.equal(phoneResolutionCalls, 1);
   assert.equal(displayNameCalls, 1);
 });
 
-test('meupainel usa o vínculo central PN/LID fornecido pela identidade do WhatsApp', async () => {
+test('meupainel reconhece números internacionais e mantém o PN E.164 exato', async () => {
+  const chat = criarSocket();
+  const pn = '351912345678@s.whatsapp.net';
+  const msg = { key: { remoteJid: pn, fromMe: false }, pushName: 'Conta internacional' };
+  const { state, dependencies } = criarDependencias();
+
+  await handleMeuPainel(chat.sock, msg, pn, dependencies);
+
+  assert.equal(chat.sent.length, 1);
+  assert.match(chat.sent[0].payload.text, /telefone=351912345678/);
+  assert.ok(state.query.idWhatsApp.$in.includes(pn));
+});
+
+test('meupainel reconhece conta social já cadastrada pelo JID do WhatsApp', async () => {
   phoneResolutionCalls = 0;
   displayNameCalls = 0;
+  const chat = criarSocket();
+  const pn = '5511999999999@s.whatsapp.net';
+  const msg = { key: { remoteJid: pn, fromMe: false }, pushName: 'Conta de teste' };
+  const { state, dependencies } = criarDependencias({
+    accounts: [{ idWhatsApp: pn, username: 'conta', email: 'privado@example.com', passwordHash: 'hash' }],
+  });
+
+  await handleMeuPainel(chat.sock, msg, pn, dependencies);
+
+  assert.equal(chat.sent.length, 1);
+  assert.match(chat.sent[0].payload.text, /CONTA EXISTENTE/);
+  assert.match(chat.sent[0].payload.text, /\/recuperar/);
+  assert.doesNotMatch(chat.sent[0].payload.text, /privado@example\.com|felipe|hash/);
+  assert.doesNotMatch(chat.sent[0].payload.text, /cadastro\.html/);
+  assert.equal(displayNameCalls, 0);
+  assert.ok(state.query.idWhatsApp.$in.includes(pn));
+});
+
+test('meupainel reconhece conta existente em variante brasileira do PN', async () => {
+  const chat = criarSocket();
+  const pn = '5565993354137@s.whatsapp.net';
+  const varianteSemDdi = '65993354137@s.whatsapp.net';
+  const msg = { key: { remoteJid: pn, fromMe: false }, pushName: 'Conta de teste' };
+  const { state, dependencies } = criarDependencias({
+    accounts: [{ idWhatsApp: varianteSemDdi, username: 'felipe', passwordHash: 'hash' }],
+    extraAliases: [varianteSemDdi],
+  });
+
+  await handleMeuPainel(chat.sock, msg, pn, dependencies);
+
+  assert.equal(chat.sent.length, 1);
+  assert.match(chat.sent[0].payload.text, /CONTA EXISTENTE/);
+  assert.ok(state.query.idWhatsApp.$in.includes(varianteSemDdi));
+});
+
+test('meupainel reconhece conta PN quando a mensagem chega identificada como LID', async () => {
+  phoneResolutionCalls = 0;
   const chat = criarSocket();
   const lid = '123456789012345@lid';
   const pn = '5511999999999@s.whatsapp.net';
   const msg = {
-    key: {
-      remoteJid: lid,
-      fromMe: false,
-      senderPn: pn,
-    },
+    key: { remoteJid: lid, fromMe: false, senderPn: pn },
     pushName: 'Conta de teste',
   };
+  const { state, dependencies } = criarDependencias({
+    accounts: [{ idWhatsApp: pn, username: 'conta', passwordHash: 'hash' }],
+  });
 
-  await handleMeuPainel(chat.sock, msg, lid);
+  await handleMeuPainel(chat.sock, msg, lid, dependencies);
 
   assert.equal(chat.sent.length, 1);
-  assert.equal(chat.sent[0].destination, lid);
-  assert.match(chat.sent[0].payload.text, /telefone=5511999999999/);
-  assert.equal(phoneResolutionCalls, 1);
-  assert.equal(displayNameCalls, 1);
+  assert.match(chat.sent[0].payload.text, /CONTA EXISTENTE/);
+  assert.ok(state.query.idWhatsApp.$in.includes(lid));
+  assert.ok(state.query.idWhatsApp.$in.includes(pn));
+});
+
+test('meupainel não inicia cadastro quando a identidade PN está ambígua', async () => {
+  const chat = criarSocket();
+  const pn1 = '5511999999999@s.whatsapp.net';
+  const pn2 = '5511888888888@s.whatsapp.net';
+  const msg = { key: { remoteJid: pn1, fromMe: false }, pushName: 'Conta de teste' };
+  const { dependencies } = criarDependencias();
+  dependencies.resolvePhoneAndJid = async () => ({ pnJid: pn2 });
+
+  await handleMeuPainel(chat.sock, msg, pn1, dependencies);
+
+  assert.equal(chat.sent.length, 1);
+  assert.match(chat.sent[0].payload.text, /não iniciei outro cadastro/i);
+  assert.doesNotMatch(chat.sent[0].payload.text, /cadastro\.html/);
+});
+
+test('meupainel não envia cadastro quando a consulta ao banco falha', async () => {
+  const chat = criarSocket();
+  const pn = '5511999999999@s.whatsapp.net';
+  const msg = { key: { remoteJid: pn, fromMe: false }, pushName: 'Conta de teste' };
+  const { dependencies } = criarDependencias();
+  dependencies.Usuario.find = () => {
+    throw new Error('database unavailable');
+  };
+
+  await handleMeuPainel(chat.sock, msg, pn, dependencies);
+
+  assert.equal(chat.sent.length, 1);
+  assert.match(chat.sent[0].payload.text, /não iniciei outro cadastro/i);
+  assert.doesNotMatch(chat.sent[0].payload.text, /cadastro\.html/);
 });

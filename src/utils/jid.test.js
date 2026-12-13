@@ -8,6 +8,12 @@ test('accepts a numeric phone as a PN JID', () => {
   assert.equal(normalizarJidUsuario('558299483834'), '558299483834@s.whatsapp.net');
 });
 
+test('accepts international PN JIDs for common country calling codes', () => {
+  for (const number of ['351912345678', '14155552671', '244923456789', '358401234567']) {
+    assert.equal(normalizarJidUsuario(number + '@s.whatsapp.net'), number + '@s.whatsapp.net');
+  }
+});
+
 test('accepts numeric PN and LID JIDs', () => {
   assert.equal(normalizarJidUsuario('558299483834@s.whatsapp.net'), '558299483834@s.whatsapp.net');
   assert.equal(normalizarJidUsuario('22909590466787@lid'), '22909590466787@lid');
