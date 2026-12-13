@@ -2,6 +2,11 @@
 
 const path = require('path');
 const { unwrapMessageContent, isCountableMessageContent } = require('./utils/message-content');
+const {
+  normalizarTextoParaDeteccaoLinks,
+  extrairGruposMencionadosExternos,
+  hasNativeGroupInviteMessage,
+} = require('./utils/anti-link-message');
 const { avaliarResultadoRemocaoGrupo } = require('./utils/group-rate-limits');
 const antiFloodPolicy = require('./utils/anti-flood-policy');
 
@@ -276,8 +281,16 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
   if (comandoGestaoLinks) return false;
 
   const mensagemPagamento = isPaymentMessageContent(content);
-  const dominios = extrairDominiosDeLinks(caption);
-  if (!mensagemPagamento && dominios.length === 0) return false;
+  const captionDetectavel = normalizarTextoParaDeteccaoLinks(caption);
+  const dominios = extrairDominiosDeLinks(captionDetectavel);
+  const conviteGrupoNativo = hasNativeGroupInviteMessage(content);
+  const gruposMencionadosExternos = extrairGruposMencionadosExternos(content, jid);
+  if (
+    !mensagemPagamento &&
+    dominios.length === 0 &&
+    !conviteGrupoNativo &&
+    gruposMencionadosExternos.length === 0
+  ) return false;
 
   const cfgLink = cfgGrupo || await getCachedGrupoConfig(jid);
   if (!cfgLink?.antiLink) return false;
@@ -316,15 +329,47 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
     return true;
   }
 
+  if (!isAdm && (conviteGrupoNativo || gruposMencionadosExternos.length > 0)) {
+    // Links/convites de grupos s?o spam grave: apaga a mensagem e tenta remover o autor.
+    let mensagemRemovida = false;
+
+    const participanteJid = [senderJid, msg.key?.participant, ...senderAlternateJids]
+      .find(id => typeof id === 'string' && id.includes('@') && id !== jid);
+    let participanteRemovido = false;
+    let motivoFalhaRemocao = '';
+    if (participanteJid) {
+      try {
+        const resultados = await sock.groupParticipantsUpdate(jid, [participanteJid], 'remove');
+        participanteRemovido = Array.isArray(resultados)
+          ? resultados.some(item => item?.status === 200 || item?.status === '200' || item?.status === 201)
+          : true;
+        if (!participanteRemovido) motivoFalhaRemocao = 'O WhatsApp n?o confirmou a remo??o.';
+      } catch (err) { motivoFalhaRemocao = err?.message || 'Falha ao remover participante.'; console.error('[AntiLink] N?o consegui remover autor:', motivoFalhaRemocao); }
+    } else motivoFalhaRemocao = 'N?o foi poss?vel identificar o participante com seguran?a.';
+
+    // Primeiro remove o participante; somente depois tenta apagar a mensagem original.
+    try { await sock.sendMessage(jid, { delete: msg.key }); mensagemRemovida = true; }
+    catch (err) { console.error('[AntiLink] Nao consegui apagar convite/referencia a outro grupo:', err.message); }
+    const nomeRemetente = senderJid ? await resolveDisplayName(senderJid, sock, contactNames, { fallback: 'Usu?rio' }) : 'Usu?rio';
+    const descricaoLinkGrupo = conviteGrupoNativo ? 'um convite de grupo n?o autorizado' : 'uma refer?ncia clic?vel a outro grupo n?o autorizada';
+    let textoModeracao;
+    if (participanteRemovido && mensagemRemovida) textoModeracao = '?? *' + nomeRemetente + '* foi removido do grupo pelo Anti-Link por divulgar ' + descricaoLinkGrupo + '. A mensagem tamb?m foi apagada.';
+    else if (participanteRemovido) textoModeracao = '?? *' + nomeRemetente + '* foi removido do grupo pelo Anti-Link por divulgar ' + descricaoLinkGrupo + '. N?o consegui apagar a mensagem.';
+    else if (mensagemRemovida) textoModeracao = '?? A mensagem de *' + nomeRemetente + '* foi apagada por divulgar ' + descricaoLinkGrupo + ', mas n?o consegui remover o participante. ' + motivoFalhaRemocao + ' Verifique se o Tico ? administrador e possui permiss?o para remover participantes.';
+    else textoModeracao = '?? Detectei ' + descricaoLinkGrupo + ' de *' + nomeRemetente + '*, mas n?o consegui apagar a mensagem nem remover o participante. ' + motivoFalhaRemocao + ' Verifique as permiss?es de administrador do Tico.';
+    await sock.sendMessage(jid, { text: textoModeracao }).catch(() => {});
+    return true;
+  }
+
   if (!isAdm && dominios.length > 0) {
-    const spamMigracaoGrupo = isGroupMigrationSpam(caption);
+    const spamMigracaoGrupo = isGroupMigrationSpam(captionDetectavel);
     // Permite conteúdo normal do TikTok e Instagram, mas mantém lojas e convites bloqueados.
-    const linkTikTokBloqueado = isTikTokShopOrInviteLink(caption);
-    const linkInstagramBloqueado = isInstagramShopOrInviteLink(caption);
+    const linkTikTokBloqueado = isTikTokShopOrInviteLink(captionDetectavel);
+    const linkInstagramBloqueado = isInstagramShopOrInviteLink(captionDetectavel);
     // NGL usa ngl.link para links pessoais de perguntas anónimas.
     // A exceção cobre apenas esse domínio e seus subdomínios, nunca domínios parecidos.
     const linksPermitidosComRedes = [...(cfgLink.linksPermitidos || []), 'tiktok.com', 'instagram.com', 'ngl.link'];
-    if (spamMigracaoGrupo || linkTikTokBloqueado || linkInstagramBloqueado || !todosLinksPermitidos(caption, linksPermitidosComRedes)) {
+    if (spamMigracaoGrupo || linkTikTokBloqueado || linkInstagramBloqueado || !todosLinksPermitidos(captionDetectavel, linksPermitidosComRedes)) {
       let removida = false;
       try {
         await sock.sendMessage(jid, { delete: msg.key });

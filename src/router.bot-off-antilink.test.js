@@ -15,6 +15,8 @@ const originals = {
 
 let currentConfig;
 let sentMessages;
+let participantRemovals;
+let moderationOrder;
 let configLookups;
 
 function makeMessage(text) {
@@ -29,11 +31,14 @@ function makeSocket() {
   return {
     getName(jid) { return jid === member ? 'Membro' : null; },
     async sendMessage(_jid, payload) {
+      if (payload?.delete) moderationOrder.push('delete');
       sentMessages.push(payload);
       return {};
     },
-    async groupParticipantsUpdate() {
-      throw new Error('Não deveria remover participante neste teste.');
+    async groupParticipantsUpdate(jid, participants, action) {
+      if (action === 'remove') moderationOrder.push('remove');
+      participantRemovals.push({ jid, participants, action });
+      return participants.map(participant => ({ jid: participant, status: 200 }));
     },
   };
 }
@@ -41,6 +46,8 @@ function makeSocket() {
 test.beforeEach(() => {
   currentConfig = { botAtivo: false, antiLink: true, linksPermitidos: [] };
   sentMessages = [];
+  participantRemovals = [];
+  moderationOrder = [];
   configLookups = 0;
   GrupoConfig.findOne = () => ({
     lean: async () => {
@@ -246,4 +253,101 @@ test('com /bot off e Anti-Link desativado, links não são moderados', async () 
   await router.handleMessage(makeSocket(), makeMessage('https://site-malicioso.example.com/oferta'));
 
   assert.deepEqual(sentMessages, []);
+});
+
+
+test('Anti-Link nao bloqueia apenas @all nem marcacoes individuais em massa', async () => {
+  const msg = makeMessage('');
+  msg.message = { extendedTextMessage: { text: '', contextInfo: {
+    nonJidMentions: ['@all'],
+    mentionedJid: Array.from({ length: 45 }, (_, index) => '5511000000' + String(index).padStart(3, '0') + '@s.whatsapp.net'),
+  } } };
+
+  await router.handleMessage(makeSocket(), msg);
+
+  assert.deepEqual(sentMessages, [], 'marcar pessoas ou @all sem link externo nao e violacao');
+});
+
+test('Anti-Link remove referencia invisivel a outro grupo combinada com @all', async () => {
+  const msg = makeMessage('');
+  msg.message = { extendedTextMessage: { text: '\u200B', contextInfo: {
+    nonJidMentions: ['@all'],
+    groupMentions: [{ groupJid: '120363999999999999@g.us', groupSubject: 'Grupo externo' }],
+  } } };
+
+  await router.handleMessage(makeSocket(), msg);
+
+  assert.equal(sentMessages.length, 2);
+  assert.deepEqual(sentMessages[0].delete, msg.key);
+  assert.equal(participantRemovals.length, 1);
+  assert.deepEqual(moderationOrder, ['remove', 'delete'], 'deve remover o autor antes de apagar a mensagem');
+  assert.deepEqual(participantRemovals[0], { jid: group, participants: [member], action: 'remove' });
+  assert.match(sentMessages[1].text, /foi removido do grupo/);
+});
+
+test('Anti-Link nao bloqueia referencia ao proprio grupo', async () => {
+  const msg = makeMessage('');
+  msg.message = { extendedTextMessage: { text: '', contextInfo: {
+    groupMentions: [{ groupJid: group, groupSubject: 'Grupo atual' }],
+  } } };
+
+  await router.handleMessage(makeSocket(), msg);
+
+  assert.deepEqual(sentMessages, []);
+});
+
+test('Anti-Link bloqueia convite nativo de outro grupo sem URL no texto', async () => {
+  const msg = makeMessage('');
+  msg.message = { ephemeralMessage: { message: { groupInviteMessage: {
+    inviteCode: 'AbCdEf123456', groupJid: '120363999999999999@g.us', groupName: 'Grupo externo',
+  } } } };
+
+  await router.handleMessage(makeSocket(), msg);
+
+  assert.equal(sentMessages.length, 2);
+  assert.deepEqual(sentMessages[0].delete, msg.key);
+  assert.equal(participantRemovals.length, 1);
+  assert.deepEqual(moderationOrder, ['remove', 'delete'], 'convite nativo tambem deve remover antes de apagar');
+});
+
+test('Anti-Link identifica URL com caracteres invisiveis inseridos no endereco', async () => {
+  const msg = makeMessage('Acesse https://site\u200B-malicioso.example/oferta');
+
+  await router.handleMessage(makeSocket(), msg);
+
+  assert.equal(sentMessages.length, 2);
+  assert.deepEqual(sentMessages[0].delete, msg.key);
+  assert.equal(participantRemovals.length, 0);
+});
+
+test('administradores podem compartilhar referencias a outros grupos', async () => {
+  const msg = makeMessage('');
+  msg.message = { extendedTextMessage: { text: '', contextInfo: {
+    groupMentions: [{ groupJid: '120363999999999999@g.us' }],
+  } } };
+  grupoHandler.isAdmin = async () => true;
+
+  await router.handleMessage(makeSocket(), msg);
+
+  assert.deepEqual(sentMessages, []);
+});
+
+
+test('links comuns apagam apenas a mensagem e n?o removem o autor', async () => {
+  const msg = makeMessage('Confira https://site-malicioso.example/oferta');
+  await router.handleMessage(makeSocket(), msg);
+  assert.equal(sentMessages.length, 2);
+  assert.deepEqual(sentMessages[0].delete, msg.key);
+  assert.equal(participantRemovals.length, 0);
+});
+
+test('se a remo??o do participante falhar, informa que a puni??o n?o foi conclu?da', async () => {
+  const msg = makeMessage('');
+  msg.message = { extendedTextMessage: { text: '', contextInfo: { groupMentions: [{ groupJid: '120363999999999999@g.us' }] } } };
+  const sock = makeSocket();
+  sock.groupParticipantsUpdate = async () => { moderationOrder.push('remove'); throw new Error('bot n?o ? administrador'); };
+  await router.handleMessage(sock, msg);
+  assert.deepEqual(sentMessages[0].delete, msg.key);
+  assert.deepEqual(moderationOrder, ['remove', 'delete'], 'a tentativa de remocao deve vir antes da exclusao mesmo quando falha');
+  assert.match(sentMessages[1].text, /n?o consegui remover o participante/);
 });
