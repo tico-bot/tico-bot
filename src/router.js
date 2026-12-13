@@ -58,6 +58,7 @@ const republicaHandler       = require('./handlers/republica');
 const imagemHandler         = require('./handlers/imagem');
 const textoHandler          = require('./handlers/texto');
 const utilidadeHandler      = require('./handlers/utilidade');
+const authCodigoHandler      = require('./handlers/auth-codigo');
 const aniversarioHandler    = require('./handlers/aniversario');
 const alteradoresHandler    = require('./handlers/alteradores');
 const downloadsHandler      = require('./handlers/utilidade/downloads');
@@ -1027,7 +1028,11 @@ async function handleMessage(sock, msg) {
     { await utilidadeHandler.handleBio(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'meupainel') || matchCmd(cmdWord, 'painel') || matchCmd(cmdWord, 'site') || matchCmd(cmdWord, 'link'))
     { await require('./handlers/painel').handleMeuPainel(sock, msg, jid); return; }
-  if (matchCmd(cmdWord, 'recuperar') || matchCmd(cmdWord, 'recuperarsenha') || matchCmd(cmdWord, 'token') || matchCmd(cmdWord, 'codigo')) {
+  if (matchCmd(cmdWord, 'codigo') || matchCmd(cmdWord, 'código')) {
+    await authCodigoHandler.handleCodigoCadastro(sock, msg, jid, senderJid, senderAlternateJids);
+    return;
+  }
+  if (matchCmd(cmdWord, 'recuperar') || matchCmd(cmdWord, 'recuperarsenha') || matchCmd(cmdWord, 'token')) {
     // OTPs are private recovery credentials. Never print them in the group chat.
     const Usuario = require('./models/Usuario');
     const OtpCadastro = require('./models/OtpCadastro');

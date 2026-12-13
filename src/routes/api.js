@@ -432,7 +432,7 @@ router.post('/auth/token', async (req, res) => {
     if (!usuarioToken) {
       if (idToken) {
         usuarioToken = await Usuario.findOne({ idWhatsApp: idToken })
-          .select('idWhatsApp telefone tokenVersion').lean();
+          .select('idWhatsApp telefone tokenVersion username passwordHash').lean();
       }
     }
 
@@ -440,6 +440,9 @@ router.post('/auth/token', async (req, res) => {
       return res.status(404).json({ error: 'Perfil não encontrado.' });
     }
 
+    // Um /meupainel autenticado pelo WhatsApp deve abrir a conta social completa
+    // quando o PN/LID resolvido já possui credenciais. Registros sem conta social
+    // continuam recebendo o token restrito, que não libera recursos sociais.
     const sessionJwt = jwt.sign(
       {
         telefone: usuarioToken.telefone || telefoneToken || registro.telefone,
@@ -3687,6 +3690,7 @@ router.post('/auth/cadastrar', rateLimitCadastro, async (req, res) => {
       username: usernameLimpo,
       password: passwordLimpa,
       email: emailLimpo,
+      displayName: nomeExibicao,
       code: codigoLimpo,
     } = validation.value;
 
@@ -3735,7 +3739,14 @@ router.post('/auth/cadastrar', rateLimitCadastro, async (req, res) => {
           { $or: [{ passwordHash: { $exists: false } }, { passwordHash: null }] },
         ],
       },
-      { $set: { username: usernameLimpo, passwordHash, telefone: digitosBase, email: emailLimpo, role: roleInicial } },
+      { $set: {
+        username: usernameLimpo,
+        passwordHash,
+        telefone: digitosBase,
+        email: emailLimpo,
+        displayName: nomeExibicao || usuario.displayName || usuario.nome || null,
+        role: roleInicial,
+      } },
       { new: true, runValidators: true },
     ).select('idWhatsApp').lean();
 
