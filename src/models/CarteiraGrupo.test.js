@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const CarteiraGrupo = require('./CarteiraGrupo');
+const { hojeStr } = require('../utils/tempo');
 
 test('uses the documented XP thresholds at exact level boundaries', () => {
   assert.equal(CarteiraGrupo.xpParaLevel(1), 0);
@@ -55,7 +56,7 @@ test('incrementXp counts messages and records the daily group XP atomically', as
   });
   assert.equal(chamada.atualizacao.$inc.xp, 5);
   assert.equal(chamada.atualizacao.$inc.mensagens, 1);
-  const chaveHistorico = `xpHistory.${new Date().toISOString().slice(0, 10)}`;
+  const chaveHistorico = `xpHistory.${hojeStr()}`;
   assert.equal(chamada.atualizacao.$inc[chaveHistorico], 5);
   assert.deepEqual(chamada.opcoes, { upsert: true, new: true });
   assert.equal(resultado.mensagens, 1);

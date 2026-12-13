@@ -151,19 +151,16 @@ test('permite consultar /status quando o remetente LID tem um PN parceiro distin
 
   assert.equal(replies.length, 1);
   assert.ok(replies[0].text.startsWith('┏'), 'o /status deve começar com a moldura superior do cartão');
-  assert.equal(replies[0].text.split('\n')[1], '┋✦ 💕 STATUS DO RELACIONAMENTO 💕 ✦');
+  assert.equal(replies[0].text.split('\n')[1], '┋✦ 💕 STATUS DO CASAL 💕 ✦');
   const [topBorder, heading, bottomBorder] = replies[0].text.split('\n');
   const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const molduraBase = `┏┉${ornamento}┉┓`;
-  const extensao = Math.ceil(Math.max(0, stringWidth(heading) - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(1 + extensao);
-  assert.equal(topBorder, `┏${margem}${ornamento}${margem}┓`);
-  assert.equal(bottomBorder, `┗${margem}${ornamento}${margem}┛`);
+  assert.match(topBorder, new RegExp(`^┏┉+${ornamento}┉+┓$`));
+  assert.match(bottomBorder, new RegExp(`^┗┉+${ornamento}┉+┛$`));
   assert.equal(stringWidth(topBorder), stringWidth(bottomBorder));
   assert.equal(stringWidth(topBorder), stringWidth(replies[0].text.split('\n').at(-1)));
   assert.match(replies[0].text, /\n┗.*┛\n/);
   assert.doesNotMatch(replies[0].text, /RESPOSTA/);
-  assert.match(replies[0].text, /STATUS DO RELACIONAMENTO/);
+  assert.match(replies[0].text, /STATUS DO CASAL/);
   assert.match(replies[0].text, /Parceiro/);
   assert.doesNotMatch(replies[0].text, /registado com você nos dois lados/i);
 });

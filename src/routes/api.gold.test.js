@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const Usuario = require('../models/Usuario');
 
 process.env.JWT_SECRET = 'admin-gold-route-test-secret-with-sufficient-length';
 process.env.ADMIN_KEY = 'admin-gold-route-test-key';
@@ -11,8 +12,10 @@ process.env.ADMIN_KEY = 'admin-gold-route-test-key';
 const apiRouter = require('./api');
 
 const hashJid = 'd23b8219b6e190895ed5fa806b1bd870dca466ac21a89b0d@s.whatsapp.net';
+const adminJid = '5511999999999@s.whatsapp.net';
+const originalUsuarioFindOne = Usuario.findOne;
 const adminToken = jwt.sign(
-  { tokenType: 'admin-session', role: 'admin', sessionId: 'gold-route-test' },
+  { tokenType: 'admin-session', idWhatsApp: adminJid, tokenVersion: 0, role: 'admin', sessionId: 'gold-route-test' },
   process.env.JWT_SECRET,
   { expiresIn: '5m' },
 );
@@ -21,6 +24,10 @@ let server;
 let baseUrl;
 
 test.before(async () => {
+  Usuario.findOne = () => ({
+    select() { return this; },
+    lean: async () => ({ idWhatsApp: adminJid, role: 'admin', tokenVersion: 0 }),
+  });
   const app = express();
   app.use(express.json());
   app.use('/api', apiRouter);
@@ -33,6 +40,7 @@ test.before(async () => {
 
 test.after(async () => {
   if (server) await new Promise(resolve => server.close(resolve));
+  Usuario.findOne = originalUsuarioFindOne;
 });
 
 test('admin gold adjustment rejects opaque hexadecimal PN IDs before touching the database', async () => {
