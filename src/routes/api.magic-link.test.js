@@ -7,11 +7,21 @@ const crypto = require('node:crypto');
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'magic-link-test-secret-with-sufficient-length-2026';
 
 const express = require('express');
+const jwt = require('jsonwebtoken');
 const AuthToken = require('../models/AuthToken');
+const Usuario = require('../models/Usuario');
+const LidMapping = require('../models/LidMapping');
 const apiRouter = require('./api');
 
 const originalFindOne = AuthToken.findOne;
+const originalFindOneAndUpdate = AuthToken.findOneAndUpdate;
+const originalUsuarioFind = Usuario.find;
+const originalUsuarioFindOne = Usuario.findOne;
+const originalLidMappingFind = LidMapping.find;
 let registroAtivo = null;
+let registroTokenAtivo = null;
+let usuariosAtivos = [];
+let mapeamentosAtivos = [];
 let ultimaConsulta = null;
 let server;
 let baseUrl;
@@ -23,6 +33,30 @@ AuthToken.findOne = query => {
     async lean() { return registroAtivo; },
   };
 };
+
+AuthToken.findOneAndUpdate = async () => registroTokenAtivo;
+Usuario.find = query => ({
+  select() { return this; },
+  async lean() {
+    const ids = query?.idWhatsApp?.$in || [];
+    return usuariosAtivos.filter(usuario => ids.includes(usuario.idWhatsApp));
+  },
+});
+Usuario.findOne = query => ({
+  select() { return this; },
+  async lean() {
+    return usuariosAtivos.find(usuario => usuario.idWhatsApp === query?.idWhatsApp) || null;
+  },
+});
+LidMapping.find = query => ({
+  select() { return this; },
+  async lean() {
+    const conditions = Array.isArray(query?.$or) ? query.$or : [query];
+    return mapeamentosAtivos.filter(mapping => conditions.some(condition =>
+      condition?.pn?.$in?.includes(mapping.pn) || condition?.lid?.$in?.includes(mapping.lid)
+    ));
+  },
+});
 
 test.before(async () => {
   const app = express();
@@ -37,6 +71,10 @@ test.before(async () => {
 
 test.after(async () => {
   AuthToken.findOne = originalFindOne;
+  AuthToken.findOneAndUpdate = originalFindOneAndUpdate;
+  Usuario.find = originalUsuarioFind;
+  Usuario.findOne = originalUsuarioFindOne;
+  LidMapping.find = originalLidMappingFind;
   if (server) await new Promise(resolve => server.close(resolve));
 });
 
@@ -91,4 +129,76 @@ test('atalho não redireciona para uma API fora de HTTPS ou com origem inválida
   };
   const response = await fetch(`${baseUrl}/q/aBcD_123-xyz`, { redirect: 'manual' });
   assert.equal(response.status, 410);
+});
+
+test('login do /meupainel escolhe a conta social do PN vinculado, não o perfil LID legado', async () => {
+  const lid = '123456789012345@lid';
+  const pn = '5511999999999@s.whatsapp.net';
+  const telefone = '5511999999999';
+  registroTokenAtivo = {
+    _id: 'auth-token-test',
+    token: 'magic-profile-token',
+    idWhatsApp: lid,
+    telefone,
+  };
+  mapeamentosAtivos = [{ lid, pn }];
+  usuariosAtivos = [
+    { idWhatsApp: lid, nome: 'Perfil legado', telefone, tokenVersion: 2 },
+    {
+      idWhatsApp: pn,
+      nome: 'Conta do site',
+      username: 'conta-correta',
+      passwordHash: 'hash',
+      telefone,
+      tokenVersion: 7,
+    },
+  ];
+
+  const response = await fetch(`${baseUrl}/auth/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'magic-profile-token' }),
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  const session = jwt.verify(data.jwt, process.env.JWT_SECRET);
+
+  assert.equal(session.tokenType, 'profile');
+  assert.equal(session.idWhatsApp, pn, 'a sessão deve apontar para o mesmo cadastro social do número');
+  assert.equal(session.tokenVersion, 7, 'a sessão deve usar a versão do cadastro escolhido');
+});
+
+test('links antigos com telefone N/D resolvem a conta pelo vínculo PN/LID oficial', async () => {
+  const lid = '987654321098765@lid';
+  const pn = '5511888777666@s.whatsapp.net';
+  registroTokenAtivo = {
+    _id: 'auth-token-antigo',
+    token: 'magic-profile-token-antigo',
+    idWhatsApp: lid,
+    telefone: 'N/D',
+  };
+  mapeamentosAtivos = [{ lid, pn }];
+  usuariosAtivos = [
+    { idWhatsApp: lid, nome: 'Perfil legado', telefone: 'N/D', tokenVersion: 1 },
+    {
+      idWhatsApp: pn,
+      nome: 'Conta social vinculada',
+      username: 'conta-vinculada',
+      passwordHash: 'hash',
+      telefone: '5511888777666',
+      tokenVersion: 4,
+    },
+  ];
+
+  const response = await fetch(`${baseUrl}/auth/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'magic-profile-token-antigo' }),
+  });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  const session = jwt.verify(data.jwt, process.env.JWT_SECRET);
+
+  assert.equal(session.idWhatsApp, pn);
+  assert.equal(session.tokenVersion, 4);
 });

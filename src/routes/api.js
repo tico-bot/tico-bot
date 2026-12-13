@@ -405,11 +405,48 @@ router.post('/auth/token', async (req, res) => {
       return res.status(410).json({ error: 'Token expirado.' });
     }
 
-    const usuarioToken = await Usuario.findOne({ idWhatsApp: registro.idWhatsApp })
-      .select('tokenVersion').lean();
-    if (!usuarioToken) return res.status(404).json({ error: 'Perfil não encontrado.' });
+    // O identificador da mensagem pode ser um LID, enquanto a conta social
+    // (username/senha) foi criada no PN correspondente. Reutiliza a mesma
+    // resolução PN/LID do cadastro para não abrir um documento legado.
+    const idToken = normalizarJidUsuario(registro.idWhatsApp);
+    let telefoneToken = parseNumeroWhatsApp(String(registro.telefone || ''))
+      || (idToken?.endsWith('@s.whatsapp.net')
+        ? parseNumeroWhatsApp(extrairNumero(idToken))
+        : null);
+
+    if (!telefoneToken && idToken?.endsWith('@lid')) {
+      const mapeamentos = await resolveIdentityMappings([idToken]);
+      const pnVinculado = mapeamentos.find(item => item.lid === idToken)?.pn;
+      if (pnVinculado) telefoneToken = parseNumeroWhatsApp(extrairNumero(pnVinculado));
+    }
+
+    let usuarioToken = null;
+
+    if (telefoneToken) {
+      const identidade = await encontrarUsuarioPorNumero(telefoneToken);
+      usuarioToken = identidade?.usuario || null;
+    }
+
+    // Compatibilidade com links antigos sem número PN resolvido: só usa o JID
+    // exato guardado no link; nunca interpreta os dígitos de um LID como telefone.
+    if (!usuarioToken) {
+      if (idToken) {
+        usuarioToken = await Usuario.findOne({ idWhatsApp: idToken })
+          .select('idWhatsApp telefone tokenVersion').lean();
+      }
+    }
+
+    if (!usuarioToken?.idWhatsApp) {
+      return res.status(404).json({ error: 'Perfil não encontrado.' });
+    }
+
     const sessionJwt = jwt.sign(
-      { telefone: registro.telefone, idWhatsApp: registro.idWhatsApp, tokenType: 'profile', tokenVersion: Number(usuarioToken.tokenVersion || 0) },
+      {
+        telefone: usuarioToken.telefone || telefoneToken || registro.telefone,
+        idWhatsApp: usuarioToken.idWhatsApp,
+        tokenType: 'profile',
+        tokenVersion: Number(usuarioToken.tokenVersion || 0),
+      },
       getJwtSecret(),
       { expiresIn: '2h' }
     );

@@ -38,7 +38,9 @@ async function handleMeuPainel(sock, msg, jid) {
 
     await AuthToken.create({
       telefone:   rawNum || 'N/D',
-      idWhatsApp: senderJid,
+      // Quando o Baileys fornece o PN confirmado, usa-o como identidade
+      // inicial do link. Se só houver LID, a API resolve o par oficial.
+      idWhatsApp: pnJid || senderJid,
       token: tokenStr,
       shortCodeHash,
       apiUrl,
