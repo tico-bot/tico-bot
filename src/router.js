@@ -40,7 +40,7 @@ const {
 } = require('./utils/prefixos');
 
 // ─── Identidade / JID ─────────────────────────────────────────────────────
-const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero, registrarLidEMapping, getAlternateSenderJids, getParticipantJids, resolveDisplayName, resolvePhoneAndJid } = require('./utils/identity');
+const { getSenderJid, normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero, registrarLidEMapping, getAlternateSenderJids, getParticipantJids, resolveDisplayName, resolvePhoneAndJid } = require('./utils/identity');
 const { logError } = require('./utils/logging');
 const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('./utils/mensagens');
 
@@ -425,7 +425,7 @@ async function handleMessage(sock, msg) {
   const caption = normalizeCommandCaption(captionOriginal);
   const isGroup = jid.endsWith('@g.us');
   const isPrivate = !isGroup;
-  const senderJid = msg.key.participant || (isGroup ? null : jid);
+  const senderJid = getSenderJid(msg);
   const possuiIdMensagem = typeof msg.key.id === 'string' && msg.key.id.trim().length > 0;
   const mensagemContavel = Boolean(
     possuiIdMensagem &&
@@ -1074,7 +1074,7 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'meupainel') || matchCmd(cmdWord, 'painel') || matchCmd(cmdWord, 'site') || matchCmd(cmdWord, 'link'))
     { await require('./handlers/painel').handleMeuPainel(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'codigo') || matchCmd(cmdWord, 'código')) {
-    await authCodigoHandler.handleCodigoCadastro(sock, msg, jid, senderJid, senderAlternateJids);
+    await authCodigoHandler.handleCodigoCadastro(sock, msg, jid);
     return;
   }
   if (matchCmd(cmdWord, 'recuperar') || matchCmd(cmdWord, 'recuperarsenha') || matchCmd(cmdWord, 'token')) {

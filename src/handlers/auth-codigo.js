@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const Usuario = require('../models/Usuario');
 const OtpCadastro = require('../models/OtpCadastro');
 const {
+  getSenderJid,
+  getAlternateSenderJids,
   normalizarJidUsuario,
   extrairNumero,
   resolvePhoneAndJid,
@@ -16,9 +18,11 @@ function idsUnicos(...valores) {
     .map(value => value.trim().toLowerCase()))];
 }
 
-async function handleCodigoCadastro(sock, msg, jid, senderJid, senderAliases = [], dependencies = {}) {
+async function handleCodigoCadastro(sock, msg, jid, dependencies = {}) {
   const UserModel = dependencies.Usuario || Usuario;
   const OtpModel = dependencies.OtpCadastro || OtpCadastro;
+  const getSender = dependencies.getSenderJid || getSenderJid;
+  const getAlternates = dependencies.getAlternateSenderJids || getAlternateSenderJids;
   const normalizeJid = dependencies.normalizarJidUsuario || normalizarJidUsuario;
   const extractNumber = dependencies.extrairNumero || extrairNumero;
   const resolvePhone = dependencies.resolvePhoneAndJid || resolvePhoneAndJid;
@@ -33,29 +37,49 @@ async function handleCodigoCadastro(sock, msg, jid, senderJid, senderAliases = [
   }
 
   try {
-    const senderBase = normalizeJid(senderJid || jid);
+    // O destinatário do código vem da mensagem recebida, nunca de argumentos
+    // digitados no comando nem de um identificador escolhido pelo chamador.
+    const senderBase = normalizeJid(getSender(msg));
     if (!senderBase) {
       await sock.sendMessage(jid, { text: 'Não consegui confirmar sua identidade do WhatsApp. Tente novamente.' }, { quoted: msg });
       return true;
     }
 
+    const alternates = idsUnicos(getAlternates(msg), senderBase);
     const identity = await resolvePhone(senderBase, sock);
-    const alternates = idsUnicos(senderAliases, senderBase);
-    const pnJid = alternates.find(value => value.endsWith('@s.whatsapp.net'))
-      || normalizeJid(identity?.pnJid)
-      || (senderBase.endsWith('@s.whatsapp.net') ? senderBase : '');
-    const lidJid = normalizeJid(identity?.lidJid)
-      || (senderBase.endsWith('@lid') ? senderBase : '');
-    const phoneDigits = pnJid ? extractNumber(pnJid) : '';
 
-    if (!pnJid || !phoneDigits || phoneDigits.length < 8 || phoneDigits.length > 15) {
+    const pnCandidates = idsUnicos(
+      alternates.filter(value => value.endsWith('@s.whatsapp.net')),
+      normalizeJid(identity?.pnJid),
+      senderBase.endsWith('@s.whatsapp.net') ? senderBase : '',
+    ).filter(value => value.endsWith('@s.whatsapp.net'));
+    const lidCandidates = idsUnicos(
+      alternates.filter(value => value.endsWith('@lid')),
+      normalizeJid(identity?.lidJid),
+      senderBase.endsWith('@lid') ? senderBase : '',
+    ).filter(value => value.endsWith('@lid'));
+
+    // Falha fechada: identidades PN/LID contraditórias não podem escolher
+    // qual conta recebe o OTP.
+    if (pnCandidates.length !== 1 || lidCandidates.length > 1) {
+      await sock.sendMessage(jid, {
+        text: 'Não consegui confirmar seu número do WhatsApp com segurança. Envie uma mensagem ao Tico e tente */codigo* novamente.',
+      }, { quoted: msg });
+      return true;
+    }
+
+    const pnJid = pnCandidates[0];
+    const lidJid = lidCandidates[0] || '';
+    const phoneDigits = extractNumber(pnJid);
+
+    if (!phoneDigits || phoneDigits.length < 8 || phoneDigits.length > 15) {
       await sock.sendMessage(jid, {
         text: 'Não consegui confirmar seu número do WhatsApp. Envie uma mensagem ao Tico e tente */codigo* novamente.',
       }, { quoted: msg });
       return true;
     }
 
-    const relatedIds = idsUnicos(alternates, pnJid, lidJid);
+    const relatedIds = idsUnicos(senderBase, pnJid, lidJid, alternates);
     const accounts = await UserModel.find({ idWhatsApp: { $in: relatedIds } })
       .select('idWhatsApp username passwordHash')
       .lean();
@@ -108,6 +132,7 @@ async function handleCodigoCadastro(sock, msg, jid, senderJid, senderAliases = [
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );
 
+    // A mensagem é enviada ao PN da própria identidade resolvida.
     const destination = pnJid.split(':')[0];
     try {
       await sock.sendMessage(destination, {

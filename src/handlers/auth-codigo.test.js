@@ -64,12 +64,21 @@ function socket() {
   };
 }
 
-test('/codigo gera OTP de cadastro e envia o código apenas no privado', async () => {
+function privateMessage({ remoteJid = pn, senderPn, senderLid, text = '/codigo' } = {}) {
+  return {
+    key: { remoteJid, fromMe: false, senderPn, senderLid },
+    message: { conversation: text },
+  };
+}
+
+test('/codigo gera OTP para a identidade PN/LID do próprio remetente', async () => {
   const { state, dependencies: deps } = createDependencies({
     accounts: [{ idWhatsApp: pn, username: null, passwordHash: null }],
   });
   const sent = socket();
-  await handleCodigoCadastro(sent.sock, { key: { remoteJid: pn } }, pn, pn, [lid], deps);
+  const msg = privateMessage({ remoteJid: lid, senderPn: pn });
+
+  await handleCodigoCadastro(sent.sock, msg, lid, deps);
 
   assert.equal(sent.sent.length, 1);
   assert.equal(sent.sent[0].destination, pn);
@@ -84,22 +93,38 @@ test('/codigo gera OTP de cadastro e envia o código apenas no privado', async (
   assert.ok(state.query.idWhatsApp.$in.includes(lid));
 });
 
+test('/codigo ignora número escrito nos argumentos e envia ao próprio remetente', async () => {
+  const { dependencies: deps } = createDependencies({
+    accounts: [{ idWhatsApp: pn, username: null, passwordHash: null }],
+  });
+  const sent = socket();
+  const msg = privateMessage({
+    remoteJid: pn,
+    text: '/codigo 5511888888888',
+  });
+
+  await handleCodigoCadastro(sent.sock, msg, pn, deps);
+
+  assert.equal(sent.sent.length, 1);
+  assert.equal(sent.sent[0].destination, pn);
+  assert.doesNotMatch(sent.sent[0].payload.text, /5511888888888/);
+});
+
 test('/codigo recusa geração em grupos e não cria OTP', async () => {
   const { state, dependencies: deps } = createDependencies({
     accounts: [{ idWhatsApp: pn }],
   });
   const sent = socket();
-  await handleCodigoCadastro(
-    sent.sock,
-    { key: { remoteJid: 'grupo@g.us' } },
-    'grupo@g.us',
-    pn,
-    [lid],
-    deps,
-  );
+  const group = 'grupo@g.us';
+  const msg = {
+    key: { remoteJid: group, participant: pn, fromMe: false },
+    message: { conversation: '/codigo' },
+  };
+
+  await handleCodigoCadastro(sent.sock, msg, group, deps);
 
   assert.equal(sent.sent.length, 1);
-  assert.equal(sent.sent[0].destination, 'grupo@g.us');
+  assert.equal(sent.sent[0].destination, group);
   assert.match(sent.sent[0].payload.text, /só funciona no privado/i);
   assert.equal(state.otp, null);
   assert.equal(state.invalidated.length, 0);
@@ -110,7 +135,8 @@ test('/codigo não emite OTP de cadastro para quem já possui conta social', asy
     accounts: [{ idWhatsApp: pn, username: 'usuario', passwordHash: 'hash' }],
   });
   const sent = socket();
-  await handleCodigoCadastro(sent.sock, { key: { remoteJid: pn } }, pn, pn, [lid], deps);
+
+  await handleCodigoCadastro(sent.sock, privateMessage(), pn, deps);
 
   assert.equal(sent.sent.length, 1);
   assert.match(sent.sent[0].payload.text, /já possui uma conta/i);
@@ -125,7 +151,8 @@ test('/codigo respeita o intervalo de emissão de um código válido', async () 
     currentOtp: { updatedAt: new Date() },
   });
   const sent = socket();
-  await handleCodigoCadastro(sent.sock, { key: { remoteJid: pn } }, pn, pn, [lid], deps);
+
+  await handleCodigoCadastro(sent.sock, privateMessage(), pn, deps);
 
   assert.equal(sent.sent.length, 1);
   assert.match(sent.sent[0].payload.text, /recentemente/);
