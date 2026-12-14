@@ -46,6 +46,8 @@ const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require(
 
 // ─── Models ───────────────────────────────────────────────────────────────
 const CarteiraGrupo = require(path.join(__dirname, 'models', 'CarteiraGrupo'));
+const Usuario = require(path.join(__dirname, 'models', 'Usuario'));
+const { isBotNumberBlocked } = require('./utils/bot-access-policy');
 
 // ─── Handlers ─────────────────────────────────────────────────────────────
 const menuHandler           = require('./handlers/menus');
@@ -464,6 +466,30 @@ async function handleMessage(sock, msg) {
   const temIdentidadeLid = senderJid?.endsWith('@lid') || senderAlternateJids.some(id => id.endsWith('@lid'));
   if (senderJid && temIdentidadeLid) {
     await registrarLidEMapping(msg, msg.pushName || author).catch(error => logError('router', error, 'Falha ao salvar vínculo PN/LID antes do comando'));
+  }
+
+  // Bloqueio global do número: aplica em conversas privadas e grupos, antes
+  // de comandos, estatísticas, XP ou qualquer outra funcionalidade do bot.
+  if (senderJid) {
+    const identidadePersistida = senderJid.endsWith('@lid')
+      ? await resolvePhoneAndJid(senderJid, sock).catch(() => null)
+      : null;
+    const identidadesRemetente = [...new Set([
+      senderJid,
+      ...senderAlternateJids,
+      identidadePersistida?.pnJid,
+      identidadePersistida?.lidJid,
+      identidadePersistida?.resolvedJid,
+    ]
+      .filter(id => typeof id === 'string')
+      .map(id => normalizarJidUsuario(id) || id.trim().toLowerCase())
+      .filter(id => id.includes('@')))];
+    try {
+      if (await isBotNumberBlocked(Usuario, identidadesRemetente)) return;
+    } catch (error) {
+      // A indisponibilidade da consulta não deve interromper o roteador inteiro.
+      logError('router', error, 'Não foi possível consultar o bloqueio global do número');
+    }
   }
 
   // ── Guard bot on/off (funciona com qualquer prefixo !, ., /, ,, # ou customizado) ──

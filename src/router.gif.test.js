@@ -3,10 +3,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const router = require('./router');
+const Usuario = require('./models/Usuario');
+const { clearBotAccessCache } = require('./utils/bot-access-policy');
 const gifHandler = require('./handlers/gif');
 
 test('/gif encaminha vídeos com legenda ao handler de conversão', async () => {
   const original = gifHandler.handleGif;
+  const originalUsuarioFindOne = Usuario.findOne;
+  Usuario.findOne = () => ({ select() { return this; }, lean: async () => null });
+  clearBotAccessCache();
   const chamadas = [];
   const sender = '5511999999999@s.whatsapp.net';
   const sock = { sendMessage: async () => ({}) };
@@ -33,5 +38,7 @@ test('/gif encaminha vídeos com legenda ao handler de conversão', async () => 
     assert.equal(chamadas[0][3], sender);
   } finally {
     gifHandler.handleGif = original;
+    Usuario.findOne = originalUsuarioFindOne;
+    clearBotAccessCache();
   }
 });

@@ -6,11 +6,14 @@ const { randomUUID } = require('node:crypto');
 const GrupoConfig = require('./models/GrupoConfig');
 const grupoHandler = require('./handlers/grupo');
 const router = require('./router');
+const Usuario = require('./models/Usuario');
 const antiFloodPolicy = require('./utils/anti-flood-policy');
+const { clearBotAccessCache } = require('./utils/bot-access-policy');
 
 const group = '120363000000000000@g.us';
 const member = '5511999999999@s.whatsapp.net';
 const originals = {
+  usuarioFindOne: Usuario.findOne,
   findOne: GrupoConfig.findOne,
   verificarSlowMode: grupoHandler.verificarSlowMode,
   verificarAntiFlood: grupoHandler.verificarAntiFlood,
@@ -63,6 +66,8 @@ test.beforeEach(() => {
   actionClaimed = true;
   floodChecks = 0;
 
+  Usuario.findOne = () => ({ select() { return this; }, lean: async () => null });
+  clearBotAccessCache();
   GrupoConfig.findOne = () => ({ select() { return this; }, lean: async () => config });
   grupoHandler.verificarSlowMode = async () => slowAllowed;
   grupoHandler.verificarAntiFlood = async () => {
@@ -75,6 +80,8 @@ test.beforeEach(() => {
 });
 
 test.after(() => {
+  Usuario.findOne = originals.usuarioFindOne;
+  clearBotAccessCache();
   GrupoConfig.findOne = originals.findOne;
   grupoHandler.verificarSlowMode = originals.verificarSlowMode;
   grupoHandler.verificarAntiFlood = originals.verificarAntiFlood;
@@ -144,4 +151,18 @@ test('Slow Mode bloqueia a mensagem antes de consultar o Anti-Flood', async () =
   assert.equal(floodChecks, 0);
   assert.equal(removed.length, 0);
   assert.equal(sent.length, 0);
+});
+
+test('roteador ignora qualquer mensagem de um número bloqueado para usar o bot', async () => {
+  Usuario.findOne = () => ({
+    select() { return this; },
+    lean: async () => ({ idWhatsApp: member, botBloqueado: true }),
+  });
+  clearBotAccessCache();
+
+  await router.handleMessage(createSocket(undefined), createMessage());
+
+  assert.equal(sent.length, 0, 'o bot não deve responder ao número bloqueado');
+  assert.equal(removed.length, 0, 'o bloqueio não deve remover a pessoa do grupo');
+  assert.equal(floodChecks, 0, 'o bloqueio precisa ocorrer antes das rotinas de grupo');
 });

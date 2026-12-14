@@ -94,6 +94,9 @@ const usuarioSchema = new mongoose.Schema({
   // GET /api/admin/usuarios também depende deste campo para retornar
   // o status correto — sem ele sempre chegava como undefined no frontend.
   banido: { type: Boolean, default: false },
+  // Estado sincronizado com o painel administrativo do Tico Bot.
+  contaBloqueada: { type: Boolean, default: false, index: true },
+  botBloqueado: { type: Boolean, default: false, index: true },
 
   // ── Progressão global ────────────────────────────────────────
   xp:         { type: Number, default: 0,   min: 0 },
