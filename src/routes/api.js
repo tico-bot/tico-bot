@@ -839,6 +839,8 @@ if (!carteiras.length) {
       username:    usuario.username || null,
       profileId:    usuario.uid || null,
       displayName: usuario.displayName || null,
+      // E-mail é dado privado: links temporários do WhatsApp não o recebem.
+      email:        req.user.tokenType === 'profile' ? null : (usuario.email || null),
       telefone:    telefoneResolvido,
       mostrarTelefonePublico: usuario.mostrarTelefonePublico !== false,
       bio:         usuario.bio || '',
