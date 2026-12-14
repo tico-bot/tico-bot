@@ -123,11 +123,11 @@ async function handleCodigoCadastro(sock, msg, jid, dependencies = {}) {
     const allRelatedIds = idsUnicos(relatedIds, account.idWhatsApp);
 
     await OtpModel.updateMany(
-      { idWhatsApp: { $in: allRelatedIds }, usado: false },
+      { idWhatsApp: { $in: allRelatedIds }, finalidade: 'cadastro', usado: false },
       { $set: { usado: true } },
     );
     await OtpModel.findOneAndUpdate(
-      { idWhatsApp: account.idWhatsApp },
+      { idWhatsApp: account.idWhatsApp, finalidade: 'cadastro' },
       { $set: { codigo: codeHash, finalidade: 'cadastro', expiresAt, usado: false, tentativas: 0 } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );

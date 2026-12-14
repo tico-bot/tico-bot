@@ -66,6 +66,7 @@ const imagemHandler         = require('./handlers/imagem');
 const textoHandler          = require('./handlers/texto');
 const utilidadeHandler      = require('./handlers/utilidade');
 const authCodigoHandler      = require('./handlers/auth-codigo');
+const codigoSenhaHandler     = require('./handlers/auth-codigosenha');
 const aniversarioHandler    = require('./handlers/aniversario');
 const alteradoresHandler    = require('./handlers/alteradores');
 const downloadsHandler      = require('./handlers/utilidade/downloads');
@@ -1103,6 +1104,10 @@ async function handleMessage(sock, msg) {
     await authCodigoHandler.handleCodigoCadastro(sock, msg, jid);
     return;
   }
+  if (matchCmd(cmdWord, 'codigosenha') || matchCmd(cmdWord, 'códigosenha')) {
+    await codigoSenhaHandler.handleCodigoSenha(sock, msg, jid);
+    return;
+  }
   if (matchCmd(cmdWord, 'recuperar') || matchCmd(cmdWord, 'recuperarsenha') || matchCmd(cmdWord, 'token')) {
     // OTPs are private recovery credentials. Never print them in the group chat.
     const Usuario = require('./models/Usuario');
@@ -1164,11 +1169,11 @@ async function handleMessage(sock, msg) {
 
     // Invalida códigos antigos guardados por identificadores PN/LID e mantém um único OTP canônico.
     await OtpCadastro.updateMany(
-      { idWhatsApp: { $in: idsRelacionados }, usado: false },
+      { idWhatsApp: { $in: idsRelacionados }, finalidade: 'recuperacao', usado: false },
       { $set: { usado: true } },
     );
     await OtpCadastro.findOneAndUpdate(
-      { idWhatsApp: idCanonico },
+      { idWhatsApp: idCanonico, finalidade: 'recuperacao' },
       { $set: { codigo: codigoHash, finalidade: 'recuperacao', expiresAt, usado: false, tentativas: 0 } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     );
