@@ -58,7 +58,7 @@ async function enviarListasInterativas(sock, idGrupo, semanaId, meta, pendencias
       bodyText: 'Escolha a decisão para cada participante. A remoção só ocorre após a escolha explícita de um administrador.',
       footer: 'Tico · Revisão da meta semanal',
       buttonTitle: 'Escolher decisão',
-      sections: [{ title: 'Decisões por participante', rows }],
+      sections: [{ title: 'Decisões do grupo', rows }],
     });
     if (!enviado) return false;
     enviadas += 1;

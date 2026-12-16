@@ -4,11 +4,12 @@ const path = require('path');
 const { unwrapMessageContent, isCountableMessageContent } = require('./utils/message-content');
 const {
   normalizarTextoParaDeteccaoLinks,
+  extractMessageTextForLinkDetection,
   extrairGruposMencionadosExternos,
   hasNativeGroupInviteMessage,
-} = require('./utils/anti-link-message');
+} = require('./services/tico-security/anti-link-message');
 const { avaliarResultadoRemocaoGrupo } = require('./utils/group-rate-limits');
-const antiFloodPolicy = require('./utils/anti-flood-policy');
+const antiFloodPolicy = require('./services/tico-security/anti-flood-policy');
 
 // ─── Estado persistido (data.json — cache local; Mongo é a fonte de verdade) ─
 const {
@@ -34,7 +35,6 @@ const {
   DEFAULT_PREFIXES,
   getGroupPrefix,
   setGroupPrefix,
-  isAnyCmd: isAnyCmdPrefix,
   matchCmd: matchPrefixCmd,
   extractArgs: extractPrefixArgs,
 } = require('./utils/prefixos');
@@ -42,12 +42,12 @@ const {
 // ─── Identidade / JID ─────────────────────────────────────────────────────
 const { getSenderJid, normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero, registrarLidEMapping, getAlternateSenderJids, getParticipantJids, resolveDisplayName, resolvePhoneAndJid } = require('./utils/identity');
 const { logError } = require('./utils/logging');
-const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('./utils/mensagens');
+const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('./services/tico-messages/formatting');
 
 // ─── Models ───────────────────────────────────────────────────────────────
 const CarteiraGrupo = require(path.join(__dirname, 'models', 'CarteiraGrupo'));
 const Usuario = require(path.join(__dirname, 'models', 'Usuario'));
-const { isBotNumberBlocked } = require('./utils/bot-access-policy');
+const { isBotNumberBlocked } = require('./services/tico-security/bot-access-policy');
 
 // ─── Handlers ─────────────────────────────────────────────────────────────
 const menuHandler           = require('./handlers/menus');
@@ -75,25 +75,7 @@ const pinnedHandler         = require('./handlers/diversao/pinned');
 const pescaHandler          = require('./handlers/diversao/pesca');
 const atividadeSemanalHandler = require('./handlers/grupo/atividade-semanal');
 
-// ─── Cache de GrupoConfig (evita query no Mongo a cada mensagem) ──────────
-const _grupoConfigCache = new Map();  // jid → { data, ts }
-const GRUPO_CONFIG_TTL  = 60_000;     // 60 segundos
-
-async function getCachedGrupoConfig(jid) {
-  const cached = _grupoConfigCache.get(jid);
-  if (cached && (Date.now() - cached.ts) < GRUPO_CONFIG_TTL) return cached.data;
-
-  const GrupoConfig = require('./models/GrupoConfig');
-  const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
-  _grupoConfigCache.set(jid, { data: cfg, ts: Date.now() });
-  return cfg;
-}
-
-// Invalida cache quando um config é alterado (chamado pelos handlers de grupo)
-function invalidateGrupoConfigCache(jid) {
-  if (jid) _grupoConfigCache.delete(jid);
-  else _grupoConfigCache.clear();
-}
+// A leitura e invalidação do cache de configuração de grupos pertencem ao Tico Router.
 
 
 async function avisarAdminsFalhaAntiLink(sock, jid, participanteJid) {
@@ -133,8 +115,8 @@ const { prepareDailyMissionState, incrementMission } = require('./handlers/diver
 const { addUserXp, addUserMessageCount, getBonusHorario, isXpEnabledForMessage } = require('./utils/xp');
 const { extrairDominiosDeLinks, todosLinksPermitidos, isGroupMigrationSpam, isPaymentMessageContent } = require('./utils/links');
 const { identificarQuizDesconhecido } = require('./utils/quiz-commands');
-const { envolverSocketTico } = require('./handlers/diversao/tico-ui');
-const { extractInteractiveCommand } = require('./handlers/utilidade/play-interactive');
+const { envolverSocketTico } = require('./services/tico-messages/socket');
+const { extractInteractiveCommand } = require('./services/tico-messages');
 const { obterModoInterfaceConversa, salvarModoInterface, formatarCartaoModoInterface, criarTextoModoInterface } = require('./handlers/utilidade/modo-interface');
 
 // Fix #1: unmuteUser agora é corretamente re-exportado por handlers/grupo/index.js!
@@ -142,61 +124,47 @@ const { isMuted, unmuteUser } = require('./handlers/grupo');
 const { getGroupMetadataCached, normalizeJidBase } = require('./handlers/grupo/helpers');
 
 // ═══════════════════════════════════════════════════════════════
-// ─── Estado compartilhado com bot.js (NÃO persistido) ──────────
+// ─── Tico Router: estado partilhado e interpretação de comandos ─
 // ═══════════════════════════════════════════════════════════════
 
-const contactNames     = {};
-const pendingMusic     = new Map();
-const activeGroups     = new Set();
-const pedidosPendentes = new Map();
-const lastTexts        = new Map();
+const {
+  contactNames,
+  pendingMusic,
+  activeGroups,
+  pedidosPendentes,
+  lastTexts,
+  setBotJid,
+  getBotJid,
+  getCachedGrupoConfig,
+  invalidateGrupoConfigCache,
+  createCommandTextTools,
+  createFootballCommandDispatcher,
+  createQuizCommandDispatcher,
+} = require('./services/tico-router');
 
-let botJid = null;
-function setBotJid(id) { botJid = id; }
-function getBotJid() { return botJid; }
+const {
+  VALID_PREFIXES,
+  isAnyCmd,
+  normalizeCommandCaption,
+  matchCmd,
+  matchCmdStart,
+} = createCommandTextTools(DEFAULT_PREFIXES);
 
-// ─── Helpers de prefixo ─────────────────────────────────────────────────────
-// Fonte única: utils/prefixos (fallback para a lista antiga se não vier um array).
-const VALID_PREFIXES = (Array.isArray(DEFAULT_PREFIXES) && DEFAULT_PREFIXES.length)
-  ? DEFAULT_PREFIXES
-  : ['!', '.', '/', ','];
+const dispatchFootballCommand = createFootballCommandDispatcher({
+  matchCmd,
+  resolveFootballAlias: (command, prefixes) => futebolApiHandler.resolveFootballAlias(command, prefixes),
+  VALID_PREFIXES,
+  futebolApiHandler,
+  diversaoHandler,
+});
 
-function isAnyCmd(text) {
-  return VALID_PREFIXES.some(p => text.startsWith(p));
-}
-
-// Canonicaliza somente o nome do comando. Os argumentos permanecem intactos
-// para não alterar nomes de músicas, links, textos ou pesquisas.
-function normalizeCommandCaption(text) {
-  const value = String(text || '').trim();
-  const prefix = VALID_PREFIXES.find(candidate => value.startsWith(candidate));
-  if (!prefix) return value;
-
-  const remainder = value.slice(prefix.length);
-  const whitespaceAt = remainder.search(/\s/);
-  const commandLength = whitespaceAt === -1 ? remainder.length : whitespaceAt;
-  if (!commandLength) return value;
-
-  const commandToken = remainder.slice(0, commandLength);
-  return prefix + commandToken.toLowerCase() + remainder.slice(commandLength);
-}
-
-function matchCmd(raw, cmdName) {
-  const normalizedRaw = String(raw || '').toLowerCase();
-  const normalizedName = String(cmdName || '').toLowerCase();
-  for (const p of VALID_PREFIXES) {
-    if (normalizedRaw === p + normalizedName) return true;
-  }
-  return false;
-}
-function matchCmdStart(raw, cmdName) {
-  const normalizedRaw = String(raw || '').toLowerCase();
-  const normalizedName = String(cmdName || '').toLowerCase();
-  for (const p of VALID_PREFIXES) {
-    if (normalizedRaw.startsWith(p + normalizedName)) return true;
-  }
-  return false;
-}
+const dispatchQuizCommand = createQuizCommandDispatcher({
+  matchCmd,
+  identificarQuizDesconhecido,
+  formatarCartaoTicoOrnamentado,
+  compactarCabecalhoCartaoTico,
+  diversaoHandler,
+});
 
 async function getSenderName(msg, sock, names = contactNames) {
   const senderJid = msg.key.participant || msg.key.remoteJid;
@@ -205,6 +173,38 @@ async function getSenderName(msg, sock, names = contactNames) {
     preferredName: msg.pushName,
     fallback: 'Usuário',
   });
+}
+
+/**
+ * Obtém o registro PN/LID do participante diretamente da metadata do grupo.
+ * Um alias fornecido no próprio objeto da mensagem não é suficiente para validar
+ * a identidade nem para persistir um vínculo.
+ */
+async function getVerifiedGroupParticipant(sock, groupJid, senderJid) {
+  if (!groupJid?.endsWith('@g.us') || typeof senderJid !== 'string') return null;
+  const primaryJid = normalizarJidUsuario(senderJid);
+  if (!primaryJid) return null;
+
+  try {
+    let metadata = await getGroupMetadataCached(sock, groupJid);
+    if (!Array.isArray(metadata?.participants)) return null;
+    let matches = metadata.participants.filter(participant =>
+      getParticipantJids(participant).includes(primaryJid)
+    );
+
+    // Refaz a consulta se o cache ainda não contém a identidade principal.
+    if (matches.length === 0) {
+      metadata = await getGroupMetadataCached(sock, groupJid, true);
+      if (!Array.isArray(metadata?.participants)) return null;
+      matches = metadata.participants.filter(participant =>
+        getParticipantJids(participant).includes(primaryJid)
+      );
+    }
+    return matches.length === 1 ? matches[0] : null;
+  } catch (error) {
+    logError('router', error, 'Não foi possível validar o participante pela metadata do grupo');
+    return null;
+  }
 }
 
 // Identifica Instagram Shop, convites/recompensas e o redirecionador externo l.instagram.com.
@@ -284,12 +284,17 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
   if (comandoGestaoLinks) return false;
 
   const mensagemPagamento = isPaymentMessageContent(content);
-  const captionDetectavel = normalizarTextoParaDeteccaoLinks(caption);
+  // O texto de uma mensagem de pagamento pode estar dentro de
+  // requestPaymentMessage.noteMessage ou sendPaymentMessage.noteMessage.
+  // A análise combina o texto externo com os campos visíveis do conteúdo interno.
+  const textoInterno = mensagemPagamento ? extractMessageTextForLinkDetection(content) : '';
+  const captionDetectavel = normalizarTextoParaDeteccaoLinks(
+    [caption, textoInterno].filter(Boolean).join(' ')
+  );
   const dominios = extrairDominiosDeLinks(captionDetectavel);
   const conviteGrupoNativo = hasNativeGroupInviteMessage(content);
   const gruposMencionadosExternos = extrairGruposMencionadosExternos(content, jid);
   if (
-    !mensagemPagamento &&
     dominios.length === 0 &&
     !conviteGrupoNativo &&
     gruposMencionadosExternos.length === 0
@@ -299,36 +304,70 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
   if (!cfgLink?.antiLink) return false;
 
   const isAdm = await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false);
+  // Mantém as exceções de redes sociais e a lista branca também para links
+  // inseridos dentro de noteMessage. O envelope de pagamento não pode contornar
+  // a mesma política de links aplicada às mensagens textuais.
+  const linksPermitidosComRedes = [
+    ...(cfgLink.linksPermitidos || []),
+    'tiktok.com',
+    'instagram.com',
+    'ngl.link',
+  ];
 
-  // Mensagens nativas de pagamento não são removíveis como texto comum.
-  // Com Anti-Link ativo, o autor não-administrador é removido imediatamente.
-  if (!isAdm && mensagemPagamento) {
-    const participanteJid =
-      (msg.key.participant && msg.key.participant !== jid)
-        ? msg.key.participant
-        : senderAlternateJids.find(id => typeof id === 'string' && id.includes('@'));
+  const linkPagamentoNaoPermitido = !isAdm && mensagemPagamento && dominios.length > 0 && (
+    isGroupMigrationSpam(captionDetectavel) ||
+    isTikTokShopOrInviteLink(captionDetectavel) ||
+    isInstagramShopOrInviteLink(captionDetectavel) ||
+    !todosLinksPermitidos(captionDetectavel, linksPermitidosComRedes)
+  );
 
-    if (!participanteJid) {
-      console.error('[AntiLink] Mensagem de pagamento detectada sem JID de participante válido.');
-      await avisarAdminsFalhaAntiLink(sock, jid, null);
-      return true;
+  if (linkPagamentoNaoPermitido) {
+    console.warn('[AntiLink] Mensagem nativa de pagamento com link interno detectada.');
+    const participanteJid = [senderJid, msg.key?.participant, ...senderAlternateJids]
+      .find(id => typeof id === 'string' && id.includes('@') && id !== jid);
+
+    let participanteRemovido = false;
+    let mensagemRemovida = false;
+    let motivoFalha = '';
+
+    // Primeiro tenta retirar o autor para impedir novos envios; depois tenta
+    // revogar a mensagem original usando a chave recebida pelo Baileys.
+    if (participanteJid) {
+      try {
+        const resultados = await sock.groupParticipantsUpdate(jid, [participanteJid], 'remove');
+        participanteRemovido = Array.isArray(resultados)
+          && resultados.some(item => item?.status === 200 || item?.status === '200' || item?.status === 201);
+        if (!participanteRemovido) motivoFalha = 'O WhatsApp não confirmou a remoção do participante.';
+      } catch (error) {
+        motivoFalha = error?.message || 'Falha ao remover o participante.';
+        console.error('[AntiLink] Não consegui remover autor de mensagem de pagamento:', motivoFalha);
+      }
+    } else {
+      motivoFalha = 'Não foi possível identificar o JID do participante com segurança.';
     }
 
     try {
-      const resultadosRemocao = await sock.groupParticipantsUpdate(jid, [participanteJid], 'remove');
-      const resultadoRemocao = Array.isArray(resultadosRemocao) ? resultadosRemocao[0] : null;
-      if (!resultadoRemocao || String(resultadoRemocao.status) !== '200') {
-        throw new Error(`WhatsApp não confirmou a remoção (status: ${resultadoRemocao?.status || 'sem resposta'}).`);
-      }
-
-      const nomeParticipante = await resolveDisplayName(participanteJid, sock, contactNames, { fallback: 'um membro' });
-      await sock.sendMessage(jid, {
-        text: `🚫 *${nomeParticipante}* foi removido automaticamente pelo Anti-Link por enviar uma mensagem de pagamento no grupo.`,
-      }).catch(() => {});
-    } catch (err) {
-      console.error('[AntiLink] Não consegui remover autor de mensagem de pagamento:', err.message);
-      await avisarAdminsFalhaAntiLink(sock, jid, participanteJid);
+      await sock.sendMessage(jid, { delete: msg.key });
+      mensagemRemovida = true;
+    } catch (error) {
+      console.error('[AntiLink] Não consegui revogar mensagem de pagamento com link:', error?.message || error);
+      motivoFalha = [motivoFalha, 'O WhatsApp não permitiu apagar a mensagem.'].filter(Boolean).join(' ');
     }
+
+    const nomeRemetente = participanteJid
+      ? await resolveDisplayName(participanteJid, sock, contactNames, { fallback: 'um membro' })
+      : 'um membro não identificado';
+    let textoModeracao;
+    if (participanteRemovido && mensagemRemovida) {
+      textoModeracao = `🚫 *${nomeRemetente}* foi removido pelo Anti-Link por divulgar um link dentro de uma mensagem de pagamento. A mensagem também foi apagada.`;
+    } else if (mensagemRemovida) {
+      textoModeracao = `🚫 A mensagem de pagamento com link de *${nomeRemetente}* foi apagada, mas não consegui remover o participante. ${motivoFalha}`;
+    } else if (participanteRemovido) {
+      textoModeracao = `🚫 *${nomeRemetente}* foi removido pelo Anti-Link por divulgar um link dentro de uma mensagem de pagamento, mas não consegui apagar a mensagem. ${motivoFalha}`;
+    } else {
+      textoModeracao = `🚨 Detectei uma mensagem de pagamento com link de *${nomeRemetente}*, mas não consegui apagá-la nem remover o participante. ${motivoFalha} Verifique as permissões de administrador do Tico.`;
+    }
+    await sock.sendMessage(jid, { text: textoModeracao }).catch(() => {});
     return true;
   }
 
@@ -366,28 +405,59 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
 
   if (!isAdm && dominios.length > 0) {
     const spamMigracaoGrupo = isGroupMigrationSpam(captionDetectavel);
+    const linkConviteWhatsApp = dominios.includes('chat.whatsapp.com') ||
+      (dominios.includes('whatsapp.com') && /whatsapp\.com\/channel\//i.test(captionDetectavel));
+    const spamDivulgacaoGrupo = spamMigracaoGrupo || linkConviteWhatsApp;
     // Permite conteúdo normal do TikTok e Instagram, mas mantém lojas e convites bloqueados.
     const linkTikTokBloqueado = isTikTokShopOrInviteLink(captionDetectavel);
     const linkInstagramBloqueado = isInstagramShopOrInviteLink(captionDetectavel);
-    // NGL usa ngl.link para links pessoais de perguntas anónimas.
-    // A exceção cobre apenas esse domínio e seus subdomínios, nunca domínios parecidos.
-    const linksPermitidosComRedes = [...(cfgLink.linksPermitidos || []), 'tiktok.com', 'instagram.com', 'ngl.link'];
     if (spamMigracaoGrupo || linkTikTokBloqueado || linkInstagramBloqueado || !todosLinksPermitidos(captionDetectavel, linksPermitidosComRedes)) {
-      let removida = false;
+      let participanteRemovido = false;
+      let mensagemRemovida = false;
+      let motivoFalha = '';
+
+      // Convites para outros grupos e anúncios de migração são spam direcionado:
+      // além de apagar a publicação, tenta impedir que o autor continue divulgando.
+      const participanteJid = [msg.key?.participant, senderJid, ...senderAlternateJids]
+        .find(value => typeof value === 'string' && value.includes('@') && value !== jid);
+      if (spamDivulgacaoGrupo && participanteJid) {
+        try {
+          const resultados = await sock.groupParticipantsUpdate(jid, [participanteJid], 'remove');
+          participanteRemovido = Array.isArray(resultados)
+            && resultados.some(item => item?.status === 200 || item?.status === '200' || item?.status === 201);
+          if (!participanteRemovido) motivoFalha = 'O WhatsApp não confirmou a remoção do participante.';
+        } catch (error) {
+          motivoFalha = error?.message || 'Não foi possível remover o participante.';
+          console.error('[AntiLink] Não consegui remover autor de divulgação de grupo:', motivoFalha);
+        }
+      } else if (spamDivulgacaoGrupo) {
+        motivoFalha = 'Não foi possível identificar o participante com segurança.';
+      }
+
       try {
         await sock.sendMessage(jid, { delete: msg.key });
-        removida = true;
+        mensagemRemovida = true;
       } catch (err) {
         console.error('[AntiLink] Não consegui remover mensagem:', err.message);
+        motivoFalha = [motivoFalha, 'O WhatsApp não permitiu apagar a mensagem.'].filter(Boolean).join(' ');
       }
+
       const nomeRemetente = senderJid
         ? await resolveDisplayName(senderJid, sock, contactNames, { fallback: 'Usuário' })
         : 'Usuário';
-      await sock.sendMessage(jid, {
-        text: removida
-          ? `🚫 *${nomeRemetente}*, a mensagem foi removida pelo Anti-Link por conter links não autorizados ou anúncio suspeito de migração de grupo.`
-          : `🚫 *${nomeRemetente}*, há link fora da lista branca, mas não consegui remover a mensagem. Verifique se o bot é administrador.`,
-      }).catch(() => {});
+      let textoModeracao;
+      if (participanteRemovido && mensagemRemovida) {
+        textoModeracao = `🚫 *${nomeRemetente}* foi removido do grupo pelo Anti-Link por divulgar convites para outros grupos. A mensagem também foi apagada.`;
+      } else if (mensagemRemovida && spamDivulgacaoGrupo) {
+        textoModeracao = `🚫 A mensagem de *${nomeRemetente}* foi apagada por divulgar convites para outros grupos, mas não consegui remover o participante. ${motivoFalha}`;
+      } else if (mensagemRemovida) {
+        textoModeracao = `🚫 *${nomeRemetente}*, a mensagem foi removida pelo Anti-Link por conter links não autorizados.`;
+      } else if (spamDivulgacaoGrupo) {
+        textoModeracao = `🚨 Detectei divulgação de convite para outro grupo por *${nomeRemetente}*, mas não consegui apagar a mensagem nem remover o participante. ${motivoFalha} Verifique as permissões de administrador do Tico.`;
+      } else {
+        textoModeracao = `🚫 *${nomeRemetente}*, há link fora da lista branca, mas não consegui remover a mensagem. Verifique se o bot é administrador.`;
+      }
+      await sock.sendMessage(jid, { text: textoModeracao }).catch(() => {});
       return true;
     }
   }
@@ -402,6 +472,10 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
 async function handleMessage(sock, msg) {
   const jid = msg?.key?.remoteJid;
   if (!jid || msg?.key?.fromMe === true || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
+
+  // Reutiliza as identidades do próprio bot registadas pelo Runtime ao conectar.
+  // O valor pode conter PN e LID, conforme getParticipantJids(sock.user).
+  const botJid = getBotJid();
 
   const content = unwrapMessageContent(msg.message);
   if (!isCountableMessageContent(content)) return;
@@ -463,10 +537,18 @@ async function handleMessage(sock, msg) {
   }
 
   // Registra PN ↔ LID antes dos comandos que retornam cedo (ex.: /bot off).
-  // A escrita é aguardada só quando há identidade LID envolvida.
+  // O par só é aceito quando o remetente principal corresponde a uma linha
+  // da metadata do grupo; campos PN/LID vindos apenas da mensagem não bastam.
   const temIdentidadeLid = senderJid?.endsWith('@lid') || senderAlternateJids.some(id => id.endsWith('@lid'));
+  const participanteMetadataVerificado = isGroup && senderJid && temIdentidadeLid
+    ? await getVerifiedGroupParticipant(sock, jid, senderJid)
+    : null;
   if (senderJid && temIdentidadeLid) {
-    await registrarLidEMapping(msg, msg.pushName || author).catch(error => logError('router', error, 'Falha ao salvar vínculo PN/LID antes do comando'));
+    await registrarLidEMapping(
+      msg,
+      msg.pushName || author,
+      participanteMetadataVerificado
+    ).catch(error => logError('router', error, 'Falha ao salvar vínculo PN/LID validado antes do comando'));
   }
 
   // Bloqueio global do número: aplica em conversas privadas e grupos, antes
@@ -1112,7 +1194,7 @@ async function handleMessage(sock, msg) {
     // OTPs are private recovery credentials. Never print them in the group chat.
     const Usuario = require('./models/Usuario');
     const OtpCadastro = require('./models/OtpCadastro');
-    const { hashOtpCode } = require('./utils/otp');
+    const { hashOtpCode } = require('./services/tico-security/otp');
     const senderBase = normalizarJid(senderJid) || '';
     let pnInformado = getAlternateSenderJids(msg).find(value => value.endsWith('@s.whatsapp.net')) || '';
 
@@ -1175,7 +1257,7 @@ async function handleMessage(sock, msg) {
     await OtpCadastro.findOneAndUpdate(
       { idWhatsApp: idCanonico, finalidade: 'recuperacao' },
       { $set: { codigo: codigoHash, finalidade: 'recuperacao', expiresAt, usado: false, tentativas: 0 } },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
     );
 
     try {
@@ -2002,53 +2084,21 @@ async function handleMessage(sock, msg) {
   if (matchCmdStart(cmd, 'julgamento'))    { await diversaoHandler.handleJulgamento(sock, msg, jid, author, content, contactNames); return; }
   if (matchCmdStart(cmd, 'maldizer'))      { await diversaoHandler.handleMaldizer(sock, msg, jid, author, content, contactNames); return; }
   if (matchCmdStart(cmd, 'fortuna'))       { await diversaoHandler.handleFortuna(sock, msg, jid, author, content, contactNames); return; }
-  if (matchCmd(cmdWord, 'futebol') || matchCmd(cmdWord, 'menufutebol')) { await futebolApiHandler.handleFutebol(sock, msg, jid, getPrefix(jid)); return; }
-  // Atalhos diretos para tabelas e jogos das principais ligas internacionais.
-  const footballAlias = futebolApiHandler.resolveFootballAlias(cmdWord, VALID_PREFIXES);
-  if (footballAlias) {
-    const aliasArgs = caption.trim().split(/\s+/).slice(1);
-    if (footballAlias.action === 'brazilian-standings') {
-      await diversaoHandler.handleBrasileirao(sock, msg, jid, aliasArgs);
-    } else if (footballAlias.action === 'brazilian-matches') {
-      await futebolApiHandler.handleBrazilianRound(sock, msg, jid, aliasArgs);
-    } else {
-      const competitionArgs = [footballAlias.code, ...aliasArgs];
-      if (footballAlias.action === 'matches') await futebolApiHandler.handleMatches(sock, msg, jid, competitionArgs);
-      else await futebolApiHandler.handleClassification(sock, msg, jid, competitionArgs);
-    }
-    return;
-  }
-  if (matchCmd(cmdWord, 'brasileirao') || matchCmd(cmdWord, 'brasileirão')) { await diversaoHandler.handleBrasileirao(sock, msg, jid, caption.trim().split(/\s+/).slice(1)); return; }
-  if (matchCmd(cmdWord, 'rodada') || matchCmd(cmdWord, 'rodadaatual')) { await futebolApiHandler.handleBrazilianRound(sock, msg, jid, caption.trim().split(/\s+/).slice(1)); return; }
-  if (matchCmd(cmdWord, 'campeonato') || matchCmd(cmdWord, 'competicoes') || matchCmd(cmdWord, 'competições')) { await futebolApiHandler.handleCompetition(sock, msg, jid, caption.trim().split(/\s+/).slice(1)); return; }
-  if (matchCmd(cmdWord, 'classificacao') || matchCmd(cmdWord, 'classificação') || matchCmd(cmdWord, 'tabela')) { await futebolApiHandler.handleClassification(sock, msg, jid, caption.trim().split(/\s+/).slice(1)); return; }
-  if (matchCmd(cmdWord, 'jogos') || matchCmd(cmdWord, 'partidas')) { await futebolApiHandler.handleMatches(sock, msg, jid, caption.trim().split(/\s+/).slice(1)); return; }
-  if (matchCmd(cmdWord, 'clubes') || matchCmd(cmdWord, 'times')) { await futebolApiHandler.handleTeams(sock, msg, jid, caption.trim().split(/\s+/).slice(1)); return; }
-  if (matchCmd(cmdWord, 'artilheiros') || matchCmd(cmdWord, 'goleadores')) { await futebolApiHandler.handleScorers(sock, msg, jid, caption.trim().split(/\s+/).slice(1)); return; }
-  if (matchCmd(cmdWord, 'quizhelp')) { await diversaoHandler.handleQuizHelp(sock, msg, jid, getPrefix(jid)); return; }
-  if (matchCmd(cmdWord, 'quiz') ||
-      matchCmd(cmdWord, 'quizfut') || matchCmd(cmdWord, 'quizfutebol') ||
-      matchCmd(cmdWord, 'quizctec') ||
-      matchCmd(cmdWord, 'quizgeo') || matchCmd(cmdWord, 'quizmat') ||
-      matchCmd(cmdWord, 'quizhis') || matchCmd(cmdWord, 'quizbsq') ||
-      matchCmd(cmdWord, 'quizanime') || matchCmd(cmdWord, 'quiztiktok') ||
-      matchCmd(cmdWord, 'quizmoda'))
-    { await diversaoHandler.handleQuiz(sock, msg, jid, author, senderJid, caption, { modoInterface: modoInterfaceAtual }); return; }
-  const quizDesconhecido = identificarQuizDesconhecido(cmdWord, VALID_PREFIXES);
-  if (quizDesconhecido) {
-    await sock.sendMessage(jid, {
-      text: compactarCabecalhoCartaoTico(
-        formatarCartaoTicoOrnamentado('⚠️ COMANDO DE QUIZ NÃO ENCONTRADO', [
-          'O comando *' + quizDesconhecido.prefix + quizDesconhecido.comando + '* não existe.',
-          '',
-          'Consulte *' + quizDesconhecido.prefix + 'quizhelp* para ver os quizzes disponíveis.',
-        ])
-      ),
-    }, { quoted: msg });
-    return;
-  }
-  if (matchCmd(cmdWord, 'pontos'))         { await diversaoHandler.handlePontos(sock, msg, jid, author, senderJid); return; }
-  if (matchCmd(cmdWord, 'rankjogos'))      { await diversaoHandler.handleRankJogos(sock, msg, jid, contactNames); return; }
+  const commandDispatchContext = {
+    sock,
+    msg,
+    jid,
+    cmdWord,
+    caption,
+    getPrefix,
+    VALID_PREFIXES,
+    author,
+    senderJid,
+    modoInterfaceAtual,
+    contactNames,
+  };
+  if (await dispatchFootballCommand(commandDispatchContext)) return;
+  if (await dispatchQuizCommand(commandDispatchContext)) return;
 }
 
 module.exports = {

@@ -1,0 +1,281 @@
+'use strict';
+
+const CABECALHO_TICO = [
+  '╔══════════════════════╗',
+  '       🔥 Tico 🔥',
+  '╚══════════════════════╝',
+].join('\n');
+
+const DIVISOR_TICO = '━━━━━━━━━━━━━━━━━━━━━━━━';
+const { formatarMensagemGeral, jaEstaFormatada, devePreservarConteudoOriginal } = require('./formatting');
+
+const socketsDecorados = new WeakMap();
+const socketsOriginais = new WeakMap();
+
+const EMOJI_INICIAL = '(\\p{Extended_Pictographic}(?:\\uFE0F|\\u200D\\p{Extended_Pictographic})*\\s*)?';
+const EMOJI_FINAL = '(?:\\s*\\p{Extended_Pictographic}(?:\\uFE0F|\\u200D\\p{Extended_Pictographic})*)*';
+const CARACTERES_LINHA = '─━═╍┄┅┈┉╌╴╶╸╺＿_-';
+
+function montarCartaoTico(conteudo) {
+  const corpo = String(conteudo ?? '').trim();
+  if (!corpo) return '';
+
+  const itens = corpo.split(/\r?\n/u).map(limparLinha).filter(Boolean);
+  const saida = [];
+
+  for (const item of itens) {
+    if (item.tipo === 'vazio') {
+      if (saida.length && saida[saida.length - 1] !== '') saida.push('');
+      continue;
+    }
+
+    // Divisórias antigas deixam de ser acrescentadas automaticamente.
+    // O título da secção continua presente, sem a moldura repetitiva.
+    if (item.tipo === 'divisor') continue;
+
+    const secao = item.tipo === 'titulo'
+      ? (analisarTitulo(item.texto) || { rotulo: '*' + item.texto + '*' })
+      : analisarTitulo(item.texto);
+
+    saida.push(secao?.rotulo || item.texto);
+  }
+
+  while (saida[saida.length - 1] === '') saida.pop();
+  return saida.join('\n');
+}
+
+function extrairTextoDeMoldura(linha) {
+  const texto = String(linha ?? '').trim();
+  const molduraConhecida = texto.match(
+    /^(?:╭━━━〔\s*(.*?)\s*〕━━━╮|┏━━〔\s*(.*?)\s*〕━━┓|┠──〔\s*(.*?)\s*〕──┨)$/u
+  );
+  if (molduraConhecida) {
+    return molduraConhecida.slice(1).find(valor => valor !== undefined);
+  }
+
+  const molduraDelimitada = texto.match(
+    /^[╭┌╔┏┠+][-─━═╍┄┅┈┉\s]*(?:〔\s*(.*?)\s*〕|\[\s*(.*?)\s*\]|\*\s*(.*?)\s*\*)[-─━═╍┄┅┈┉\s]*[╮┐╗┓┨+]$/u
+  );
+  if (molduraDelimitada) {
+    return molduraDelimitada.slice(1).find(valor => valor !== undefined);
+  }
+
+  const molduraComTexto = texto.match(
+    /^[╭┌╔┏┠╠+][-─━═╍┄┅┈┉]{2,}\s*(.*?)\s*[-─━═╍┄┅┈┉]{2,}[╮┐╗┓┨╣+]$/u
+  );
+  return molduraComTexto?.[1]?.trim() || null;
+}
+
+function analisarTitulo(linha) {
+  let texto = String(linha ?? '').trim();
+  if (!texto) return null;
+
+  const moldura = extrairTextoDeMoldura(texto);
+  if (moldura !== null) texto = moldura.trim();
+
+  const tituloDecorado = texto.match(
+    new RegExp('^' + EMOJI_INICIAL + '[' + CARACTERES_LINHA + ']{2,}\\s*(.+?)\\s*[' + CARACTERES_LINHA + ']{2,}' + EMOJI_FINAL + '$', 'u')
+  );
+  if (tituloDecorado) {
+    const icone = tituloDecorado[1] || '';
+    const nome = tituloDecorado[2].trim();
+    if (nome.length >= 2 && nome.length <= 90) {
+      return { rotulo: icone + '*' + nome + '*', titulo: nome };
+    }
+  }
+
+  const negrito = texto.match(
+    new RegExp('^' + EMOJI_INICIAL + '\\*([^*]{3,90})\\*' + EMOJI_FINAL + '$', 'u')
+  );
+  if (negrito) {
+    return {
+      rotulo: (negrito[1] || '') + '*' + negrito[2].trim() + '*',
+      titulo: negrito[2].trim(),
+    };
+  }
+
+  const semEmojis = texto
+    .replace(/^\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*\s*/u, '')
+    .replace(/(?:\s*\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)+$/u, '')
+    .trim();
+  const letras = semEmojis.replace(/[^\p{L}\p{N}]/gu, '');
+  const textoSemPontuacaoFinal = semEmojis.replace(/[.!?…:]+$/u, '').trim();
+  if (letras.length >= 4 && letras === letras.toLocaleUpperCase('pt-BR') && !/[.!?]/u.test(textoSemPontuacaoFinal)) {
+    const icone = texto.match(/^\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*\s*/u)?.[0] || '';
+    return { rotulo: icone + '*' + semEmojis + '*', titulo: semEmojis };
+  }
+
+  return null;
+}
+
+function ehTituloGenericoTico(texto) {
+  const normalizado = String(texto ?? '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .toLocaleUpperCase('pt-BR');
+
+  return normalizado === 'MENSAGEM DO TICO';
+}
+
+function limparLinha(linha) {
+  let texto = String(linha ?? '').replace(/\s+$/u, '');
+  const aparado = texto.trim();
+
+  if (!aparado) return { tipo: 'vazio', texto: '' };
+  if (/^🔥\s*Tico\s*🔥$/iu.test(aparado)) return null;
+  if (ehTituloGenericoTico(aparado)) return null;
+  if (/^╰━━━━━━━━.*TICO BOT.*╯$/iu.test(aparado)) return null;
+  if (/^╰━{6,}╯$/u.test(aparado) || /^┗━{6,}┛$/u.test(aparado)) return null;
+  if (/TICO BOT/iu.test(aparado) && /[╭╮╰╯┌┐└┘┏┓┗┛╔╗╚╝]/u.test(aparado)) return null;
+
+  const moldura = extrairTextoDeMoldura(aparado);
+  if (moldura !== null) {
+    if (/TICO BOT/iu.test(moldura)) return null;
+    return { tipo: 'titulo', texto: moldura.trim() };
+  }
+
+  if (/^[╔╚].*[╗╝]$/u.test(aparado)) return null;
+  if (/^[━═─＿_╍┄┅┈┉╌-]{6,}$/u.test(aparado)) return { tipo: 'divisor', texto: '' };
+  if (/^\+(?:[-=]{3,}\+)+$/u.test(aparado)) return { tipo: 'divisor', texto: '' };
+  if (/^[┏┓┗┛┠┨╭╮╰╯╠╣╦╩╬╤╧╪╔╗╚╝╟╢║╞╡╫═━─│┃┌┐└┘\s]+$/u.test(aparado)) return null;
+  if (/^\|[-=]{4,}\|$/u.test(aparado)) return { tipo: 'divisor', texto: '' };
+  if (/^┃\s*$/u.test(aparado) || /^│\s*│$/u.test(aparado)) return { tipo: 'vazio', texto: '' };
+
+  // Retira laterais de cartões antigos sem apagar o texto que estava no centro.
+  texto = texto
+    .replace(/^[┃│║]\s?/u, '')
+    .replace(/\s?[┃│║]$/u, '')
+    .replace(/^\|\s?/u, '')
+    .replace(/\s?\|$/u, '')
+    .replace(/^[┣┫┠┨┡┢┏┓┗┛┌┐└┘╟╢╞╡]\s+/u, '')
+    .replace(/\s+[┣┫┠┨┡┢┏┓┗┛┌┐└┘╟╢╞╡]$/u, '');
+
+  return { tipo: 'texto', texto };
+}
+
+/**
+ * Aplica o padrão visual geral sem duplicar mensagens já ornamentadas.
+ * Cartões antigos são normalizados antes de receber a nova identidade visual.
+ */
+function formatarMensagemCargoAdmin(texto) {
+  const linhas = String(texto ?? '').trim().split(/\r?\n/u);
+  const tituloOriginal = String(linhas.shift() ?? '').trim();
+
+  const configuracoes = {
+    '👑 *NOVO ADMINISTRADOR*': {
+      titulo: '👑 NOVO ADMIN',
+      molduraSuperior: '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┓',
+      molduraInferior: '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┛',
+      separador: '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+    },
+    '🛡️ *CARGO DE ADMINISTRADOR REMOVIDO*': {
+      titulo: '🛡️ ADMIN REMOVIDO',
+      molduraSuperior: '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┓',
+      molduraInferior: '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┛',
+      separador: '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+    },
+  };
+
+  const configuracao = configuracoes[tituloOriginal];
+  if (!configuracao) return null;
+
+  while (linhas.length && !linhas[0].trim()) linhas.shift();
+  while (linhas.length && !linhas[linhas.length - 1].trim()) linhas.pop();
+
+  const corpo = [];
+  for (const linha of linhas) {
+    const conteudo = String(linha ?? '').trim();
+    if (!conteudo) {
+      if (corpo.length && corpo[corpo.length - 1] !== '┋') corpo.push('┋');
+      continue;
+    }
+    corpo.push('┋• ' + conteudo.replace(/^(?:┋•\s*|•\s*)/u, ''));
+  }
+
+  return [
+    configuracao.molduraSuperior,
+    '┋✦ ' + configuracao.titulo + ' ✦',
+    configuracao.molduraInferior,
+    ...corpo,
+    configuracao.separador,
+  ].join('\n');
+}
+
+function formatarSaidaTico(texto) {
+  const mensagemCargo = formatarMensagemCargoAdmin(texto);
+  if (mensagemCargo) return mensagemCargo;
+
+  if (jaEstaFormatada(texto) || devePreservarConteudoOriginal(texto)) {
+    return String(texto ?? '').trim();
+  }
+  const normalizado = montarCartaoTico(texto);
+  // Cabeçalhos de categoria são exclusivos dos menus; respostas de comandos
+  // mantêm apenas o cartão com o título específico da mensagem.
+  return formatarMensagemGeral(normalizado, { incluirCabecalhoCategoria: false });
+}
+
+/**
+ * Formata texto e legenda sem perder os metadados de envio do WhatsApp.
+ */
+function enviarMensagemTico(sock, jid, conteudo, opcoes) {
+  if (!conteudo || typeof conteudo !== 'object' || Array.isArray(conteudo)) {
+    return sock.sendMessage(jid, conteudo, opcoes);
+  }
+
+  const payload = { ...conteudo };
+  // Metadados de figurinhas são transportados por símbolos não enumeráveis.
+  // A cópia por spread perde esses campos e remove, por exemplo, o crédito "Feito por".
+  for (const simbolo of Object.getOwnPropertySymbols(conteudo)) {
+    const descriptor = Object.getOwnPropertyDescriptor(conteudo, simbolo);
+    if (descriptor) Object.defineProperty(payload, simbolo, descriptor);
+  }
+  if (typeof payload.text === 'string') payload.text = formatarSaidaTico(payload.text);
+  if (typeof payload.caption === 'string') payload.caption = formatarSaidaTico(payload.caption);
+  return sock.sendMessage(jid, payload, opcoes);
+}
+
+/**
+ * Envia uma mensagem sem aplicar a normalização visual global.
+ * Útil para respostas com identidade própria, como o resultado antigo do /play.
+ */
+function enviarMensagemSemCartao(sock, jid, conteudo, opcoes) {
+  const original = socketsOriginais.get(sock) || sock;
+  return original.sendMessage(jid, conteudo, opcoes);
+}
+
+/**
+ * Decora o socket uma única vez, para limpar molduras antigas sem acrescentar
+ * uma marcação repetitiva a cada mensagem.
+ */
+function envolverSocketTico(sock) {
+  if (!sock || typeof sock.sendMessage !== 'function') return sock;
+  const existente = socketsDecorados.get(sock);
+  if (existente) return existente;
+
+  const decorado = new Proxy(sock, {
+    get(target, propriedade) {
+      if (propriedade === 'sendMessage') {
+        return (jid, conteudo, opcoes) => enviarMensagemTico(target, jid, conteudo, opcoes);
+      }
+      const valor = Reflect.get(target, propriedade, target);
+      return typeof valor === 'function' ? valor.bind(target) : valor;
+    },
+  });
+
+  socketsDecorados.set(sock, decorado);
+  socketsDecorados.set(decorado, decorado);
+  socketsOriginais.set(decorado, sock);
+  return decorado;
+}
+
+module.exports = {
+  CABECALHO_TICO,
+  DIVISOR_TICO,
+  montarCartaoTico,
+  formatarSaidaTico,
+  enviarMensagemTico,
+  enviarMensagemSemCartao,
+  envolverSocketTico,
+};

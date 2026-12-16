@@ -1,0 +1,53 @@
+'use strict';
+
+const FALLBACK_PREFIXES = Object.freeze(['!', '.', '/', ',']);
+
+function createCommandTextTools(prefixes) {
+  const validPrefixes = Array.isArray(prefixes) && prefixes.length
+    ? prefixes
+    : FALLBACK_PREFIXES;
+
+  function isAnyCmd(text) {
+    return validPrefixes.some(prefix => text.startsWith(prefix));
+  }
+
+  // Lowercase only the command token; preserve the arguments exactly.
+  function normalizeCommandCaption(text) {
+    const value = String(text || '').trim();
+    const prefix = validPrefixes.find(candidate => value.startsWith(candidate));
+    if (!prefix) return value;
+
+    const remainder = value.slice(prefix.length);
+    const whitespaceAt = remainder.search(/\s/);
+    const commandLength = whitespaceAt === -1 ? remainder.length : whitespaceAt;
+    if (!commandLength) return value;
+
+    const commandToken = remainder.slice(0, commandLength);
+    return prefix + commandToken.toLowerCase() + remainder.slice(commandLength);
+  }
+
+  function matchCmd(raw, cmdName) {
+    const normalizedRaw = String(raw || '').toLowerCase();
+    const normalizedName = String(cmdName || '').toLowerCase();
+    return validPrefixes.some(prefix => normalizedRaw === prefix + normalizedName);
+  }
+
+  function matchCmdStart(raw, cmdName) {
+    const normalizedRaw = String(raw || '').toLowerCase();
+    const normalizedName = String(cmdName || '').toLowerCase();
+    return validPrefixes.some(prefix => normalizedRaw.startsWith(prefix + normalizedName));
+  }
+
+  return {
+    VALID_PREFIXES: validPrefixes,
+    isAnyCmd,
+    normalizeCommandCaption,
+    matchCmd,
+    matchCmdStart,
+  };
+}
+
+module.exports = {
+  FALLBACK_PREFIXES,
+  createCommandTextTools,
+};

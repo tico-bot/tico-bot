@@ -438,9 +438,9 @@ async function removerInventario(userId, itemKey, quantidade, session = null) {
     { $inc: incrMap },
     {
       ...opts,
-      // new: false — o documento pré-update não é usado por nenhum caller;
-      // evita o FETCH extra que new: true exigiria no driver
-      new: false,
+      // returnDocument: 'before' — o documento pré-update não é usado por nenhum caller;
+      // evita o FETCH extra que returnDocument: 'after' exigiria no driver
+      returnDocument: 'before',
     }
   );
 
@@ -502,8 +502,8 @@ async function adicionarInventario(userId, itemKey, quantidade, session = null) 
     const result = await Usuario.findOneAndUpdate(
       { idWhatsApp: userId },
       { $inc: { [`inventory.${itemKey}`]: quantidade } },
-      { new: false, ...opts }
-      // new: false — valor pós-update não é utilizado; evita FETCH desnecessário
+      { returnDocument: 'before', ...opts }
+      // returnDocument: 'before' — valor pós-update não é utilizado; evita FETCH desnecessário
     );
 
     if (!result) {
@@ -864,7 +864,7 @@ async function executarCompra({
     oferta = await Oferta.findOneAndUpdate(
       filtroOfertasAtivas({ sellerId: vendedorId, itemKey, quantidade: { $gte: quantidade } }),
       { $inc: { quantidade: -quantidade, ...incOrigemConsumido } },
-      { session, new: false }
+      { session, returnDocument: 'before' }
     ).lean();
   }
 
@@ -888,14 +888,14 @@ async function executarCompra({
           [`inventory.${itemKey}`]: quantidade,
         },
       },
-      { session, new: true }
+      { session, returnDocument: 'after' }
     ).lean(),
     sellerWalletLinked
       ? Promise.resolve(vendedorDoc)
       : Usuario.findOneAndUpdate(
           { idWhatsApp: vendedorId },
           { $inc: { gold: totalLiquido } },
-          { session, new: true },
+          { session, returnDocument: 'after' },
         ).lean(),
   ]);
 
@@ -1016,7 +1016,7 @@ async function reverterCompraSemSaldo(registro) {
           ...(registro.buyerWalletLinked ? {} : { gold: registro.totalBruto }),
         },
       },
-      { session, new: true },
+      { session, returnDocument: 'after' },
     );
     if (!buyerItem) throw new Error('Não foi possível retirar o item reservado durante a reversão.');
 
@@ -1024,7 +1024,7 @@ async function reverterCompraSemSaldo(registro) {
       const sellerRefunded = await Usuario.findOneAndUpdate(
         { idWhatsApp: registro.vendedorId, gold: { $gte: registro.totalLiquido } },
         { $inc: { gold: -registro.totalLiquido } },
-        { session, new: true },
+        { session, returnDocument: 'after' },
       );
       if (!sellerRefunded) {
         throw new Error('O saldo creditado ao vendedor já foi utilizado; a compra exige reconciliação.');
@@ -1412,14 +1412,14 @@ async function handleOfertar(sock, msg, jid, caption) {
 
       // findOneAndUpdate com upsert: cria oferta se não existir,
       // ou acumula quantidade + atualiza preço/nome se já existir.
-      // new: true devolve o documento pós-update para usar na resposta.
+      // returnDocument: 'after' devolve o documento pós-update para usar na resposta.
       ofertaCriada = await Oferta.findOneAndUpdate(
         { sellerId: userId, itemKey },
         {
           $set: { sellerName, itemNome, preco },
           $inc: { quantidade, ...incOrigem },
         },
-        { upsert: true, new: true, session }
+        { upsert: true, returnDocument: 'after', session }
       );
     });
 

@@ -1,0 +1,171 @@
+'use strict';
+
+const { unwrapMessageContent } = require('../../utils/message-content');
+
+const INTERACTIVE_COMMANDS = Object.freeze({
+  'tico:play:mp4': '/playmp4',
+  'tico:play:doc': '/playdoc',
+  '/playmp4': '/playmp4',
+  '/playdoc': '/playdoc',
+  'playmp4': '/playmp4',
+  'playdoc': '/playdoc',
+});
+
+function commandFromButtonId(value) {
+  if (typeof value !== 'string') return '';
+  const id = value.trim().toLowerCase();
+  if (INTERACTIVE_COMMANDS[id]) return INTERACTIVE_COMMANDS[id];
+
+  if (id === 'tico:menu:categories') return '/menu categorias';
+  if (id === 'tico:menu:support') return '/menu suporte';
+  if (id === 'tico:menu:home') return '/menu';
+  if (id === 'tico:menu:support:vip') return '/menuvip';
+  if (id === 'tico:menu:support:plans') return '/planos';
+
+  const activityDecision = id.match(/^tico:atividade:(remover|manter):([1-9][0-9]{0,4})$/);
+  if (activityDecision) return '/' + activityDecision[1] + ' ' + activityDecision[2];
+
+  if (id === 'tico:figban:list') return '/figbanidas';
+  const figurinhaDesbanir = id.match(/^tico:figban:desbanir:([a-f0-9]{8})$/);
+  if (figurinhaDesbanir) return '/permfig ' + figurinhaDesbanir[1];
+  const paginaFigurinhasBanidas = id.match(/^tico:figban:pagina:([1-9][0-9]{0,5})$/);
+  if (paginaFigurinhasBanidas) return '/figbanidas ' + paginaFigurinhasBanidas[1];
+
+  const menuCategory = id.match(/^tico:menu:category:(stickers|admin|games|economy|pets|relationships|tools|downloads|football)$/);
+  if (menuCategory) return '/menu categoria ' + menuCategory[1];
+
+  const menuCommands = new Set([
+    'menufig', 'menuefeitos', 'alteradores', 'menuadm',
+    'menujogos', 'brincadeiras', 'menuppp', 'menuprata', 'menumarket',
+    'menuroubar', 'menusec', 'menupet', 'menumediev', 'menucasal',
+    'menuaniversario', 'menufilho', 'menuutil', 'menuwork', 'menuvip',
+    'meupainel', 'menubaixar', 'menufutebol',
+  ]);
+  const menuOpen = id.match(/^tico:menu:open:([a-z0-9]+)$/);
+  if (menuOpen && menuCommands.has(menuOpen[1])) return '/' + menuOpen[1];
+
+  if (id === 'tico:menuppp:back') return '/menuppp';
+  let match = id.match(/^tico:play:(mp4|doc):([a-f0-9]{16})$/);
+  if (match) return '/play' + match[1] + ' ' + match[2];
+  match = id.match(/^tico:menuppp:([123])$/);
+  if (match) return '/menuppp ' + match[1];
+
+  match = id.match(/^tico:ppp:(pego|penso|passo):([a-f0-9]{8})$/);
+  if (match) return '/' + match[1] + ' ' + match[2].toUpperCase();
+
+  match = id.match(/^tico:quiz:answer:([a-d]):([a-f0-9]{16})$/);
+  if (match) return '/quizresposta ' + match[1].toUpperCase() + ' ' + match[2];
+  match = id.match(/^tico:quiz:answer:([a-d])$/);
+  if (match) return '/quizresposta ' + match[1].toUpperCase();
+
+  match = id.match(/^tico:shop:category:(food|pets|couple|tech)$/);
+  if (match) return '/ticoloja-categoria ' + match[1] + ' 1';
+  match = id.match(/^tico:shop:category:(food|pets|couple|tech):([1-9][0-9]*)$/);
+  if (match) return '/ticoloja-categoria ' + match[1] + ' ' + match[2];
+  match = id.match(/^tico:shop:item:([a-z0-9_]{1,48})$/);
+  if (match) return '/ticoloja-item ' + match[1];
+  match = id.match(/^tico:shop:(confirm|cancel):([a-f0-9]{16})$/);
+  if (match) return '/ticoloja-' + match[1] + ' ' + match[2];
+
+  match = id.match(/^tico:pet:menu:([1-4])$/);
+  if (match) return '/menupet ' + match[1];
+  if (id === 'tico:pet:menu:back') return '/menupet';
+  match = id.match(/^tico:pet:collection:activate:([a-f0-9]{16}):([1-9][0-9]*)$/);
+  if (match) return '/ticopet-collection-activate ' + match[1] + ' ' + match[2];
+  match = id.match(/^tico:pet:collection:page:([a-f0-9]{16}):([1-9][0-9]*)$/);
+  if (match) return '/ticopet-collection-page ' + match[1] + ' ' + match[2];
+  match = id.match(/^tico:pet:activate:([1-9][0-9]*)$/);
+  if (match) return '/ticopet-collection-activate legacy ' + match[1];
+  match = id.match(/^tico:pet:collection:page:([1-9][0-9]*)$/);
+  if (match) return '/colecaopet ' + match[1];
+  if (id === 'tico:pet:catch:normal') return '/capturapet padrao';
+  if (id === 'tico:pet:catch:pokebola') return '/capturapet pokebola';
+  if (id === 'tico:pet:catch:superbola') return '/capturapet superbola';
+  if (id === 'tico:pet:catch:ultrabola') return '/capturapet ultrabola';
+
+  match = id.match(/^tico:relationship:(accept|reject):([a-f0-9]{16})$/);
+  if (match) return (match[1] === 'accept' ? '/euaceito ' : '/eurecuso ') + match[2];
+  if (id === 'tico:relationship:accept') return '/euaceito';
+  if (id === 'tico:relationship:reject') return '/eurecuso';
+
+  return '';
+}
+
+function commandFromParamsJson(paramsJson) {
+  if (typeof paramsJson !== 'string') return '';
+  try {
+    const params = JSON.parse(paramsJson);
+    const possibleIds = [
+      params?.id,
+      params?.selectedId,
+      params?.selected_id,
+      params?.buttonId,
+      params?.button_id,
+      params?.rowId,
+      params?.row_id,
+      params?.selectedRowId,
+      params?.selected_row_id,
+      params?.selectedOptionId,
+      params?.selected_option_id,
+      params?.command,
+    ];
+    for (const id of possibleIds) {
+      const command = commandFromButtonId(id);
+      if (command) return command;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+function commandFromButtonLabel(value) {
+  if (typeof value !== 'string') return '';
+  const normalized = value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/gi, ' ')
+    .trim()
+    .toLowerCase();
+
+  if (/receber video mp4/.test(normalized)) return '/playmp4';
+  if (/receber arquivo mp3/.test(normalized)) return '/playdoc';
+  if (/cadastro e perfil/.test(normalized)) return '/menuppp 1';
+  if (/descobrir e matches/.test(normalized)) return '/menuppp 2';
+  if (/rankings e seguranca/.test(normalized)) return '/menuppp 3';
+  if (/voltar ao menu ppp/.test(normalized)) return '/menuppp';
+  return '';
+}
+
+/**
+ * Extracts commands only from button IDs owned by Tico.
+ * Supports Native Flow and WhatsApp's legacy button/list reply wrappers.
+ */
+function extractInteractiveCommand(rawContent) {
+  const content = unwrapMessageContent(rawContent) || {};
+
+  const nativeResponse = content?.interactiveResponseMessage?.nativeFlowResponseMessage;
+  const nativeCommand = commandFromParamsJson(nativeResponse?.paramsJson);
+  if (nativeCommand) return nativeCommand;
+
+  const legacyButton = content?.buttonsResponseMessage;
+  const legacyCommand = commandFromButtonId(legacyButton?.selectedButtonId)
+    || commandFromButtonLabel(legacyButton?.selectedDisplayText);
+  if (legacyCommand) return legacyCommand;
+
+  const templateButton = content?.templateButtonReplyMessage;
+  const templateCommand = commandFromButtonId(templateButton?.selectedId)
+    || commandFromButtonLabel(templateButton?.selectedDisplayText);
+  if (templateCommand) return templateCommand;
+
+  const listRow = content?.listResponseMessage?.singleSelectReply?.selectedRowId;
+  const listCommand = commandFromButtonId(listRow);
+  if (listCommand) return listCommand;
+
+  return commandFromButtonLabel(content?.interactiveResponseMessage?.body?.text);
+}
+
+module.exports = {
+  commandFromParamsJson,
+  extractInteractiveCommand,
+};

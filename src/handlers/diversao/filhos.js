@@ -352,7 +352,7 @@ async function handleTentarFilho(sock, msg, jid) {
         ],
       },
       { $set: { ultimaTentativaFilho: agoraTentativa } },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean();
 
     if (!tentativaReservada) {
@@ -687,7 +687,7 @@ async function handleRespostaAdotado(sock, msg, jid, pedido, acao, autorRaw, aut
     const recusado = await AdocaoSolicitacao.findOneAndUpdate(
       { ...filtroAguardando, expiresAt: { $gt: agora } },
       { $set: { status: 'recusada', aguardandoAdotado: false } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!recusado) {
       return enviarMensagemTico(sock, jid, {
@@ -706,7 +706,7 @@ async function handleRespostaAdotado(sock, msg, jid, pedido, acao, autorRaw, aut
   const reservado = await AdocaoSolicitacao.findOneAndUpdate(
     { ...filtroAguardando, expiresAt: { $gt: agora } },
     { $set: { aguardandoAdotado: false, processamentoEm: agora } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!reservado) {
     const atual = await AdocaoSolicitacao.findById(pedido._id).lean();
@@ -974,7 +974,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
           ...(pedido.aguardandoAdotado ? { aguardandoAdotado: true } : {}),
         },
         { $set: { status: novoStatus, aguardandoAdotado: false } },
-        { new: true }
+        { returnDocument: 'after' }
       );
       if (!atualizado) {
         return enviarMensagemTico(sock, jid, {
@@ -1082,7 +1082,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
           expiresAt: { $gt: new Date() },
         },
         { $set: { status: 'processando', processamentoEm: new Date() } },
-        { new: true }
+        { returnDocument: 'after' }
       );
       if (reservado) {
         pedido = reservado;
@@ -1112,7 +1112,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
             ],
           },
           { $set: { processamentoEm: agoraRetomada } },
-          { new: true }
+          { returnDocument: 'after' }
         );
         if (!retomado) return enviarMensagemTico(sock, jid, { text: '⏳ Esta adoção já está sendo processada. Aguarde a confirmação.' }, { quoted: msg });
         pedido = retomado;
@@ -1155,7 +1155,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
         const aguardando = await AdocaoSolicitacao.findOneAndUpdate(
           { _id: pedido._id, status: 'processando', aguardandoAdotado: { $ne: true } },
           { $set: { status: 'processando', aguardandoAdotado: true, processamentoEm: null } },
-          { new: true }
+          { returnDocument: 'after' }
         );
 
         if (!aguardando) {
@@ -1542,7 +1542,7 @@ async function handleRemedioFilho(sock, msg, jid) {
     const carteiraAtualizada = await CarteiraGrupo.findOneAndUpdate(
       { idWhatsApp: userIdCarteira, idGrupo: jid, gold: { $gte: CUSTO_REMEDIO } },
       { $inc: { gold: -CUSTO_REMEDIO } },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!carteiraAtualizada) {

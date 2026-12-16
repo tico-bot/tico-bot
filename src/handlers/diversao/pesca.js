@@ -523,7 +523,7 @@ async function handlePescar(sock, msg, jid) {
         $set: { ultimaPesca: new Date(agora) },
         ...(iscaKey ? { $inc: { [`itensPesca.${iscaKey}`]: -1 } } : {}),
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     // Se o update falhou mas a conta não tinha a isca necessária, tenta registrar cooldown atômico sem isca
@@ -541,7 +541,7 @@ async function handlePescar(sock, msg, jid) {
           ],
         },
         { $set: { ultimaPesca: new Date(agora) } },
-        { upsert: false, new: true }
+        { upsert: false, returnDocument: 'after' }
       );
 
       if (!tentouSemIsca) {
@@ -823,7 +823,7 @@ async function handleComprarPesca(sock, msg, jid, caption) {
           [`itensPesca.${itemKey}`]: qtdComprar,
         },
       },
-      { new: true, upsert: false },
+      { returnDocument: 'after', upsert: false },
     );
 
     if (!operacaoCompra) {
@@ -1076,7 +1076,7 @@ async function handleVenderPesca(sock, msg, jid, caption) {
         [`itensPesca.${itemKey}`]: { $gte: qtdVender },
       },
       { $inc: { [`itensPesca.${itemKey}`]: -qtdVender } },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!operacaoMochila) {
@@ -1417,7 +1417,7 @@ async function handleGivePesca(sock, msg, jid, caption) {
         [`itensPesca.${itemKey}`]: { $gte: qtd },
       },
       { $inc: { [`itensPesca.${itemKey}`]: -qtd } },
-      { new: false } // retorna doc ANTES da atualização para ler disponivel
+      { returnDocument: 'before' } // retorna doc ANTES da atualização para ler disponivel
     );
 
     if (!retirada) {

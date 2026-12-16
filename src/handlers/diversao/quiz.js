@@ -516,7 +516,7 @@ async function registrarAcertoDiarioQuiz(userId, groupJid) {
         },
       },
     }],
-    { new: true }
+    { returnDocument: 'after' }
   );
   const acertos = Number(progresso?.quizDailyCorrect) || 0;
   let bonusConcedido = false;
@@ -648,7 +648,7 @@ async function registrarInicioQuiz(userId, agora = new Date()) {
           },
         },
       }],
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (usuario) {

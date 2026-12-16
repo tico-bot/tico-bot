@@ -36,10 +36,18 @@ const CarteiraGrupo = require('./models/CarteiraGrupo');
 
 // ─── Scripts & Utils ──────────────────────────────────────────────────────────
 const { rodarAtualizacao } = require('./scripts/atualizarGrupos.js');
-const { envolverSocketTico } = require('./handlers/diversao/tico-ui');
+const { envolverSocketTico } = require('./services/tico-messages/socket');
+const ticoScheduler = require('./services/tico-scheduler');
+const {
+  registerProcessGuards,
+  createFatalShutdown,
+  registerMessageUpsertEvent,
+  registerContactEvents,
+  registerGroupParticipantsUpdateEvent,
+} = require('./services/tico-runtime');
 const { acquireLock, startHeartbeat, releaseLock, getLockInfo } = require('./utils/instanceLock');
 const { acquireLockWithRetry } = require('./utils/acquireLockWithRetry');
-const { installTicoStickerMetadata } = require('./utils/sticker-metadata');
+const { installTicoStickerMetadata } = require('./services/tico-media/sticker-metadata');
 const { installGroupQueryCache, invalidateGroupQueryCache } = require('./utils/group-query-cache');
 const { getGroupMetadataCached, invalidateGroupMetadataCached, clearGroupMetadataCache } = require('./handlers/grupo/helpers');
 const { saveData, relacionamentos } = require('./utils/persistence');
@@ -63,109 +71,41 @@ const { initQuizRankingScheduler }                                   = require('
 const downloadsHandler                                               = require('./handlers/utilidade/downloads');
 const { iniciarAgendadorAvisosEmprego, pararAgendadorAvisosEmprego } = require('./handlers/diversao/empregoAvisos');
 
-// ─── Silenciar logs ruidosos ──────────────────────────────────────────────────
-const _log = console.log.bind(console);
-const _err = console.error.bind(console);
-const _warn = console.warn.bind(console);
+// ─── Tico Logger ─────────────────────────────────────────────────────────────
 const BotLog = require('./models/BotLog');
+const { createBotLogger } = require('./services/tico-logger');
+const ticoLogger = createBotLogger({ mongoose, BotLog });
+ticoLogger.install();
 
-function persistirLogBot(tipo, args) {
-  try {
-    if (mongoose.connection.readyState !== 1) return;
-    let mensagem = args.map(x => {
-      if (x instanceof Error) return x.stack || x.message;
-      if (typeof x === 'string') return x;
-      try { return JSON.stringify(x); } catch { return String(x); }
-    }).join(' ').slice(0, 2000);
-    // Não persistir credenciais ou identificadores pessoais completos nos logs.
-    mensagem = mensagem
-      .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
-      .replace(/([?&](?:token|key|secret|password)=)[^&\s]+/gi, '$1[REDACTED]')
-      .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '[EMAIL]')
-      .replace(/\\+?\\d{10,15}/g, '[TELEFONE]');
-    const prefixo = mensagem.startsWith('[') ? mensagem.split(']')[0].slice(1, 33) : '';
-    const ehComando = ['comando', 'command', 'executou', 'executando'].some(p => mensagem.toLowerCase().includes(p)) || ['!', '/', '.'].includes(mensagem.trim()[0]);
-    const categoria = tipo === 'erro' ? 'erro' : tipo === 'warn' ? 'warn' : ehComando ? 'cmd' : 'info';
-    BotLog.create({
-      tipo: categoria,
-      mensagem,
-      comando: ehComando ? mensagem.slice(0, 180) : null,
-      origem: prefixo || 'bot',
-      timestamp: new Date(),
-    }).catch(err => _err('[BotLog] Falha ao persistir registro:', err.message));
-  } catch (err) {
-    _err('[BotLog] Falha ao preparar registro:', err.message);
-  }
-}
-
-const NOISE = [
-  'Closing open session', 'Closing session:', 'SessionEntry', '_chains',
-  'registrationId', 'currentRatchet', 'indexInfo', 'ephemeralKeyPair',
-  'lastRemoteEphemeralKey', 'previousCounter', 'rootKey', 'baseKey',
-  'remoteIdentityKey', 'Bad MAC', 'MessageCounterError', 'Failed to decrypt',
-  'chainKey', 'chainType', 'messageKeys', 'pubKey', 'privKey',
-  'Over 2000 messages into the future', 'Session error',
-];
-const isNoise = (...args) => {
-  try {
-    // Logs operacionais da aplicação (ex.: [PixDoar], [API], [XP]) nunca
-    // devem ser descartados só porque a stack contém termos do ruído do Baileys.
-    if (args.some(x => typeof x === 'string' && /^\[[^\]]+\]/.test(x))) return false;
-    for (const x of args) {
-      if (x && typeof x === 'object') {
-        const keys = Object.keys(x);
-        if (keys.some(k => NOISE.includes(k))) return true;
-        const name = x?.constructor?.name || '';
-        if (name === 'SessionEntry' || NOISE.some(p => name.includes(p))) return true;
-      }
-    }
-    const s = args
-      .map(x => { try { return typeof x === 'object' ? JSON.stringify(x) : String(x); } catch { return ''; } })
-      .join(' ');
-    return NOISE.some(p => s.includes(p));
-  } catch { return false; }
-};
-console.log   = (...a) => { if (!isNoise(...a)) { _log(...a); persistirLogBot('info', a); } };
-console.info  = (...a) => { if (!isNoise(...a)) { _log(...a); persistirLogBot('info', a); } };
-console.warn  = (...a) => { if (!isNoise(...a)) { _warn(...a); persistirLogBot('warn', a); } };
-console.error = (...a) => { if (!isNoise(...a)) { _err(...a); persistirLogBot('erro', a); } };
-
+// Mantém os métodos originais para logs internos do runtime e do Baileys.
+const { log: _log, warn: _warn, error: _err } = ticoLogger.raw;
 // ─── Diretórios ───────────────────────────────────────────────────────────────
 const SESSION_DIR = path.resolve(__dirname, '../session');
 if (!fs.existsSync(SESSION_DIR)) fs.mkdirSync(SESSION_DIR, { recursive: true });
 
 let _botSock = null;
 let _instanceLockLost = false;
-let _fatalShutdown = false;
+const runtimeShutdown = createFatalShutdown({
+  getSocket: () => _botSock,
+  setSocket: socket => { _botSock = socket; },
+  releaseLock,
+  processRef: process,
+  logger: console,
+});
+const encerrarPorFalhaDeEstado = runtimeShutdown.shutdown;
 const isDuplicateMessageUpsert = createMessageUpsertDeduper();
-let billingSchedulerTimer = null;
 let _activeWaVersion = null;
 const _rejectedWaVersions = new Set();
 
-const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, getParticipantJids, resolveIdentityAliases } = require('./utils/identity');
+const {
+  getParticipantJids,
+  normalizarJidUsuario,
+  normalizarJidComDominio,
+  resolveIdentityAliases,
+} = require('./utils/identity');
 
-function obterJidsParticipante(participante) {
-  return getParticipantJids(participante);
-}
-
-function atualizarCacheContato(contato) {
-  const nome = contato?.name || contato?.notify || contato?.verifiedName;
-  if (typeof nome !== 'string' || !nome.trim()) return;
-  const ids = getParticipantJids(contato);
-  for (const id of ids) contactNames[id] = nome.trim();
-}
-
-// ─── Guards de crash ──────────────────────────────────────────────────────────
-process.on('unhandledRejection', (reason) => {
-  // Stack completo para identificar a origem das falhas assíncronas do Baileys.
-  console.error('[Process] unhandledRejection capturado:', reason?.stack || reason?.message || reason);
-});
-process.on('uncaughtException', (err) => {
-  console.error('[Process] uncaughtException capturado:', err?.stack || err?.message || err);
-});
-
-process.on('SIGINT',  async () => { saveData(); await releaseLock(); process.exit(); });
-process.on('SIGTERM', async () => { saveData(); await releaseLock(); process.exit(); });
+// ─── Tico Runtime: protecções do processo ─────────────────────────────────────
+registerProcessGuards({ processRef: process, saveData, releaseLock });
 
 // ─── Logger global ───────────────────────────────────────────────────────────
 // Silencioso, exceto por um "ouvido" para falhas de decrypt Signal. Quando a
@@ -247,27 +187,7 @@ const logger = pino(
   }
 );
 
-// ─── Encerramento seguro ──────────────────────────────────────────────────────
-function encerrarPorFalhaDeEstado(motivo, error = null) {
-  if (_fatalShutdown) return;
-  _fatalShutdown = true;
-
-  console.error(`[AuthState/Lock] Encerramento preventivo: ${motivo}`, error?.stack || error?.message || '');
-  const socket = _botSock;
-  _botSock = null;
-
-  try {
-    socket?.end?.(new Error(`Tico encerrado para proteger a sessão Signal: ${motivo}`));
-  } catch (closeError) {
-    console.error('[AuthState/Lock] Falha ao fechar o socket:', closeError?.message || closeError);
-  }
-
-  // Dá oportunidade ao socket para fechar; nunca tenta reconectar sem um lock válido.
-  setTimeout(async () => {
-    await releaseLock().catch(() => {});
-    process.exit(1);
-  }, 300);
-}
+// O encerramento fatal e a protecção contra duplicação pertencem ao Tico Runtime.
 
 async function iniciarBotProtegido() {
   try {
@@ -349,117 +269,36 @@ async function startBot() {
     });
   });
 
-  // Popula contactNames (usado por !gold, !mute, !ban, etc. para mostrar nome
-  // em vez do número/LID cru) — sem isso o objeto fica sempre vazio.
-  sock.ev.on('contacts.upsert', cs => {
-    for (const c of cs) atualizarCacheContato(c);
-  });
-  sock.ev.on('contacts.update', cs => {
-    for (const c of cs) atualizarCacheContato(c);
-  });
+  // Popula o cache de nomes usado pelos comandos do Router.
+  registerContactEvents(sock, { contactNames, getParticipantJids });
 
   // Votos de enquete
   const grupoHandler = require('./handlers/grupo');
   grupoHandler.registerPollVoteHandler(sock);
 
-  // Invalida o cache de metadados quando os participantes de um grupo mudam.
-  sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
-    invalidateGroupMetadataCached(id);
-    if (action === 'add') {
-      for (const p of participants) {
-        await atividadeSemanalHandler.registrarEntradaGrupo(id, p).catch(error => {
-          console.error('[AtividadeSemanal] Falha ao registar entrada de participante:', error?.message || error);
-        });
-        const participantIds = obterJidsParticipante(p);
-        const participantJid = participantIds.find(value => value.endsWith('@s.whatsapp.net'))
-          || participantIds[0];
-        if (!participantJid) continue;
-        const nomeDisplay = typeof p === 'object' ? (p.notify || p.name || p.verifiedName) : undefined;
-        await processarBemVindo(sock, id, participantJid, nomeDisplay, participantIds);
-      }
-    } else if (action === 'remove' || action === 'leave') {
-      const botIds = new Set([
-        normalizarJidUsuario(sock.user?.id),
-        normalizarJidComDominio(sock.user?.lid, 'lid'),
-      ].filter(Boolean));
-      const botSaiu = participants.some(p =>
-        obterJidsParticipante(p).some(participantId => botIds.has(participantId))
-      );
-
-      if (botSaiu) {
-        console.log(`🚪 Bot foi removido ou saiu do grupo ${id}. Limpando dados do ranking e integrantes do grupo...`);
-        const CarteiraGrupo = require('./models/CarteiraGrupo');
-        const GrupoConfig   = require('./models/GrupoConfig');
-        await atividadeSemanalHandler.limparGrupoAtividade(id).catch(error => {
-          console.error('[AtividadeSemanal] Falha ao limpar dados do grupo:', error?.message || error);
-        });
-        await CarteiraGrupo.deleteMany({ idGrupo: id });
-        await GrupoConfig.deleteOne({ idGrupo: id });
-      } else {
-        // Se um parceiro deixar o grupo de origem, encerra o relacionamento e seus bônus.
-        const relacionamentosEncerrados = await relacionamentoHandler.handleGroupParticipantLeave(
-          sock, id, participants, action, relacionamentos
-        );
-        if (relacionamentosEncerrados > 0) {
-          saveData();
-          console.log('[relacionamento] Encerrados automaticamente ' + relacionamentosEncerrados + ' vínculo(s) após saída de participante.');
-        }
-
-        // Um ou mais integrantes saíram/foram removidos do grupo — remove do rank do grupo
-        const CarteiraGrupo = require('./models/CarteiraGrupo');
-        // A camada central expande somente vínculos PN/LID confirmados e variantes
-        // telefónicas brasileiras; nunca fabrica PN a partir dos dígitos de um LID.
-        const targetJids = [...new Set(participants.flatMap(obterJidsParticipante))];
-        await atividadeSemanalHandler.registrarSaidaGrupo(id, participants).catch(error => {
-          console.error('[AtividadeSemanal] Falha ao registar saída de participante:', error?.message || error);
-        });
-        const setJids = await resolveIdentityAliases(targetJids, { includeBrazilianVariants: true });
-
-        const deletados = await CarteiraGrupo.deleteMany({
-          idGrupo: id,
-          idWhatsApp: { $in: setJids }
-        });
-
-        if (deletados.deletedCount > 0) {
-          console.log(`👤 Removidos ${deletados.deletedCount} integrante(s) que saíram do grupo ${id} do ranking.`);
-        }
-      }
-    }
+  // Centraliza os efeitos de entrada/saída sem alterar a ordem do evento Baileys.
+  registerGroupParticipantsUpdateEvent(sock, {
+    invalidateGroupMetadataCached,
+    atividadeSemanalHandler,
+    relacionamentoHandler,
+    relacionamentos,
+    saveData,
+    processarBemVindo,
+    getParticipantJids,
+    normalizarJidUsuario,
+    normalizarJidComDominio,
+    resolveIdentityAliases,
+    CarteiraGrupo,
+    GrupoConfig,
+    logger: console,
   });
 
-  // Mensagens
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    const lote = Array.isArray(messages) ? messages : [];
-    // O filtro é aplicado individualmente. Um comando recente num append não
-    // autoriza o processamento de todas as mensagens históricas do mesmo lote.
-    const elegiveis = lote.filter(msg => shouldProcessMessageUpsert(type, msg));
-    console.log(`[Messages] upsert recebido — type=${type} count=${lote.length} elegíveis=${elegiveis.length}`);
-
-    if (!elegiveis.length) {
-      if (type === 'append' && lote.length) {
-        console.log(`[Messages] append histórico ignorado — ${lote.length} mensagem(ns) sem comando recente ou resposta interactiva válida.`);
-      }
-      return;
-    }
-
-    for (const msg of elegiveis) {
-      if (msg?.key?.fromMe) continue;
-      if (!msg?.message) {
-        console.warn('[Messages] Mensagem elegível recebida sem payload descodificado.');
-        continue;
-      }
-      if (isDuplicateMessageUpsert(msg)) {
-        console.log('[Messages] Mensagem duplicada ignorada pelo ID do WhatsApp.');
-        continue;
-      }
-
-      console.log(`[Messages] Encaminhando ao roteador — jidType=${msg.key?.remoteJid?.split('@')[1] || 'unknown'}`);
-      try {
-        await handleMessage(sock, msg);
-      } catch (err) {
-        console.error('[MessageHandler] Erro no processamento da mensagem:', err?.stack || err?.message || err);
-      }
-    }
+  // O Tico Runtime filtra cada evento e encaminha mensagens elegíveis ao Router.
+  registerMessageUpsertEvent(sock, {
+    shouldProcessMessageUpsert,
+    isDuplicateMessageUpsert,
+    handleMessage,
+    logger: console,
   });
 
   // Conexão
@@ -479,13 +318,10 @@ async function startBot() {
     if (connection === 'close') {
       invalidateGroupQueryCache(sock);
       clearGroupMetadataCache();
-      if (_instanceLockLost || _fatalShutdown) return;
+      if (_instanceLockLost || runtimeShutdown.isShuttingDown()) return;
       pararAgendadorAvisosEmprego();
       republicaScheduler.pararCiclo();
-      if (billingSchedulerTimer) {
-        clearInterval(billingSchedulerTimer);
-        billingSchedulerTimer = null;
-      }
+      ticoScheduler.stopAll();
       schedulersIniciados = false;
       _botSock = null;
 
@@ -564,26 +400,33 @@ async function startBot() {
         ticoVipHandler.processVipBackupMaintenance(sock).catch(error => {
           console.error('[TicoVIP] Erro nos backups automáticos iniciais:', error.message);
         });
-        if (billingSchedulerTimer) clearInterval(billingSchedulerTimer);
-        billingSchedulerTimer = setInterval(() => {
+        ticoScheduler.scheduleInterval('billing-maintenance', () => Promise.all([
           cobrancaHandler.processBillingMaintenance(sock).catch(error => {
             console.error('[cobranca] Erro na verificação das mensalidades:', error.message);
-          });
+          }),
           ticoVipHandler.processVipBackupMaintenance(sock).catch(error => {
             console.error('[TicoVIP] Erro nos backups automáticos:', error.message);
-          });
-        }, 15 * 60 * 1000);
+          }),
+        ]), 15 * 60 * 1000);
 
-        setInterval(() => downloadsHandler.limparTmpAntigos(10 * 60 * 1000), 5 * 60 * 1000);
+        ticoScheduler.scheduleInterval(
+          'download-temp-cleanup',
+          () => downloadsHandler.limparTmpAntigos(10 * 60 * 1000),
+          5 * 60 * 1000,
+        );
         downloadsHandler.limparTmpAntigos(10 * 60 * 1000);
 
         schedulersIniciados = true;
         console.log('[Schedulers] Iniciados.');
 
-        setTimeout(() => rodarAtualizacao(sock), 10000);
-        setInterval(() => {
-          rodarAtualizacao(sock).catch(e => console.error('⚠️ Erro na sincronização periódica de grupos:', e.message));
-        }, 15 * 60 * 1000);
+        ticoScheduler.scheduleInterval(
+          'group-sync',
+          () => rodarAtualizacao(sock).catch(error => {
+            console.error('⚠️ Erro na sincronização periódica de grupos:', error.message);
+          }),
+          15 * 60 * 1000,
+          { initialDelayMs: 10_000 },
+        );
       }
     }
   });
@@ -607,7 +450,7 @@ const port    = process.env.PORT || 3000;
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 
-app.use(require('./utils/cors').corsMiddleware);
+app.use(require('./services/tico-security/cors').corsMiddleware);
 
 app.use(express.json({ limit: '1mb' }));
 

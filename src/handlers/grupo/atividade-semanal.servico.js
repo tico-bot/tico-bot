@@ -132,7 +132,7 @@ async function contabilizarMensagemSemanal(idGrupo, identidade, semana, nome, vi
       $set: { nome: nome || null },
       $setOnInsert: { semanaInicio: semana.inicio, semanaFim: semana.fim },
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
   );
 }
 
@@ -296,7 +296,7 @@ async function criarOuActualizarMembro(idGrupo, identidades, nome, vigenciaDesde
   return AtividadeGrupoMembro.findOneAndUpdate(
     { idGrupo, idWhatsApp: identidade },
     { $set: { nome: nome || null, vigenciaDesde } },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
   );
 }
 

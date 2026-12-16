@@ -78,20 +78,30 @@ O Tico é composto por dois serviços Node.js independentes, que podem compartil
 
 | Caminho | Responsabilidade |
 |---|---|
-| **src/bot.js** | Inicialização do processo, ligação ao MongoDB, conexão com o WhatsApp, eventos e tarefas agendadas. |
-| **src/router.js** | Ponto central de encaminhamento de mensagens e comandos. |
+| **src/README.md** | Mapa da estrutura interna de `src/`, organização por domínio e regras para fachadas de compatibilidade. |
+| **src/bot.js** | Ponto de composição: ligação ao MongoDB, configuração do socket, servidor HTTP e arranque dos domínios. Os guards, o encerramento fatal, os eventos de contactos e os efeitos de entrada/saída de participantes são delegados ao Tico Runtime. |
+| **src/router.js** | Entrada compatível do encaminhamento de mensagens e comandos. Mantém as políticas transversais e os domínios ainda não extraídos; Futebol e Quiz já são despachados por módulos próprios do Tico Router. |
 | **src/mongoAuthState.js** | Persistência do estado de autenticação do WhatsApp no MongoDB. |
 | **src/handlers/** | Implementação das funcionalidades e regras de negócio. |
 | **src/handlers/grupo/** | Administração, moderação, boas-vindas e configurações de grupos. |
 | **src/handlers/diversao/** | Jogos, economia, pets e outros sistemas de entretenimento. |
 | **src/handlers/menus/** | Conteúdo e organização dos menus. |
 | **src/handlers/utilidade/** | Utilidades, downloads, perfil e fluxos interativos. |
-| **src/handlers/utilidade/play-interactive.js** | Construção, envio e interpretação de respostas Native Flow. |
+| **src/services/** | Serviços transversais organizados por domínio, incluindo Tico Cache, Tico Connect, Tico Logger, Tico Messages, Tico Queue, Tico Router, Tico Runtime, Tico Scheduler, Tico Security e Tico Media. |
+| **src/services/tico-messages/** | Formatação, decoração do socket, interpretação de respostas, política de upserts e construção/envio Native Flow, separados por responsabilidade. |
+| **src/services/tico-security/** | Políticas de anti-flood, anti-link, acesso do bot, validação de autenticação, CORS e OTP. |
+| **src/services/tico-media/** | Conversão de figurinhas, políticas de duração de vídeo, remoção de fundo, metadados de áudio/figurinhas, cache local e biblioteca de mídia. |
+| **src/services/tico-queue/** | Filas de tarefas externas; neste momento, fila serializada do YouTube com prioridade VIP, intervalo mínimo e cooldown por rate limit. |
+| **src/services/tico-scheduler/** | Registo e ciclo de vida dos intervalos globais do processo, com prevenção de duplicação, controlo de sobreposição e paragem na desconexão. |
+| **src/services/tico-runtime/** | Guards do processo, encerramento fatal e registo dos eventos `messages.upsert`, contactos e participantes de grupos, com efeitos externos injectados pelo ponto de composição. |
+| **src/services/tico-router/** | Estado transitório, matching de comandos, cache TTL de grupos e dispatch de domínios de Futebol e Quiz em módulos independentes. |
+| **src/handlers/utilidade/play-interactive.js** | Fachada de compatibilidade para os consumidores existentes de Native Flow. |
 | **src/models/** | Modelos e estruturas persistidas com Mongoose. |
 | **src/routes/** | Endpoints HTTP e comunicação interna com o processo do bot. |
 | **src/config/** | Configurações específicas dos módulos. |
-| **src/utils/** | Funções partilhadas, identidade, prefixos, persistência, limites e serviços auxiliares. |
+| **src/utils/** | Utilitários partilhados e fachadas de compatibilidade para serviços centralizados. |
 | **src/scripts/** | Instalação, preparação, validação e manutenção do ambiente. |
+| **tests/** | Suite do bot principal, organizada por handlers, modelos, rotas, serviços e utilitários. A estrutura espelha os domínios de `src/`. |
 | **functions/server.js** | Servidor HTTP independente da API auxiliar. |
 | **functions/index.js** | Operações de conta, perfil, jogos, economia e funcionalidades relacionadas. |
 | **functions/mongo-store.js** | Adaptador de persistência MongoDB da API auxiliar, incluindo operações transacionais. |
@@ -130,7 +140,63 @@ Tico-Bot/
 │   ├── models/
 │   ├── routes/
 │   ├── scripts/
+│   ├── services/
+│   │   ├── tico-cache.js
+│   │   ├── tico-connect.js
+│   │   ├── tico-logger.js
+│   │   ├── tico-queue/
+│   │   │   ├── index.js
+│   │   │   └── youtube.js
+│   │   ├── tico-scheduler/
+│   │   │   └── index.js
+│   │   ├── tico-runtime/
+│   │   │   ├── index.js
+│   │   │   ├── process-lifecycle.js
+│   │   │   ├── socket-events.js
+│   │   │   ├── contact-events.js
+│   │   │   └── group-participants-events.js
+│   │   ├── tico-router/
+│   │   │   ├── index.js
+│   │   │   ├── command-text.js
+│   │   │   ├── group-config-cache.js
+│   │   │   ├── state.js
+│   │   │   └── dispatch/
+│   │   │       ├── football.js
+│   │   │       └── quiz.js
+│   │   ├── tico-messages/
+│   │   │   ├── formatting.js
+│   │   │   ├── socket.js
+│   │   │   ├── interactive-commands.js
+│   │   │   ├── upsert-policy.js
+│   │   │   ├── native-flow.js
+│   │   │   └── index.js
+│   │   ├── tico-security/
+│   │   │   ├── index.js
+│   │   │   ├── anti-flood-policy.js
+│   │   │   ├── anti-link-message.js
+│   │   │   ├── bot-access-policy.js
+│   │   │   ├── auth-input.js
+│   │   │   ├── cors.js
+│   │   │   └── otp.js
+│   │   └── tico-media/
+│   │       ├── index.js
+│   │       ├── stickers.js
+│   │       ├── video-policy.js
+│   │       ├── background-removal.js
+│   │       ├── audio-metadata.js
+│   │       ├── sticker-metadata.js
+│   │       ├── library.js
+│   │       └── local-cache.js
 │   └── utils/
+├── tests/
+│   ├── handlers/
+│   ├── models/
+│   ├── routes/
+│   ├── services/
+│   │   ├── tico-queue/
+│   │   └── tico-router/
+│   ├── utils/
+│   └── README.md
 ├── package.json
 ├── package-lock.json
 ├── render.yaml
@@ -353,7 +419,7 @@ Execute estes comandos dentro da pasta **functions/**.
 
 ## 9. Testes e validação
 
-Os testes utilizam o test runner nativo do Node.js.
+Os testes utilizam o test runner nativo do Node.js. Os **222 ficheiros de teste do bot principal** ficam em `tests/`, separados do código de produção e organizados numa árvore que espelha os domínios de `src/`. Os testes da API auxiliar continuam em `functions/`, junto do seu pacote independente.
 
 ### Processo principal
 
@@ -373,6 +439,11 @@ O **package.json** também disponibiliza scripts específicos, por exemplo:
 
 ~~~bash
 npm run test:security
+npm run test:ytdlp
+npm run test:queue
+npm run test:scheduler
+npm run test:runtime
+npm run test:router
 npm run test:cloud-downloads
 npm run test:menus
 npm run test:auth-security
@@ -535,9 +606,15 @@ Se uma credencial for publicada acidentalmente, considere-a comprometida e proce
 
 ## 13. Documentação complementar
 
-A pasta **docs/** reúne documentos técnicos específicos. Consulte o documento correspondente antes de alterar um desses sistemas.
+A pasta **docs/** está organizada por área. O [índice da documentação](docs/README.md) reúne os documentos e explica a finalidade de cada categoria.
 
-- **docs/play-media-cache-local.md** — funcionamento e limites do cache local de mídia.
+- **docs/architecture/** — desenho do sistema, fronteiras e histórico das etapas de centralização.
+- **docs/security/** — investigações técnicas e políticas de segurança.
+- **docs/features/** — especificações e comportamento das funcionalidades.
+- **docs/billing/** — planos, cobrança e Tico VIP.
+- **docs/media/** — cache e fluxos de mídia.
+- **docs/api/** — contratos e documentação das APIs.
+- **docs/archive/** — notas históricas preservadas, sem carácter de especificação vigente.
 
 A documentação específica deve acompanhar o código. Quando uma implementação mudar, atualize o documento correspondente na mesma alteração.
 

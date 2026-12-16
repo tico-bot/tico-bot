@@ -26,7 +26,7 @@ async function creditarGold(userId, jid, valor, descricao) {
   const atualizado = await Usuario.findOneAndUpdate(
     { idWhatsApp: userId },
     { $inc: { gold: valor }, $setOnInsert: { xp: 0, level: 1 } },
-    { new: true, upsert: true, setDefaultsOnInsert: true }
+    { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
   );
   return { linked: false, gold: atualizado?.gold ?? null };
 }

@@ -226,7 +226,7 @@ async function _criarEmprestimo(userId, idGrupo, valor, prazoArg) {
     const criada = await CarteiraGrupo.findOneAndUpdate(
       { idWhatsApp: userId, idGrupo, 'emprestimo.ativo': { $ne: true } },
       { $set: { emprestimo } },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     if (!criada?.emprestimo?.ativo || criada.emprestimo.requestId !== requestId) return null;
 
@@ -266,7 +266,7 @@ async function _criarEmprestimo(userId, idGrupo, valor, prazoArg) {
         },
       },
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   if (!criada?.emprestimo?.ativo || criada.emprestimo.requestId !== requestId) return null;
   if (iof > 0) {
@@ -322,7 +322,7 @@ async function _quitarEmprestimo(userId, idGrupo, divida, item = 'Quitação de 
           'emprestimo.proximoEmprestimo': new Date(Date.now() + EMPRESTIMO_CONFIG.cooldownMs),
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     return liquidado ? { ...saldoAtualizado, emprestimo: liquidado.emprestimo } : null;
   }
@@ -343,7 +343,7 @@ async function _quitarEmprestimo(userId, idGrupo, divida, item = 'Quitação de 
         },
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
 }
 

@@ -159,7 +159,7 @@ async function handlePermLink(sock, msg, content, jid) {
   await GrupoConfig.findOneAndUpdate(
     { idGrupo: jid },
     { $addToSet: { linksPermitidos: dominio } },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: 'after' },
   );
   invalidarCacheConfig(jid);
   await sock.sendMessage(jid, {
@@ -203,7 +203,7 @@ async function handleRemovePermLink(sock, msg, content, jid) {
   await GrupoConfig.findOneAndUpdate(
     { idGrupo: jid },
     { $set: { linksPermitidos: filtrada } },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: 'after' },
   );
   invalidarCacheConfig(jid);
   await sock.sendMessage(jid, { text: `✅ *${dominio}* foi removido da lista branca.` }, { quoted: msg });
@@ -264,7 +264,7 @@ async function handlePermAdm(sock, msg, content, jid) {
   await GrupoConfig.findOneAndUpdate(
     { idGrupo: jid },
     { $addToSet: { admsPermissao: { $each: ids } } },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: 'after' },
   );
   invalidarCacheConfig(jid);
   const nomeAlvo = await resolveDisplayName(alvo, sock, {}, {
@@ -310,7 +310,7 @@ async function handleRemovePermAdm(sock, msg, content, jid) {
   await GrupoConfig.findOneAndUpdate(
     { idGrupo: jid },
     { $set: { admsPermissao: filtrada } },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: 'after' },
   );
   invalidarCacheConfig(jid);
   await sock.sendMessage(jid, {

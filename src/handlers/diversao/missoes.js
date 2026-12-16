@@ -90,7 +90,7 @@ async function prepareDailyMissionState(userId) {
         $set: { dailyMissions: fresh },
         $setOnInsert: { idWhatsApp: userId, gold: 0, xp: 0, level: 1 },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     return updated?.dailyMissions ?? fresh;
@@ -128,7 +128,7 @@ async function incrementMission(userId, missionId, amount = 1) {
     const incrementado = await Usuario.findOneAndUpdate(
       { idWhatsApp: userId, 'dailyMissions.date': state.date },
       { $inc: { [`dailyMissions.progress.${missionId}`]: amount } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!incrementado) return;
 
@@ -273,7 +273,7 @@ async function handleMissao(sock, msg, jid, caption, getPrefix) {
                 [`dailyMissions.claimed.${mission.id}`]:   true,
               },
             },
-            { new: true, session }
+            { returnDocument: 'after', session }
           );
 
           if (!updated) return;

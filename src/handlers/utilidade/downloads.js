@@ -9,8 +9,8 @@ const sharp = require('sharp');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const { sendPlayInteractiveMenu } = require('./play-interactive');
 const { escolherAvisoInterativo } = require('./avisos-interativos');
-const { createYoutubeRequestQueue } = require('./youtube-request-queue');
-const { localMediaCache } = require('./media-cache-local');
+const { createYoutubeRequestQueue } = require('../../services/tico-queue');
+const { localMediaCache } = require('../../services/tico-media/local-cache');
 const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../utils/identity');
 const { isVipGroupActive } = require('../tico-vip');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
@@ -18,9 +18,9 @@ const {
   formatarCartaoTicoOrnamentado,
   compactarCabecalhoCartaoTico,
 } = require('../../utils/mensagens');
-const { createTicoStickerMessage } = require('../../utils/sticker-metadata');
-const { embedMp3Metadata, buildTicoDocumentFileName } = require('../../utils/mp3-metadata');
-const { VIDEO_INPUT_MAX_SECONDS } = require('../../utils/video-sticker-speed');
+const { createTicoStickerMessage } = require('../../services/tico-media/sticker-metadata');
+const { embedMp3Metadata, buildTicoDocumentFileName } = require('../../services/tico-media/audio-metadata');
+const { VIDEO_INPUT_MAX_SECONDS } = require('../../services/tico-media/video-policy');
 
 const PENDING_MUSIC_TTL_MS = 10 * 60 * 1000;
 const MAX_EXTERNAL_RESPONSE_HEADER_SIZE = 64 * 1024;
@@ -57,7 +57,7 @@ function storePendingMusicForMessage(pendingMusic, msg, pending, ttlMs = PENDING
   return keys;
 }
 const { fetchBuffer } = require(path.join(__dirname, '..', '..', 'fetchurl'));
-const { convertVideoToSticker } = require(path.join(__dirname, '..', '..', 'sticker'));
+const { convertVideoToSticker } = require(path.join(__dirname, '..', '..', 'services', 'tico-media', 'stickers'));
 
 const blockedNetworks = new net.BlockList();
 [

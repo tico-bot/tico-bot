@@ -94,25 +94,27 @@ async function handleMedievalToggle(sock, msg, jid, args, isAdmin) {
     if (ativo) {
       return sock.sendMessage(jid, {
         text:
-          `⚔️🏰 *MODO MEDIEVAL ATIVADO!* 🏰⚔️\n\n` +
+          `┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓\n` +
+          `┋✦ ⚔️ MODO MEDIEVAL ATIVO ⚔️ ✦\n` +
+          `┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛\n\n` +
           `🗡️ O reino desperta! Guerreiros, magos e heróis — preparem-se para a batalha!\n\n` +
           `📜 *Comandos disponíveis:*\n` +
-          `▸ *!ficha* — Ver sua ficha de personagem\n` +
-          `▸ *!atacar @alguém* — Atacar um inimigo\n` +
-          `▸ *!magia @alguém* — Usar habilidade elemental\n` +
-          `▸ *!missaomed* — Embarcar em uma missão\n` +
-          `▸ *!recargamana* — Recuperar HP e mana\n` +
-          `▸ *!lojamedieval* — Ver loja de armas, armaduras e poções\n` +
-          `▸ *!comprar [item]* — Comprar um item\n` +
-          `▸ *!equipar [item]* — Equipar arma ou armadura\n` +
-          `▸ *!desequipar arma/armadura* — Remover item equipado\n` +
-          `▸ *!usarpocao [nome]* — Usar poção do inventário\n` +
-          `▸ *!invmed* — Ver seus itens\n` +
-          `▸ *!sistemmedieval* — Como funciona o sistema\n\n` +
+          `▸ *!ficha*\n` +
+          `▸ *!atacar @alguém*\n` +
+          `▸ *!magia @alguém*\n` +
+          `▸ *!missaomed*\n` +
+          `▸ *!recargamana*\n` +
+          `▸ *!lojamedieval*\n` +
+          `▸ *!comprar [item]*\n` +
+          `▸ *!equipar [item]*\n` +
+          `▸ *!desequipar arma/armadura*\n` +
+          `▸ *!usarpocao [nome]*\n` +
+          `▸ *!invmed*\n` +
+          `▸ *!sistemmedieval*\n\n` +
           `📊 *RANKING E HISTÓRICO*\n` +
-          `▸ *!rankmedieval* — Ranking de guerreiros\n` +
-          `▸ *!historico* — Suas últimas batalhas\n` +
-          `▸ *!menumediev* — Ver todos os comandos\n\n` +
+          `▸ *!rankmedieval*\n` +
+          `▸ *!historico*\n` +
+          `▸ *!menumediev*\n\n` +
           `_Use *!ficha* para criar seu personagem!_ ⚔️`,
       }, { quoted: msg });
     } else {
@@ -240,7 +242,7 @@ async function handleAtacar(sock, msg, jid, senderJid, nomeDisplay, targetJid) {
     const defensorAtualizado = await MedievalPersonagem.findOneAndUpdate(
       { idWhatsApp: targetJid, idGrupo: jid, hp: { $gt: 0 } },
       [{ $set: { hp: { $max: [0, { $subtract: ['$hp', dano] }] } } }],
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!defensorAtualizado) {
       return sock.sendMessage(jid, {
@@ -380,7 +382,7 @@ async function handleMagia(sock, msg, jid, senderJid, nomeDisplay, targetJid) {
     const defensorAtualizado = await MedievalPersonagem.findOneAndUpdate(
       { idWhatsApp: targetJid, idGrupo: jid, hp: { $gt: 0 } },
       [{ $set: { hp: { $max: [0, { $subtract: ['$hp', dano] }] } } }],
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!defensorAtualizado) {
       return sock.sendMessage(jid, {
@@ -536,7 +538,7 @@ async function handleMissao(sock, msg, jid, senderJid, nomeDisplay) {
             ultimaMissao: new Date(),
           },
         }],
-        { new: false }
+        { returnDocument: 'before' }
       );
       const novoHp   = Math.max(5, antes.hp - danoTomado);
       const danoReal = antes.hp - novoHp;
@@ -585,7 +587,7 @@ async function handleRecargaMana(sock, msg, jid, senderJid, nomeDisplay) {
           ultimaRecarga: new Date(),
         },
       }],
-      { new: false }
+      { returnDocument: 'before' }
     );
 
     const hpGanhoCalc = Math.floor(antes.hpMax * 0.6);

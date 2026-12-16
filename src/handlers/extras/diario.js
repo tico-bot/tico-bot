@@ -100,7 +100,7 @@ async function handleDiario(sock, msg, jid) {
         $max: { best: streak },
         $inc: { totalClaims: 1 },
       },
-      { new: true, upsert: true, setDefaultsOnInsert: true }
+      { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
     );
   } catch (e) {
     if (e?.code === 11000) {

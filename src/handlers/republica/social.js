@@ -110,7 +110,7 @@ async function solicitarBolsa(idGrupo, usuarioId) {
         motivoSuspensao: null,
       },
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   );
   return { ok: true, beneficio, familia };
 }
@@ -222,7 +222,7 @@ async function pagarDoFundoSocial(idGrupo, fundo, valor, tipo, categoria, usuari
       const estado = await RepublicaEstado.findOneAndUpdate(
         { idGrupo, ['tesouro.' + destino.estado]: { $gte: montante } },
         { $inc: { ['tesouro.' + destino.estado]: -montante, 'tesouro.gastoTotal': montante } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!estado) {
         const erro = new Error('FUNDO_INSUFICIENTE');

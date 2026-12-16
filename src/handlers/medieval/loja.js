@@ -205,7 +205,7 @@ async function handleComprarMedieval(sock, msg, jid, senderJid, nomeDisplay, arg
           carteiraAtualizada = await CarteiraGrupo.findOneAndUpdate(
             { idWhatsApp: senderJid, idGrupo: jid, gold: { $gte: item.preco } },
             { $inc: { gold: -item.preco } },
-            { new: true, upsert: false, session },
+            { returnDocument: 'after', upsert: false, session },
           );
           if (!carteiraAtualizada) throw new Error('GOLD_INSUFICIENTE');
           await MedievalPersonagem.updateOne(
@@ -480,7 +480,7 @@ async function handleUsarPocao(sock, msg, jid, senderJid, nomeDisplay, args) {
         [chaveMap]: { $gt: 0 },
       },
       { $inc: { [chaveMap]: -1 } },
-      { new: false }
+      { returnDocument: 'before' }
     );
 
     if (!resultado) {
@@ -607,7 +607,7 @@ async function handleSellMed(sock, msg, jid, senderJid, nomeDisplay, args) {
         [chaveMap]: { $gte: quantidade },
       },
       { $inc: { [chaveMap]: -quantidade } },
-      { new: false }
+      { returnDocument: 'before' }
     );
 
     if (!resultado) {
@@ -734,7 +734,7 @@ async function handleGiveMed(sock, msg, jid, senderJid, nomeDisplay, targetJid, 
         const resultado = await MedievalPersonagem.findOneAndUpdate(
           { idWhatsApp: senderJid, idGrupo: jid, [chaveMap]: { $gte: quantidade } },
           { $inc: { [chaveMap]: -quantidade } },
-          { new: false, session }
+          { returnDocument: 'before', session }
         );
         if (!resultado) {
           throw new Error('ESTOQUE_INSUFICIENTE');

@@ -65,7 +65,7 @@ async function criarMatch(sock, autor, alvo, grupoAnuncio) {
         ativo: true,
       },
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   );
 
   const chaveNotificacao = 'ppp_match:' + String(match.chave || chave);

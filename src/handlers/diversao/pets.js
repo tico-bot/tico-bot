@@ -447,7 +447,7 @@ async function consumirItemPet(userId, idGrupo, chaves) {
     const carteira = await CarteiraGrupo.findOneAndUpdate(
       { idWhatsApp: userId, idGrupo, [`itensPets.${chave}`]: { $gt: 0 } },
       { $inc: { [`itensPets.${chave}`]: -1 } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (carteira) return { chave, origem: 'grupo' };
   }
@@ -457,7 +457,7 @@ async function consumirItemPet(userId, idGrupo, chaves) {
     const usuario = await Usuario.findOneAndUpdate(
       { idWhatsApp: userId, [`inventory.${chave}`]: { $gt: 0 } },
       { $inc: { [`inventory.${chave}`]: -1 } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (usuario) return { chave, origem: 'global' };
   }
@@ -627,7 +627,7 @@ async function handleCapturarPet(sock, msg, jid, caption = '', interfaceOptions 
       sections: [{
         title: 'Método de captura',
         rows: [
-          { title: 'Capturar sem bola especial', description: 'Sem consumir item adicional', id: 'tico:pet:catch:normal' },
+          { title: 'Capturar sem especial', description: 'Sem consumir item adicional', id: 'tico:pet:catch:normal' },
           { title: 'Esfera Íris', description: '+10% de chance · consome 1 unidade', id: 'tico:pet:catch:pokebola' },
           { title: 'Esfera Aurora', description: '+20% de chance · consome 1 unidade', id: 'tico:pet:catch:superbola' },
           { title: 'Esfera Eclipse', description: '+35% de chance · consome 1 unidade', id: 'tico:pet:catch:ultrabola' },
@@ -656,7 +656,7 @@ async function handleCapturarPet(sock, msg, jid, caption = '', interfaceOptions 
     reservado = await PetSpawn.findOneAndUpdate(
       { idGrupo: jid, 'personagemAtivo.spawnedAt': spawn.spawnedAt },
       { $unset: { personagemAtivo: '' } },
-      { new: false }
+      { returnDocument: 'before' }
     );
   } catch (err) {
     console.error('[capturar] Não foi possível reservar personagem:', err.message || err);
@@ -1759,7 +1759,7 @@ async function handleAbrigo(sock, msg, jid, caption = '') {
           'petShelter.leftAt': legado.petShelter.leftAt ?? null,
         },
         { $set: { 'petShelter.isSheltered': false, 'petShelter.shelteredPet': null, 'petShelter.leftAt': null } },
-        { new: true }
+        { returnDocument: 'after' }
       );
     } catch (err) {
       console.error('[abrigo:migrar] Erro ao reservar personagem antigo:', err);
@@ -1787,7 +1787,7 @@ async function handleAbrigo(sock, msg, jid, caption = '') {
             },
           },
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
       if (!salvo) throw new Error('A carteira do grupo mudou durante a migração.');
     } catch (err) {
@@ -1863,7 +1863,7 @@ async function handleAbrigo(sock, msg, jid, caption = '') {
             },
           },
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
 
       if (!resultado) {
@@ -1980,7 +1980,7 @@ async function handleAbrigo(sock, msg, jid, caption = '') {
             },
           },
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
     } catch (err) {
       console.error('[abrigo:pegar] Erro ao liberar pet do abrigo:', err);
@@ -2144,7 +2144,7 @@ async function triggerSpawn(sock, groupJid) {
         ],
       },
       { $set: { personagemAtivo: spawn } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!reivindicado) {
       console.log(`[triggerSpawn] Já existe personagem ativo em ${groupJid}; spawn ignorado.`);
@@ -2668,7 +2668,7 @@ async function handlePetToggle(sock, msg, jid, caption = '') {
     docAnterior = await PetSpawn.findOneAndUpdate(
       { idGrupo: jid },
       { $set: { spawnAtivo: novoEstado } },
-      { upsert: true, new: false } // new:false retorna o doc ANTES da atualização
+      { upsert: true, returnDocument: 'before' } // new:false retorna o doc ANTES da atualização
     ).select('spawnAtivo').lean();
   } catch (err) {
     console.error('[handlePetToggle] Erro ao salvar:', err.message);

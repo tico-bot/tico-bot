@@ -837,7 +837,7 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
   const usuario = await Usuario.findOneAndUpdate(
     { idWhatsApp: reportedJid },
     { $inc: { [`warnings.${groupKey}`]: 1 } },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: 'after' },
   );
 
   const current = usuario?.warnings?.get?.(groupKey) ?? usuario?.warnings?.[groupKey] ?? 0;

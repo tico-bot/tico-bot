@@ -1,8 +1,8 @@
 'use strict';
 
-const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, resolveIdentityAliases, resolvePhoneAndJid } = require('../../utils/identity');
+const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, resolveIdentityAliases, resolveIdentityMappings, resolvePhoneAndJid } = require('../../utils/identity');
 const { getAlternateSenderJids, getParticipantJids, sameWhatsAppIdentity } = require('../../utils/identity');
-const { isOwnerIdentity } = require('../extras/_shared');
+const { isOwnerJid } = require('../extras/_shared');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── ESTADO GLOBAL COMPARTILHADO (em memória) ──────────────────
@@ -32,67 +32,48 @@ const mutedUsers = new Map();
 // Evita rate-limit do WhatsApp em grupos movimentados. TTL de 5 minutos;
 // invalidado automaticamente por tempo.
 
-if (!global._groupMetadataCache) global._groupMetadataCache = new Map();
+const { createAsyncTtlCache } = require('../../services/tico-cache');
+
 const GROUP_METADATA_TTL_MS = 5 * 60 * 1000;
-const groupMetadataPending = new Map();
-const groupMetadataVersions = new Map();
+
+// Mantém o Map global e o formato { meta, fetchedAt } por compatibilidade com
+// componentes que validam a metadata confirmada do grupo antes de autorizar.
+function getGroupMetadataStore() {
+  if (!(global._groupMetadataCache instanceof Map)) {
+    global._groupMetadataCache = new Map();
+  }
+  return global._groupMetadataCache;
+}
+
+const groupMetadataCache = createAsyncTtlCache({
+  getCache: getGroupMetadataStore,
+  ttlMs: GROUP_METADATA_TTL_MS,
+  readValue: entry => entry?.meta,
+  readTimestamp: entry => entry?.fetchedAt,
+  createEntry: (meta, fetchedAt) => ({ meta, fetchedAt }),
+  shouldCache: meta => Boolean(meta),
+  staleOnError: true,
+  onError: ({ key, error }) => {
+    console.error(`[getGroupMetadataCached] Erro ao buscar metadata para ${key}:`, error?.message || error);
+  },
+});
 
 function invalidateGroupMetadataCached(groupJid) {
   if (typeof groupJid !== 'string' || !groupJid) return false;
-  groupMetadataVersions.set(groupJid, (groupMetadataVersions.get(groupJid) || 0) + 1);
-  return global._groupMetadataCache.delete(groupJid);
+  return groupMetadataCache.invalidate(groupJid);
 }
 
 function clearGroupMetadataCache() {
-  const keys = new Set([
-    ...global._groupMetadataCache.keys(),
-    ...groupMetadataPending.keys(),
-  ]);
-  for (const key of keys) {
-    groupMetadataVersions.set(key, (groupMetadataVersions.get(key) || 0) + 1);
-  }
-  global._groupMetadataCache.clear();
-  groupMetadataPending.clear();
+  return groupMetadataCache.clear();
 }
 
 async function getGroupMetadataCached(sock, groupJid, forceRefresh = false) {
   if (!groupJid || typeof groupJid !== 'string') return null;
-
-  const agora = Date.now();
-  const cached = global._groupMetadataCache.get(groupJid);
-  const version = groupMetadataVersions.get(groupJid) || 0;
-
-  if (!forceRefresh && cached && (agora - cached.fetchedAt) < GROUP_METADATA_TTL_MS) {
-    return cached.meta;
-  }
-
-  const active = groupMetadataPending.get(groupJid);
-  if (active?.version === version) return active.promise;
-
-  const promise = (async () => {
-    try {
-      const meta = await sock.groupMetadata(groupJid);
-      if (meta && (groupMetadataVersions.get(groupJid) || 0) === version) {
-        global._groupMetadataCache.set(groupJid, { meta, fetchedAt: Date.now() });
-      }
-      return meta;
-    } catch (err) {
-      console.error(`[getGroupMetadataCached] Erro ao buscar metadata para ${groupJid}:`, err.message);
-      if (cached && (groupMetadataVersions.get(groupJid) || 0) === version) {
-        return cached.meta;
-      }
-      throw err;
-    }
-  })();
-
-  groupMetadataPending.set(groupJid, { version, promise });
-  try {
-    return await promise;
-  } finally {
-    if (groupMetadataPending.get(groupJid)?.promise === promise) {
-      groupMetadataPending.delete(groupJid);
-    }
-  }
+  return groupMetadataCache.getOrLoad(
+    groupJid,
+    () => sock.groupMetadata(groupJid),
+    { forceRefresh }
+  );
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -111,37 +92,58 @@ function normalizeJidBase(jid) {
 }
 
 async function isAdmin(sock, groupJid, userJid, alternateJids = [], options = {}) {
-  if (!groupJid) return false;
-  const aliases = Array.isArray(alternateJids) ? alternateJids.filter(Boolean) : [alternateJids].filter(Boolean);
-  const candidates = [userJid, ...aliases].filter(Boolean);
+  if (!groupJid || typeof userJid !== 'string') return false;
 
-  // ADM+ recebe acesso global antes de consultar metadados ou cargo do grupo.
-  // Isso também evita falhas por rate-limit do WhatsApp quando o número já foi identificado.
-  if (await isOwnerIdentity(userJid, aliases)) return true;
-  if (!candidates.length) return false;
+  // Para autorização, somente o JID principal do evento pode iniciar a busca.
+  // Um alias PN/LID recebido junto da mensagem nunca concede acesso global.
+  const primaryJid = normalizarJidUsuario(userJid);
+  if (!primaryJid) return false;
+
+  // ADM Supremo continua global: PN principal é confirmado diretamente; um LID
+  // só herda a permissão por um vínculo persistido a partir de metadata do grupo.
+  if (isOwnerJid(primaryJid)) return true;
+  if (primaryJid.endsWith('@lid')) {
+    const verifiedMappings = await resolveIdentityMappings([primaryJid], { verifiedOnly: true });
+    if (verifiedMappings.some(mapping =>
+      mapping.lid === primaryJid && isOwnerJid(mapping.pn)
+    )) return true;
+  }
 
   try {
-    // Alguns grupos mantêm metadata em cache após mudanças de cargo. Com
-    // forceRefresh, o chamador pode exigir confirmação actualizada antes de negar.
-    const meta = await getGroupMetadataCached(sock, groupJid, options.forceRefresh === true);
-    if (!meta?.participants) return false;
+    let meta = await getGroupMetadataCached(sock, groupJid, options.forceRefresh === true);
+    if (!Array.isArray(meta?.participants)) return false;
 
-    // Compara JIDs completos. A parte numérica de PN e LID não é uma identidade.
-    const userJids = new Set(candidates.map(value => normalizarJidUsuario(value)).filter(Boolean));
-    const encontrarCorrespondente = () => meta.participants.find(p =>
-      getParticipantJids(p).some(value => userJids.has(value))
+    // A própria metadata do grupo é a fonte de autoridade para relacionar PN/LID.
+    // Exigimos exatamente um participante correspondente; ambiguidades falham fechadas.
+    let matches = meta.participants.filter(participant =>
+      getParticipantJids(participant).includes(primaryJid)
     );
 
-    // Evita consultar Mongo quando a metadata já confirma o JID exato.
-    let part = encontrarCorrespondente();
-    if (!part) {
-      const aliases = await resolveIdentityAliases([...userJids]);
-      for (const alias of aliases) userJids.add(alias);
-      part = encontrarCorrespondente();
+    // Um cache desatualizado não deve transformar um administrador legítimo
+    // em membro comum. Se não houver correspondência, consulta a metadata atual
+    // uma única vez, ainda exigindo o JID principal do evento.
+    if (matches.length === 0 && options.forceRefresh !== true) {
+      meta = await getGroupMetadataCached(sock, groupJid, true);
+      if (!Array.isArray(meta?.participants)) return false;
+      matches = meta.participants.filter(participant =>
+        getParticipantJids(participant).includes(primaryJid)
+      );
     }
-    if (part && await isOwnerIdentity(part.id, getParticipantJids(part))) return true;
-    const cargo = String(part?.admin || '').toLowerCase();
-    return part?.admin === true || part?.isAdmin === true || cargo === 'admin' || cargo === 'superadmin';
+    if (matches.length !== 1) return false;
+
+    const participant = matches[0];
+    const verifiedParticipantJids = getParticipantJids(participant);
+
+    // O proprietário global só é reconhecido a partir das identidades que a
+    // metadata atual associa ao participante principal, nunca de aliases da mensagem
+    // nem de vínculos PN/LID recuperados apenas do Mongo.
+    if (isOwnerJid(verifiedParticipantJids)) return true;
+
+    const cargo = String(participant?.admin || '').toLowerCase();
+    return participant?.admin === true ||
+      participant?.isAdmin === true ||
+      cargo === 'admin' ||
+      cargo === 'superadmin';
   } catch (err) {
     console.error('[isAdmin] Erro ao verificar permissão de admin:', err.message);
     return false;

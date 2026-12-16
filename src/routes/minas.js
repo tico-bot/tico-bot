@@ -231,7 +231,7 @@ function criarRouterMinas({
               $set: { status: 'active', ownerJid, saldoAposAposta: Number(carteiraDebitada.gold) || 0 },
               $inc: { versao: 1 },
             },
-            { new: true, session },
+            { returnDocument: 'after', session },
           ).select('+minas').lean();
           if (!ativada) throw new Error('Não foi possível confirmar a abertura da rodada.');
           partidaCriada = ativada;
@@ -324,7 +324,7 @@ function criarRouterMinas({
             },
             $inc: { versao: 1 },
           },
-          { new: true },
+          { returnDocument: 'after' },
         ).select('+minas').lean();
       } else {
         const abertas = [...(partida.casasAbertas || []), indice];
@@ -337,7 +337,7 @@ function criarRouterMinas({
             $set: { ultimaCasa: indice, multiplicador, premioPotencial },
             $inc: { versao: 1 },
           },
-          { new: true },
+          { returnDocument: 'after' },
         ).select('+minas').lean();
       }
 
@@ -386,7 +386,7 @@ function criarRouterMinas({
           const bloqueada = await MinasRodada.findOneAndUpdate(
             { ...filtroDono, status: 'active', versao },
             { $set: { status: 'paying' } },
-            { new: true, session },
+            { returnDocument: 'after', session },
           ).select('+minas').lean();
           if (!bloqueada) {
             conflito = true;
@@ -411,7 +411,7 @@ function criarRouterMinas({
               },
               $inc: { versao: 1 },
             },
-            { new: true, session },
+            { returnDocument: 'after', session },
           ).select('+minas').lean();
           if (!partidaFinal) throw new Error('Não foi possível finalizar o saque.');
         });

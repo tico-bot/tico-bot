@@ -40,7 +40,7 @@ async function getEstado(idGrupo) {
   return RepublicaEstado.findOneAndUpdate(
     { idGrupo },
     { $setOnInsert: { idGrupo } },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   );
 }
 
@@ -201,7 +201,7 @@ async function despesa(idGrupo, fundo, valor, categoria, responsavelId, benefici
   const debitado = await RepublicaEstado.findOneAndUpdate(
     { idGrupo, ['tesouro.' + fundo]: { $gte: montante } },
     { $inc: { ['tesouro.' + fundo]: -montante, 'tesouro.gastoTotal': montante } },
-    { new: true, session }
+    { returnDocument: 'after', session }
   );
   if (!debitado) return { ok: false, motivo: 'SALDO_INSUFICIENTE' };
   const [lancamento] = await RepublicaLancamento.create([{

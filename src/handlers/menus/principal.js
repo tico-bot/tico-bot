@@ -16,7 +16,7 @@ const CATEGORIAS = Object.freeze([
     menus: [
       { titulo: 'Figurinhas', comando: 'menufig' },
       { titulo: 'Efeitos de imagem', comando: 'menuefeitos' },
-      { titulo: 'Alteradores de áudio e vídeo', comando: 'alteradores' },
+      { titulo: 'Alteradores de mídia', comando: 'alteradores' },
     ],
   },
   {
@@ -28,13 +28,13 @@ const CATEGORIAS = Object.freeze([
     id: 'games',
     titulo: '🎮 Diversão & Jogos',
     menus: [
-      { titulo: 'Jogos, quizzes e brincadeiras', comando: 'menujogos' },
+      { titulo: 'Jogos & brincadeiras', comando: 'menujogos' },
       { titulo: 'Pega, Pensa ou Passa', comando: 'menuppp' },
     ],
   },
   {
     id: 'economy',
-    titulo: '💰 Economia & Marketplace',
+    titulo: '💰 Economia & Mercado',
     menus: [
       { titulo: 'Economia em Prata', comando: 'menuprata' },
       { titulo: 'Marketplace', comando: 'menumarket' },
@@ -52,7 +52,7 @@ const CATEGORIAS = Object.freeze([
   },
   {
     id: 'relationships',
-    titulo: '💑 Relacionamentos & Família',
+    titulo: '💑 Relações & Família',
     menus: [
       { titulo: 'Relacionamentos', comando: 'menucasal' },
       { titulo: 'Aniversários', comando: 'menuaniversario' },
@@ -61,7 +61,7 @@ const CATEGORIAS = Object.freeze([
   },
   {
     id: 'tools',
-    titulo: '🔧 Utilidades & Serviços',
+    titulo: '🔧 Utilidades & Perfil',
     menus: [
       { titulo: 'Utilidades e perfil', comando: 'menuutil' },
       { titulo: 'Empregos', comando: 'menuwork' },

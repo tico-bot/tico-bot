@@ -1,0 +1,383 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const stringWidth = require('string-width');
+const { envolverSocketTico } = require('../../../src/handlers/diversao/tico-ui');
+const {
+  handleBan,
+  handleMute,
+  handleDesmute,
+  handlePromoverRebaixar,
+} = require('../../../src/handlers/grupo/moderacao');
+
+const group = '120363111111111111@g.us';
+const admin = '5511888888888@s.whatsapp.net';
+const target = '5511999999999@s.whatsapp.net';
+const bot = '5511777777777@s.whatsapp.net';
+
+function makeHarness(participants = [
+  { id: admin, admin: 'admin' },
+  { id: target, admin: null },
+], updateResponse = null) {
+  global._groupMetadataCache?.delete(group);
+  const updates = [];
+  const replies = [];
+  const sock = {
+    async groupMetadata() { return { participants }; },
+    async groupParticipantsUpdate(jid, jids, action) {
+      updates.push({ jid, jids, action });
+      return typeof updateResponse === 'function'
+        ? updateResponse(jids, action)
+        : jids.map(participant => ({ jid: participant, status: '200' }));
+    },
+    async sendMessage(_jid, payload) { replies.push(payload); },
+    getName(jid) { return jid === target ? 'Membro teste' : null; },
+  };
+  const msg = {
+    key: { remoteJid: group, participant: admin },
+    message: {},
+  };
+  const content = {
+    extendedTextMessage: {
+      text: '',
+      contextInfo: { mentionedJid: [target] },
+    },
+  };
+  return { sock: envolverSocketTico(sock), msg, content, updates, replies };
+}
+
+function assertCartaoCompacto(texto, titulo) {
+  const linhas = String(texto || '').split(/\r?\n/u);
+  const cabecalho = `┏━ ${titulo} ━┓`;
+  const separador = `┋${'━'.repeat(Math.max(1, stringWidth(cabecalho) - 1))}`;
+
+  assert.equal(linhas[0], cabecalho);
+  assert.equal(linhas.at(-1), separador);
+  assert.equal(linhas.filter(linha => linha === cabecalho).length, 1);
+  assert.doesNotMatch(texto, /⋆｡𖦹|⭒/u);
+}
+
+test('ADM comum pode usar /promover sem autorização especial e não é rebaixado', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/promover @5511999999999';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
+
+  assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'promote' }]);
+  assert.match(h.replies.at(-1).text, /foi promovido\(a\) a admin/);
+  assert.equal(h.updates.some(update => update.jids.includes(admin) && update.action === 'demote'), false);
+  assert.equal(h.replies.some(reply => /sem permissão especial|rebaixado automaticamente/.test(reply.text || '')), false);
+});
+
+test('ADM comum pode usar /rebaixar', async () => {
+  const h = makeHarness([
+    { id: admin, admin: 'admin' },
+    { id: target, admin: 'admin' },
+  ]);
+  h.content.extendedTextMessage.text = '/rebaixar @5511999999999';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'demote', bot, {});
+
+  assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'demote' }]);
+  assert.match(h.replies.at(-1).text, /ADMIN REMOVIDO/);
+});
+
+test('ADM comum pode usar /mute e /desmute', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/mute @5511999999999';
+  await handleMute(h.sock, h.msg, h.content, group, bot, {});
+  assert.match(h.replies.at(-1).text, /foi silenciado/);
+  assertCartaoCompacto(h.replies.at(-1).text, '🔇 PARTICIPANTE SILENCIADO');
+
+  h.content.extendedTextMessage.text = '/desmute @5511999999999';
+  await handleDesmute(h.sock, h.msg, h.content, group, bot, {});
+  assert.match(h.replies.at(-1).text, /foi desmutado/);
+  assertCartaoCompacto(h.replies.at(-1).text, '🔊 PARTICIPANTE LIBERADO');
+});
+
+test('ADM comum pode usar /ban', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/ban @5511999999999';
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
+  const aviso = h.replies.find(reply => typeof reply.text === 'string');
+  assertCartaoCompacto(aviso.text, '🔨 PARTICIPANTE BANIDO');
+});
+
+test('/mute @all e /desmute @all usam cartões compactos', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/mute @all';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [];
+
+  await handleMute(h.sock, h.msg, h.content, group, bot, {});
+  assertCartaoCompacto(h.replies.at(-1).text, '🔇 PARTICIPANTES SILENCIADOS');
+  assert.match(h.replies.at(-1).text, /administradores.*preservados/i);
+
+  h.content.extendedTextMessage.text = '/desmute @all';
+  await handleDesmute(h.sock, h.msg, h.content, group, bot, {});
+  assertCartaoCompacto(h.replies.at(-1).text, '🔊 PARTICIPANTES LIBERADOS');
+});
+
+test('/mute sem alvo mostra a ajuda com cabeçalho compacto', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/mute';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [];
+
+  await handleMute(h.sock, h.msg, h.content, group, bot, {});
+
+  assertCartaoCompacto(h.replies.at(-1).text, '🔇 SILENCIAR PARTICIPANTES');
+  assert.match(h.replies.at(-1).text, /COMO USAR/u);
+});
+
+test('/ban sem alvo mostra a ajuda com cabeçalho compacto', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/ban';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [];
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assertCartaoCompacto(h.replies.at(-1).text, '🔨 REMOVER UM PARTICIPANTE');
+  assert.match(h.replies.at(-1).text, /@all/u);
+});
+
+test('/ban não permite remover o próprio Tico', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/ban @5511777777777';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [bot];
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, []);
+  assertCartaoCompacto(h.replies.at(-1).text, '🤖 BOT PROTEGIDO');
+});
+
+test('/mute não permite silenciar o próprio Tico', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/mute @5511777777777';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [bot];
+
+  await handleMute(h.sock, h.msg, h.content, group, bot, {});
+
+  assertCartaoCompacto(h.replies.at(-1).text, '🤖 BOT PROTEGIDO');
+});
+
+
+test('não anuncia /ban como sucesso quando o WhatsApp devolve status 403', async () => {
+  const h = makeHarness(undefined, jids =>
+    jids.map(jid => ({ jid, status: '403' }))
+  );
+  h.content.extendedTextMessage.text = '/ban @5511999999999';
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
+  assert.match(h.replies.at(-1).text, /não consegui confirmar a remoção/i);
+  assert.match(h.replies.at(-1).text, /status 403/i);
+  assertCartaoCompacto(h.replies.at(-1).text, '❌ REMOÇÃO NÃO CONFIRMADA');
+  assert.equal(h.replies.some(reply => /foi banido/.test(reply.text || '')), false);
+});
+
+test('não considera o /ban concluído quando a API não devolve confirmação', async () => {
+  const h = makeHarness(undefined, () => undefined);
+  h.content.extendedTextMessage.text = '/ban @5511999999999';
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.match(h.replies.at(-1).text, /não consegui confirmar a remoção/i);
+  assert.match(h.replies.at(-1).text, /não confirmou a remoção/i);
+  assertCartaoCompacto(h.replies.at(-1).text, '❌ REMOÇÃO NÃO CONFIRMADA');
+});
+
+test('/ban @all conta apenas os participantes confirmados pelo WhatsApp', async () => {
+  const h = makeHarness([
+    { id: admin, admin: 'admin' },
+    { id: target, admin: null },
+    { id: '5511777777666@s.whatsapp.net', admin: null },
+  ], jids => jids.map((jid, index) => ({
+    jid,
+    status: index === 0 ? '200' : '403',
+  })));
+  h.content.extendedTextMessage.text = '/ban @all';
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  const resposta = h.replies.at(-1).text;
+  assert.match(resposta, /Removidos confirmados: \*1\*/);
+  assert.match(resposta, /Não removidos\/sem confirmação: \*1\*/);
+  assertCartaoCompacto(resposta, '🔨 BANIMENTO EM MASSA CONCLUÍDO');
+  assert.equal(h.updates.length, 1);
+  assert.deepEqual(h.updates[0].jids, [target, '5511777777666@s.whatsapp.net']);
+});
+
+test('/ban não espera o envio do vídeo e do áudio para confirmar a remoção', async () => {
+  const fs = require('fs');
+  const leituraOriginal = fs.promises.readFile;
+  const h = makeHarness();
+  let tentativaDeMidia = false;
+  h.content.extendedTextMessage.text = '/ban @5511999999999';
+
+  h.sock.sendMessage = async (_jid, payload) => {
+    if (payload.video || payload.image) {
+      tentativaDeMidia = true;
+      assertCartaoCompacto(payload.caption, '🔨 PARTICIPANTE BANIDO');
+      return new Promise(() => {});
+    }
+    if (payload.audio) return new Promise(() => {});
+    h.replies.push(payload);
+  };
+  fs.promises.readFile = async () => Buffer.from('media');
+
+  try {
+    await handleBan(h.sock, h.msg, h.content, group, bot, {});
+    await Promise.resolve();
+    assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
+    assert.equal(tentativaDeMidia, true);
+    assert.match(h.replies.at(-1).text, /foi banido/);
+  } finally {
+    fs.promises.readFile = leituraOriginal;
+  }
+});
+
+test('membro comum continua sem permissão para /promover', async () => {
+  const nonAdmin = '5511666666666@s.whatsapp.net';
+  const h = makeHarness([
+    { id: nonAdmin, admin: null },
+    { id: target, admin: null },
+  ]);
+  h.msg.key.participant = nonAdmin;
+  h.content.extendedTextMessage.text = '/promover @5511999999999';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
+
+  assert.deepEqual(h.updates, []);
+  assert.match(h.replies.at(-1).text, /Apenas admins podem usar/);
+});
+
+test('/ban bloqueia auto-ban quando o remetente chega como LID e a marcação como PN', async () => {
+  const senderLid = '104535947214891@lid';
+  const senderPn = '5561999999999@s.whatsapp.net';
+  const h = makeHarness([
+    { id: senderLid, lid: senderLid, pn: senderPn, admin: 'admin' },
+    { id: target, admin: null },
+  ]);
+  h.msg.key.participant = senderLid;
+  h.content.extendedTextMessage.text = '/ban @5561999999999';
+  h.content.extendedTextMessage.contextInfo.mentionedJid = [senderPn];
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, []);
+  assert.match(h.replies.at(-1).text, /Você não pode banir a si mesmo/);
+});
+
+test('/ban remove o autor da mensagem respondida sem exigir menção', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/ban';
+  h.content.extendedTextMessage.contextInfo = {
+    stanzaId: 'quoted-message-123',
+    participant: target,
+    mentionedJid: [],
+    quotedMessage: { conversation: 'Mensagem da pessoa que será banida' },
+  };
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
+  assert.match(h.replies.at(-1).text, /foi banido/);
+});
+
+test('/ban em resposta resolve o PN quando a mensagem citada usa LID', async () => {
+  const targetLid = '104535947214892@lid';
+  const targetPn = '5511999999999@s.whatsapp.net';
+  const h = makeHarness([
+    { id: admin, admin: 'admin' },
+    { id: targetLid, lid: targetLid, pn: targetPn, admin: null },
+  ]);
+  h.content.extendedTextMessage.text = '/ban';
+  h.content.extendedTextMessage.contextInfo = {
+    stanzaId: 'quoted-lid-message-123',
+    participant: targetLid,
+    mentionedJid: [],
+    quotedMessage: { conversation: 'Mensagem de participante identificado por LID' },
+  };
+
+  await handleBan(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, [{ jid: group, jids: [targetPn], action: 'remove' }]);
+});
+
+
+test('/promover so anuncia sucesso depois da confirmacao do WhatsApp', async () => {
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/promover @5511999999999';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
+
+  const resposta = h.replies.at(-1).text;
+  assert.match(resposta, /NOVO ADMIN/);
+  assert.match(resposta, /permiss\u00f5es de administra\u00e7\u00e3o/);
+  assert.match(resposta, /@5511999999999/);
+});
+
+test('/rebaixar explica que a pessoa continua no grupo como participante', async () => {
+  const h = makeHarness([{ id: admin, admin: 'admin' }, { id: target, admin: 'admin' }]);
+  h.content.extendedTextMessage.text = '/rebaixar @5511999999999';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'demote', bot, {});
+
+  const resposta = h.replies.at(-1).text;
+  assert.match(resposta, /ADMIN REMOVIDO/);
+  assert.match(resposta, /continua no grupo como participante/);
+  assert.match(resposta, /j\u00e1 n\u00e3o possui as permiss\u00f5es administrativas/);
+});
+
+test('/promover nao anuncia sucesso quando o WhatsApp recusa a alteracao', async () => {
+  const h = makeHarness(undefined, jids => jids.map(jid => ({ jid, status: '403' })));
+  h.content.extendedTextMessage.text = '/promover @5511999999999';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
+
+  const resposta = h.replies.at(-1).text;
+  assert.match(resposta, /N\u00e3o foi poss\u00edvel confirmar a altera\u00e7\u00e3o/);
+  assert.match(resposta, /status 403/);
+  assert.doesNotMatch(resposta, /NOVO ADMIN/);
+});
+
+test('/promover @all apresenta contagens confirmadas e falhas reais', async () => {
+  const secondTarget = '5511222222222@s.whatsapp.net';
+  const h = makeHarness([
+    { id: admin, admin: 'admin' },
+    { id: target, admin: null },
+    { id: secondTarget, admin: null },
+  ], jids => jids.map((jid, index) => ({ jid, status: index === 0 ? '200' : '403' })));
+  h.content.extendedTextMessage.text = '/promover @all';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
+
+  const resposta = h.replies.at(-1).text;
+  assert.match(resposta, /PROMO\u00c7\u00c3O EM MASSA FINALIZADA/);
+  assert.match(resposta, /Promo\u00e7\u00f5es confirmadas: \*1\*/);
+  assert.match(resposta, /N\u00e3o confirmados: \*1\*/);
+  assert.match(resposta, /5511222222222.*status 403/);
+});
+
+
+test('/rebaixar @all preserves the command sender and Tico', async () => {
+  const secondAdmin = '5511222222222@s.whatsapp.net';
+  const h = makeHarness([
+    { id: admin, admin: 'admin' },
+    { id: target, admin: 'admin' },
+    { id: bot, admin: 'admin' },
+    { id: secondAdmin, admin: 'admin' },
+  ]);
+  h.content.extendedTextMessage.text = '/rebaixar @all';
+
+  await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'demote', bot, {});
+
+  assert.deepEqual(h.updates, [{ jid: group, jids: [target, secondAdmin], action: 'demote' }]);
+  assert.match(h.replies.at(-1).text, /REBAIXAMENTO EM MASSA FINALIZADO/);
+  assert.match(h.replies.at(-1).text, /Rebaixamentos confirmados: \*2\*/);
+});

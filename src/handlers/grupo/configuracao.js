@@ -1077,7 +1077,7 @@ async function handleFecharAbrir(sock, msg, jid, fechar, args = '') {
       await GrupoConfig.findOneAndUpdate(
         { idGrupo: jid },
         { $set: { idGrupo: jid, [campoHorario]: horario } },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
       invalidarCacheGrupo(jid);
 
@@ -1196,7 +1196,7 @@ async function handleAutoFecharToggle(sock, msg, jid, args = '') {
     await GrupoConfig.findOneAndUpdate(
       { idGrupo: jid },
       { $set: { idGrupo: jid, autoFecharAtivo: ativo } },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     invalidarCacheGrupo(jid);
 
@@ -1279,7 +1279,7 @@ async function handleLimparHorariosAutoFechar(sock, msg, jid) {
           autoFecharUltimaAberturaDia: 1,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     invalidarCacheGrupo(jid);
     await enviarCartaoAutoFechar(sock, msg, jid, '🧹 HORÁRIOS REMOVIDOS', [

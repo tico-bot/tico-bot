@@ -159,7 +159,7 @@ async function handleLevelToggle(sock, msg, jid, args, isAdminUser) {
     await GrupoConfig.findOneAndUpdate(
       { idGrupo: jid },
       { $set: { idGrupo: jid, xpAtivo: ativo } },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     try { require('../../router').invalidateGrupoConfigCache(jid); } catch {}

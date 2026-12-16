@@ -1,0 +1,143 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const {
+  registerProcessGuards,
+  createFatalShutdown,
+} = require('../../src/services/tico-runtime');
+
+test('regista e remove os guards de processo sem duplicar a API pública', async () => {
+  const processRef = new EventEmitter();
+  processRef.exit = () => { processRef.exitCalls = (processRef.exitCalls || 0) + 1; };
+  const logs = [];
+  const logger = { error: (...args) => logs.push(args) };
+  let saved = 0;
+  let released = 0;
+
+  const dispose = registerProcessGuards({
+    processRef,
+    saveData: () => { saved += 1; },
+    releaseLock: async () => { released += 1; },
+    logger,
+  });
+
+  assert.equal(processRef.listenerCount('unhandledRejection'), 1);
+  assert.equal(processRef.listenerCount('uncaughtException'), 1);
+  assert.equal(processRef.listenerCount('SIGINT'), 1);
+  assert.equal(processRef.listenerCount('SIGTERM'), 1);
+
+  processRef.emit('unhandledRejection', new Error('erro controlado'));
+  assert.equal(logs.length, 1);
+  await processRef.listeners('SIGTERM')[0]();
+  assert.equal(saved, 1);
+  assert.equal(released, 1);
+  assert.equal(processRef.exitCalls, 1);
+
+  assert.equal(dispose(), true);
+  assert.equal(dispose(), false);
+  assert.equal(processRef.listenerCount('SIGTERM'), 0);
+});
+
+test('encerramento fatal fecha o socket, liberta o lock e só executa uma vez', async () => {
+  let socket = { end(error) { this.error = error; } };
+  let scheduled = null;
+  let releases = 0;
+  const exits = [];
+  const logs = [];
+
+  const runtime = createFatalShutdown({
+    getSocket: () => socket,
+    setSocket: value => { socket = value; },
+    releaseLock: async () => { releases += 1; },
+    processRef: { exit: code => exits.push(code) },
+    setTimeoutFn: (fn, ms) => { scheduled = { fn, ms }; return scheduled; },
+    logger: { error: (...args) => logs.push(args) },
+  });
+
+  assert.equal(runtime.isShuttingDown(), false);
+  assert.equal(runtime.shutdown('falha de teste', new Error('detalhe')), true);
+  assert.equal(runtime.shutdown('segunda chamada'), false);
+  assert.equal(runtime.isShuttingDown(), true);
+  assert.equal(socket, null);
+  assert.match(scheduled.ms.toString(), /^300$/);
+  assert.match(logs[0][0], /Encerramento preventivo/);
+
+  await scheduled.fn();
+  assert.equal(releases, 1);
+  assert.deepEqual(exits, [1]);
+});
+
+test('regista messages.upsert, filtra cada mensagem e mantém a deduplicação', async () => {
+  const socket = { ev: new EventEmitter() };
+  const delivered = [];
+  const logs = [];
+  const warnings = [];
+  const errors = [];
+  const logger = {
+    log: (...args) => logs.push(args),
+    warn: (...args) => warnings.push(args),
+    error: (...args) => errors.push(args),
+  };
+  const duplicateIds = new Set(['duplicate']);
+  const dispose = require('../../src/services/tico-runtime').registerMessageUpsertEvent(socket, {
+    shouldProcessMessageUpsert: (_type, message) => message?.eligible === true,
+    isDuplicateMessageUpsert: message => duplicateIds.has(message.key.id),
+    handleMessage: async (_sock, message) => { delivered.push(message.key.id); },
+    logger,
+  });
+
+  const batch = [
+    { eligible: true, key: { id: 'normal', remoteJid: 'grupo@g.us' }, message: { conversation: '/menu' } },
+    { eligible: true, key: { id: 'from-me', fromMe: true, remoteJid: 'grupo@g.us' }, message: { conversation: '/menu' } },
+    { eligible: true, key: { id: 'missing-payload', remoteJid: 'grupo@g.us' } },
+    { eligible: true, key: { id: 'duplicate', remoteJid: 'grupo@g.us' }, message: { conversation: '/menu' } },
+    { eligible: false, key: { id: 'historical', remoteJid: 'grupo@g.us' }, message: { conversation: '/menu' } },
+  ];
+
+  const listener = socket.ev.listeners('messages.upsert')[0];
+  await listener({ messages: batch, type: 'notify' });
+
+  assert.deepEqual(delivered, ['normal']);
+  assert.equal(warnings.length, 1);
+  assert.ok(logs.some(args => String(args[0]).includes('Mensagem duplicada ignorada')));
+  assert.ok(logs.some(args => String(args[0]).includes('count=5 elegíveis=4')));
+  assert.equal(dispose(), true);
+  assert.equal(dispose(), false);
+  assert.equal(socket.ev.listenerCount('messages.upsert'), 0);
+});
+
+test('uma falha num handler não impede o processamento das mensagens seguintes', async () => {
+  const socket = { ev: new EventEmitter() };
+  const delivered = [];
+  const errors = [];
+  const runtime = require('../../src/services/tico-runtime');
+
+  runtime.registerMessageUpsertEvent(socket, {
+    shouldProcessMessageUpsert: () => true,
+    isDuplicateMessageUpsert: () => false,
+    handleMessage: async (_sock, message) => {
+      delivered.push(message.key.id);
+      if (message.key.id === 'broken') throw new Error('falha simulada');
+    },
+    logger: {
+      log() {},
+      warn() {},
+      error: (...args) => errors.push(args),
+    },
+  });
+
+  const listener = socket.ev.listeners('messages.upsert')[0];
+  await listener({
+    type: 'notify',
+    messages: [
+      { key: { id: 'broken', remoteJid: '5511999999999@s.whatsapp.net' }, message: {} },
+      { key: { id: 'next', remoteJid: '5511999999999@s.whatsapp.net' }, message: {} },
+    ],
+  });
+
+  assert.deepEqual(delivered, ['broken', 'next']);
+  assert.equal(errors.length, 1);
+  assert.match(String(errors[0][0]), /MessageHandler/);
+});

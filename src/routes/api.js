@@ -19,7 +19,7 @@ const { normalizarJid, normalizarJidUsuario, extrairNumero, resolveIdentityAlias
 const { resolveDisplayName, validarNomeExibicao } = require('../utils/identity');
 const { getCarteira, alterarGold, transferirGold, formatarSaldo } = require('../utils/carteira');
 const { mapParaObjeto, somarMap } = require('../utils/mapas');
-const authInput = require('../utils/auth-input');
+const authInput = require('../services/tico-security/auth-input');
 const { resolverDestinoInventarioAdmin, listarInventarioAdmin } = require('../utils/adminInventory');
 const { calcularTotalMensagens, calcularTotalAcumulado } = require('../utils/message-count');
 const { nomeExibicaoSeguro, telefoneExibicaoSeguro, dadosPublicosUsuario } = require('../utils/public-user');
@@ -395,7 +395,7 @@ router.post('/auth/token', async (req, res) => {
     const registro = await AuthToken.findOneAndUpdate(
       { token, usado: false, expiresAt: { $gt: new Date() } },
       { $set: { usado: true } },
-      { new: false }
+      { returnDocument: 'before' }
     );
 
     if (!registro) {
@@ -890,7 +890,7 @@ router.patch('/user/privacy', auth, async (req, res) => {
     const atualizado = await Usuario.findOneAndUpdate(
       { idWhatsApp: idProprio },
       { $set: { mostrarTelefonePublico: valor } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).select('mostrarTelefonePublico').lean();
     if (!atualizado) return res.status(404).json({ error: 'Usuário não encontrado.' });
 
@@ -927,7 +927,7 @@ router.patch('/user/display-name', auth, async (req, res) => {
     const atualizado = await Usuario.findOneAndUpdate(
       { idWhatsApp: req.user.idWhatsApp },
       { $set: { displayName } },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ).select('displayName').lean();
 
     if (!atualizado) {
@@ -951,7 +951,7 @@ router.patch('/user/username', auth, async (req, res) => {
     const atualizado = await Usuario.findOneAndUpdate(
       { idWhatsApp },
       { $set: { username: validacao.value } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).select('username').lean();
 
     if (!atualizado) return res.status(404).json({ error: 'Usuario nao encontrado.' });
@@ -986,7 +986,7 @@ router.patch('/user/bio', auth, async (req, res) => {
     const atualizado = await Usuario.findOneAndUpdate(
       { idWhatsApp: req.user.idWhatsApp },
       { $set: { bio: bio || null } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).select('bio updatedAt').lean();
 
     if (!atualizado) {
@@ -1203,7 +1203,7 @@ router.patch('/user/profile-privacy', auth, accountAuth, async (req, res) => {
     const atualizado = await Usuario.findOneAndUpdate(
       { idWhatsApp: req.user.idWhatsApp },
       { $set: { profilePrivate: req.body.profilePrivate } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).select('profilePrivate').lean();
     if (!atualizado) return res.status(404).json({ error: 'Usuário não encontrado.' });
     return res.json({ profilePrivate: atualizado.profilePrivate === true });
@@ -1238,7 +1238,7 @@ router.post('/user/follow/:username', auth, accountAuth, async (req, res) => {
       await Follow.findOneAndUpdate(
         filtro,
         { $set: { status }, $setOnInsert: filtro },
-        { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+        { upsert: true, returnDocument: 'after', runValidators: true, setDefaultsOnInsert: true },
       );
     } catch (error) {
       if (error?.code !== 11000) throw error;
@@ -1283,7 +1283,7 @@ router.post('/user/block/:username', auth, accountAuth, async (req, res) => {
     await UserBlock.findOneAndUpdate(
       filter,
       { $setOnInsert: filter },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
     );
     await Promise.all([
       Follow.deleteOne({ followerId: blockerId, followingId: target.idWhatsApp }),
@@ -1487,7 +1487,7 @@ router.post('/user/notes', auth, accountAuth, async (req, res) => {
     const note = await Note.findOneAndUpdate(
       { ownerId },
       { $set: { text, visibility: 'followers', mentionedUserIds, expiresAt }, $setOnInsert: { ownerId } },
-      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: 'after', runValidators: true, setDefaultsOnInsert: true },
     );
 
     const newlyMentioned = mentionedPeople.filter(person => !previousMentions.has(person.idWhatsApp));
@@ -1688,7 +1688,7 @@ router.patch('/user/follow-requests/:username', auth, accountAuth, async (req, r
     };
     if (action === 'accept') {
       const atualizado = await Follow.findOneAndUpdate(
-        filtro, { $set: { status: 'accepted' } }, { new: true },
+        filtro, { $set: { status: 'accepted' } }, { returnDocument: 'after' },
       ).lean();
       if (!atualizado) return res.status(404).json({ error: 'Solicitação não encontrada.' });
       await registrarNotificacao(req.user.idWhatsApp, pessoa.idWhatsApp, 'new_follower');
@@ -1892,7 +1892,7 @@ router.post('/admin/login', rateLimitAdminLoginIdentificador, async (req, res) =
       const promovida = await Usuario.findOneAndUpdate(
         { idWhatsApp: conta.idWhatsApp, role: { $ne: 'admin' }, tokenVersion },
         { $set: { role: 'admin' }, $inc: { tokenVersion: 1 } },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       ).select('idWhatsApp role tokenVersion').lean();
       if (!promovida) return res.status(409).json({ error: 'Não foi possível ativar o primeiro administrador. Tente novamente.' });
       role = 'admin';
@@ -2144,7 +2144,7 @@ router.patch('/admin/usuario/:idWhatsApp/gold', adminAuth, async (req, res) => {
         await CarteiraGrupo.findOneAndUpdate(
           { idWhatsApp: primaryJid, idGrupo },
           update,
-          { upsert: true, new: true }
+          { upsert: true, returnDocument: 'after' }
         );
       }
 
@@ -3267,7 +3267,7 @@ router.patch('/admin/usuario/:idWhatsApp/level', adminAuth, async (req, res) => 
       const carteira = await CarteiraGrupo.findOneAndUpdate(
         { idWhatsApp, idGrupo },
         { $set: updateData },
-        { new: true, upsert: true }
+        { returnDocument: 'after', upsert: true }
       ).lean();
 
       return res.json({ ok: true, idWhatsApp, idGrupo, level: carteira.level, xp: carteira.xp });
@@ -3356,7 +3356,7 @@ router.post('/admin/usuario/:idWhatsApp/inventario', adminAuth, async (req, res)
       const usuario = await Usuario.findOneAndUpdate(
         { idWhatsApp: { $in: jidsBusca } },
         { $inc: { [`inventory.${destino.key}`]: qtd } },
-        { new: true }
+        { returnDocument: 'after' }
       ).select('idWhatsApp inventory').lean();
       if (!usuario) return res.status(404).json({ error: 'Perfil do usuário não encontrado.' });
 
@@ -3378,7 +3378,7 @@ router.post('/admin/usuario/:idWhatsApp/inventario', adminAuth, async (req, res)
     const carteira = await CarteiraGrupo.findOneAndUpdate(
       { idWhatsApp, idGrupo },
       { $inc: { [`${destino.campo}.${destino.key}`]: qtd } },
-      { new: true, upsert: true }
+      { returnDocument: 'after', upsert: true }
     ).select('inventario itensPets itensPesca itensRoubo itensRouboBanco itensSec').lean();
 
     const usuario = await Usuario.findOne({ idWhatsApp: { $in: jidsBusca } })
@@ -3655,7 +3655,7 @@ router.post('/auth/otp/enviar', rateLimitOtp, async (req, res) => {
     await OtpCadastro.findOneAndUpdate(
       { idWhatsApp: usuario.idWhatsApp },
       { $set: { codigo: codigoHash, finalidade: 'cadastro', expiresAt, usado: false, tentativas: 0 } },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
     );
 
     const pnDestino = normalizarJidComDominio(lidMap?.pn, 's.whatsapp.net');
@@ -3749,7 +3749,7 @@ router.post('/auth/cadastrar', rateLimitCadastro, async (req, res) => {
         displayName: nomeExibicao || usuario.displayName || usuario.nome || null,
         role: roleInicial,
       } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).select('idWhatsApp').lean();
 
     if (!atualizada) {
@@ -3846,7 +3846,7 @@ router.post('/auth/recuperar', rateLimitRecuperacao, async (req, res) => {
     const atualizado = await Usuario.findOneAndUpdate(
       { idWhatsApp: usuario.idWhatsApp },
       { $set: { passwordHash, telefone: usuario.telefone || digitosBase }, $inc: { tokenVersion: 1 } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     ).select('idWhatsApp').lean();
     if (!atualizado) throw new Error('Usuário desapareceu durante redefinição de senha.');
 

@@ -164,7 +164,7 @@ async function getCarteira(idWhatsApp, idGrupo) {
       const unificada = await CarteiraGrupo.findByIdAndUpdate(
         principal._id,
         { $set: updateSet },
-        { new: true }
+        { returnDocument: 'after' }
       );
       if (!unificada) throw new Error('Não foi possível consolidar as carteiras PN/LID.');
       await CarteiraGrupo.deleteMany({ _id: { $in: secIds } });
@@ -177,7 +177,7 @@ async function getCarteira(idWhatsApp, idGrupo) {
   const carteira = await CarteiraGrupo.findOneAndUpdate(
     { idWhatsApp: primaryJid, idGrupo },
     { $setOnInsert: { idWhatsApp: primaryJid, idGrupo } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   return carteira;
 }
@@ -215,7 +215,7 @@ async function alterarGold(idWhatsApp, idGrupo, valor, descricao = 'sistema', op
       await CarteiraGrupo.findOneAndUpdate(
         { idWhatsApp: primaryJid, idGrupo },
         { $inc: { gold: valor }, ...pushGoldHistory },
-        { upsert: true, new: true, ...(opts.session ? { session: opts.session } : {}) }
+        { upsert: true, returnDocument: 'after', ...(opts.session ? { session: opts.session } : {}) }
       );
     }
     if (opts.session) {
@@ -228,7 +228,7 @@ async function alterarGold(idWhatsApp, idGrupo, valor, descricao = 'sistema', op
   const atualizado = await CarteiraGrupo.findOneAndUpdate(
     { idWhatsApp: { $in: jidsBusca }, idGrupo, gold: { $gte: absValor } },
     { $inc: { gold: valor }, ...pushGoldHistory },
-    { new: true, ...(opts.session ? { session: opts.session } : {}) }
+    { returnDocument: 'after', ...(opts.session ? { session: opts.session } : {}) }
   );
 
   if (!atualizado) {

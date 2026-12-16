@@ -478,7 +478,7 @@ async function incrementarItem(idWhatsApp, idGrupo, campo, itemSlug, delta = 1) 
   return CarteiraGrupo.findOneAndUpdate(
     filtro,
     { $inc: { [`${campo}.${itemSlug}`]: delta } },
-    { upsert: delta > 0, new: true }
+    { upsert: delta > 0, returnDocument: 'after' }
   );
   // Se delta < 0 e a guarda falhar, retorna null — os pontos de chamada já
   // relêem a carteira depois pra decidir se desequipam o slot, então uma
@@ -1495,7 +1495,7 @@ async function handleRoubarBanco(sock, msg, jid) {
     const debitoBanco = await CarteiraGrupo.findOneAndUpdate(
       { _id: carteiraVitima._id, 'banco.amount': { $gte: valorRoubado } },
       { $inc: { 'banco.amount': -valorRoubado } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!debitoBanco) {
       await sock.sendMessage(jid, {

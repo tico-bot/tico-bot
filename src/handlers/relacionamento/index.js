@@ -558,7 +558,7 @@ async function handleCarinh(sock, msg, jid, author, senderJid, relacionamentos, 
       consumo = await Usuario.findOneAndUpdate(
         { idWhatsApp: senderJidNormalizado, [`inventory.${itemKey}`]: { $gte: 1 } },
         { $inc: { [`inventory.${itemKey}`]: -1 } },
-        { new: true }
+        { returnDocument: 'after' }
       );
 
       if (!consumo) {

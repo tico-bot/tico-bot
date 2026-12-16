@@ -94,7 +94,7 @@ async function handleFixar(sock, msg, jid) {
         fixadoPor: senderJid,
         fixadoEm:  new Date(),
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     return sock.sendMessage(chatJid, {

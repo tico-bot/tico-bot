@@ -561,7 +561,7 @@ async function votarPorCodigo(sock, codigo, eleitorRaw, alternates = [], opcaoRa
     await RepublicaVoto.findOneAndUpdate(
       filtroCedula,
       actualizacaoCedula,
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
   } catch (error) {
     // Duas mensagens simultâneas do mesmo eleitor podem competir pelo upsert.
@@ -570,7 +570,7 @@ async function votarPorCodigo(sock, codigo, eleitorRaw, alternates = [], opcaoRa
     const actualizado = await RepublicaVoto.findOneAndUpdate(
       filtroCedula,
       { $set: actualizacaoCedula.$set },
-      { upsert: false, new: true }
+      { upsert: false, returnDocument: 'after' }
     );
     if (!actualizado) throw error;
   }
@@ -786,7 +786,7 @@ async function processarEleicao(sock, idGrupo, agora = new Date()) {
       'recompensaTemporaria.mandatoId': mandatoId,
       'recompensaTemporaria.alteracoesNoMandato': 0,
       } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
   }
 

@@ -63,7 +63,7 @@ async function configurarSistemaFigurinhas(sock, msg, idGrupo, ativo, prefix = '
     await GrupoConfig.findOneAndUpdate(
       { idGrupo },
       { $set: { [CAMPO_SISTEMA_ATIVO]: ativo } },
-      { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, runValidators: true },
     );
   } catch (error) {
     console.error('[FigurinhasBanidas] Não foi possível alterar o estado do sistema:', error?.message || error);
@@ -115,7 +115,7 @@ async function configurarConsequencia(sock, msg, idGrupo, modo, prefix = '!') {
     await GrupoConfig.findOneAndUpdate(
       { idGrupo },
       { $set: { [CAMPO_MODO]: modo } },
-      { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, runValidators: true },
     );
   } catch (error) {
     console.error('[FigurinhasBanidas] Não foi possível alterar a consequência do grupo:', error?.message || error);
@@ -242,7 +242,7 @@ async function aplicarConsequenciaFigurinha(sock, msg, idGrupo, { mensagemRemovi
     const usuario = await Usuario.findOneAndUpdate(
       { idWhatsApp: autor.jidBanco },
       { $inc: { ['warnings.' + groupKey]: 1 } },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
     );
     const atual = Number(usuario?.warnings?.get?.(groupKey) ?? usuario?.warnings?.[groupKey] ?? 0);
 

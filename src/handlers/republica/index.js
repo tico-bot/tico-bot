@@ -118,7 +118,7 @@ async function votarConsulta(idGrupo, eleitorRaw, idConsulta, voto) {
   await RepublicaVotoConsulta.findOneAndUpdate(
     { idConsulta: consulta._id, eleitorId },
     { $set: { idGrupo, voto }, $setOnInsert: { idConsulta: consulta._id, eleitorId } },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   );
   if (anterior && anterior.voto !== voto) {
     await RepublicaConsulta.updateOne(
@@ -354,7 +354,7 @@ async function ajustarImposto(sock, msg, idGrupo, usuarioRaw, nomeTaxa, deltaRaw
       $inc: { ['impostos.ajustesMandato.' + taxa]: Math.abs(deltaAplicado) },
       $push: { leis: { $each: [lei], $slice: -100 } },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!atualizado) return sock.sendMessage(idGrupo, {
     text: '⚠️ A alíquota foi alterada por outra operação ou o limite do mandato acabou de ser atingido. Consulte /republica impostos e tente novamente.',

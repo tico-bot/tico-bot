@@ -66,7 +66,7 @@ async function comprarComGold({
               },
             },
           },
-          { new: true, session }
+          { returnDocument: 'after', session }
         );
 
         if (!carteiraAtualizada) {
@@ -121,7 +121,7 @@ async function comprarComGold({
           },
         },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!carteiraAtualizada) {
@@ -191,7 +191,7 @@ async function venderComGold({
   const invAtualizado = await modeloInventario.findOneAndUpdate(
     { ...filtroInventario, [campoInventario]: { $gte: qtd } },
     { $inc: { [campoInventario]: -qtd } },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   if (!invAtualizado) {
@@ -210,7 +210,7 @@ async function venderComGold({
           },
         },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
     return { ok: true, carteira: carteiraAtualizada };
   } catch (err) {

@@ -152,7 +152,9 @@ async function handleBanco(sock, msg, jid, caption) {
     if (!hasInvestment) {
       await enviarMensagemTico(sock, jid, {
         text:
-          `💼 ═══ BANCO Tico ═══ 💼\n\n` +
+          `┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓\n` +
+          `┋✦ 💼 BANCO Tico ✦\n` +
+          `┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛\n\n` +
           `💰 *Nenhum investimento ativo no momento!*\n\n` +
           `O seu dinheiro está seguro, mas ocioso...\n\n` +
           `━━━━━━━━━━━━━━━━\n` +
@@ -181,7 +183,9 @@ async function handleBanco(sock, msg, jid, caption) {
 
     await enviarMensagemTico(sock, jid, {
       text:
-        `💼 ═══ SEU INVESTIMENTO ═══ 💼\n\n` +
+        `┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓\n` +
+        `┋✦ 💼 SEU INVESTIMENTO ✦\n` +
+        `┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛\n\n` +
         `${msLeft > 0 ? '⌛' : '🎯'} ${status}\n\n` +
         `━━━━━━━━━━━━━━━━\n` +
         `*DETALHES:*\n` +
@@ -277,22 +281,24 @@ async function handleBanco(sock, msg, jid, caption) {
 
     await enviarMensagemTico(sock, jid, {
       text:
-        `✅ ═══ DEPÓSITO ADICIONADO! ═══ ✅\n\n` +
-        `💼 *Investimento atualizado com sucesso!*\n\n` +
+        `┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓\n` +
+        `┋✦ 📈 DEPÓSITO ADICIONADO ✦\n` +
+        `┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛\n\n` +
+        `✅ Investimento atualizado com sucesso!\n\n` +
         `━━━━━━━━━━━━━━━━\n` +
-        `*RESUMO:*\n` +
+        `💼 *RESUMO DO DEPÓSITO*\n` +
         `  💵 Adicionado agora: *+${carteiraService.formatarSaldo(amount, carteira)}*\n` +
         `  🏦 Total investido: *${carteiraService.formatarSaldo(newTotal, carteira)}*\n` +
         `  📈 Taxa de juros: *${banco.interest}%*\n` +
         `  ⏰ Tempo restante: *${formatTimeLeft(msLeft)}*\n\n` +
         `━━━━━━━━━━━━━━━━\n` +
         `*RETORNO ESPERADO:*\n` +
-        `  💎 Resgate em: *${carteiraService.formatarSaldo(futureAmount, carteira)}*\n` +
+        `  💎 Valor do resgate: *${carteiraService.formatarSaldo(futureAmount, carteira)}*\n` +
         `  💹 Lucro esperado: *+${carteiraService.formatarSaldo(ganho, carteira)}*\n\n` +
         `━━━━━━━━━━━━━━━━\n` +
-        `*SALDO (grupo):*\n` +
+        `🏦 *SALDO DA CONTA*\n` +
         `  💰 Disponível: *${carteiraService.formatarSaldo(saldoAposDebito, carteira)}*\n` +
-        `  🏦 Investido: *${carteiraService.formatarSaldo(newTotal, carteira)}*\n` +
+        `  📈 Investido: *${carteiraService.formatarSaldo(newTotal, carteira)}*\n` +
         `  🔓 Limite restante hoje: *${carteiraService.formatarSaldo(limiteRestanteHoje, carteira)}*`,
     }, { quoted: msg });
 
@@ -314,21 +320,23 @@ async function handleBanco(sock, msg, jid, caption) {
 
     await enviarMensagemTico(sock, jid, {
       text:
-        `✅ ═══ INVESTIMENTO REALIZADO! ═══ ✅\n\n` +
-        `💼 *Seu dinheiro está trabalhando!*\n\n` +
+        `┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓\n` +
+        `┋✦ 💼 INVESTIMENTO REALIZADO ✦\n` +
+        `┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛\n\n` +
+        `💰 Seu dinheiro está trabalhando!\n\n` +
         `━━━━━━━━━━━━━━━━\n` +
-        `*RESUMO DO INVESTIMENTO:*\n` +
+        `📊 *RESUMO DO INVESTIMENTO*\n` +
         `  💵 Valor investido: *${carteiraService.formatarSaldo(amount, carteira)}*\n` +
         `  📈 Taxa de juros: *${interest}%*\n` +
         `  ⏰ Prazo: *20 minutos*\n\n` +
         `━━━━━━━━━━━━━━━━\n` +
         `*RETORNO ESPERADO:*\n` +
-        `  💎 Resgate em: *${carteiraService.formatarSaldo(futureAmount, carteira)}*\n` +
+        `  💎 Valor do resgate: *${carteiraService.formatarSaldo(futureAmount, carteira)}*\n` +
         `  💹 Lucro esperado: *+${carteiraService.formatarSaldo(ganho, carteira)}*\n\n` +
         `━━━━━━━━━━━━━━━━\n` +
-        `*SALDO (grupo):*\n` +
+        `🏦 *SALDO DA CONTA*\n` +
         `  💰 Disponível: *${carteiraService.formatarSaldo(saldoAposDebito, carteira)}*\n` +
-        `  🏦 Investido: *${carteiraService.formatarSaldo(amount, carteira)}*\n` +
+        `  📈 Investido: *${carteiraService.formatarSaldo(amount, carteira)}*\n` +
         `  🔓 Limite restante hoje: *${carteiraService.formatarSaldo(limiteRestanteHoje, carteira)}*`,
     }, { quoted: msg });
   }
@@ -378,15 +386,20 @@ async function handleResgatar(sock, msg, jid) {
     const ganho        = futureAmount - banco.amount;
     await enviarMensagemTico(sock, jid, {
       text:
-        `⏳ ═══ INVESTIMENTO EM ANDAMENTO ═══ ⏳\n\n` +
+        `┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓\n` +
+        `┋✦ ⏳ INVESTIMENTO EM ANDAMENTO ✦\n` +
+        `┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛\n\n` +
         `⌛ *Seu investimento vence em ${formatTimeLeft(msLeft)}!*\n\n` +
         `━━━━━━━━━━━━━━━━\n` +
         `*DETALHES:*\n` +
         `  💵 Investido: *${carteiraService.formatarSaldo(banco.amount, carteira)}*\n` +
-        `  📈 Taxa: *${banco.interest}%*\n` +
+        `  📈 Taxa de juros: *${banco.interest}%*\n` +
         `  💎 Retorno esperado: *${carteiraService.formatarSaldo(futureAmount, carteira)}*\n` +
         `  💹 Lucro esperado: *+${carteiraService.formatarSaldo(ganho, carteira)}*\n\n` +
-        `_Aguarde o prazo para resgatar!_`,
+        `━━━━━━━━━━━━━━━━\n` +
+        `⏰ *TEMPO RESTANTE*\n` +
+        `  🕒 ${formatTimeLeft(msLeft)}\n\n` +
+        `_Aguarde o término do prazo para resgatar seu dinheiro!_ 🔒`,
     }, { quoted: msg });
     return;
   }
@@ -466,7 +479,7 @@ async function handleResgatar(sock, msg, jid) {
           },
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!investimentoRetirado) {
       throw new Error('O investimento já foi resgatado ou mudou. Consulte o banco novamente.');
@@ -504,19 +517,23 @@ async function handleResgatar(sock, msg, jid) {
 
   await enviarMensagemTico(sock, jid, {
     text:
-      `🎉 ═══ RESGATE BEM-SUCEDIDO! ═══ 🎉\n\n` +
-      `💎 *Parabéns! Seu investimento rendeu!*\n\n` +
+      `┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓\n` +
+      `┋✦ 💎 RESGATE CONCLUÍDO ✦\n` +
+      `┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛\n\n` +
+      `🎉 Parabéns! Seu investimento rendeu!\n\n` +
       `━━━━━━━━━━━━━━━━\n` +
-      `*RESUMO:*\n` +
+      `📊 *RESUMO DO RESGATE*\n` +
       `  💵 Investimento inicial: *${carteiraService.formatarSaldo(banco.amount, carteira)}*\n` +
       `  📈 Taxa de juros: *${banco.interest}%*\n` +
       `  💰 Resgate bruto: *${carteiraService.formatarSaldo(futureAmount, carteira)}*\n` +
       `  💹 Lucro bruto: *+${carteiraService.formatarSaldo(ganho, carteira)}*\n` +
-      (impostoBanco > 0 ? `  🧾 IRPF-Tico sobre juros: *-${carteiraService.formatarSaldo(impostoBanco, carteira)}*\n` : '') +
-      `  💵 Total líquido recebido: *+${carteiraService.formatarSaldo(liquidoResgate, carteira)}*\n\n` +
+      (impostoBanco > 0 ? `  🧾 Imposto sobre juros: *-${carteiraService.formatarSaldo(impostoBanco, carteira)}*\n` : '') +
+      `\n━━━━━━━━━━━━━━━━\n` +
+      `💰 *TOTAL RECEBIDO*\n` +
+      `  ✅ Valor líquido: *+${carteiraService.formatarSaldo(liquidoResgate, carteira)}*\n\n` +
       `━━━━━━━━━━━━━━━━\n` +
-      `*SALDO FINAL (grupo):*\n` +
-      `  ✅ Total na conta: *${carteiraService.formatarSaldo(carteiraFinal.gold, carteiraFinal)}*`,
+      `🏦 *SALDO FINAL*\n` +
+      `  💰 Total na conta: *${carteiraService.formatarSaldo(carteiraFinal.gold, carteiraFinal)}*`,
   }, { quoted: msg });
 }
 
