@@ -22,6 +22,11 @@ function normalizeMetadataText(value, maxLength) {
 function createStickerExif(options = {}) {
   const description = normalizeMetadataText(options.description, MAX_STICKER_DESCRIPTION_LENGTH);
   const creatorName = normalizeMetadataText(options.creatorName, 48);
+  const customPackName = normalizeMetadataText(options.packName, MAX_STICKER_DESCRIPTION_LENGTH);
+  const hasCustomPublisher = options.packPublisher !== undefined && options.packPublisher !== null;
+  const customPublisher = hasCustomPublisher
+    ? normalizeMetadataText(options.packPublisher, 48)
+    : null;
   const publisherLines = [];
 
   if (description) publisherLines.push('Descrição: ' + description);
@@ -29,10 +34,12 @@ function createStickerExif(options = {}) {
 
   const metadata = {
     'sticker-pack-id': STICKER_PACK_ID,
-    'sticker-pack-name': STICKER_PACK_NAME,
-    'sticker-pack-publisher': publisherLines.length > 0
-      ? '\n' + publisherLines.join('\n')
-      : '',
+    'sticker-pack-name': customPackName || STICKER_PACK_NAME,
+    'sticker-pack-publisher': hasCustomPublisher
+      ? customPublisher
+      : publisherLines.length > 0
+        ? '\n' + publisherLines.join('\n')
+        : '',
     emojis: [],
   };
 
@@ -89,6 +96,12 @@ function createTicoStickerMessage(sticker, metadataOptions = {}) {
     value: {
       description: normalizeMetadataText(metadataOptions.description, MAX_STICKER_DESCRIPTION_LENGTH),
       creatorName: normalizeMetadataText(metadataOptions.creatorName, 48),
+      ...(Object.prototype.hasOwnProperty.call(metadataOptions, 'packName')
+        ? { packName: normalizeMetadataText(metadataOptions.packName, MAX_STICKER_DESCRIPTION_LENGTH) }
+        : {}),
+      ...(Object.prototype.hasOwnProperty.call(metadataOptions, 'packPublisher')
+        ? { packPublisher: normalizeMetadataText(metadataOptions.packPublisher, 48) }
+        : {}),
     },
     writable: false,
   });

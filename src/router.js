@@ -2120,6 +2120,11 @@ async function handleMessage(sock, msg) {
     return;
   }
 
+  if (matchCmd(cmdWord, 'rename') || matchCmdStart(cmd, 'rename ')) {
+    await renomearFigHandler.handleRenameSticker(sock, msg, content, jid, caption, author, stickerCount);
+    return;
+  }
+
   if (
     matchCmd(cmdWord, 'renomearfig') || matchCmdStart(cmd, 'renomearfig ') ||
     matchCmd(cmdWord, 'renamefig') || matchCmdStart(cmd, 'renamefig ')

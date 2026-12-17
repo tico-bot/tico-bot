@@ -28,15 +28,18 @@ function buildQuotedMessage(jid, contextInfo, quoted) {
 async function handleRenomearFig(sock, msg, content, jid, caption, author, stickerCount, dependencies = {}) {
   const description = String(caption || '')
     .trim()
-    .replace(/^[!.,/]*(?:renomearfig|renamefig|roubarfig)\b/i, '')
+    .replace(/^[!.,/]*(?:renomearfig|renamefig|roubarfig|rename)\b/i, '')
     .trim();
 
   const creatorOnly = dependencies.creatorOnly === true;
+  const renameOnly = dependencies.renameOnly === true;
   if ((!creatorOnly && !description) || (creatorOnly && description.length > 0)) {
     await sock.sendMessage(jid, {
       text: creatorOnly
         ? '🎭 Responda diretamente à figurinha com /roubarfig. A cópia manterá o pacote oficial do Tico e registrará seu nome em *Feito por:*.'
-        : '✏️ Responda a uma figurinha com:\n/renomearfig Minha descrição\n\nO nome e o número do Tico serão preservados. Também será incluído: Feito por: seu nome.',
+        : renameOnly
+          ? '🏷️ Responda a uma figurinha com:\n!rename Seu texto\n\nSeu texto ficará em destaque nos metadados e, abaixo, aparecerá apenas *Tico Bot*.'
+          : '✏️ Responda a uma figurinha com:\n/renomearfig Minha descrição\n\nO nome e o número do Tico serão preservados. Também será incluído: Feito por: seu nome.',
     }, { quoted: msg });
     return false;
   }
@@ -59,7 +62,9 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
     await sock.sendMessage(jid, {
       text: creatorOnly
         ? '⚠️ Responda diretamente à *figurinha* com /roubarfig. O comando precisa ser enviado como resposta à figurinha.'
-        : '⚠️ Responda directamente à *figurinha* com /renomearfig e a descrição desejada.',
+        : renameOnly
+          ? '⚠️ Responda directamente à *figurinha* com /rename e o texto que deseja destacar.'
+          : '⚠️ Responda directamente à *figurinha* com /renomearfig e a descrição desejada.',
     }, { quoted: msg });
     return false;
   }
@@ -89,10 +94,12 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
     // Figurinhas sonoras guardam o áudio dentro do próprio StickerMessage.
     // Baixar apenas o WebP preserva a animação, mas remove a faixa de áudio.
     const embeddedAudio = quotedContent.stickerMessage.audioMessage || null;
-    const stickerPayload = createTicoStickerMessage(sticker, {
-      description,
-      creatorName,
-    });
+    const stickerPayload = createTicoStickerMessage(
+      sticker,
+      renameOnly
+        ? { packName: description, packPublisher: 'Tico Bot' }
+        : { description, creatorName },
+    );
 
     if (embeddedAudio) {
       const audioQuotedMsg = buildQuotedMessage(jid, contextInfo, {
@@ -128,14 +135,16 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
     return true;
   } catch (error) {
     logError(
-      creatorOnly ? 'handleRoubarFig' : 'handleRenomearFig',
+      creatorOnly ? 'handleRoubarFig' : renameOnly ? 'handleRenameSticker' : 'handleRenomearFig',
       error,
       creatorOnly ? 'Falha ao copiar a figurinha com o autor do comando' : 'Falha ao actualizar os metadados da figurinha',
     );
     await sock.sendMessage(jid, {
       text: creatorOnly
         ? '❌ Não consegui copiar essa figurinha. Tente responder novamente a uma figurinha válida.'
-        : '❌ Não consegui renomear essa figurinha. Tente responder novamente a uma figurinha válida.',
+        : renameOnly
+          ? '❌ Não consegui aplicar o novo nome aos metadados da figurinha.'
+          : '❌ Não consegui renomear essa figurinha. Tente responder novamente a uma figurinha válida.',
     }, { quoted: msg });
     return false;
   }
@@ -154,9 +163,23 @@ async function handleRoubarFig(sock, msg, content, jid, caption, author, sticker
   );
 }
 
+async function handleRenameSticker(sock, msg, content, jid, caption, author, stickerCount, dependencies = {}) {
+  return handleRenomearFig(
+    sock,
+    msg,
+    content,
+    jid,
+    caption,
+    author,
+    stickerCount,
+    { ...dependencies, renameOnly: true },
+  );
+}
+
 module.exports = {
   MAX_DESCRIPTION_LENGTH,
   buildQuotedMessage,
   handleRenomearFig,
   handleRoubarFig,
+  handleRenameSticker,
 };

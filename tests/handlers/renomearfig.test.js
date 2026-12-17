@@ -14,6 +14,7 @@ const {
 const {
   handleRenomearFig,
   handleRoubarFig,
+  handleRenameSticker,
   MAX_DESCRIPTION_LENGTH,
 } = require('../../src/handlers/renomearfig');
 
@@ -268,11 +269,116 @@ test('/roubarfig informa que deve responder diretamente a uma figurinha', async 
   assert.match(sock.sent[0][1].text, /Responda diretamente à \*figurinha\*/);
 });
 
-test('router e menu de figurinhas documentam o /roubarfig', () => {
+test('!rename coloca o texto em destaque e deixa somente Tico Bot como publicador', async () => {
+  const sock = makeSocket();
+  const msg = makeMessage();
+  const sourceSticker = await createSticker();
+
+  const result = await handleRenameSticker(
+    sock,
+    msg,
+    makeContent(true),
+    jid,
+    '!rename lipe strick',
+    'Nome de quem enviou o comando',
+    new Map(),
+    {
+      async downloadMediaMessage(quotedMsg, mode) {
+        assert.equal(mode, 'buffer');
+        assert.equal(quotedMsg.key.id, 'quoted-sticker-1');
+        return sourceSticker;
+      },
+    },
+  );
+
+  assert.equal(result, true);
+  const metadata = await readStickerMetadata(sock.sent[0][1].sticker);
+  assert.equal(metadata['sticker-pack-name'], 'lipe strick');
+  assert.equal(metadata['sticker-pack-publisher'], 'Tico Bot');
+  assert.equal(metadata['sticker-pack-id'], 'com.tico.whatsapp.stickers');
+  assert.equal(sock.sent[1][1].react.text, '✅');
+});
+
+test('!rename preserva o áudio incorporado na figurinha sonora', async () => {
+  const sock = makeSocket();
+  const msg = makeMessage();
+  const sourceSticker = await createSticker();
+  const sourceAudio = Buffer.alloc(256, 9);
+  const quotedSticker = {
+    stickerMessage: {
+      mimetype: 'image/webp',
+      audioMessage: {
+        mimetype: 'audio/ogg; codecs=opus',
+        seconds: 4,
+        ptt: false,
+        fileLength: 256,
+      },
+    },
+  };
+  const content = {
+    extendedTextMessage: {
+      text: '!rename tema novo',
+      contextInfo: {
+        stanzaId: 'quoted-rename-sound',
+        participant: sender,
+        quotedMessage: quotedSticker,
+      },
+    },
+  };
+
+  const result = await handleRenameSticker(
+    sock,
+    msg,
+    content,
+    jid,
+    '!rename tema novo',
+    'Participante',
+    new Map(),
+    {
+      async downloadMediaMessage(quotedMsg, mode) {
+        assert.equal(mode, 'buffer');
+        if (quotedMsg.message.stickerMessage) return sourceSticker;
+        if (quotedMsg.message.audioMessage) return sourceAudio;
+        throw new Error('Tipo de mídia inesperado.');
+      },
+    },
+  );
+
+  assert.equal(result, true);
+  const payload = sock.sent[0][1];
+  assert.deepEqual(payload.stickerAudio.audio, sourceAudio);
+  assert.equal(payload.stickerAudio.seconds, 4);
+  const metadata = await readStickerMetadata(payload.sticker);
+  assert.equal(metadata['sticker-pack-name'], 'tema novo');
+  assert.equal(metadata['sticker-pack-publisher'], 'Tico Bot');
+});
+
+test('!rename exige texto e resposta directa a uma figurinha', async () => {
+  const sock = makeSocket();
+  const msg = makeMessage();
+
+  const noText = await handleRenameSticker(
+    sock, msg, makeContent(true), jid, '!rename', 'Pessoa', new Map(),
+    { async downloadMediaMessage() { throw new Error('não deveria baixar'); } },
+  );
+  assert.equal(noText, false);
+  assert.match(sock.sent[0][1].text, /!rename Seu texto/);
+
+  const noSticker = await handleRenameSticker(
+    sock, msg, makeContent(false), jid, '!rename título', 'Pessoa', new Map(),
+    { async downloadMediaMessage() { throw new Error('não deveria baixar'); } },
+  );
+  assert.equal(noSticker, false);
+  assert.match(sock.sent[1][1].text, /figurinha.*rename/i);
+});
+
+test('router e menu de figurinhas documentam o /rename e o /roubarfig', () => {
   const router = fs.readFileSync(path.resolve(__dirname, '../../src/router.js'), 'utf8');
   const menu = fs.readFileSync(path.resolve(__dirname, '../../src/handlers/midia/figurinha.js'), 'utf8');
 
+  assert.match(router, /matchCmd\(cmdWord, 'rename'\)[\s\S]{0,180}handleRenameSticker/);
   assert.match(router, /matchCmd\(cmdWord, 'roubarfig'\)[\s\S]{0,180}handleRoubarFig/);
+  assert.match(menu, /\$\{P\}rename <texto> — destaca o texto nos metadados/);
   assert.match(menu, /\$\{P\}roubarfig — responde a uma figurinha/);
 });
 
