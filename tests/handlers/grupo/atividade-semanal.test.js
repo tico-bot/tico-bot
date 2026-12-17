@@ -281,11 +281,43 @@ test('remove imediatamente quando a terceira repetição exacta acontece em trin
   }
 });
 
-test('remove imediatamente quando a nona figurinha chega em dez minutos', async () => {
+test('oito figurinhas em dez minutos são contabilizadas sem acionar Anti-Flood', async () => {
   const agora = new Date();
   const pnFigurinhas = '5511666666664@s.whatsapp.net';
   const h = criarHarness({
-    eventos: Array.from({ length: 8 }, (_, indice) => ({
+    eventos: Array.from({ length: 7 }, (_, indice) => ({
+      em: new Date(agora.getTime() - 60_000 + indice * 1000),
+      hash: null,
+      figurinha: true,
+    })),
+  });
+  metadataActual.participants[1].id = pnFigurinhas;
+
+  try {
+    const resultado = await processarMensagemAtividade({
+      sock: h.sock,
+      jid: grupo,
+      senderJid: pnFigurinhas,
+      content: { stickerMessage: {} },
+      author: 'Figurinheiro',
+      now: agora,
+    });
+
+    assert.equal(resultado.violacao, false);
+    assert.equal(resultado.contabilizada, true);
+    assert.equal(h.remocoes.length, 0);
+    assert.equal(h.chamadasSemana[0].atualizacao.$inc.mensagens, 1);
+    assert.equal(h.chamadasSemana[0].atualizacao.$inc.violacoesAntiFlood, undefined);
+  } finally {
+    h.restaurar();
+  }
+});
+
+test('remove imediatamente quando a décima sexta figurinha chega em dez minutos', async () => {
+  const agora = new Date();
+  const pnFigurinhas = '5511666666664@s.whatsapp.net';
+  const h = criarHarness({
+    eventos: Array.from({ length: 15 }, (_, indice) => ({
       em: new Date(agora.getTime() - 60_000 + indice * 1000),
       hash: null,
       figurinha: true,

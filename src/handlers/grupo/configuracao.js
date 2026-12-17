@@ -28,61 +28,36 @@ const {
   getGroupMetadataCached,
   bemVindoGroups,
 } = require('./helpers');
+const {
+  handleModerationFilterConfig,
+  getContentFilterDefinition,
+  CONTENT_FILTER_COMMANDS,
+} = require('./moderacao-filtros');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── !antilink ─────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleAntiLink(sock, msg, content, jid) {
-  if (!somenteGrupo(jid)) {
-    await sock.sendMessage(jid, { text: '⚠️ Esse comando só funciona em grupos.' }, { quoted: msg });
-    return;
-  }
-  if (!await checkAdmin(sock, msg, jid, 'antilink')) return;
-
-  const textoComando = (content.conversation || content.extendedTextMessage?.text || '');
-  const arg = textoComando.replace(/^[!.,\/#]antilink\s*/i, '').trim().toLowerCase();
-  const cfg     = await GrupoConfig.findOne({ idGrupo: jid }).lean();
-  const ativo   = cfg?.antiLink === true;
-
-  if (['on', 'ativar', 'ativado'].includes(arg)) {
-    if (ativo) {
-      await sock.sendMessage(jid, { text: 'O anti-link já tá ativado aqui 😅' }, { quoted: msg });
-      return;
-    }
-    await GrupoConfig.findOneAndUpdate(
-      { idGrupo: jid },
-      { $set: { antiLink: true } },
-      { upsert: true }
-    );
-    try { require('../../router').invalidateGrupoConfigCache(jid); } catch {}
-    await sock.sendMessage(jid, {
-      text: '🔗 Anti-link ativado! Links fora da lista branca serão removidos.'
-    }, { quoted: msg });
-
-  } else if (['off', 'desativar', 'desativado'].includes(arg)) {
-    if (!ativo) {
-      await sock.sendMessage(jid, { text: 'O anti-link já tá desativado 😅' }, { quoted: msg });
-      return;
-    }
-    await GrupoConfig.findOneAndUpdate(
-      { idGrupo: jid },
-      { $set: { antiLink: false } },
-      { upsert: true }
-    );
-    try { require('../../router').invalidateGrupoConfigCache(jid); } catch {}
-    await sock.sendMessage(jid, { text: '🔗 Anti-link desativado.' }, { quoted: msg });
-
-  } else {
-    await sock.sendMessage(jid, {
-      text: `🔗 Anti-link tá ${ativo ? '✅ ativado' : '❌ desativado'} aqui.\n\n_!antilink on para ativar_\n_!antilink off para desativar_`,
-    }, { quoted: msg });
-  }
+async function handleContentFilter(sock, msg, content, jid, command) {
+  const filtro = getContentFilterDefinition(command);
+  if (!filtro) return false;
+  return handleModerationFilterConfig(sock, msg, content, jid, filtro);
 }
 
-// ═══════════════════════════════════════════════════════════════
-// ─── !autosticker ──────────────────────────────────────────────
-// ═══════════════════════════════════════════════════════════════
+async function handleAntiLink(sock, msg, content, jid) {
+  return handleModerationFilterConfig(sock, msg, content, jid, {
+    command: 'antilink', title: 'Anti-Link', icone: '🔗',
+    activeField: 'antiLink', modeField: 'antiLinkMode', defaultMode: 'adv_del',
+  });
+}
+
+async function handleAntiLinkGp(sock, msg, content, jid) {
+  return handleModerationFilterConfig(sock, msg, content, jid, {
+    command: 'antilinkgp', title: 'Anti-Link de Grupos', icone: '🌐',
+    activeField: 'antiLinkGp', legacyActiveField: 'antiLink',
+    modeField: 'antiLinkGpMode', defaultMode: 'ban',
+  });
+}
 
 async function handleAutoSticker(sock, msg, content, jid, autoStickerGroups, saveData) {
   if (!somenteGrupo(jid)) {
@@ -392,21 +367,25 @@ async function handleAntiFlood(sock, msg, jid, caption) {
       { idGrupo: jid },
       { antiFloodAtivo: 1, antiFloodLimite: 1, antiFloodJanelaMs: 1 }
     ).lean();
-    if (!cfg?.antiFloodAtivo) {
-      await sock.sendMessage(jid, { text: 'ℹ️ Anti-Flood está *desativado* neste grupo.' }, { quoted: msg });
-    } else {
-      const limite = limitarInteiro(cfg.antiFloodLimite, 5, 5, 50);
-      const janelaMs = limitarInteiro(cfg.antiFloodJanelaMs, 10_000, 5_000, 60_000);
-      await sock.sendMessage(jid, {
-        text:
-          `ℹ️ Anti-Flood está *ativo*!\n` +
-          `_Limite: *${limite} mensagens* em *${janelaMs / 1000}s* por participante._\n` +
-          `_Administradores e o Tico são isentos. Primeiro excesso: aviso; reincidência: restrição temporária; persistência: remoção._`,
-      }, { quoted: msg });
-    }
+    const limite = limitarInteiro(cfg?.antiFloodLimite, 5, 5, 50);
+    const janelaMs = limitarInteiro(cfg?.antiFloodJanelaMs, 10_000, 5_000, 60_000);
+    const prefixo = prefixoDoComando(caption, 'antiflood') || '!';
+    await sock.sendMessage(jid, {
+      text:
+        '🛡️ *Anti-Flood*\n' +
+        'Estado: ' + (cfg?.antiFloodAtivo ? '✅ Ativado' : '❌ Desativado') + '\n' +
+        'Limite base: *' + limite + ' mensagens em ' + (janelaMs / 1000) + 's* por participante\n' +
+        'Figurinhas: *mínimo de 10 por janela*\n' +
+        'Outras mídias: *mínimo de 8 por janela*\n' +
+        'Total geral: *mínimo de 12 por janela*\n' +
+        'Isenções: *Administradores e o Tico*\n' +
+        'Consequência: *Primeiro excesso: aviso; reincidência: restrição de 60 segundos; persistência: remoção.*\n\n' +
+        'Configurar: *' + prefixo + 'antiflood <quantidade>/<segundos>*\n' +
+        'Consultar: *' + prefixo + 'antiflood status*\n' +
+        'Desativar: *' + prefixo + 'antiflood off*',
+    }, { quoted: msg });
     return;
   }
-
   const match = arg.match(/^(\d+)\/(\d+)$/);
   const limite = match ? Number(match[1]) : NaN;
   const segundos = match ? Number(match[2]) : NaN;
@@ -1410,6 +1389,9 @@ async function handleBotToggle(sock, msg, jid, args, isAdminUser) {
 
 module.exports = {
   handleAntiLink,
+  handleContentFilter,
+  CONTENT_FILTER_COMMANDS,
+  handleAntiLinkGp,
   handleAutoSticker,
   handleSlowMode,
   verificarSlowMode,

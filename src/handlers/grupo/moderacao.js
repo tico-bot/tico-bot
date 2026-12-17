@@ -19,9 +19,11 @@ const {
   isMuted,
   mutedCount,
   clearMuted,
+  getMutedSet,
   getGroupMetadataCached,
 } = require('./helpers');
 const { getAlternateSenderJids } = require('../../utils/identity');
+const antiFloodPolicy = require('../../services/tico-security').antiFlood;
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 const {
@@ -484,6 +486,92 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
     'Se falar, o Tico tentará removê-lo(a) em 20 segundos.',
     '_Para isso, o Tico precisa ser administrador do grupo._',
   ]);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ─── !mutados ──────────────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════
+
+async function handleMutados(sock, msg, jid, contactNames = {}) {
+  if (!somenteGrupo(jid)) {
+    await enviarCartaoModeracao(sock, jid, msg, '⚠️ COMANDO APENAS EM GRUPOS', [
+      'O comando mutados só pode ser usado em grupos.',
+    ]);
+    return;
+  }
+  if (!await checkAdminModeracao(sock, msg, jid, 'mutados')) return;
+
+  let metadata;
+  try {
+    metadata = await getGroupMetadataCached(sock, jid, true);
+  } catch (error) {
+    console.error('[handleMutados] Não consegui consultar participantes:', error?.message || error);
+  }
+  if (!Array.isArray(metadata?.participants)) {
+    await enviarCartaoModeracao(sock, jid, msg, '⚠️ LISTA INDISPONÍVEL', [
+      'Não consegui consultar os participantes atuais do grupo.',
+    ]);
+    return;
+  }
+
+  const manualIds = [...getMutedSet(jid)].map(normalizarJidUsuario).filter(Boolean);
+  const temporaryRestrictions = antiFloodPolicy.listarRestricoesAtivas(jid);
+  const entries = [];
+
+  for (const participant of metadata.participants) {
+    if (!participant?.id) continue;
+    const identityIds = new Set(getParticipantJids(participant).map(normalizarJidUsuario).filter(Boolean));
+    const manual = manualIds.some(id => identityIds.has(id));
+    const temporary = temporaryRestrictions.find(item =>
+      identityIds.has(normalizarJidUsuario(item.userJid))
+    );
+    if (!manual && !temporary) continue;
+
+    const modes = [];
+    if (manual) modes.push('Mute manual — remoção se voltar a falar');
+    if (temporary) {
+      const seconds = Math.max(1, Math.ceil(temporary.remainingMs / 1000));
+      modes.push('Anti-Flood — restrição temporária (' + seconds + 's restantes)');
+    }
+
+    const name = await resolveDisplayName(
+      participant.id,
+      sock,
+      contactNames,
+      {
+        candidateJids: getParticipantJids(participant),
+        preferredName: participant.notify || participant.name,
+        fallback: 'Participante',
+      },
+    );
+    entries.push({
+      jid: participant.id,
+      name,
+      modes,
+    });
+  }
+
+  if (!entries.length) {
+    await enviarCartaoModeracao(sock, jid, msg, '🔊 NINGUÉM ESTÁ MUTADO', [
+      'Não há participantes com mute manual ou restrição temporária ativa neste grupo.',
+      'Total: *0*',
+    ]);
+    return;
+  }
+
+  const limit = 50;
+  const displayed = entries.slice(0, limit);
+  const lines = displayed.map((entry, index) =>
+    (index + 1) + '. *@' + normalizeJidBase(entry.jid) + '*\n   ' + entry.modes.join('\n   ')
+  );
+  if (entries.length > limit) {
+    lines.push('', 'A lista mostra os primeiros *' + limit + '* de *' + entries.length + '* participantes.');
+  }
+  lines.push('', 'Total de participantes mutados: *' + entries.length + '*');
+
+  await enviarCartaoModeracao(sock, jid, msg, '🔇 PARTICIPANTES MUTADOS', lines, {
+    mentions: displayed.map(entry => entry.jid),
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1098,6 +1186,7 @@ async function handleLimparWarns(sock, msg, content, jid, botJid) {
 module.exports = {
   handleBan,
   handleMute,
+  handleMutados,
   handleDesmute,
   handlePromoverRebaixar,
   handleReportar,

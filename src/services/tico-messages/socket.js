@@ -7,7 +7,13 @@ const CABECALHO_TICO = [
 ].join('\n');
 
 const DIVISOR_TICO = '━━━━━━━━━━━━━━━━━━━━━━━━';
-const { formatarMensagemGeral, jaEstaFormatada, devePreservarConteudoOriginal, compactarCabecalhoCartaoTico } = require('./formatting');
+const {
+  formatarMensagemGeral,
+  jaEstaFormatada,
+  devePreservarConteudoOriginal,
+  compactarCabecalhoCartaoTico,
+  compactarMolduraCabecalhoOrnamentadaCartaoTico,
+} = require('./formatting');
 
 const socketsDecorados = new WeakMap();
 const socketsOriginais = new WeakMap();
@@ -216,6 +222,8 @@ function formatarSaidaTico(texto) {
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
     .toLocaleUpperCase('pt-BR');
+  const compactarFiltrosConteudo = /\bANTI[- ]?(?:PALAVRAO|VIDEO|IMAGEM|IMG|AUDIO|DOCUMENTO|DOC|CONTATO|STICKER|FIGURINHA|LOCALIZACAO|LOC|CATALOGO|LINK(?:\s+DE\s+GRUPOS)?|FLOOD|STATUS(?:\s+DO\s+GRUPO)?)\b/u
+    .test(tituloNormalizado);
   const compactarAdocao =
     /\bADOCAO\b|\bLICENCA PARENTAL\b|\bAGUARDANDO A PESSOA MARCADA\b|\bLIMITE DA FAMILIA ATINGIDO\b/u
       .test(tituloNormalizado);
@@ -228,13 +236,18 @@ function formatarSaidaTico(texto) {
   // Cabeçalhos de categoria são exclusivos dos menus; respostas de comandos
   // mantêm apenas o cartão com o título específico da mensagem.
   const formatado = formatarMensagemGeral(normalizado, { incluirCabecalhoCategoria: false });
+  if (compactarFiltrosConteudo) {
+    return compactarMolduraCabecalhoOrnamentadaCartaoTico(formatado);
+  }
   if (compactarQuiz) {
     const compacto = compactarCabecalhoCartaoTico(formatado);
     const linhas = compacto.split(/\r?\n/u);
     linhas[linhas.length - 1] = '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━';
     return linhas.join('\n');
   }
-  if (compactarAvisoAcesso || compactarFamilia) return compactarCabecalhoCartaoTico(formatado);
+  if (compactarAvisoAcesso || compactarFamilia) {
+    return compactarCabecalhoCartaoTico(formatado);
+  }
   if (!compactarAdocao) return formatado;
 
   const compacto = compactarCabecalhoCartaoTico(formatado);

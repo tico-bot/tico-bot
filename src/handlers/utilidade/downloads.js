@@ -1571,13 +1571,31 @@ async function handleSave(sock, msg, jid, caption) {
 // ──────────────────────────────────────────────────────────────────────────────
 
 // !pinterest
-async function handlePinterest(sock, msg, jid, caption) {
-  const comandoPinterest = String(caption || '').trim().split(/\s+/)[0] || '/pinterest';
-  let link = caption.replace(/^[!.,\/]*pinterest2?\s*/i, '').trim();
-  if (!link || !link.startsWith('http')) {
-    return sock.sendMessage(jid, { text: '⚠️ *LINK DO PIN AUSENTE*\nEnvie o endereço completo do Pin. Exemplo: *' + comandoPinterest + ' https://pin.it/...*' }, { quoted: msg });
+async function handlePinterest(sock, msg, jid, caption, dependencies = {}) {
+  const commandText = String(caption || '').trim();
+  const comandoPinterest = commandText.split(/\s+/)[0] || '/pinterest';
+  const isPinterest2 = /pinterest2$/i.test(comandoPinterest);
+  const argument = commandText.replace(/^[!.,\/]*pinterest2?\s*/i, '').trim();
+
+  if (!argument) {
+    const usage = isPinterest2
+      ? '⚠️ *LINK DO PIN AUSENTE*\nEnvie o endereço completo do Pin. Exemplo: *' + comandoPinterest + ' https://pin.it/...*'
+      : '📌 *PESQUISA DO PINTEREST*\nDigite um termo para pesquisar imagens ou envie o link de um Pin para baixá-lo. Exemplo: *' + comandoPinterest + ' Vinicius Junior*';
+    return sock.sendMessage(jid, { text: usage }, { quoted: msg });
   }
 
+  if (!/^https?:\/\//i.test(argument)) {
+    if (isPinterest2) {
+      return sock.sendMessage(jid, {
+        text: '⚠️ *LINK DO PIN AUSENTE*\nO comando *pinterest2* continua reservado para baixar um Pin por link. Use *!pinterest <pesquisa>* para procurar imagens.',
+      }, { quoted: msg });
+    }
+    const searchHandler = dependencies.searchHandler
+      || require('./pinterest-search').handlePinterestImageSearch;
+    return searchHandler(sock, msg, jid, argument, dependencies.searchDependencies || {});
+  }
+
+  let link = argument;
   link = await aceitarLinkDownload(sock, msg, jid, link);
   if (!link) return;
 

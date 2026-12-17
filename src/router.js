@@ -10,6 +10,8 @@ const {
 } = require('./services/tico-security/anti-link-message');
 const { avaliarResultadoRemocaoGrupo } = require('./utils/group-rate-limits');
 const antiFloodPolicy = require('./services/tico-security/anti-flood-policy');
+const { processContentModerationMessage } = require('./services/tico-security').messageFilters;
+const { processAntiLinkMessage } = require('./services/tico-security/anti-link-moderation');
 
 // ─── Estado persistido (data.json — cache local; Mongo é a fonte de verdade) ─
 const {
@@ -102,7 +104,7 @@ async function avisarAdminsFalhaAntiLink(sock, jid, participanteJid) {
   const texto =
     '🚨 *ANTI-LINK — AÇÃO NECESSÁRIA DOS ADMINISTRADORES* 🚨\n\n' +
     `O membro *${autorTag}* enviou uma mensagem de pagamento/convite com link suspeito.\n\n` +
-    '⚠️ O Tico Bot tentou remover o autor, mas não conseguiu. O bot pode estar sem cargo de administrador ou sem permissão para remover membros.\n\n' +
+    '⚠️ Não consegui remover o participante. O Tico Bot pode estar sem cargo de administrador ou sem permissão para remover membros.\n\n' +
     (tagsAdmins
       ? `🛡️ *Administradores:* ${tagsAdmins}\n\nRemovam esse membro manualmente e verifiquem as permissões do bot.`
       : '⚠️ Não consegui consultar a lista de administradores. Verifiquem as permissões do bot e removam o autor manualmente.');
@@ -118,7 +120,7 @@ const { registerActiveGroup }                                       = require('.
 
 const { prepareDailyMissionState, incrementMission } = require('./handlers/diversao/missoes');
 const { addUserXp, addUserMessageCount, getBonusHorario, isXpEnabledForMessage } = require('./utils/xp');
-const { extrairDominiosDeLinks, todosLinksPermitidos, isGroupMigrationSpam, isPaymentMessageContent } = require('./utils/links');
+
 const { identificarQuizDesconhecido } = require('./utils/quiz-commands');
 const { envolverSocketTico } = require('./services/tico-messages/socket');
 const { extractInteractiveCommand } = require('./services/tico-messages');
@@ -278,197 +280,24 @@ function isTikTokShopOrInviteLink(texto) {
 // A proteção Anti-Link é uma exceção ao estado /bot off: ela deve continuar
 // moderando mensagens mesmo quando os demais comandos e recursos estão desligados.
 async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo = null) {
-  if (!jid?.endsWith('@g.us')) return false;
-
-  // Comandos de gestão podem conter domínios nos argumentos e não devem ser moderados.
-  const comandosGestaoLinks = new Set(['permlink', 'rmpermlink', 'listlinkbranco', 'antilink', 'gimage']);
-  const comandoGestaoLinks = VALID_PREFIXES.some(prefix => {
-    if (!caption.startsWith(prefix)) return false;
-    const palavra = caption.slice(prefix.length).trim().split(/\s+/)[0]?.toLowerCase();
-    return comandosGestaoLinks.has(palavra);
+  return processAntiLinkMessage({
+    sock,
+    msg,
+    content,
+    jid,
+    caption,
+    senderJid,
+    senderAlternateJids,
+    cfgGrupo,
+    getCachedGrupoConfig,
+    isAdmin: (...args) => grupoHandler.isAdmin(...args),
+    getVerifiedGroupParticipant,
+    resolveDisplayName,
+    contactNames,
+    isTikTokShopOrInviteLink,
+    isInstagramShopOrInviteLink,
+    avisarFalha: avisarAdminsFalhaAntiLink,
   });
-  if (comandoGestaoLinks) return false;
-
-  const mensagemPagamento = isPaymentMessageContent(content);
-  // O texto de uma mensagem de pagamento pode estar dentro de
-  // requestPaymentMessage.noteMessage ou sendPaymentMessage.noteMessage.
-  // A análise combina o texto externo com os campos visíveis do conteúdo interno.
-  const textoInterno = mensagemPagamento ? extractMessageTextForLinkDetection(content) : '';
-  const captionDetectavel = normalizarTextoParaDeteccaoLinks(
-    [caption, textoInterno].filter(Boolean).join(' ')
-  );
-  const dominios = extrairDominiosDeLinks(captionDetectavel);
-  const conviteGrupoNativo = hasNativeGroupInviteMessage(content);
-  const gruposMencionadosExternos = extrairGruposMencionadosExternos(content, jid);
-  if (
-    dominios.length === 0 &&
-    !conviteGrupoNativo &&
-    gruposMencionadosExternos.length === 0
-  ) return false;
-
-  const cfgLink = cfgGrupo || await getCachedGrupoConfig(jid);
-  if (!cfgLink?.antiLink) return false;
-
-  const isAdm = await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false);
-  // Mantém as exceções de redes sociais e a lista branca também para links
-  // inseridos dentro de noteMessage. O envelope de pagamento não pode contornar
-  // a mesma política de links aplicada às mensagens textuais.
-  const linksPermitidosComRedes = [
-    ...(cfgLink.linksPermitidos || []),
-    'tiktok.com',
-    'instagram.com',
-    'ngl.link',
-  ];
-
-  const linkPagamentoNaoPermitido = !isAdm && mensagemPagamento && dominios.length > 0 && (
-    isGroupMigrationSpam(captionDetectavel) ||
-    isTikTokShopOrInviteLink(captionDetectavel) ||
-    isInstagramShopOrInviteLink(captionDetectavel) ||
-    !todosLinksPermitidos(captionDetectavel, linksPermitidosComRedes)
-  );
-
-  if (linkPagamentoNaoPermitido) {
-    console.warn('[AntiLink] Mensagem nativa de pagamento com link interno detectada.');
-    const participanteJid = [senderJid, msg.key?.participant, ...senderAlternateJids]
-      .find(id => typeof id === 'string' && id.includes('@') && id !== jid);
-
-    let participanteRemovido = false;
-    let mensagemRemovida = false;
-    let motivoFalha = '';
-
-    // Primeiro tenta retirar o autor para impedir novos envios; depois tenta
-    // revogar a mensagem original usando a chave recebida pelo Baileys.
-    if (participanteJid) {
-      try {
-        const resultados = await sock.groupParticipantsUpdate(jid, [participanteJid], 'remove');
-        participanteRemovido = Array.isArray(resultados)
-          && resultados.some(item => item?.status === 200 || item?.status === '200' || item?.status === 201);
-        if (!participanteRemovido) motivoFalha = 'O WhatsApp não confirmou a remoção do participante.';
-      } catch (error) {
-        motivoFalha = error?.message || 'Falha ao remover o participante.';
-        console.error('[AntiLink] Não consegui remover autor de mensagem de pagamento:', motivoFalha);
-      }
-    } else {
-      motivoFalha = 'Não foi possível identificar o JID do participante com segurança.';
-    }
-
-    try {
-      await sock.sendMessage(jid, { delete: msg.key });
-      mensagemRemovida = true;
-    } catch (error) {
-      console.error('[AntiLink] Não consegui revogar mensagem de pagamento com link:', error?.message || error);
-      motivoFalha = [motivoFalha, 'O WhatsApp não permitiu apagar a mensagem.'].filter(Boolean).join(' ');
-    }
-
-    const nomeRemetente = participanteJid
-      ? await resolveDisplayName(participanteJid, sock, contactNames, { fallback: 'um membro' })
-      : 'um membro não identificado';
-    let textoModeracao;
-    if (participanteRemovido && mensagemRemovida) {
-      textoModeracao = `🚫 *${nomeRemetente}* foi removido pelo Anti-Link por divulgar um link dentro de uma mensagem de pagamento. A mensagem também foi apagada.`;
-    } else if (mensagemRemovida) {
-      textoModeracao = `🚫 A mensagem de pagamento com link de *${nomeRemetente}* foi apagada, mas não consegui remover o participante. ${motivoFalha}`;
-    } else if (participanteRemovido) {
-      textoModeracao = `🚫 *${nomeRemetente}* foi removido pelo Anti-Link por divulgar um link dentro de uma mensagem de pagamento, mas não consegui apagar a mensagem. ${motivoFalha}`;
-    } else {
-      textoModeracao = `🚨 Detectei uma mensagem de pagamento com link de *${nomeRemetente}*, mas não consegui apagá-la nem remover o participante. ${motivoFalha} Verifique as permissões de administrador do Tico.`;
-    }
-    await sock.sendMessage(jid, { text: textoModeracao }).catch(() => {});
-    return true;
-  }
-
-  if (!isAdm && (conviteGrupoNativo || gruposMencionadosExternos.length > 0)) {
-    // Links/convites de grupos s?o spam grave: apaga a mensagem e tenta remover o autor.
-    let mensagemRemovida = false;
-
-    const participanteJid = [senderJid, msg.key?.participant, ...senderAlternateJids]
-      .find(id => typeof id === 'string' && id.includes('@') && id !== jid);
-    let participanteRemovido = false;
-    let motivoFalhaRemocao = '';
-    if (participanteJid) {
-      try {
-        const resultados = await sock.groupParticipantsUpdate(jid, [participanteJid], 'remove');
-        participanteRemovido = Array.isArray(resultados)
-          ? resultados.some(item => item?.status === 200 || item?.status === '200' || item?.status === 201)
-          : true;
-        if (!participanteRemovido) motivoFalhaRemocao = 'O WhatsApp n?o confirmou a remo??o.';
-      } catch (err) { motivoFalhaRemocao = err?.message || 'Falha ao remover participante.'; console.error('[AntiLink] N?o consegui remover autor:', motivoFalhaRemocao); }
-    } else motivoFalhaRemocao = 'N?o foi poss?vel identificar o participante com seguran?a.';
-
-    // Primeiro remove o participante; somente depois tenta apagar a mensagem original.
-    try { await sock.sendMessage(jid, { delete: msg.key }); mensagemRemovida = true; }
-    catch (err) { console.error('[AntiLink] Nao consegui apagar convite/referencia a outro grupo:', err.message); }
-    const nomeRemetente = senderJid ? await resolveDisplayName(senderJid, sock, contactNames, { fallback: 'Usu?rio' }) : 'Usu?rio';
-    const descricaoLinkGrupo = conviteGrupoNativo ? 'um convite de grupo n?o autorizado' : 'uma refer?ncia clic?vel a outro grupo n?o autorizada';
-    let textoModeracao;
-    if (participanteRemovido && mensagemRemovida) textoModeracao = '?? *' + nomeRemetente + '* foi removido do grupo pelo Anti-Link por divulgar ' + descricaoLinkGrupo + '. A mensagem tamb?m foi apagada.';
-    else if (participanteRemovido) textoModeracao = '?? *' + nomeRemetente + '* foi removido do grupo pelo Anti-Link por divulgar ' + descricaoLinkGrupo + '. N?o consegui apagar a mensagem.';
-    else if (mensagemRemovida) textoModeracao = '?? A mensagem de *' + nomeRemetente + '* foi apagada por divulgar ' + descricaoLinkGrupo + ', mas n?o consegui remover o participante. ' + motivoFalhaRemocao + ' Verifique se o Tico ? administrador e possui permiss?o para remover participantes.';
-    else textoModeracao = '?? Detectei ' + descricaoLinkGrupo + ' de *' + nomeRemetente + '*, mas n?o consegui apagar a mensagem nem remover o participante. ' + motivoFalhaRemocao + ' Verifique as permiss?es de administrador do Tico.';
-    await sock.sendMessage(jid, { text: textoModeracao }).catch(() => {});
-    return true;
-  }
-
-  if (!isAdm && dominios.length > 0) {
-    const spamMigracaoGrupo = isGroupMigrationSpam(captionDetectavel);
-    const linkConviteWhatsApp = dominios.includes('chat.whatsapp.com') ||
-      (dominios.includes('whatsapp.com') && /whatsapp\.com\/channel\//i.test(captionDetectavel));
-    const spamDivulgacaoGrupo = spamMigracaoGrupo || linkConviteWhatsApp;
-    // Permite conteúdo normal do TikTok e Instagram, mas mantém lojas e convites bloqueados.
-    const linkTikTokBloqueado = isTikTokShopOrInviteLink(captionDetectavel);
-    const linkInstagramBloqueado = isInstagramShopOrInviteLink(captionDetectavel);
-    if (spamMigracaoGrupo || linkTikTokBloqueado || linkInstagramBloqueado || !todosLinksPermitidos(captionDetectavel, linksPermitidosComRedes)) {
-      let participanteRemovido = false;
-      let mensagemRemovida = false;
-      let motivoFalha = '';
-
-      // Convites para outros grupos e anúncios de migração são spam direcionado:
-      // além de apagar a publicação, tenta impedir que o autor continue divulgando.
-      const participanteJid = [msg.key?.participant, senderJid, ...senderAlternateJids]
-        .find(value => typeof value === 'string' && value.includes('@') && value !== jid);
-      if (spamDivulgacaoGrupo && participanteJid) {
-        try {
-          const resultados = await sock.groupParticipantsUpdate(jid, [participanteJid], 'remove');
-          participanteRemovido = Array.isArray(resultados)
-            && resultados.some(item => item?.status === 200 || item?.status === '200' || item?.status === 201);
-          if (!participanteRemovido) motivoFalha = 'O WhatsApp não confirmou a remoção do participante.';
-        } catch (error) {
-          motivoFalha = error?.message || 'Não foi possível remover o participante.';
-          console.error('[AntiLink] Não consegui remover autor de divulgação de grupo:', motivoFalha);
-        }
-      } else if (spamDivulgacaoGrupo) {
-        motivoFalha = 'Não foi possível identificar o participante com segurança.';
-      }
-
-      try {
-        await sock.sendMessage(jid, { delete: msg.key });
-        mensagemRemovida = true;
-      } catch (err) {
-        console.error('[AntiLink] Não consegui remover mensagem:', err.message);
-        motivoFalha = [motivoFalha, 'O WhatsApp não permitiu apagar a mensagem.'].filter(Boolean).join(' ');
-      }
-
-      const nomeRemetente = senderJid
-        ? await resolveDisplayName(senderJid, sock, contactNames, { fallback: 'Usuário' })
-        : 'Usuário';
-      let textoModeracao;
-      if (participanteRemovido && mensagemRemovida) {
-        textoModeracao = `🚫 *${nomeRemetente}* foi removido do grupo pelo Anti-Link por divulgar convites para outros grupos. A mensagem também foi apagada.`;
-      } else if (mensagemRemovida && spamDivulgacaoGrupo) {
-        textoModeracao = `🚫 A mensagem de *${nomeRemetente}* foi apagada por divulgar convites para outros grupos, mas não consegui remover o participante. ${motivoFalha}`;
-      } else if (mensagemRemovida) {
-        textoModeracao = `🚫 *${nomeRemetente}*, a mensagem foi removida pelo Anti-Link por conter links não autorizados.`;
-      } else if (spamDivulgacaoGrupo) {
-        textoModeracao = `🚨 Detectei divulgação de convite para outro grupo por *${nomeRemetente}*, mas não consegui apagar a mensagem nem remover o participante. ${motivoFalha} Verifique as permissões de administrador do Tico.`;
-      } else {
-        textoModeracao = `🚫 *${nomeRemetente}*, há link fora da lista branca, mas não consegui remover a mensagem. Verifique se o bot é administrador.`;
-      }
-      await sock.sendMessage(jid, { text: textoModeracao }).catch(() => {});
-      return true;
-    }
-  }
-
-  return false;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -724,7 +553,15 @@ async function handleMessage(sock, msg) {
     const bloqueadaPeloAntiLink = await handleAntiLinkMessage(
       sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo,
     );
-    if (!bloqueadaPeloAntiLink && isGroup && senderJid && mensagemContavel && cfgGrupo?.atividadeSemanalAtiva === true) {
+    const moderadaPorConteudo = !bloqueadaPeloAntiLink && await processContentModerationMessage({
+      sock, msg, content, jid, senderJid, senderAlternateJids, cfgGrupo,
+      isCommand: isAnyCmd(raw),
+      isAdmin: (...args) => grupoHandler.isAdmin(...args),
+      getVerifiedGroupParticipant,
+      resolveDisplayName,
+      contactNames,
+    });
+    if (!bloqueadaPeloAntiLink && !moderadaPorConteudo && isGroup && senderJid && mensagemContavel && cfgGrupo?.atividadeSemanalAtiva === true) {
       try {
         const resultadoAtividade = await atividadeSemanalHandler.processarMensagemAtividade({
           sock, jid, senderJid, alternateJids: senderAlternateJids,
@@ -1062,6 +899,16 @@ async function handleMessage(sock, msg) {
 
   // ── Anti-Link com lista branca e bloqueio de mensagens de pagamento ──
   if (await handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo)) return;
+
+  // ── Filtros de conteúdo configurados independentemente por grupo ──
+  if (await processContentModerationMessage({
+    sock, msg, content, jid, senderJid, senderAlternateJids, cfgGrupo,
+    isCommand: isAnyCmd(raw),
+    isAdmin: (...args) => grupoHandler.isAdmin(...args),
+    getVerifiedGroupParticipant,
+    resolveDisplayName,
+    contactNames,
+  })) return;
 
   // ── Planos, pagamentos e convites para adicionar o Tico a grupos ──
   const billingHandled = await require('./handlers/cobranca').handleBillingMessage(sock, msg, {
@@ -1415,6 +1262,8 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleBan(sock, msg, content, jid, botJid); return; }
   if (matchCmd(cmdWord, 'idgrupo'))
     { await grupoHandler.handleIdGrupo(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'mutados'))
+    { await grupoHandler.handleMutados(sock, msg, jid, contactNames); return; }
   if (matchCmd(cmdWord, 'mute') || matchCmdStart(cmd, 'mute '))
     { await grupoHandler.handleMute(sock, msg, content, jid, botJid, contactNames); return; }
   if (matchCmd(cmdWord, 'desmute') || matchCmdStart(cmd, 'desmute '))
@@ -1455,6 +1304,15 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleFotoGrupo(sock, msg, content, jid); return; }
   if (matchCmd(cmdWord, 'antilink') || matchCmdStart(cmd, 'antilink '))
     { await grupoHandler.handleAntiLink(sock, msg, content, jid); return; }
+  if (matchCmd(cmdWord, 'antilinkgp') || matchCmdStart(cmd, 'antilinkgp '))
+    { await grupoHandler.handleAntiLinkGp(sock, msg, content, jid); return; }
+  const contentFilterCommand = grupoHandler.CONTENT_FILTER_COMMANDS.find(command =>
+    matchCmd(cmdWord, command) || matchCmdStart(cmd, command + ' ')
+  );
+  if (contentFilterCommand) {
+    await grupoHandler.handleContentFilter(sock, msg, content, jid, contentFilterCommand);
+    return;
+  }
   if (matchCmd(cmdWord, 'permlink') || matchCmdStart(cmd, 'permlink '))
     { await grupoHandler.handlePermLink(sock, msg, content, jid); return; }
   if (matchCmd(cmdWord, 'rmpermlink') || matchCmdStart(cmd, 'rmpermlink '))

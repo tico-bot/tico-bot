@@ -47,7 +47,7 @@ test('/atividade on monta a mensagem de activação no formato solicitado', () =
     '┋',
     '┋• No encerramento semanal, os administradores serão mencionados e decidirão individualmente quem deve ser removido por não atingir a meta.',
     '┋',
-    '┋• Anti-Flood rígido activo: seis mensagens em cinco segundos, três repetições exactas em trinta segundos ou mais de oito figurinhas em dez minutos provocam remoção imediata.',
+    '┋• Anti-Flood rígido activo: seis mensagens em cinco segundos, três repetições exactas em trinta segundos ou mais de quinze figurinhas em dez minutos provocam remoção imediata.',
     '┋• Não há advertência prévia. Administradores são isentos.',
     '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
   ].join('\n'));

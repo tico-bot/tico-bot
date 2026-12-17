@@ -16,14 +16,16 @@ const MESSAGE_WRAPPERS = [
 ];
 
 /**
- * Normaliza os mesmos envelopes de conteúdo usados pelo Baileys, incluindo
- * mensagens temporárias, editadas, associadas e respostas/filhas de grupo.
- * Os envelopes podem estar aninhados (por exemplo, associatedChild + ephemeral).
+ * Reúne a cadeia de envelopes sem perder marcadores do tipo de mensagem.
+ * Isso permite reconhecer, por exemplo, um Status de grupo mesmo depois
+ * de desembrulhar o conteúdo de imagem/vídeo que acompanha o Status.
  */
-function unwrapMessageContent(message) {
+function getMessageContentLayers(message) {
+  const layers = [];
   let current = message;
 
   for (let depth = 0; depth < 10 && current && typeof current === 'object'; depth += 1) {
+    layers.push(current);
     let nested = null;
     for (const field of MESSAGE_WRAPPERS) {
       if (current[field]?.message) {
@@ -31,11 +33,48 @@ function unwrapMessageContent(message) {
         break;
       }
     }
-    if (!nested) break;
+    if (!nested || nested === current) break;
     current = nested;
   }
 
-  return current;
+  return layers;
+}
+
+/** Normaliza os envelopes de conteúdo suportados pelo Baileys. */
+function unwrapMessageContent(message) {
+  const layers = getMessageContentLayers(message);
+  return layers.length ? layers[layers.length - 1] : message;
+}
+
+const MESSAGE_TYPE_CATEGORIES = Object.freeze({
+  imageMessage: 'image',
+  videoMessage: 'video',
+  audioMessage: 'audio',
+  documentMessage: 'document',
+  stickerMessage: 'sticker',
+  contactMessage: 'contact',
+  contactsArrayMessage: 'contact',
+  locationMessage: 'location',
+  liveLocationMessage: 'location',
+  productMessage: 'catalog',
+  productListMessage: 'catalog',
+  orderMessage: 'catalog',
+  catalogMessage: 'catalog',
+  groupStatusMessage: 'status',
+  groupStatusMessageV2: 'status',
+  groupStatusMentionMessage: 'status',
+});
+
+/** Classifica todos os tipos relevantes presentes na cadeia de envelopes. */
+function classifyMessageTypes(message) {
+  const categories = new Set();
+  for (const layer of getMessageContentLayers(message)) {
+    for (const type of Object.keys(layer)) {
+      const category = MESSAGE_TYPE_CATEGORIES[type];
+      if (category) categories.add(category);
+    }
+  }
+  return categories;
 }
 
 const NON_USER_MESSAGE_TYPES = new Set([
@@ -61,4 +100,4 @@ function isCountableMessageContent(content) {
   });
 }
 
-module.exports = { unwrapMessageContent, isCountableMessageContent };
+module.exports = { getMessageContentLayers, unwrapMessageContent, classifyMessageTypes, isCountableMessageContent };

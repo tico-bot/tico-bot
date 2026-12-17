@@ -32,6 +32,9 @@ function makeMessage(text) {
 function makeSocket() {
   return {
     getName(jid) { return jid === member ? 'Membro' : null; },
+    async groupMetadata() {
+      return { participants: [{ id: member, admin: null, notify: 'Membro' }] };
+    },
     async sendMessage(_jid, payload) {
       if (payload?.delete) moderationOrder.push('delete');
       sentMessages.push(payload);

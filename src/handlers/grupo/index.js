@@ -3,6 +3,7 @@
 const {
   handleBan,
   handleMute,
+  handleMutados,
   handleDesmute,
   handlePromoverRebaixar,
   handleReportar,
@@ -13,6 +14,9 @@ const {
 
 const {
   handleAntiLink,
+  handleContentFilter,
+  CONTENT_FILTER_COMMANDS,
+  handleAntiLinkGp,
   handleAutoSticker,
   handleSlowMode,
   verificarSlowMode,
@@ -90,6 +94,7 @@ module.exports = {
   ...figurinhaConsequenciaHandler,
   handleBan,
   handleMute,
+  handleMutados,
   handleDesmute,
   handleReportar,
   handlePromoverRebaixar,
@@ -122,6 +127,9 @@ module.exports = {
 
   // Configurações
   handleAntiLink,
+  handleContentFilter,
+  CONTENT_FILTER_COMMANDS,
+  handleAntiLinkGp,
   handleAutoSticker,
   handleSlowMode,
   handleAntiFlood,

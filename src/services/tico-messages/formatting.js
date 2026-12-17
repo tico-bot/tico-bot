@@ -180,6 +180,17 @@ function compactarCabecalhoCartaoTico(texto) {
   return linhas.join('\n');
 }
 
+function compactarMolduraCabecalhoOrnamentadaCartaoTico(texto) {
+  const valor = String(texto ?? '');
+  const linhas = valor.split(/\r?\n/u);
+  const titulo = linhas[1]?.match(/^┋✦\s.+?\s✦$/u);
+  if (!titulo || linhas.length < 3) return valor;
+
+  linhas[0] = '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓';
+  linhas[2] = '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛';
+  return linhas.join('\n');
+}
+
 function formatarFeedbackTico(texto, tipo = 'info') {
   const simbolos = { sucesso: '✓', erro: '✕', aviso: '!', info: '✦' };
   const valor = String(texto ?? '').trim();
@@ -268,6 +279,7 @@ module.exports = {
   formatarCartaoTico,
   formatarCartaoTicoOrnamentado,
   compactarCabecalhoCartaoTico,
+  compactarMolduraCabecalhoOrnamentadaCartaoTico,
   formatarFeedbackTico,
   formatarMensagemGeral,
   jaEstaFormatada,

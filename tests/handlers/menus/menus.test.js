@@ -278,6 +278,22 @@ test('/menuadm contém categorias e comandos sem cabeçalho ou explicações ant
     '!atvpendente', '!remover', '!manter',
   ]) assert.ok(menu.includes(comando), 'menuadm should include ' + comando);
   assert.doesNotMatch(menu, /@|marque uma pessoa|marque duas pessoas/iu);
+  for (const comando of [
+    '!antilink',
+    '!antilinkgp',
+    '!antipalavra',
+    '!antipalavra add/del <palavra>', '!antipalavra lista',
+    '!antivideo',
+    '!antiimg',
+    '!antiaudio',
+    '!antidoc',
+    '!anticontato',
+    '!antisticker',
+    '!antiloc',
+    '!anticatalogo',
+    '!antistatusgrupo',
+  ]) assert.ok(menu.includes('┋⟡ ' + comando), 'menuadm should include ' + comando);
+  assert.doesNotMatch(menu, /┋⟡ !on\/off|┋⟡ !del \/ adv \/ ban|!antivideo \/ antiimg \/ antiaudio/u);
   assert.doesNotMatch(menu, /atividade pendente|atividade meta|atividade verificar/u);
   assert.doesNotMatch(menu, /DICAS DE USO|PERMISSÕES|CENTRAL DE ADMINISTRAÇÃO|listar participantes do grupo/u);
 });
@@ -502,7 +518,7 @@ test('menus de aniversário e downloads mantêm argumentos e prefixos', async ()
     '!som <música/artista>', '!play <música/artista>', '!audio <link>',
     '!cortaraudio <segundos>', '!playmp4', '!playdoc',
     '!letramúsica <música/artista>', '!tiktok <link>', '!save <link>',
-    '!saverec <link>', '!pinterest <link>', '!pinterest2 <link>',
+    '!saverec <link>', '!pinterest <termo>', '!pinterest <link>', '!pinterest2 <link>',
   ]) assert.ok(downloads.includes(comando), 'menubaixar should include ' + comando);
 
 });

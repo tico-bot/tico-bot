@@ -93,7 +93,7 @@ function descreverMotivoAntiFlood(motivo) {
   const descricoes = {
     volume: 'envio de seis ou mais mensagens em cinco segundos',
     repeticao: 'envio da mesma mensagem três vezes em trinta segundos',
-    figurinhas: 'envio de mais de oito figurinhas em dez minutos',
+    figurinhas: 'envio de mais de quinze figurinhas em dez minutos',
   };
   return descricoes[motivo] || 'comportamento de flood';
 }

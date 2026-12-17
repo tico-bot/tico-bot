@@ -225,5 +225,6 @@ module.exports = {
   searchGoogleImages,
   downloadImage,
   formatImageCaption,
+  reagirAoComando,
   handleGoogleImageSearch,
 };

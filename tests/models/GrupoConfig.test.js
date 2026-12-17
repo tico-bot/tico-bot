@@ -110,3 +110,27 @@ test('modo de interface aceita somente a opção interativa', () => {
   assert.ok(tradicional.validateSync()?.errors?.modoInterface);
   assert.ok(invalido.validateSync()?.errors?.modoInterface);
 });
+
+test('novos filtros de conteúdo começam desativados e com consequência adv del', () => {
+  const config = new GrupoConfig({ idGrupo: '120363000000000000@g.us' });
+  const fields = [
+    'antiPalavra', 'antiVideo', 'antiImg', 'antiAudio', 'antiDoc',
+    'antiContato', 'antiSticker', 'antiLoc', 'antiCatalogo', 'antiStatusGrupo',
+  ];
+  for (const field of fields) {
+    assert.equal(config[field + 'Ativo'], false, field + ' começa desativado');
+    assert.equal(config[field + 'Mode'], 'adv_del', field + ' usa adv del por padrão');
+  }
+  assert.deepEqual(config.antiPalavrasProibidas, []);
+});
+
+test('o Anti-Palavrão persiste apenas uma lista de palavras por grupo', () => {
+  const config = new GrupoConfig({
+    idGrupo: '120363000000000000@g.us',
+    antiPalavraAtivo: true,
+    antiPalavrasProibidas: ['palavrao', 'ofensa'],
+  });
+  assert.equal(config.antiPalavraAtivo, true);
+  assert.deepEqual(config.antiPalavrasProibidas, ['palavrao', 'ofensa']);
+  assert.equal(config.validateSync(), undefined);
+});

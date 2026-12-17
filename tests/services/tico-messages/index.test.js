@@ -44,6 +44,78 @@ test('todas as mensagens principais de adoção usam cabeçalhos compactos', () 
   }
 });
 
+test('todos os novos filtros de conteúdo usam cabeçalhos compactos', () => {
+  const filtros = [
+    ['🤬 *Anti-Palavrão*', '🤬 Anti-Palavrão'],
+    ['🎞️ *Anti-Vídeo*', '🎞️ Anti-Vídeo'],
+    ['🖼️ *Anti-Imagem*', '🖼️ Anti-Imagem'],
+    ['🎧 *Anti-Áudio*', '🎧 Anti-Áudio'],
+    ['📄 *Anti-Documento*', '📄 Anti-Documento'],
+    ['👤 *Anti-Contato*', '👤 Anti-Contato'],
+    ['🧩 *Anti-Figurinha*', '🧩 Anti-Figurinha'],
+    ['📍 *Anti-Localização*', '📍 Anti-Localização'],
+    ['🛍️ *Anti-Catálogo*', '🛍️ Anti-Catálogo'],
+    ['📣 *Anti-Status do Grupo*', '📣 Anti-Status do Grupo'],
+  ];
+  const corpo = [
+    'Estado: ✅ Ativado',
+    'Consequência: *Apagar mensagem*',
+    'Ativar: *!comando on*',
+  ].join('\n');
+
+  for (const [titulo, tituloCompacto] of filtros) {
+    const texto = messages.formatarSaidaTico([titulo, '', corpo].join('\n'));
+    const linhas = texto.split(/\r?\n/u);
+
+    assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓', titulo);
+    assert.equal(linhas[1], '┋✦ ' + tituloCompacto + ' ✦', titulo);
+    assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛', titulo);
+    assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+    assert.ok(texto.includes('Estado: ✅ Ativado'));
+    assert.ok(linhas.at(-1).startsWith('┋━━'));
+  }
+});
+
+test('Anti-Link e Anti-Flood usam o mesmo cabeçalho ornamental dos filtros', () => {
+  const casos = [
+    ['\u{1F517} *Anti-Link*', '\u{1F517} Anti-Link'],
+    ['\u{1F310} *Anti-Link de Grupos*', '\u{1F310} Anti-Link de Grupos'],
+    ['\u{1F6E1}\uFE0F *Anti-Flood*', '\u{1F6E1}\uFE0F Anti-Flood'],
+  ];
+
+  for (const [titulo, tituloEsperado] of casos) {
+    const texto = messages.formatarSaidaTico([
+      titulo,
+      '',
+      'Estado: \u2705 Ativado',
+      'Consequência: *Advertir e apagar a mensagem*',
+      '',
+      'Consultar: *!comando status*',
+    ].join('\n'));
+    const linhas = texto.split(/\r?\n/u);
+
+    assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓', titulo);
+    assert.equal(linhas[1], '┋✦ ' + tituloEsperado + ' ✦', titulo);
+    assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛', titulo);
+    assert.ok(linhas.at(-1).startsWith('┋━━'));
+  }
+});
+test('a lista do Anti-Palavrão também identifica o filtro no cabeçalho compacto', () => {
+  const texto = messages.formatarSaidaTico([
+    '🤬 *ANTI-PALAVRÃO — PALAVRAS PROIBIDAS*',
+    '',
+    '1. exemplo',
+    'Total: *1*',
+  ].join('\n'));
+
+  const linhas = texto.split(/\r?\n/u);
+  assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓');
+  assert.equal(linhas[1], '┋✦ 🤬 ANTI-PALAVRÃO — PALAVRAS PROIBIDAS ✦');
+  assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛');
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  assert.equal(linhas.at(-1).startsWith('┋━━'), true);
+});
+
 test('aviso da premiação diária de quiz usa cabeçalho compacto e preserva os valores', () => {
   const corpo = [
     'Às *23h50*, os três primeiros do ranking diário recebem:',

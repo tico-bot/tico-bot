@@ -4,6 +4,7 @@ const {
   escolherChaveParticipante,
 } = require('../../utils/group-rate-limits');
 const { normalizarJidUsuario } = require('../../utils/identity');
+const { classifyMessageTypes } = require('../../utils/message-content');
 
 const JANELA_REINCIDENCIA_MS = 10 * 60 * 1000;
 const DURACAO_RESTRICAO_MS = 60 * 1000;
@@ -22,14 +23,9 @@ function criarChave(grupoJid, userJid, alternateJids = []) {
 }
 
 function classificarTipoMensagem(content) {
-  const message = content?.documentWithCaptionMessage?.message || content || {};
-  if (message.stickerMessage) return 'figurinha';
-  if (
-    message.imageMessage ||
-    message.videoMessage ||
-    message.audioMessage ||
-    message.documentMessage
-  ) return 'midia';
+  const tipos = classifyMessageTypes(content);
+  if (tipos.has('sticker')) return 'figurinha';
+  if (['image', 'video', 'audio', 'document'].some(tipo => tipos.has(tipo))) return 'midia';
   return 'texto';
 }
 
@@ -121,6 +117,32 @@ function limpar(grupoJid, userJid, alternateJids = []) {
   if (key) sancoes.delete(key);
 }
 
+function listarRestricoesAtivas(grupoJid, now = Date.now()) {
+  if (typeof grupoJid !== 'string' || !grupoJid.endsWith('@g.us')) return [];
+  limparExpirados(now);
+  const resultado = [];
+
+  for (const [key, state] of sancoes) {
+    let dados;
+    try { dados = JSON.parse(key); } catch { continue; }
+    if (
+      dados[0] !== grupoJid ||
+      !Number.isFinite(state?.restrictionUntil) ||
+      state.restrictionUntil <= now
+    ) continue;
+
+    resultado.push({
+      userJid: dados[1],
+      expiresAt: state.restrictionUntil,
+      remainingMs: Math.max(0, state.restrictionUntil - now),
+      attempts: Number(state.tentativas) || 0,
+      strikes: Number(state.strikes) || 0,
+    });
+  }
+
+  return resultado.sort((a, b) => a.remainingMs - b.remainingMs);
+}
+
 function limparGrupo(grupoJid) {
   if (typeof grupoJid !== 'string') return;
   for (const key of sancoes.keys()) {
@@ -135,6 +157,7 @@ module.exports = {
   registrarViolacao,
   temRestricao,
   verificarRestricao,
+  listarRestricoesAtivas,
   limpar,
   limparGrupo,
   JANELA_REINCIDENCIA_MS,

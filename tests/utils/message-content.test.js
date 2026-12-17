@@ -29,7 +29,7 @@ test('desembrulha envelopes temporários e de visualização única aninhados', 
 test('desembrulha envelopes adicionais usados pelo Baileys', () => {
   const nativeInvite = { groupInviteMessage: { inviteCode: 'NativeInvite_123456' } };
 
-  for (const field of ['documentWithCaptionMessage', 'editedMessage', 'associatedChildMessage', 'pollCreationOptionImageMessage', 'groupStatusMessage', 'groupStatusMessageV2', 'deviceSentMessage']) {
+  for (const field of ['documentWithCaptionMessage', 'editedMessage', 'associatedChildMessage', 'pollCreationOptionImageMessage', 'groupStatusMessage', 'groupStatusMessageV2', 'deviceSentMessage', 'lottieStickerMessage', 'spoilerMessage', 'botInvokeMessage', 'groupMentionedMessage', 'botForwardedMessage', 'eventCoverImage', 'statusMentionMessage', 'groupStatusMentionMessage']) {
     assert.equal(
       unwrapMessageContent({ [field]: { message: nativeInvite } }),
       nativeInvite,

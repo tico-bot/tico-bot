@@ -112,7 +112,21 @@ test('repetições separadas por mais de 30 segundos não provocam remoção', (
   assert.equal(resultado.violacao, false);
 });
 
-test('a nona figurinha dentro de dez minutos é considerada flood', () => {
+test('oito figurinhas dentro de dez minutos não são consideradas flood', () => {
+  const agora = 600_000;
+  const eventos = Array.from({ length: 7 }, (_, indice) => ({
+    em: new Date(agora - 9 * 60_000 + indice * 1000),
+    hash: null,
+    figurinha: true,
+  }));
+  const resultado = avaliarAntiFloodAtividade(eventos, { hash: null, figurinha: true }, agora);
+
+  assert.equal(resultado.violacao, false);
+  assert.equal(resultado.motivo, null);
+  assert.equal(resultado.quantidade, 0);
+});
+
+test('quinze figurinhas em dez minutos são permitidas; a décima sexta caracteriza flood', () => {
   const agora = 600_000;
   const eventos = Array.from({ length: ANTI_FLOOD_LIMITE_FIGURINHAS }, (_, indice) => ({
     em: new Date(agora - 9 * 60_000 + indice * 1000),
