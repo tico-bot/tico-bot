@@ -3,6 +3,7 @@
 const { TZ } = require('../../utils/tempo');
 
 const path = require('path');
+const stringWidth = require('string-width');
 
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CasalEstado   = require(path.join(__dirname, '..', '..', 'models', 'CasalEstado'));
@@ -203,8 +204,21 @@ async function handleRankCasais(sock, msg, jid, relacionamentos) {
     lista.push({ ...relacionamento, key, xp });
   }
 
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const moldura = `┏┉┉┉┉┉${ornamento}┉┉┉┉┉┉┉┓`;
+  const molduraInferior = `┗┉┉┉┉┉${ornamento}┉┉┉┉┉┉┉┛`;
+  const separador = `┋${'━'.repeat(Math.max(1, stringWidth(moldura) - 1))}`;
+
   if (lista.length === 0) {
-    await responder(sock, msg, jid, '💔 Nenhum casal registrado neste grupo ainda!');
+    const mensagemVazia = [
+      moldura,
+      '┋✦ 🏆 RANKING DE CASAIS ✦',
+      molduraInferior,
+      '┋',
+      '┋• 💔 Nenhum casal registrado neste grupo ainda!',
+      separador,
+    ].join('\n');
+    await responder(sock, msg, jid, mensagemVazia);
     return;
   }
 
@@ -212,12 +226,12 @@ async function handleRankCasais(sock, msg, jid, relacionamentos) {
 
   const medalhas = ['🥇', '🥈', '🥉'];
   const linhas = [
-    '╔══════════════════════╗',
-    '       🏆 RANKING DE CASAIS',
-    '╚══════════════════════╝',
-    '',
-    '💞 *CLASSIFICAÇÃO DO GRUPO*',
-    '',
+    moldura,
+    '┋✦ 🏆 RANKING DE CASAIS ✦',
+    molduraInferior,
+    '┋',
+    '┋✧ 💞 CLASSIFICAÇÃO DO GRUPO ✧',
+    '┋',
   ];
 
   lista.slice(0, CONFIG.RANK_CASAIS_TOP).forEach((casal, indice, exibidos) => {
@@ -229,23 +243,22 @@ async function handleRankCasais(sock, msg, jid, relacionamentos) {
     const xpFormatado = casal.xp.toLocaleString('pt-BR');
 
     linhas.push(
-      colocacao + ' *' + posicao + 'º LUGAR*',
-      '   ' + tipo,
-      '   *' + nomeA + ' & ' + nomeB + '*',
-      '   ⭐ XP acumulado: *' + xpFormatado + '*'
+      `┋• ${colocacao} *${posicao}º LUGAR*`,
+      `┋• ${tipo}`,
+      `┋✧ ${nomeA} & ${nomeB} ✧`,
+      `┋• ⭐ XP acumulado: *${xpFormatado}*`
     );
 
-    if (indice < exibidos.length - 1) linhas.push('');
+    if (indice < exibidos.length - 1) linhas.push('┋');
   });
 
   linhas.push(
-    '',
-    '━━━━━━━━━━━━━━━━━━━━━━━━',
-    '📊 *SOBRE O RANKING*',
-    '  ▸ Classificação baseada no XP acumulado pelo casal.',
-    '  ▸ São exibidos os 10 primeiros casais registrados.',
-    '  ▸ O ranking considera apenas os relacionamentos deste grupo.',
-    '━━━━━━━━━━━━━━━━━━━━━━━━'
+    '┋',
+    '┋✧ 📊 SOBRE O RANKING ✧',
+    '┋• Classificação baseada no XP acumulado pelo casal.',
+    '┋• São exibidos os 10 primeiros casais registrados.',
+    '┋• O ranking considera apenas os relacionamentos deste grupo.',
+    separador
   );
 
   await responder(sock, msg, jid, linhas.join('\n'));

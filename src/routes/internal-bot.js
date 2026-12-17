@@ -2,6 +2,8 @@
 
 const crypto = require('node:crypto');
 const express = require('express');
+const billingPanel = require('../handlers/financeiro/painel-admin');
+const { handlePanelAdminAction } = require('../handlers/financeiro/cobranca');
 
 const MAX_NONCES = 5000;
 const NONCE_TTL_MS = 2 * 60 * 1000;
@@ -159,6 +161,56 @@ function createInternalBotRouter({
       return res.json({ ok: true });
     } catch {
       return res.status(502).json({ error: 'Não foi possível atualizar as boas-vindas.' });
+    }
+  });
+
+  router.post('/billing/overview', async (req, res) => {
+    try {
+      return res.json(await billingPanel.getOverview());
+    } catch (error) {
+      console.error('[InternalBot] Falha ao consultar resumo de cobrança:', error?.message || error);
+      return res.status(503).json({ error: 'Não foi possível consultar o resumo de cobrança.' });
+    }
+  });
+
+  router.post('/billing/payments', async (req, res) => {
+    try {
+      return res.json(await billingPanel.listPayments(req.body || {}));
+    } catch (error) {
+      console.error('[InternalBot] Falha ao listar pagamentos:', error?.message || error);
+      return res.status(503).json({ error: 'Não foi possível listar os pagamentos.' });
+    }
+  });
+
+  router.post('/billing/subscriptions', async (req, res) => {
+    try {
+      return res.json(await billingPanel.listSubscriptions(req.body || {}));
+    } catch (error) {
+      console.error('[InternalBot] Falha ao listar mensalidades:', error?.message || error);
+      return res.status(503).json({ error: 'Não foi possível listar as mensalidades.' });
+    }
+  });
+
+  router.post('/billing/payment-action', async (req, res) => {
+    const requestId = String(req.body?.requestId || '').trim().toUpperCase();
+    const action = String(req.body?.action || '').trim();
+    if (!/^TK-[A-Z0-9]{8}$/.test(requestId) || !['approve', 'reject'].includes(action)) {
+      return res.status(400).json({ error: 'Código ou ação de pagamento inválida.' });
+    }
+
+    const sock = typeof getBotSock === 'function' ? getBotSock() : null;
+    if (!sock || typeof sock.sendMessage !== 'function') {
+      return res.status(503).json({ error: 'O Tico está offline; a operação não foi executada.' });
+    }
+
+    try {
+      const result = await handlePanelAdminAction(sock, action, requestId);
+      return res.json(result);
+    } catch (error) {
+      const conflict = /aguardando conferência|já ter sido analisado|estado actual/i.test(error?.message || '');
+      return res.status(conflict ? 409 : 422).json({
+        error: error?.message || 'Não foi possível concluir a operação de cobrança.',
+      });
     }
   });
 

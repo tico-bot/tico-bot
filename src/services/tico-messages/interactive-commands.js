@@ -16,6 +16,9 @@ function commandFromButtonId(value) {
   const id = value.trim().toLowerCase();
   if (INTERACTIVE_COMMANDS[id]) return INTERACTIVE_COMMANDS[id];
 
+  if (id === 'tico:menu:free:sa') return '/sa';
+  if (id === 'tico:menu:free:s') return '/s';
+
   if (id === 'tico:menu:categories') return '/menu categorias';
   if (id === 'tico:menu:support') return '/menu suporte';
   if (id === 'tico:menu:home') return '/menu';

@@ -40,7 +40,7 @@ const {
 } = require('./utils/prefixos');
 
 // ─── Identidade / JID ─────────────────────────────────────────────────────
-const { getSenderJid, normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero, registrarLidEMapping, getAlternateSenderJids, getParticipantJids, resolveDisplayName, resolvePhoneAndJid } = require('./utils/identity');
+const { getSenderJid, normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero, registrarLidEMapping, getAlternateSenderJids, getParticipantJids, resolveDisplayName, resolvePhoneAndJid, resolveMessageIdentity } = require('./utils/identity');
 const { logError } = require('./utils/logging');
 const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('./services/tico-messages/formatting');
 
@@ -48,6 +48,11 @@ const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require(
 const CarteiraGrupo = require(path.join(__dirname, 'models', 'CarteiraGrupo'));
 const Usuario = require(path.join(__dirname, 'models', 'Usuario'));
 const { isBotNumberBlocked } = require('./services/tico-security/bot-access-policy');
+const {
+  getGroupAccessStatus,
+  buildLimitedGroupAccessNotice,
+} = require('./services/tico-group-access-policy');
+const { hasUnrestrictedTicoAccess } = require('./config/tico-access-users');
 
 // ─── Handlers ─────────────────────────────────────────────────────────────
 const menuHandler           = require('./handlers/menus');
@@ -145,6 +150,7 @@ const {
 const {
   VALID_PREFIXES,
   isAnyCmd,
+  isPrefixOnly,
   normalizeCommandCaption,
   matchCmd,
   matchCmdStart,
@@ -500,6 +506,10 @@ async function handleMessage(sock, msg) {
     ''
   ).trim();
   const caption = normalizeCommandCaption(captionOriginal);
+
+  // Prefixo sem nome de comando não deve activar handlers nem gerar respostas.
+  if (isPrefixOnly(caption)) return;
+
   const isGroup = jid.endsWith('@g.us');
   const isPrivate = !isGroup;
   const senderJid = getSenderJid(msg);
@@ -551,13 +561,14 @@ async function handleMessage(sock, msg) {
     ).catch(error => logError('router', error, 'Falha ao salvar vínculo PN/LID validado antes do comando'));
   }
 
-  // Bloqueio global do número: aplica em conversas privadas e grupos, antes
-  // de comandos, estatísticas, XP ou qualquer outra funcionalidade do bot.
+  // Identidades PN/LID resolvidas são reutilizadas pelo bloqueio global e
+  // pela exceção individual de acesso completo ao Tico.
+  let identidadesRemetente = [];
   if (senderJid) {
     const identidadePersistida = senderJid.endsWith('@lid')
       ? await resolvePhoneAndJid(senderJid, sock).catch(() => null)
       : null;
-    const identidadesRemetente = [...new Set([
+    identidadesRemetente = [...new Set([
       senderJid,
       ...senderAlternateJids,
       identidadePersistida?.pnJid,
@@ -572,6 +583,38 @@ async function handleMessage(sock, msg) {
     } catch (error) {
       // A indisponibilidade da consulta não deve interromper o roteador inteiro.
       logError('router', error, 'Não foi possível consultar o bloqueio global do número');
+    }
+  }
+
+  // A exceção individual usa o remetente normalizado e, quando aplicável,
+  // todos os JIDs extraídos do participante já confirmado pela metadata do grupo.
+  // Não usa senderPn/participantPn isolados do payload como prova de identidade.
+  const usuarioComAcessoCompleto = hasUnrestrictedTicoAccess([
+    normalizarJidUsuario(senderJid),
+    ...(participanteMetadataVerificado
+      ? getParticipantJids(participanteMetadataVerificado)
+      : []),
+  ]);
+
+  // Grupos sem assinatura mantêm apenas os comandos gratuitos de figurinhas.
+  // O estado é consultado antes de qualquer handler para impedir acessos indirectos.
+  let grupoAcessoLimitado = false;
+  const mensagemComMidia = Boolean(imageMsg || videoMsg || audioMsg || documentMsg);
+  if (isGroup && (isAnyCmd(caption) || mensagemComMidia)) {
+    const statusAcesso = usuarioComAcessoCompleto
+      ? 'full'
+      : await getGroupAccessStatus(jid);
+    grupoAcessoLimitado = statusAcesso === 'limited';
+
+    if (grupoAcessoLimitado && isAnyCmd(caption)) {
+      const comandoGratuito = matchCmd(cmdWord, 'sa') || matchCmd(cmdWord, 's');
+      const comandoMenu = matchCmd(cmdWord, 'menu');
+      if (!comandoGratuito && !comandoMenu) {
+        await sock.sendMessage(jid, {
+          text: buildLimitedGroupAccessNotice(getPrefix(jid)),
+        }, { quoted: msg });
+        return;
+      }
     }
   }
 
@@ -1032,22 +1075,23 @@ async function handleMessage(sock, msg) {
   });
   if (billingHandled) return;
 
-  // Se alguém iniciou /saudio respondendo a um áudio, a próxima imagem/vídeo completa a figurinha.
-  const soundStickerVisualHandled = await audioStickerHandler.handlePendingVisual(
-    sock, msg, content, jid, author, senderJid, stickerCount
-  );
-  if (soundStickerVisualHandled) return;
-
-  // Se alguém iniciou /saudio respondendo a uma imagem/vídeo, o próximo áudio completa a figurinha.
-  if (content.audioMessage) {
-    const soundStickerHandled = await audioStickerHandler.handlePendingAudio(
+  // A continuação de /saudio é desactivada no acesso gratuito; apenas !sa e !s ficam disponíveis.
+  if (!grupoAcessoLimitado) {
+    const soundStickerVisualHandled = await audioStickerHandler.handlePendingVisual(
       sock, msg, content, jid, author, senderJid, stickerCount
     );
-    if (soundStickerHandled) return;
+    if (soundStickerVisualHandled) return;
+
+    if (content.audioMessage) {
+      const soundStickerHandled = await audioStickerHandler.handlePendingAudio(
+        sock, msg, content, jid, author, senderJid, stickerCount
+      );
+      if (soundStickerHandled) return;
+    }
   }
 
   // ── Auto-Sticker ─────────────────────────────────────────────
-  if (isGroup && autoStickerGroups.has(jid) && !isAnyCmd(raw)) {
+  if (isGroup && !grupoAcessoLimitado && autoStickerGroups.has(jid) && !isAnyCmd(raw)) {
     if (imageMsg || videoMsg) {
       try { await figurinhaHandler.processMedia(sock, msg, content, jid, author, stickerCount); } catch (error) { logError('AutoSticker', error, 'Falha ao processar mídia automaticamente'); }
       return;
@@ -1294,7 +1338,7 @@ async function handleMessage(sock, msg) {
 
   // ── MENUS ─────────────────────────────────────────────────────
   if (matchCmd(cmdWord, 'menu') || matchCmdStart(cmd, 'menu '))
-    { await utilidadeHandler.handleMenu(sock, msg, jid, caption, getPrefix, author, { modoInterface: modoInterfaceAtual }); return; }
+    { await utilidadeHandler.handleMenu(sock, msg, jid, caption, getPrefix, author, { modoInterface: modoInterfaceAtual, modoGratis: grupoAcessoLimitado }); return; }
   if (matchCmd(cmdWord, 'menuutil'))
     { await utilidadeHandler.handleMenuUtil(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'menujogos'))
@@ -1337,7 +1381,7 @@ async function handleMessage(sock, msg) {
   // Compatibilidade: /brincadeiras agora abre o menu completo consolidado.
   if (matchCmd(cmdWord, 'brincadeiras'))
     { await utilidadeHandler.handleMenuJogos(sock, msg, jid, getPrefix); return; }
-  if (matchCmd(cmdWord, 'sistemprata') || matchCmd(cmdWord, 'sistemgold'))
+  if (matchCmd(cmdWord, 'sistemaprata') || matchCmd(cmdWord, 'sistemprata') || matchCmd(cmdWord, 'sistemgold'))
     { await diversaoHandler.handleSistemaPrata(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'sistempet'))
   { await diversaoHandler.handleSistemaPet(sock, msg, jid, getPrefix); return; }
@@ -1391,7 +1435,7 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleAdvertencia(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'reportar') || matchCmdStart(cmd, 'reportar '))
     { await grupoHandler.handleReportar(sock, msg, content, jid, contactNames, botJid); return; }
-  if (matchCmd(cmdWord, 'removerreporte') || matchCmdStart(cmd, 'removerreporte '))
+  if (matchCmd(cmdWord, 'rmreporte') || matchCmdStart(cmd, 'rmreporte '))
     { await grupoHandler.handleRemoverReporte(sock, msg, content, jid, contactNames, botJid); return; }
   if (matchCmd(cmdWord, 'limparwarns') || matchCmd(cmdWord, 'clearwarns') || matchCmdStart(cmd, 'limparwarns ') || matchCmdStart(cmd, 'clearwarns '))
     { await grupoHandler.handleLimparWarns(sock, msg, content, jid, botJid); return; }
@@ -1643,7 +1687,210 @@ async function handleMessage(sock, msg) {
     return;
   }
 
+  // ── TICO CREATURES — consultas isoladas e somente de leitura ──
+  if (matchCmd(cmdWord, 'bestiario') || matchCmd(cmdWord, 'dex')) {
+    await diversaoHandler.handleBestiario(
+      sock, msg, jid, extractPrefixArgs(caption, cmdWord, jid), getPrefix(jid)
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'criaturas')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleListarCriaturas(
+      sock, msg, jid, extractPrefixArgs(caption, 'criaturas', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'criatura') || matchCmd(cmdWord, 'ver')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleVerCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, cmdWord, jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+
   // ── PETS ──────────────────────────────────────────────────────
+  // TICO CREATURES — exploração, encontros e sintonia persistente.
+  // !explorar continua reservado ao comando legado de garimpo/mineração.
+  if (matchCmd(cmdWord, 'terralume') || matchCmd(cmdWord, 'encontro')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleVerEncontro(
+      sock, msg, jid, getPrefix(jid), { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'sintonizar')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleSintonizar(
+      sock, msg, jid, extractPrefixArgs(caption, 'sintonizar', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'expedicao')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    const autorizado = isGroup && senderJid
+      ? await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false)
+      : false;
+    await diversaoHandler.handleCriarExpedicao(
+      sock, msg, jid, getPrefix(jid),
+      { identityContext: identidadeExplorador, autorizado }
+    );
+    return;
+  }
+  // TICO CREATURES — progressão, treino e distribuição de atributos.
+  if (matchCmd(cmdWord, 'treinocriatura')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleIniciarTreinoCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, 'treinocriatura', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'resgatartreinocriatura')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleResgatarTreinoCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, 'resgatartreinocriatura', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'distribuirpontoscriatura')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleDistribuirPontosCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, 'distribuirpontoscriatura', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'progressocriatura') || matchCmd(cmdWord, 'progresso')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleProgressoCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, cmdWord, jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'atributos')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleDistribuirPontosCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, 'atributos', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'treino')) {
+    const argumentosTreino = extractPrefixArgs(caption, 'treino', jid).trim();
+    const pedidoResgate = argumentosTreino.match(/^(\d{1,5})\s+resgatar$/iu);
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    if (pedidoResgate) {
+      await diversaoHandler.handleResgatarTreinoCriatura(
+        sock, msg, jid, pedidoResgate[1], getPrefix(jid),
+        { identityContext: identidadeExplorador }
+      );
+    } else {
+      await diversaoHandler.handleIniciarTreinoCriatura(
+        sock, msg, jid, argumentosTreino, getPrefix(jid),
+        { identityContext: identidadeExplorador }
+      );
+    }
+    return;
+  }
+  if (matchCmd(cmdWord, 'equipe')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleEquipeCriaturas(
+      sock, msg, jid, extractPrefixArgs(caption, 'equipe', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'companheiro')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleCompanheiroCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, 'companheiro', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'tecnicas')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleTecnicasCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, 'tecnicas', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  // TICO CREATURES — batalha PvP persistente (sem interferir no duelo legado).
+  if (matchCmd(cmdWord, 'desafiocriatura')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleDesafiarCriatura(
+      sock, msg, jid, getPrefix(jid), { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'aceitarbatalha')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleAceitarBatalhaCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, 'aceitarbatalha', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'recusarbatalha')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleRecusarBatalhaCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, 'recusarbatalha', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'batalha')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleConsultarBatalhaCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, 'batalha', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'tecnica')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleTecnicaBatalhaCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, 'tecnica', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'guardar')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleGuardarBatalhaCriatura(
+      sock, msg, jid, getPrefix(jid), { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'trocarcriatura')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleTrocarBatalhaCriatura(
+      sock, msg, jid, extractPrefixArgs(caption, 'trocarcriatura', jid), getPrefix(jid),
+      { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'desistirbatalha')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleDesistirBatalhaCriatura(
+      sock, msg, jid, getPrefix(jid), { identityContext: identidadeExplorador }
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'historicojogos')) {
+    const identidadeExplorador = await resolveMessageIdentity(msg);
+    await diversaoHandler.handleHistoricoBatalhaCriatura(
+      sock, msg, jid, getPrefix(jid), { identityContext: identidadeExplorador }
+    );
+    return;
+  }
   if (matchCmd(cmdWord, 'capturapet') || matchCmd(cmdWord, 'capturar'))
     { await diversaoHandler.handleCapturarPet(sock, msg, jid, caption, { modoInterface: modoInterfaceAtual }); return; }
   if (matchCmd(cmdWord, 'alimentar') || matchCmd(cmdWord, 'alimentarpet'))
@@ -1973,6 +2220,10 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'adotarfilho')) { await diversaoHandler.handleAdotarFilho(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'tentarfilho'))  { await diversaoHandler.handleTentarFilho(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'filho'))        { await diversaoHandler.handleVerFilho(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'familia') || matchCmd(cmdWord, 'família')) {
+    await diversaoHandler.handleFamilia(sock, msg, jid);
+    return;
+  }
   if (matchCmd(cmdWord, 'cuidarfilho'))  { await diversaoHandler.handleCuidarFilho(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'remediofil'))   { await diversaoHandler.handleRemedioFilho(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'renomearfilho') || matchCmdStart(cmd, 'renomearfilho ')) {
@@ -2016,7 +2267,7 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'jogar'))     { await diversaoHandler.handleJogar(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'contas'))    { await diversaoHandler.handleContas(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'resp'))      { await diversaoHandler.handleResp(sock, msg, jid, caption); return; }
-  if (matchCmd(cmdWord, 'charada'))   { await diversaoHandler.handleCharada(sock, msg, jid, getPrefix); return; }
+  if (matchCmd(cmdWord, 'charada') || matchCmd(cmdWord, 'charadas')) { await diversaoHandler.handleCharada(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'termo'))     { await diversaoHandler.handleTermo(sock, msg, jid, caption, getPrefix); return; }
   if (matchCmd(cmdWord, 'tentar'))    { await diversaoHandler.handleTentar(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'batata'))    { await diversaoHandler.handleBatata(sock, msg, jid, caption, getPrefix); return; }

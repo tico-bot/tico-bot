@@ -75,6 +75,33 @@ test('/ping encaminha para o novo cartão de diagnóstico', async () => {
   }
 });
 
+test('/charada e /charadas encaminham para o mesmo handler', async () => {
+  const original = diversaoHandler.handleCharada;
+  const calls = [];
+  const sock = { sendMessage: async () => ({}) };
+  const sender = '5511999999999@s.whatsapp.net';
+  diversaoHandler.handleCharada = async (...args) => { calls.push(args); };
+
+  try {
+    for (const command of ['/charada', '/charadas']) {
+      const msg = {
+        key: { remoteJid: sender, fromMe: false, id: idEventoTeste('charada-route-test') },
+        message: { conversation: command },
+        pushName: 'Teste',
+      };
+      await router.handleMessage(sock, msg);
+    }
+
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0][1].message.conversation, '/charada');
+    assert.equal(calls[1][1].message.conversation, '/charadas');
+    assert.equal(calls[0][2], sender);
+    assert.equal(calls[1][2], sender);
+  } finally {
+    diversaoHandler.handleCharada = original;
+  }
+});
+
 test('/matar encaminha para o handler de brincadeira', async () => {
   const original = diversaoHandler.handleMatar;
   const calls = [];

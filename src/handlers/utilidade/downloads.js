@@ -3233,7 +3233,7 @@ async function handlePlayDoc(sock, msg, jid, getPrefix, pendingMusic, interactiv
     : null;
   const videoUrl    = meta?.webpage_url || null;
 
-  let docCaption = '📄 *ARQUIVO MP3 PRONTO*\n\n📍 *Formato:* MP3\n';
+  let docCaption = '┏━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┓\n┋✦ 📄 MP3 PRONTO ✦\n┗━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┛\n\n📍 *Formato:* MP3\n';
   docCaption += `🎵 *Título:* ${titulo}\n`;
   if (autor)      docCaption += `👤 *Artista/Canal:* ${autor}\n`;
   if (album)      docCaption += `💿 *Álbum:* ${album}\n`;

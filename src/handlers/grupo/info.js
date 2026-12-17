@@ -56,11 +56,15 @@ async function handleIdGrupo(sock, msg, jid) {
 
   await sock.sendMessage(jid, {
     text:
-      '🆔 *IDENTIFICAÇÃO DO GRUPO*\n\n' +
-      '👥 *Nome:* ' + (meta?.subject || 'Não disponível') + '\n' +
-      '📋 *ID do grupo:*\n' +
-      '```' + jid + '```\n\n' +
-      'Use este identificador para localizar ou cadastrar o grupo.',
+      '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┓\n' +
+      '┋✦ 🆔 ID DO GRUPO ✦\n' +
+      '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┛\n' +
+      '┋• 👥 *Nome:* ' + (meta?.subject || 'Não disponível') + '\n' +
+      '┋✧ 📋 ID do grupo: ✧\n' +
+      '┋• ```' + jid + '```\n' +
+      '┋\n' +
+      '┋• Use este identificador para localizar ou cadastrar o grupo.\n' +
+      '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
   }, { quoted: msg });
 }
 

@@ -423,7 +423,7 @@ async function handleTentarFilho(sock, msg, jid) {
 
     return enviarMensagemTico(sock, jid, {
       text:
-        `🎉 *PARABÉNS! NASCEU UM(A) FILHO(A)!* 🎉\n\n` +
+        `🎉 *BEBÊ NASCEU!* 🎉\n\n` +
         `${emoji} *${nome}*\n` +
         `🧬 Sexo: *${sexo}*\n` +
         `✨ Personalidade: *${personalidade}*\n` +
@@ -636,7 +636,7 @@ async function notificarLicencasAdocao(sock, idGrupo, pedido, filho) {
       for (const licenca of licencas) {
         await enviarMensagemTico(sock, licenca.usuarioId, {
           text:
-            '👶 *LICENÇA PARENTAL POR ADOÇÃO ATIVADA*\n\n' +
+            '👶 *LICENÇA PARENTAL ATIVADA*\n\n' +
             'A adoção foi confirmada e você recebeu 48 horas de licença parental.\n\n' +
             '💰 Remuneração diária prevista: *' +
             Math.floor(licenca.salarioDiario || 0).toLocaleString('pt-BR') +
@@ -1166,7 +1166,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
 
         return enviarMensagemTico(sock, jid, {
           text:
-            '🤝 *O CASAL APROVOU A ADOÇÃO*\n\n' +
+            'O CASAL APROVOU A ADOÇÃO\n\n' +
             'Agora falta apenas a confirmação de @' + pedido.adotadoUsuarioId.split('@')[0] + '.\n\n' +
             '🟢 Para aceitar: *' + comandoDoGrupo(msg, 'adotarfilho', 'aceitar') + '*\n\n' +
             '🔴 Para recusar: *' + comandoDoGrupo(msg, 'adotarfilho', 'recusar') + '*\n\n' +
@@ -1199,7 +1199,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
           );
           for (const licenca of licencas) {
             await enviarMensagemTico(sock, licenca.usuarioId, {
-              text: '👶 *LICENÇA PARENTAL POR ADOÇÃO ATIVADA*\n\n' +
+              text: '👶 *LICENÇA PARENTAL ATIVADA*\n\n' +
                 'A adoção foi confirmada e você recebeu 48 horas de licença parental.\n' +
                 'Remuneração diária prevista: *' + Math.floor(licenca.salarioDiario || 0).toLocaleString('pt-BR') + ' Pratas*.\n' +
                 'O Fundo de Licença Parental realiza até dois pagamentos diários conforme o valor salarial apurado. Seu emprego fica protegido durante as 48 horas.',
@@ -1326,7 +1326,7 @@ async function handleAdotarFilho(sock, msg, jid, caption) {
     }
     return enviarMensagemTico(sock, jid, {
       text:
-        '🏡 *PEDIDO DE ADOÇÃO ENVIADO*\n\n' +
+        '🏡 *ADOÇÃO SOLICITADA*\n\n' +
         (usuarioMarcado
           ? '🧑 Pessoa marcada: @' + usuarioMarcado.id.split('@')[0] + '\n'
           : '👶 Criança: *' + pedido.nome + '* (' + pedido.sexo + ')\n') +
@@ -1380,7 +1380,7 @@ async function handleVerFilho(sock, msg, jid) {
 
     const mencoes = [];
     let texto = filhos.length
-      ? '👨‍👩‍👧‍👦 *SEUS FILHOS* (' + filhos.length + ')\n\n'
+      ? '👶 *SEUS FILHOS (' + filhos.length + ')*\n\n'
       : '';
 
     for (let i = 0; i < filhos.length; i++) {
@@ -1445,6 +1445,200 @@ async function handleVerFilho(sock, msg, jid) {
     }, { quoted: msg });
   } catch (e) {
     console.error('[handleVerFilho] Erro:', e.message);
+    return enviarMensagemTico(sock, jid, {
+      text: '⚠️ Não foi possível consultar a família agora. Tente novamente.',
+    }, { quoted: msg }).catch(() => {});
+  }
+}
+
+// ─── !familia ──────────────────────────────────────────────────────────────────
+// Resume o núcleo familiar, incluindo filhos de relacionamentos anteriores
+// e famílias adotivas das quais o participante faz parte.
+function chaveNucleoFamiliar(jidA, jidB) {
+  const ids = [normalizarJidUsuario(jidA), normalizarJidUsuario(jidB)].filter(Boolean);
+  return ids.length === 2 && ids[0] !== ids[1] ? ids.sort().join('|') : null;
+}
+
+function adicionarNucleoFamiliar(nucleos, jidA, jidB, tipo) {
+  const chave = chaveNucleoFamiliar(jidA, jidB);
+  if (!chave) return null;
+
+  let nucleo = nucleos.get(chave);
+  if (!nucleo) {
+    const [primeiro, segundo] = chave.split('|');
+    nucleo = { jidA: primeiro, jidB: segundo, atual: false, adotivo: false };
+    nucleos.set(chave, nucleo);
+  }
+
+  if (tipo === 'atual') nucleo.atual = true;
+  if (tipo === 'adotivo') nucleo.adotivo = true;
+  return nucleo;
+}
+
+async function handleFamilia(sock, msg, jid) {
+  if (!String(jid || '').endsWith('@g.us')) {
+    return enviarMensagemTico(sock, jid, {
+      text: '👨‍👩‍👧‍👦 O comando *!familia* deve ser usado dentro do grupo em que a família está registada.',
+    }, { quoted: msg });
+  }
+
+  try {
+    const userIds = await resolverIdentidadesRemetente(msg, sock);
+    const casalAtual = await buscarCasalPorIdentidades(userIds, sock, jid);
+
+    const filhosDoParticipante = await Filho.find(
+      filtroFilhosPorPai(jid, userIds)
+    ).sort({ nascidoEm: 1 });
+
+    const filhosDoCasalAtual = casalAtual
+      ? await Filho.find(filtroFilhos(jid, casalAtual.usuarioIds, casalAtual.parceiroIds))
+        .sort({ nascidoEm: 1 })
+      : [];
+
+    const familiasAdotivas = await Filho.find({
+      idGrupo: jid,
+      adotadoUsuarioId: { $in: userIds },
+    }).sort({ adotadoEm: 1 });
+
+    const todosFilhos = new Map();
+    const adicionarFilhos = lista => {
+      for (const filho of lista || []) {
+        const chave = filho?._id?.toString() ||
+          [filho?.idGrupo, filho?.jidA, filho?.jidB, filho?.nome, filho?.nascidoEm].join('|');
+        if (chave && !todosFilhos.has(chave)) todosFilhos.set(chave, filho);
+      }
+    };
+
+    adicionarFilhos(filhosDoParticipante);
+    adicionarFilhos(filhosDoCasalAtual);
+
+    // Quem foi adotado também vê os pais e os irmãos do mesmo núcleo.
+    for (const familia of familiasAdotivas) {
+      const irmaos = await Filho.find(
+        filtroFilhos(jid, [familia.jidA], [familia.jidB])
+      ).sort({ nascidoEm: 1 });
+      adicionarFilhos(irmaos);
+    }
+
+    const filhos = [...todosFilhos.values()].sort((a, b) =>
+      new Date(a.nascidoEm || 0).getTime() - new Date(b.nascidoEm || 0).getTime()
+    );
+
+    const nucleos = new Map();
+    if (casalAtual) {
+      adicionarNucleoFamiliar(
+        nucleos,
+        casalAtual.usuario.idWhatsApp,
+        casalAtual.parceiro.idWhatsApp,
+        'atual'
+      );
+    }
+
+    for (const filho of filhos) {
+      adicionarNucleoFamiliar(
+        nucleos,
+        filho.jidA,
+        filho.jidB,
+        filho.adotado ? 'adotivo' : 'responsaveis'
+      );
+    }
+
+    for (const familia of familiasAdotivas) {
+      adicionarNucleoFamiliar(nucleos, familia.jidA, familia.jidB, 'adotivo');
+    }
+
+    const metadadosGrupo = await sock.groupMetadata(jid);
+    const indiceParticipantes = new Map();
+    for (const participante of metadadosGrupo?.participants || []) {
+      const identidades = getParticipantJids(participante);
+      const jidMencao = identidades.find(id => id.endsWith('@s.whatsapp.net')) || identidades[0];
+      if (!jidMencao) continue;
+      for (const identidade of identidades) indiceParticipantes.set(identidade, jidMencao);
+    }
+
+    const resolverMencaoGrupo = async identidade => {
+      const identidades = await resolverIdentidadesJid([identidade], sock);
+      for (const id of identidades) {
+        const jidMencao = indiceParticipantes.get(id);
+        if (jidMencao) return jidMencao;
+      }
+      return null;
+    };
+
+    const mencoes = new Set();
+    const linhas = ['👨‍👩‍👧‍👦 *SUA FAMÍLIA*'];
+
+    if (nucleos.size) {
+      linhas.push('', '👥 *RESPONSÁVEIS E VÍNCULOS*');
+      for (const nucleo of nucleos.values()) {
+        const [mencaoA, mencaoB] = await Promise.all([
+          resolverMencaoGrupo(nucleo.jidA),
+          resolverMencaoGrupo(nucleo.jidB),
+        ]);
+        if (mencaoA) mencoes.add(mencaoA);
+        if (mencaoB) mencoes.add(mencaoB);
+
+        const jidAExibicao = mencaoA || nucleo.jidA;
+        const jidBExibicao = mencaoB || nucleo.jidB;
+        const nomeVinculo = nucleo.atual
+          ? (casalAtual?.usuario?.casadoTipo === 'casamento' ? 'Casamento ativo' : 'Namoro ativo')
+          : nucleo.adotivo
+            ? 'Família adotiva'
+            : 'Responsáveis pelos filhos';
+
+        linhas.push(
+          '┋• ' + nomeVinculo + ': @' + jidAExibicao.split('@')[0] +
+          ' + @' + jidBExibicao.split('@')[0]
+        );
+      }
+    } else {
+      linhas.push(
+        '',
+        '┋• Ainda não há um casal ou núcleo familiar registado neste grupo.',
+        '┋• Use *' + comandoDoGrupo(msg, 'namorar', '@pessoa') + '*, *' +
+          comandoDoGrupo(msg, 'casar', '@pessoa') + '* ou inicie uma família adoptiva.'
+      );
+    }
+
+    linhas.push('', '👶 *FILHOS (' + filhos.length + ')*');
+    if (!filhos.length) {
+      linhas.push('┋• Ainda não há filhos registados neste núcleo familiar.');
+      linhas.push('┋• Para ter um filho biológico, use *' + comandoDoGrupo(msg, 'tentarfilho') + '*.');
+      linhas.push('┋• Para iniciar uma adopção, use *' + comandoDoGrupo(msg, 'adotarfilho', '@pessoa') + '*.');
+    } else {
+      for (const filho of filhos) {
+        const idade = filho.adotadoUsuarioId
+          ? 'integrante do grupo'
+          : formatarIdade(filho.nascidoEm);
+        const origem = filho.adotado ? 'adotivo' : 'biológico';
+        const estado = filho.doente ? ' • ⚠️ doente' : '';
+        const jidAdotadoNoGrupo = filho.adotadoUsuarioId
+          ? await resolverMencaoGrupo(filho.adotadoUsuarioId)
+          : null;
+        const identificacaoAdotado = jidAdotadoNoGrupo
+          ? ' — @' + jidAdotadoNoGrupo.split('@')[0]
+          : '';
+        if (jidAdotadoNoGrupo) mencoes.add(jidAdotadoNoGrupo);
+
+        linhas.push(
+          '┋• ' + obterEmojiSexo(filho.sexo) + ' *' + filho.nome + '* — ' + idade +
+          ' (' + origem + ')' + estado + identificacaoAdotado
+        );
+        linhas.push('┋  ✨ Personalidade: ' + (filho.personalidade || 'não definida'));
+      }
+    }
+
+    linhas.push(
+      '',
+      '┋• Para ver os atributos e detalhes dos filhos, use *' + comandoDoGrupo(msg, 'filho') + '*.'
+    );
+
+    return enviarMensagemTico(sock, jid, {
+      text: linhas.join('\n'),
+      mentions: [...mencoes],
+    }, { quoted: msg });
+  } catch (error) {
+    console.error('[handleFamilia] Erro:', error.message);
     return enviarMensagemTico(sock, jid, {
       text: '⚠️ Não foi possível consultar a família agora. Tente novamente.',
     }, { quoted: msg }).catch(() => {});
@@ -1705,6 +1899,7 @@ module.exports = {
   handleTentarFilho,
   handleAdotarFilho,
   handleVerFilho,
+  handleFamilia,
   handleCuidarFilho,
   handleRemedioFilho,
   handleRenomearFilho,

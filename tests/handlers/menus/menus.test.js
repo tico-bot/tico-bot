@@ -396,7 +396,7 @@ test('menus de economia e jogos preservam os comandos centrais e opções', asyn
     '!quizmat', '!quizctec', '!quizbsq', '!quizanime', '!quiztiktok',
     '!quizmoda', '!anagrama', '!ppt', '!forca', '!forca ajuda', '!forca dica',
     '!forca status', '!letra <letra>', '!chutar <palavra>', '!adivinha',
-    '!contas', '!charada', '!termo', '!palpite', '!resp', '!tentar <palavra>',
+    '!contas', '!charada', '!charadas', '!termo', '!palpite', '!resp', '!tentar <palavra>',
     '!velha', '!jogar <1-9>', '!batata', '!passar', '!duelo',
     '!dado [lados]', '!moeda', '!rolar <mín> <máx>',
     '!8ball <pergunta>', '!sorte', '!animal', '!memoria', '!superpoder',
@@ -461,24 +461,29 @@ test('menus de marketplace, pets e sistema medieval preservam os parâmetros', a
   assert.doesNotMatch(medievalMenu, /@|marque uma pessoa|marque duas pessoas/iu);
 });
 
-test('menus de roubo e segurança mantêm itens, preços, chaves e comandos', async () => {
+test('/menuroubar usa o menu oficial sem repetir comandos em cada equipamento', async () => {
   const roubo = await renderMenu('roubo', () =>
     diversao.handleMenuRoubo(sock, msg, jid, getPrefix));
   assertFormatoOficial(roubo, 'menuroubar');
+  assert.ok(roubo.includes('┋✦﹝🎭 LOJA DE ROUBO﹞'));
   assert.ok(roubo.includes('Máscara —'));
-  assert.ok(roubo.includes('Chave: mascara'));
+  assert.ok(roubo.includes('Chave: `mascara`'));
+  assert.ok(roubo.includes('Bônus: +10%'));
   assert.ok(roubo.includes('!buyroubo <chave>'));
   assert.ok(roubo.includes('!equiparroubo <chave>'));
   assert.ok(roubo.includes('!roubar'));
   assert.ok(roubo.includes('!roubarbanco'));
   assert.ok(roubo.includes('!policia'));
+  assert.doesNotMatch(roubo, /!buyroubo mascara|!equiparroubo mascara/u);
   assert.doesNotMatch(roubo, /@|marque uma pessoa|marque duas pessoas/iu);
+});
 
+test('menu de segurança mantém itens, preços, chaves e comandos', async () => {
   const seguranca = await renderMenu('segurança', () =>
     diversao.handleMenuSec(sock, msg, jid, getPrefix));
   assertFormatoOficial(seguranca, 'menusec');
   assert.ok(seguranca.includes('Cofre Forte —'));
-  assert.ok(seguranca.includes('Chave: cofre'));
+  assert.ok(seguranca.includes('Chave: `cofre`'));
   assert.ok(seguranca.includes('!buysec <chave>'));
   assert.ok(seguranca.includes('!equiparsec <chave>'));
 });

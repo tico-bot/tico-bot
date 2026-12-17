@@ -648,7 +648,7 @@ async function registrarInicioQuiz(userId, agora = new Date()) {
           },
         },
       }],
-      { returnDocument: 'after' }
+      { returnDocument: 'after', updatePipeline: true }
     );
 
     if (usuario) {

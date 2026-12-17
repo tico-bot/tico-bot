@@ -16,9 +16,10 @@ function criarAjudaTico({
   observacoes = [],
   relacionados = [],
   usarCartaoOficial = false,
+  compactarCabecalho = false,
 }) {
   if (usarCartaoOficial) {
-    const { formatarCartaoTico } = require('../mensagens');
+    const { formatarCartaoTico, compactarCabecalhoCartaoTico } = require('../mensagens');
     const linhas = [];
 
     if (descricao) linhas.push(descricao);
@@ -42,7 +43,8 @@ function criarAjudaTico({
       linhas.push(...relacionados);
     }
 
-    return formatarCartaoTico('📘 ' + titulo, linhas);
+    const cartao = formatarCartaoTico('📘 ' + titulo, linhas);
+    return compactarCabecalho ? compactarCabecalhoCartaoTico(cartao) : cartao;
   }
 
   const linhas = [

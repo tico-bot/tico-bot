@@ -19,6 +19,16 @@ const TICO_VIP_INCLUDED_GROUPS = Object.freeze([
     name: 'Eitcha',
     ownerJid: OWNER_JID,
   }),
+  Object.freeze({
+    groupId: '120363428035975980@g.us',
+    name: "୭ ˚🎄🎅. ᵎᵎ𝐋𝐈𝐕𝐈𝐄𝐒'𝐠𝐞𝐫𝐚𝐥🍂🌟",
+    ownerJid: OWNER_JID,
+  }),
+  Object.freeze({
+    groupId: '120363412598798040@g.us',
+    name: "Chat'da resenha 💯💯",
+    ownerJid: OWNER_JID,
+  }),
 ]);
 
 function isIncludedVipGroup(groupId) {

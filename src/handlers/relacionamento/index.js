@@ -678,6 +678,7 @@ async function handleRelacionamento(sock, msg, content, jid, author, tipo, relac
       observacoes: ['Marque a pessoa que receberá o pedido.', 'O pedido é enviado no próprio grupo e precisa ser respondido por quem foi marcado.'],
       relacionados: [prefixoUsado + 'euaceito', prefixoUsado + 'eurecuso'],
       usarCartaoOficial: true,
+      compactarCabecalho: true,
     });
     return;
   }

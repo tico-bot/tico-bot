@@ -25,7 +25,7 @@ async function handleMenuAdm(sock, msg, jid, getPrefix) {
     '  ▸ ' + P + 'reportar',
     '  ▸ ' + P + 'adv',
     '  ▸ ' + P + 'advertencia',
-    '  ▸ ' + P + 'removerreporte',
+    '  ▸ ' + P + 'rmreporte',
     '  ▸ ' + P + 'limparwarns',
     '  ▸ ' + P + 'apagarmsg',
     '',

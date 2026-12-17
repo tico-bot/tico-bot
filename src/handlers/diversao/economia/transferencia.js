@@ -1,6 +1,7 @@
 'use strict';
 
 const { formatarNumeroBR } = require('../../../utils/numberFormat');
+const stringWidth = require('string-width');
 
 const path = require('path');
 const { getCarteira, transferirGold, formatarSaldo } = require(path.join(__dirname, '..', '..', '..', 'utils', 'carteira'));
@@ -9,8 +10,19 @@ const Usuario = require(path.join(__dirname, '..', '..', '..', 'models', 'Usuari
 const { resolverItemKey } = require('./_shared');
 const { ITENS_LOJA } = require(path.join(__dirname, '..', '..', '..', 'config', 'economia'));
 const { logError } = require(path.join(__dirname, '..', '..', '..', 'utils', 'logging'));
-const { formatarCartaoTicoOrnamentado } = require('../../../utils/mensagens');
 const { enviarMensagemSemCartao } = require('../tico-ui');
+
+function criarMensagemAjudaPix() {
+  const titulo = '┏━ ⚠️ COMO USAR O PIX ━┓';
+  const rodape = `┋${'━'.repeat(Math.max(1, stringWidth(titulo) - 1))}`;
+  return [
+    titulo,
+    '┋• Marcação: *!pix @pessoa quantia*',
+    '┋• Resposta: *!pix quantia* (respondendo à mensagem)',
+    '┋• Exemplo: *!pix @Felipe 30*',
+    rodape,
+  ].join('\n');
+}
 
 function mensagemErroTransferencia(error) {
   if (error?.code === 'TRANSFER_REFUND_FAILED') {
@@ -33,13 +45,38 @@ function getNumeroPuro(jid) {
   return jid.split('@')[0].split(':')[0];
 }
 
+function formatarCartaoTransferencia(titulo, linhas = []) {
+  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+  const linhaTitulo = `┋✦ ${String(titulo || '').trim()} ✦`;
+  const molduraBase = `┏┉┉┉┉┉${ornamento}┉┉┉┉┉┉┉┓`;
+  const larguraBase = stringWidth(molduraBase);
+  const extensao = Math.ceil(Math.max(0, stringWidth(linhaTitulo) - larguraBase));
+  const antes = Math.ceil(extensao / 2);
+  const depois = extensao - antes;
+  const margemEsquerda = '┉'.repeat(5 + antes);
+  const margemDireita = '┉'.repeat(7 + depois);
+  const molduraSuperior = `┏${margemEsquerda}${ornamento}${margemDireita}┓`;
+  const molduraInferior = `┗${margemEsquerda}${ornamento}${margemDireita}┛`;
+  const corpo = (Array.isArray(linhas) ? linhas : [linhas])
+    .flatMap(linha => String(linha ?? '').split(/\r?\n/u))
+    .map(linha => linha.trim());
+
+  return [
+    molduraSuperior,
+    linhaTitulo,
+    molduraInferior,
+    ...corpo.map(linha => linha ? `┋• ${linha}` : '┋'),
+    `┋${'━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1))}`,
+  ].join('\n');
+}
+
 function criarMensagemConfirmacaoPix({ quantia, resultado, targetJid, userId }) {
   const saldoFinalRemetente = resultado?.de?.gold ?? 0;
   const numeroPura = getNumeroPuro(targetJid);
   const carteiraRemetente = resultado?.de;
 
   return {
-    text: formatarCartaoTicoOrnamentado('✅ TRANSFERÊNCIA REALIZADA ✅', [
+    text: formatarCartaoTransferencia('✅ TRANSFERÊNCIA REALIZADA ✅', [
       `💸 *Valor:* *${formatarSaldo(quantia, carteiraRemetente)}*`,
       `👤 *Destinatário:* *@${numeroPura}*`,
       `💰 *Novo saldo:* *${formatarSaldo(saldoFinalRemetente, carteiraRemetente)}*`,
@@ -58,7 +95,7 @@ function criarMensagemConfirmacaoDoacao({ quantia, resultado, destinatarioJid })
   const numeroDestinatario = getNumeroPuro(destinatarioJid);
   const carteiraRemetente = resultado?.de;
   return {
-    text: formatarCartaoTicoOrnamentado('🎁 DOAÇÃO ANÔNIMA DE PRATA', [
+    text: formatarCartaoTransferencia('🎁 DOAÇÃO ANÔNIMA DE PRATA', [
       `Um membro do grupo doou *${formatarSaldo(quantia, carteiraRemetente)}* para *@${numeroDestinatario}*!`,
       `💰 Novo saldo do doador: *${formatarSaldo(carteiraRemetente?.gold ?? 0, carteiraRemetente)}*`,
     ]),
@@ -90,7 +127,7 @@ function criarMensagemResumoPixMulti({
     linhas.push('Algumas transferências exigiam que ambas as contas estivessem vinculadas ao app.');
   }
 
-  return formatarCartaoTicoOrnamentado(titulo, linhas);
+  return formatarCartaoTransferencia(titulo, linhas);
 }
 
 /**
@@ -180,11 +217,7 @@ async function handlePix(sock, msg, jid, caption) {
 
   if (!parsed) {
     await sock.sendMessage(jid, {
-      text:
-        `⚠️ *COMO USAR O PIX:*\n\n` +
-        `• Marcação: *!pix @pessoa quantia*\n` +
-        `• Resposta: *!pix quantia* (respondendo à mensagem)\n` +
-        `• Exemplo: *!pix @Felipe 30*`,
+      text: criarMensagemAjudaPix(),
     }, { quoted: msg });
     return;
   }
@@ -557,6 +590,7 @@ async function handleGive(sock, msg, jid, caption) {
 
 module.exports = {
   handlePix,
+  criarMensagemAjudaPix,
   criarMensagemConfirmacaoPix,
   handlePixMulti,
   handlePixDoar,

@@ -11,6 +11,12 @@ function createCommandTextTools(prefixes) {
     return validPrefixes.some(prefix => text.startsWith(prefix));
   }
 
+  // A mensagem formada apenas por caracteres de prefixo não contém comando.
+  function isPrefixOnly(text) {
+    const value = String(text || '').trim();
+    return value.length > 0 && [...value].every(character => validPrefixes.includes(character));
+  }
+
   // Lowercase only the command token; preserve the arguments exactly.
   function normalizeCommandCaption(text) {
     const value = String(text || '').trim();
@@ -41,6 +47,7 @@ function createCommandTextTools(prefixes) {
   return {
     VALID_PREFIXES: validPrefixes,
     isAnyCmd,
+    isPrefixOnly,
     normalizeCommandCaption,
     matchCmd,
     matchCmdStart,

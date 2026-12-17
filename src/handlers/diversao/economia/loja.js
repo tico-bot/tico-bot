@@ -612,9 +612,11 @@ async function handleComprar(sock, msg, jid, caption) {
 
   await sock.sendMessage(jid, {
     text:
-      `✅ ═══ COMPRA REALIZADA! ═══ ✅\n\n` +
-      `🛒 *Você comprou com sucesso!*\n\n` +
-      `━━━━━━━━━━━━━━━━\n*DETALHES:*\n` +
+      `┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┓\n` +
+      `┋✦ 🛒 COMPRA REALIZADA! ✦\n` +
+      `┋✧ Você comprou com sucesso! ✧\n` +
+      `┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┛\n┋\n` +
+      `┋✧ DETALHES: ✧\n` +
       `  📦 Item: *${itemInfo.nome}*\n` +
       `  💵 Preço: *${formatWalletAmount(preco, walletBalance)}*\n` +
       (impostoConsumo > 0 ? `  🧾 CBS/IBS: *${formatWalletAmount(impostoConsumo, walletBalance)}*\n` : '') +

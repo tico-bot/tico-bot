@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const stringWidth = require('string-width');
 
 const messages = require('../../../src/services/tico-messages/index');
 const formattingFacade = require('../../../src/utils/mensagens');
@@ -16,6 +17,111 @@ test('Tico Messages publica a formatação e mantém a fachada antiga como alias
 test('Tico Messages mantém o decorador de socket e o envio sem cartão', () => {
   assert.equal(messages.envolverSocketTico, socketFacade.envolverSocketTico);
   assert.equal(messages.enviarMensagemSemCartao, socketFacade.enviarMensagemSemCartao);
+});
+
+test('todas as mensagens principais de adoção usam cabeçalhos compactos', () => {
+  const titulos = [
+    '🏡 *ADOÇÃO SOLICITADA*',
+    '📩 *ADOÇÃO RECUSADA*',
+    '⚠️ *LIMITE DA FAMÍLIA ATINGIDO*',
+    '🏡 *ADOÇÃO CONCLUÍDA!*',
+    '⏳ *AGUARDANDO A PESSOA MARCADA*',
+    '🏡 *ADOÇÃO CONFIRMADA!*',
+    '👶 *LICENÇA PARENTAL ATIVADA*',
+  ];
+
+  const corpo = 'Esta mensagem representa uma resposta completa do fluxo de adoção e mantém as informações necessárias para os participantes. '.repeat(3);
+
+  for (const titulo of titulos) {
+    const texto = messages.formatarSaidaTico([titulo, '', corpo].join('\n'));
+    const linhas = texto.split(/\r?\n/u);
+
+    assert.equal(linhas[0], '┏━ ' + titulo.replace(/\*/gu, '') + ' ━┓');
+    assert.ok(texto.includes('representa uma resposta completa'));
+    assert.doesNotMatch(linhas[0], /𖦹|⭒/u);
+    assert.equal(linhas[0].startsWith('┏━ '), true);
+    assert.equal(linhas[0].endsWith(' ━┓'), true);
+  }
+});
+
+test('aviso da premiação diária de quiz usa cabeçalho compacto e preserva os valores', () => {
+  const corpo = [
+    'Às *23h50*, os três primeiros do ranking diário recebem:',
+    '🥇 +10.000 Prata',
+    '🥈 +5.000 Prata',
+    '🥉 +3.500 Prata',
+    '',
+    '🎁 E qualquer jogador que acertar *3 perguntas* no dia ganha mais *+500 Pratas*!',
+    '',
+    '_Jogue */quiz* para participar!_',
+  ].join('\n');
+  const texto = messages.formatarSaidaTico('*HOJE TEM PREMIAÇÃO DE QUIZ!*\n\n' + corpo);
+  const linhas = texto.split(/\r?\n/u);
+
+  assert.equal(linhas[0], '┏━ HOJE TEM PREMIAÇÃO DE QUIZ! ━┓');
+  assert.ok(texto.includes('23h50'));
+  assert.ok(texto.includes('+10.000 Prata'));
+  assert.ok(texto.includes('+5.000 Prata'));
+  assert.ok(texto.includes('+3.500 Prata'));
+  assert.ok(texto.includes('+500 Pratas'));
+  assert.ok(texto.includes('*/quiz*'));
+  assert.doesNotMatch(linhas[0], /𖦹|⭒|⋆|⏰/u);
+  assert.equal(linhas.at(-1), '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+});
+
+test('nascimento e comandos derivados de filhos usam cabeçalhos compactos', () => {
+  const casos = [
+    ['🎉 *BEBÊ NASCEU!* 🎉', '┏━ 🎉 BEBÊ NASCEU! ━┓'],
+    ['👶 *SEUS FILHOS (2)*', '┏━ 👶 SEUS FILHOS (2) ━┓'],
+    ['🏡 *SUA FAMÍLIA ADOTIVA*', '┏━ 🏡 SUA FAMÍLIA ADOTIVA ━┓'],
+    ['💝 *CUIDANDO DOS FILHOS*', '┏━ 💝 CUIDANDO DOS FILHOS ━┓'],
+    ['👶 *NENHUM FILHO REGISTRADO*', '┏━ 👶 NENHUM FILHO REGISTRADO ━┓'],
+    ['⚠️ *LIMITE DA FAMÍLIA*', '┏━ ⚠️ LIMITE DA FAMÍLIA ━┓'],
+    ['⏳ *AGUARDE UM POUCO*', '┏━ ⏳ AGUARDE UM POUCO ━┓'],
+    ['😔 *DESSA VEZ NÃO DEU CERTO*', '┏━ 😔 DESSA VEZ NÃO DEU CERTO ━┓'],
+    ['✅ *TUDO CERTO!*', '┏━ ✅ TUDO CERTO! ━┓'],
+    ['⚠️ *NOME INVÁLIDO*', '┏━ ⚠️ NOME INVÁLIDO ━┓'],
+    ['✏️ *ESCOLHA QUAL FILHO RENOMEAR*', '┏━ ✏️ ESCOLHA QUAL FILHO RENOMEAR ━┓'],
+    ['⚠️ *NÃO FOI POSSÍVEL RENOMEAR*', '┏━ ⚠️ NÃO FOI POSSÍVEL RENOMEAR ━┓'],
+  ];
+
+  const corpo = 'Esta mensagem mantém os dados e as instruções necessárias para a família. '.repeat(4);
+
+  for (const [titulo, cabecalhoEsperado] of casos) {
+    const texto = messages.formatarSaidaTico([titulo, '', corpo].join('\n'));
+    const linhas = texto.split(/\r?\n/u);
+
+    assert.equal(linhas[0], cabecalhoEsperado, 'cabeçalho incorreto para: ' + titulo);
+    assert.doesNotMatch(linhas[0], /𖦹|⭒|⋆/u);
+    assert.ok(texto.includes('mantém os dados e as instruções'));
+    assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+  }
+});
+
+test('aprovação do casal usa o cabeçalho sem emoji e com espaçamento extra solicitado', () => {
+  const corpo = 'Agora falta apenas a confirmação da pessoa marcada, com os comandos de resposta e o prazo de validade. '.repeat(3);
+  const texto = messages.formatarSaidaTico(['O CASAL APROVOU A ADOÇÃO', '', corpo].join('\n'));
+  const linhas = texto.split(/\r?\n/u);
+
+  assert.equal(linhas[0], '┏━  O CASAL APROVOU A ADOÇÃO ━┓');
+  assert.equal(linhas[0].length, linhas.at(-1).length);
+  assert.doesNotMatch(linhas[0], /🤝|𖦹|⭒/u);
+});
+
+test('pedido de adoção preserva prazo, marcações e comandos ao compactar o cabeçalho', () => {
+  const texto = messages.formatarSaidaTico([
+    '🏡 *ADOÇÃO SOLICITADA*',
+    '',
+    '🧑 Pessoa marcada: @12345.',
+    '⌛ Prazo para concluir: *15 minutos*.',
+    '',
+    '@67890, aprove com *!adotarfilho aceitar* ou recuse com *!adotarfilho recusar*.',
+  ].join('\n'));
+
+  assert.ok(texto.includes('┋• 🧑 Pessoa marcada: @12345.'));
+  assert.ok(texto.includes('┋• ⌛ Prazo para concluir: *15 minutos*.'));
+  assert.ok(texto.includes('!adotarfilho aceitar'));
+  assert.ok(texto.includes('!adotarfilho recusar'));
 });
 
 test('Tico Messages preserva a API Native Flow e os aliases históricos do /play', () => {

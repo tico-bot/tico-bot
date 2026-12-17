@@ -50,6 +50,7 @@ async function handleMenuJogos(sock, msg, jid, getPrefix) {
     comando('adivinha'),
     comando('contas'),
     comando('charada'),
+    comando('charadas'),
     comando('termo'),
     comando('palpite'),
     comando('resp'),

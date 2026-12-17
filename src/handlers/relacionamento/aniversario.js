@@ -52,6 +52,14 @@ function reply(sock, chatJid, msg, text, extra = {}) {
   return sock.sendMessage(chatJid, { text, ...extra }, { quoted: msg });
 }
 
+function cartaoAniversario(titulo, linhas = []) {
+  return [
+    `┏━ ${titulo} ━┓`,
+    ...linhas.map(linha => `┋• ${linha}`),
+    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join('\n');
+}
+
 // ─── !reganiversario ──────────────────────────────────────────────────────────
 
 async function handleRegAniversario(sock, msg, jid, caption, author, senderJid) {
@@ -63,14 +71,19 @@ async function handleRegAniversario(sock, msg, jid, caption, author, senderJid) 
 
   if (!dateStr) {
     return reply(sock, chatJid, msg,
-      '⚠️ Use: *!reganiversario DD/MM/AAAA*\nExemplo: *!reganiversario 20/01/1997*'
+      cartaoAniversario('⚠️ COMO REGISTRAR SEU ANIVERSÁRIO', [
+        'Use: *!reganiversario DD/MM/AAAA*',
+        'Exemplo: *!reganiversario 20/01/1997*',
+      ])
     );
   }
 
   const parsed = validarData(dateStr);
   if (!parsed) {
     return reply(sock, chatJid, msg,
-      `⚠️ Data inválida! Use o formato *DD/MM/AAAA* com um ano entre 1900 e ${getAnoAtual()}.`
+      cartaoAniversario('⚠️ DATA DE ANIVERSÁRIO INVÁLIDA', [
+        `Use *DD/MM/AAAA* com um ano entre 1900 e ${getAnoAtual()}.`,
+      ])
     );
   }
 
@@ -91,9 +104,10 @@ async function handleRegAniversario(sock, msg, jid, caption, author, senderJid) 
   const tagAuthor = author && author !== 'Usuário' ? author : await resolveDisplayName(senderJidNormalizado, sock, {}, { fallback: 'Você' });
 
   return reply(sock, chatJid, msg,
-    `✅ *Aniversário registrado!*\n\n` +
-    `🎂 ${tagAuthor} faz aniversário em *${day}/${month}*\n` +
-    `📅 Idade atual: *${age} anos*`,
+    cartaoAniversario('✅ ANIVERSÁRIO REGISTRADO!', [
+      `🎂 ${tagAuthor} faz aniversário em *${day}/${month}*`,
+      `📅 Idade atual: *${age} anos*`,
+    ]),
     { mentions: [senderJidNormalizado] }
   );
 }
@@ -114,12 +128,18 @@ async function handleExcluirAniversario(sock, msg, jid, author, senderJid) {
   }
 
   if (!deletado) {
-    return reply(sock, chatJid, msg, '⚠️ Você não tem nenhum aniversário registrado.');
+    return reply(sock, chatJid, msg,
+      cartaoAniversario('⚠️ NENHUM ANIVERSÁRIO REGISTRADO', [
+        'Não há uma data cadastrada para remover.',
+      ])
+    );
   }
 
   const tagAuthor = author && author !== 'Usuário' ? author : await resolveDisplayName(senderJidNormalizado, sock, {}, { fallback: 'Você' });
   return reply(sock, chatJid, msg,
-    `✅ O aniversário de ${tagAuthor} foi removido com sucesso!`,
+    cartaoAniversario('✅ ANIVERSÁRIO REMOVIDO!', [
+      `O aniversário de *${tagAuthor}* foi removido com sucesso!`,
+    ]),
     { mentions: [senderJidNormalizado] }
   );
 }
@@ -141,13 +161,20 @@ async function handleMeuAniversario(sock, msg, jid, author, senderJid) {
 
   if (!entry || !entry.date) {
     return reply(sock, chatJid, msg,
-      '⚠️ Você não tem aniversário registrado.\nUse: *!reganiversario DD/MM/AAAA*'
+      cartaoAniversario('⚠️ ANIVERSÁRIO NÃO REGISTRADO', [
+        'Você ainda não tem uma data cadastrada.',
+        'Use: *!reganiversario DD/MM/AAAA*',
+      ])
     );
   }
 
   const parsed = validarData(entry.date);
   if (!parsed) {
-    return reply(sock, chatJid, msg, '⚠️ Seu aniversário registrado está num formato inválido.');
+    return reply(sock, chatJid, msg,
+      cartaoAniversario('⚠️ DATA DE ANIVERSÁRIO INVÁLIDA', [
+        'O registro encontrado está num formato inválido.',
+      ])
+    );
   }
 
   const { day, month, year, dayNum, monthNum, yearNum } = parsed;
@@ -155,7 +182,11 @@ async function handleMeuAniversario(sock, msg, jid, author, senderJid) {
   const tagAuthor = author && author !== 'Usuário' ? author : await resolveDisplayName(senderJidNormalizado, sock, {}, { fallback: 'Você' });
 
   return reply(sock, chatJid, msg,
-    `🎂 ${tagAuthor}\n📅 Data: *${day}/${month}/${year}*\n📊 Idade atual: *${age} anos*`,
+    cartaoAniversario('🎂 SEU ANIVERSÁRIO', [
+      `👤 ${tagAuthor}`,
+      `📅 Data: *${day}/${month}/${year}*`,
+      `📊 Idade atual: *${age} anos*`,
+    ]),
     { mentions: [senderJidNormalizado] }
   );
 }
@@ -187,7 +218,11 @@ async function handleListAniversarios(sock, msg, jid, contactNames = {}) {
   }
 
   if (!list.length) {
-    return reply(sock, chatJid, msg, '📋 Nenhum aniversário registrado ainda.');
+    return reply(sock, chatJid, msg,
+      cartaoAniversario('📅 LISTA DE ANIVERSÁRIOS', [
+        'Nenhum aniversário registrado ainda.',
+      ])
+    );
   }
 
   // Ordena cronologicamente por Mês e Dia (mais próximo no calendário)
@@ -212,9 +247,10 @@ async function handleListAniversarios(sock, msg, jid, contactNames = {}) {
     return '🎂 *' + nome + '* • *' + day + '/' + month + '/' + year + '* (' + idade + ' anos)';
   }));
   const linhasValidas = linhas.filter(Boolean);
-  const texto = '📅 *LISTA DE ANIVERSÁRIOS* 📅\n━━━━━━━━━━━━━━━━\n\n' +
-    linhasValidas.join('\n') +
-    '\n\n━━━━━━━━━━━━━━━━\n📊 Total: *' + linhasValidas.length + '* aniversário(s) registrado(s)';
+  const texto = cartaoAniversario('📅 LISTA DE ANIVERSÁRIOS', [
+    ...linhasValidas,
+    `📊 Total: *${linhasValidas.length}* aniversário(s) registrado(s)`,
+  ]);
 
   return reply(sock, chatJid, msg, texto);
 }
@@ -236,7 +272,11 @@ async function handleSistemaAniversario(sock, msg, jid, isGroupAdmin) {
     );
 
     const status = config.sistemaAniversario ? '✅ ativado' : '❌ desativado';
-    return reply(sock, chatJid, msg, `🔧 Sistema de aniversários ${status} para esse grupo!`);
+    return reply(sock, chatJid, msg,
+      cartaoAniversario('⚙️ SISTEMA DE ANIVERSÁRIOS', [
+        `O sistema foi ${status} para este grupo!`,
+      ])
+    );
   } catch (e) {
     console.error('⚠️ Erro ao alterar sistema de aniversário:', e.message);
     return reply(sock, chatJid, msg, '❌ Erro ao alterar configuração. Tente novamente!');
@@ -250,20 +290,18 @@ async function handleMenuAniversario(sock, msg, jid, getPrefix) {
   const P       = typeof getPrefix === 'function' ? getPrefix(chatJid) : '!';
 
   const menu =
-`╔══════════════════════╗
-    🎂 MENU ANIVERSÁRIOS
-╚══════════════════════╝
-
-📝 *REGISTRO*
-  ▸ ${P}reganiversario <DD/MM/AAAA>
-  ▸ ${P}excluiraniversario
-
-📊 *CONSULTAS*
-  ▸ ${P}meuaniversario
-  ▸ ${P}listaniversarios
-
-⚙️ *SISTEMA*
-  ▸ ${P}sistemaniversario`;
+`┏━ 🎂 MENU DE ANIVERSÁRIOS ━┓
+┋• 📝 *REGISTRO*
+┋  ▸ ${P}reganiversario <DD/MM/AAAA>
+┋  ▸ ${P}excluiraniversario
+┋
+┋• 📊 *CONSULTAS*
+┋  ▸ ${P}meuaniversario
+┋  ▸ ${P}listaniversarios
+┋
+┋• ⚙️ *SISTEMA*
+┋  ▸ ${P}sistemaniversario
+┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━`;
 
   return enviarMenuComandos(sock, msg, chatJid, menu);
 }

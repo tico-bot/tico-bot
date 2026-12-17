@@ -7,7 +7,7 @@ const CABECALHO_TICO = [
 ].join('\n');
 
 const DIVISOR_TICO = '━━━━━━━━━━━━━━━━━━━━━━━━';
-const { formatarMensagemGeral, jaEstaFormatada, devePreservarConteudoOriginal } = require('./formatting');
+const { formatarMensagemGeral, jaEstaFormatada, devePreservarConteudoOriginal, compactarCabecalhoCartaoTico } = require('./formatting');
 
 const socketsDecorados = new WeakMap();
 const socketsOriginais = new WeakMap();
@@ -210,10 +210,41 @@ function formatarSaidaTico(texto) {
   if (jaEstaFormatada(texto) || devePreservarConteudoOriginal(texto)) {
     return String(texto ?? '').trim();
   }
+
+  const primeiraLinha = String(texto ?? '').trim().split(/\r?\n/u)[0]?.trim();
+  const tituloNormalizado = primeiraLinha
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLocaleUpperCase('pt-BR');
+  const compactarAdocao =
+    /\bADOCAO\b|\bLICENCA PARENTAL\b|\bAGUARDANDO A PESSOA MARCADA\b|\bLIMITE DA FAMILIA ATINGIDO\b/u
+      .test(tituloNormalizado);
+  const compactarAvisoAcesso = /^⚠\uFE0F?\s*MODO GRATIS$/u.test(tituloNormalizado);
+  const compactarQuiz = /\bHOJE TEM PREMIACAO DE QUIZ\b/u.test(tituloNormalizado);
+  const compactarFamilia =
+    /\b(?:FILHOS?|FAMILIA|BEBE NASCEU|NASCIMENTO|RELACIONAMENTO NECESSARIO|AGUARDE UM POUCO|DESSA VEZ NAO DEU CERTO|QUASE LA|NAO FOI DESTA VEZ|TUDO CERTO|SALDO INSUFICIENTE|NOME INVALIDO|NOME MUITO LONGO|NOME ATUALIZADO|COMO RENOMEAR|ESCOLHA QUAL FILHO RENOMEAR|NUMERO INVALIDO|NAO FOI POSSIVEL COMPRAR O REMEDIO|NAO FOI POSSIVEL RENOMEAR|NENHUM CUIDADO DISPONIVEL)\b/u
+      .test(tituloNormalizado);
   const normalizado = montarCartaoTico(texto);
   // Cabeçalhos de categoria são exclusivos dos menus; respostas de comandos
   // mantêm apenas o cartão com o título específico da mensagem.
-  return formatarMensagemGeral(normalizado, { incluirCabecalhoCategoria: false });
+  const formatado = formatarMensagemGeral(normalizado, { incluirCabecalhoCategoria: false });
+  if (compactarQuiz) {
+    const compacto = compactarCabecalhoCartaoTico(formatado);
+    const linhas = compacto.split(/\r?\n/u);
+    linhas[linhas.length - 1] = '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━';
+    return linhas.join('\n');
+  }
+  if (compactarAvisoAcesso || compactarFamilia) return compactarCabecalhoCartaoTico(formatado);
+  if (!compactarAdocao) return formatado;
+
+  const compacto = compactarCabecalhoCartaoTico(formatado);
+  if (tituloNormalizado === 'O CASAL APROVOU A ADOCAO') {
+    const linhas = compacto.split(/\r?\n/u);
+    linhas[0] = linhas[0].replace(/^┏━ /u, '┏━  ');
+    linhas[linhas.length - 1] += '━';
+    return linhas.join('\n');
+  }
+  return compacto;
 }
 
 /**

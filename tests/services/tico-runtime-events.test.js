@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const Filho = require('../../src/models/Filho');
 const { EventEmitter } = require('node:events');
 const {
   registerContactEvents,
@@ -9,7 +10,16 @@ const {
 } = require('../../src/services/tico-runtime');
 
 function createSocket(user = {}) {
-  return { ev: new EventEmitter(), user };
+  const messages = [];
+  return {
+    ev: new EventEmitter(),
+    user,
+    messages,
+    async sendMessage(jid, payload) {
+      messages.push({ jid, payload });
+      return {};
+    },
+  };
 }
 
 test('eventos de contactos actualizam o cache PN/LID e podem ser removidos', () => {
@@ -59,6 +69,7 @@ test('entrada de participante mantém registo de actividade e boas-vindas em seq
     normalizarJidUsuario: value => value,
     normalizarJidComDominio: value => value,
     resolveIdentityAliases: async ids => ids,
+    Filho: {},
     CarteiraGrupo: { deleteMany: async () => ({ deletedCount: 0 }) },
     GrupoConfig: { deleteOne: async () => ({}) },
     logger: { log() {}, error() {} },
@@ -109,6 +120,19 @@ test('saída de membro resolve aliases, encerra relações e remove entradas do 
       calls.push(['resolve-aliases', ids, options]);
       return [...ids, 'resolved@s.whatsapp.net'];
     },
+    Filho: {
+      find: filter => ({
+        select() { return this; },
+        lean: async () => {
+          calls.push(['find-adopted-child', filter]);
+          return [{ _id: 'adopted-child', nome: 'Caio' }];
+        },
+      }),
+      deleteMany: async filter => {
+        calls.push(['delete-adopted-child', filter]);
+        return { deletedCount: 1 };
+      },
+    },
     CarteiraGrupo: {
       deleteMany: async filter => {
         calls.push(['delete-wallet', filter]);
@@ -132,6 +156,20 @@ test('saída de membro resolve aliases, encerra relações e remove entradas do 
     call[2].includeBrazilianVariants === true));
   assert.ok(calls.some(call => call[0] === 'delete-wallet' &&
     call[1].idWhatsApp.$in.includes('resolved@s.whatsapp.net')));
+
+  const consultaFilhosAdotivos = calls.find(call => call[0] === 'find-adopted-child');
+  assert.equal(consultaFilhosAdotivos[1].idGrupo, 'grupo@g.us');
+  assert.equal(consultaFilhosAdotivos[1].adotado, true);
+  assert.ok(consultaFilhosAdotivos[1].adotadoUsuarioId.$in.includes('resolved@s.whatsapp.net'));
+
+  const remocaoFilho = calls.find(call => call[0] === 'delete-adopted-child');
+  assert.deepEqual(remocaoFilho[1]._id.$in, ['adopted-child']);
+  assert.equal(remocaoFilho[1].idGrupo, 'grupo@g.us');
+  assert.equal(remocaoFilho[1].adotado, true);
+  assert.equal(socket.messages.length, 1);
+  assert.equal(socket.messages[0].jid, 'grupo@g.us');
+  assert.match(socket.messages[0].payload.text, /Caio.*saiu do grupo/su);
+  assert.match(socket.messages[0].payload.text, /vínculo de filho adotivo foi removido/u);
 
   calls.length = 0;
   await listener({

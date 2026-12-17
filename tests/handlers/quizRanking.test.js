@@ -13,6 +13,7 @@ const {
   calcularProximaPremiacao,
   obterHorarioGrupo,
   resolverHorariosGrupos,
+  estaDentroDaJanelaPremiacao,
 } = require('../../src/handlers/quizRanking');
 
 const groupJid = '120363000000000000@g.us';
@@ -30,20 +31,21 @@ test('aviso diário anuncia os novos prémios e o bônus de participação', asy
   assert.match(texto, /\+3\.500 Prata/);
   assert.match(texto, /3 perguntas/);
   assert.match(texto, /\+500 Pratas/);
-  assert.match(texto, /18h30/);
+  assert.match(texto, /18h00/);
   assert.doesNotMatch(texto, /R\$|reais?/i);
 });
 
 test('avisos do quiz usam o horário específico do grupo', async () => {
   const sent = [];
   const sock = { async sendMessage(jid, payload) { sent.push({ jid, payload }); } };
-  const horarios = new Map([[groupJid, obterHorarioGrupo(1)]]);
+  const horarioGrupo = obterHorarioGrupo(1);
+  const horarios = new Map([[groupJid, horarioGrupo]]);
 
   await enviarAviso(sock, new Set([groupJid]), '10min', horarios);
 
   assert.equal(sent.length, 1);
-  assert.match(sent[0].payload.text, /19h10/);
-  assert.doesNotMatch(sent[0].payload.text, /18h30/);
+  assert.ok(sent[0].payload.text.includes(horarioGrupo.texto));
+  assert.doesNotMatch(sent[0].payload.text, /18h00/);
 });
 
 test('premiação diária multiplica os prêmios por dez, registra o pagamento e zera o placar', async t => {
@@ -119,21 +121,50 @@ test('premiação diária multiplica os prêmios por dez, registra o pagamento e
   assert.equal(mensagens.length, 1);
 });
 
-test('os horários dos grupos avançam em intervalos de 40 minutos', () => {
-  assert.equal(obterHorarioGrupo(0).texto, '18h30');
-  assert.equal(obterHorarioGrupo(1).texto, '19h10');
-  assert.equal(obterHorarioGrupo(2).texto, '19h50');
-  assert.equal(obterHorarioGrupo(3).texto, '20h30');
+test('os horários dos grupos são distintos e ficam entre 13h e 23h', () => {
+  const horarios = Array.from({ length: 25 }, (_, indice) => obterHorarioGrupo(indice));
+  const minutos = horarios.map(horario => horario.hora * 60 + horario.minuto);
 
-  // Os horários continuam em sequência após a meia-noite.
-  const proximoDia = calcularProximaPremiacao(new Date('2026-11-14T02:55:00.000Z'), 9);
-  assert.equal(proximoDia.horario.texto, '00h30');
-  assert.equal(proximoDia.data, '2026-11-14');
-  assert.equal(proximoDia.instante.toISOString(), '2026-11-14T03:30:00.000Z');
+  assert.equal(horarios[0].texto, '18h00');
+  assert.equal(new Set(minutos).size, horarios.length);
+  for (const minuto of minutos) {
+    assert.ok(minuto >= 13 * 60 && minuto <= 23 * 60);
+  }
+
+  // Antes do horário reservado, a premiação acontece no mesmo dia.
+  const antes = calcularProximaPremiacao(new Date('2026-11-13T20:00:00.000Z'), 0);
+  assert.equal(antes.horario.texto, '18h00');
+  assert.equal(antes.data, '2026-11-13');
+  assert.equal(antes.instante.toISOString(), '2026-11-13T21:00:00.000Z');
+
+  // Depois das 23h, a próxima execução fica no mesmo horário reservado do dia seguinte.
+  const depois = calcularProximaPremiacao(new Date('2026-11-14T02:00:00.000Z'), 0);
+  assert.equal(depois.horario.texto, '18h00');
+  assert.equal(depois.data, '2026-11-14');
+  assert.equal(depois.instante.toISOString(), '2026-11-14T21:00:00.000Z');
 });
 
-test('os horários atribuídos aos grupos permanecem estáveis e novos grupos recebem o próximo intervalo', async t => {
-  const estado = new Map();
+test('a recuperação de premiações atrasadas nunca executa fora da janela de 13h a 23h', () => {
+  assert.equal(estaDentroDaJanelaPremiacao({ hora: 12, minuto: 59 }), false);
+  assert.equal(estaDentroDaJanelaPremiacao({ hora: 13, minuto: 0 }), true);
+  assert.equal(estaDentroDaJanelaPremiacao({ hora: 18, minuto: 30 }), true);
+  assert.equal(estaDentroDaJanelaPremiacao({ hora: 23, minuto: 0 }), true);
+  assert.equal(estaDentroDaJanelaPremiacao({ hora: 23, minuto: 1 }), false);
+  assert.equal(estaDentroDaJanelaPremiacao(null), false);
+});
+
+test('horários antigos são migrados e novos grupos recebem reservas estáveis e distintas', async t => {
+  const grupoA = '120363000000000001@g.us';
+  const grupoB = '120363000000000002@g.us';
+  const grupoC = '120363000000000003@g.us';
+  const estado = new Map([['quiz_premiacao_horarios_grupos', {
+    versao: 1,
+    proximoIndice: 2,
+    atribuicoes: [
+      { grupo: grupoA, indice: 0 },
+      { grupo: grupoB, indice: 1 },
+    ],
+  }]]);
   t.mock.method(ExtraState, 'findById', id => ({
     async lean() {
       return estado.has(id) ? { value: estado.get(id) } : null;
@@ -144,18 +175,29 @@ test('os horários atribuídos aos grupos permanecem estáveis e novos grupos re
     return { modifiedCount: 1 };
   });
 
-  const grupoA = '120363000000000001@g.us';
-  const grupoB = '120363000000000002@g.us';
-  const grupoC = '120363000000000003@g.us';
-
   const primeira = await resolverHorariosGrupos(new Set([grupoB, grupoA]));
   assert.equal(primeira.atribuicoes.get(grupoA), 0);
   assert.equal(primeira.atribuicoes.get(grupoB), 1);
+  const horarioA = primeira.horarios.get(grupoA).texto;
+  const horarioB = primeira.horarios.get(grupoB).texto;
+  assert.notEqual(horarioA, horarioB);
+  const estadoMigrado = estado.get('quiz_premiacao_horarios_grupos');
+  assert.equal(estadoMigrado.versao, 2);
+  assert.ok(estadoMigrado.atribuicoes.every(item => Number.isInteger(item.minutoDoDia)));
 
   const segunda = await resolverHorariosGrupos(new Set([grupoC, grupoB, grupoA]));
   assert.equal(segunda.atribuicoes.get(grupoA), 0);
   assert.equal(segunda.atribuicoes.get(grupoB), 1);
   assert.equal(segunda.atribuicoes.get(grupoC), 2);
+  assert.equal(segunda.horarios.get(grupoA).texto, horarioA);
+  assert.equal(segunda.horarios.get(grupoB).texto, horarioB);
+  assert.notEqual(segunda.horarios.get(grupoC).texto, horarioA);
+  assert.notEqual(segunda.horarios.get(grupoC).texto, horarioB);
+
+  for (const horario of segunda.horarios.values()) {
+    const minuto = horario.hora * 60 + horario.minuto;
+    assert.ok(minuto >= 13 * 60 && minuto <= 23 * 60);
+  }
 });
 
 test('a apuração de um grupo não bloqueia a de outro, mesmo com estado global antigo concluído', async t => {
@@ -193,14 +235,16 @@ test('a apuração de um grupo não bloqueia a de outro, mesmo com estado global
   assert.equal(eventos.get(idB).status, 'completed');
 });
 
-test('próxima premiação é calculada diariamente às 18h30 de Brasília', () => {
-  // 18h00 em Brasília (21h UTC): ainda será hoje às 18h30 (21h30 UTC).
-  const antes = calcularProximaPremiacao(new Date('2026-11-13T21:00:00.000Z'));
+test('próxima premiação respeita o horário reservado entre 13h e 23h de Brasília', () => {
+  // 17h00 em Brasília (20h UTC): ainda será hoje às 18h00 (21h UTC).
+  const antes = calcularProximaPremiacao(new Date('2026-11-13T20:00:00.000Z'));
   assert.equal(antes.data, '2026-11-13');
-  assert.equal(antes.instante.toISOString(), '2026-11-13T21:30:00.000Z');
+  assert.equal(antes.horario.texto, '18h00');
+  assert.equal(antes.instante.toISOString(), '2026-11-13T21:00:00.000Z');
 
-  // 20h00 em Brasília: a próxima execução será amanhã, no mesmo horário local.
+  // 20h00 em Brasília: a próxima execução será amanhã às 18h00.
   const depois = calcularProximaPremiacao(new Date('2026-11-13T23:00:00.000Z'));
   assert.equal(depois.data, '2026-11-14');
-  assert.equal(depois.instante.toISOString(), '2026-11-14T21:30:00.000Z');
+  assert.equal(depois.horario.texto, '18h00');
+  assert.equal(depois.instante.toISOString(), '2026-11-14T21:00:00.000Z');
 });

@@ -29,11 +29,12 @@ const {
 } = require('./brincadeiras');
 const { handleNumero } = require('./numero');
 
-  // ── Filhos (6 itens) ────────────────────────────────────────────────────
+  // ── Filhos e família (7 comandos) ───────────────────────────────────────
 const {
   handleTentarFilho,
   handleAdotarFilho,
   handleVerFilho,
+  handleFamilia,
   handleCuidarFilho,
   handleRemedioFilho,
   handleRenomearFilho,
@@ -111,6 +112,7 @@ const {
   handleIniciarTreinoPet, handleStatusTreinoPet, handleColetarTreinoPet,
   handleVerPetColecao, handleBuscarPetColecao,
 } = require('./pets-rpg');
+const ticoCreaturesHandler = require('./tico-creatures');
 
 // Roubo
 const {
@@ -282,10 +284,11 @@ module.exports = {
   findDailyMission,
   dailyMissionDefinitions,
 
-  // ── Filhos (7 itens) ─────────────────────────────────────────────────────
+  // ── Filhos e família (8 itens) ───────────────────────────────────────────
 handleTentarFilho,
 handleAdotarFilho,
 handleVerFilho,
+handleFamilia,
 handleCuidarFilho,
 handleRemedioFilho,
 handleRenomearFilho,
@@ -322,6 +325,30 @@ initFilhosScheduler,
   handleColetarTreinoPet,
   handleVerPetColecao,
   handleBuscarPetColecao,
+
+  // ── Tico Creatures (consultas somente de leitura) ─────────────────────────
+  handleBestiario: ticoCreaturesHandler.handleBestiario,
+  handleListarCriaturas: ticoCreaturesHandler.handleListarCriaturas,
+  handleVerCriatura: ticoCreaturesHandler.handleVerCriatura,
+  handleVerEncontro: ticoCreaturesHandler.handleVerEncontro,
+  handleCriarExpedicao: ticoCreaturesHandler.handleCriarExpedicao,
+  handleSintonizar: ticoCreaturesHandler.handleSintonizar,
+  handleIniciarTreinoCriatura: ticoCreaturesHandler.handleIniciarTreinoCriatura,
+  handleResgatarTreinoCriatura: ticoCreaturesHandler.handleResgatarTreinoCriatura,
+  handleDistribuirPontosCriatura: ticoCreaturesHandler.handleDistribuirPontosCriatura,
+  handleProgressoCriatura: ticoCreaturesHandler.handleProgressoCriatura,
+  handleEquipeCriaturas: ticoCreaturesHandler.handleEquipe,
+  handleCompanheiroCriatura: ticoCreaturesHandler.handleCompanheiro,
+  handleTecnicasCriatura: ticoCreaturesHandler.handleTecnicas,
+  handleDesafiarCriatura: ticoCreaturesHandler.handleDesafiar,
+  handleAceitarBatalhaCriatura: ticoCreaturesHandler.handleAceitar,
+  handleRecusarBatalhaCriatura: ticoCreaturesHandler.handleRecusar,
+  handleConsultarBatalhaCriatura: ticoCreaturesHandler.handleConsultar,
+  handleTecnicaBatalhaCriatura: ticoCreaturesHandler.handleTecnica,
+  handleGuardarBatalhaCriatura: ticoCreaturesHandler.handleGuardar,
+  handleTrocarBatalhaCriatura: ticoCreaturesHandler.handleTrocar,
+  handleDesistirBatalhaCriatura: ticoCreaturesHandler.handleDesistir,
+  handleHistoricoBatalhaCriatura: ticoCreaturesHandler.handleHistorico,
 
 // ── Roubo (14 itens) ──────────────────────────────────────────────────────
   handleMenuRoubo,

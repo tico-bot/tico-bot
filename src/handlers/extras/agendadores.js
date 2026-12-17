@@ -75,9 +75,14 @@ async function anunciarAniversarios(sock, agora) {
         return '🎂 *' + nome + '*' + (idade > 0 && idade < 120 ? ' — *' + idade + ' anos*' : '');
       }));
 
-      await enviarMensagemTico(sock, idGrupo, {
-        text: '🎉 *HOJE TEM ANIVERSÁRIO!* 🎉\n\n' + linhas.join('\n') + '\n\nDeem os parabéns! 🥳🎈',
-      });
+      const mensagem = [
+        '┏━ 🎉 HOJE TEM ANIVERSÁRIO! ━┓',
+        ...linhas.map(linha => `┋• ${linha}`),
+        '┋• Deem os parabéns! 🥳🎈',
+        '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+      ].join('\n');
+
+      await enviarMensagemTico(sock, idGrupo, { text: mensagem });
     } catch (e) {
       console.error(`[aniversário] falha no grupo ${idGrupo}:`, e?.message || e);
     }

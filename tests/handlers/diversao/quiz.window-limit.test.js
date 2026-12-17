@@ -32,6 +32,7 @@ test('limite permite até 30 quizzes e mantém a janela de 30 minutos após rein
   assert.deepEqual(filtro.$or[2]['quizDaily.count'], { $lt: 30 });
   assert.equal(pipeline[0].$set['quizDaily.count'].$cond[2].$add[1], 1);
   assert.equal(opcoes.returnDocument, 'after');
+  assert.equal(opcoes.updatePipeline, true);
 });
 
 test('bloqueia ao atingir 30 e informa o tempo restante', async t => {

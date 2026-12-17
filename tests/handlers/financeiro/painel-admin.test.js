@@ -1,0 +1,176 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const models = require('../../../src/models/billing/TicoBilling');
+const painel = require('../../../src/handlers/financeiro/painel-admin');
+const cobranca = require('../../../src/handlers/financeiro/cobranca');
+
+const originals = {
+  paymentCount: models.Payment.countDocuments,
+  paymentFind: models.Payment.find,
+  subscriptionCount: models.Subscription.countDocuments,
+  subscriptionFind: models.Subscription.find,
+};
+
+const payments = [
+  {
+    requestId: 'TK-A1B2C3D4',
+    ownerName: 'Cliente Um',
+    ownerPhone: '5565999999999',
+    plan: 'support',
+    amountCents: 699,
+    kind: 'new',
+    status: 'pending_review',
+    fulfillmentStatus: 'not_required',
+    groupId: null,
+    groupName: null,
+    inviteCode: 'InviteCode123',
+    createdAt: new Date('2026-12-15T12:00:00Z'),
+    paymentReportedAt: new Date('2026-12-15T12:30:00Z'),
+  },
+  {
+    requestId: 'TK-E5F6A7B8',
+    ownerName: 'Cliente Dois',
+    plan: 'basic',
+    amountCents: 499,
+    kind: 'renewal',
+    status: 'approved',
+    fulfillmentStatus: 'completed',
+    groupId: '120363000000000001@g.us',
+    groupName: 'Grupo Dois',
+    createdAt: new Date('2026-12-14T12:00:00Z'),
+  },
+];
+const subscriptions = [{
+  groupId: '120363000000000001@g.us',
+  groupName: 'Grupo Dois',
+  ownerName: 'Cliente Dois',
+  ownerPhone: '5565888888888',
+  plan: 'basic',
+  amountCents: 499,
+  status: 'active',
+  startedAt: new Date('2026-12-01T00:00:00Z'),
+  expiresAt: new Date('2027-01-01T00:00:00Z'),
+}];
+
+function queryChain(rows, trace = {}) {
+  return {
+    select(value) { trace.select = value; return this; },
+    sort(value) { trace.sort = value; return this; },
+    skip(value) { trace.skip = value; return this; },
+    limit(value) { trace.limit = value; return this; },
+    lean: async () => rows,
+  };
+}
+
+test.before(() => {
+  models.Payment.countDocuments = async filter => {
+    if (filter.status === 'pending_review') return 2;
+    if (filter.status === 'awaiting_payment') return 3;
+    return 2;
+  };
+  models.Payment.find = filter => queryChain(
+    filter?.status === 'approved' ? [{ amountCents: 499 }, { amountCents: 699 }] : payments
+  );
+
+  models.Subscription.countDocuments = async filter => {
+    if (filter.expiresAt?.$gt && filter.expiresAt?.$lte) return 1;
+    if (filter.$or) return 2;
+    if (filter.plan === 'support') return 2;
+    if (filter.plan === 'basic') return 3;
+    return 5;
+  };
+  models.Subscription.find = () => queryChain(subscriptions);
+});
+
+test.after(() => {
+  models.Payment.countDocuments = originals.paymentCount;
+  models.Payment.find = originals.paymentFind;
+  models.Subscription.countDocuments = originals.subscriptionCount;
+  models.Subscription.find = originals.subscriptionFind;
+});
+
+test('o resumo agrega fila, planos activos, vencimentos e recebimentos mensais', async () => {
+  const result = await painel.getOverview(new Date('2026-12-16T12:00:00Z'));
+  assert.equal(result.pendingPayments, 2);
+  assert.equal(result.awaitingPayments, 3);
+  assert.equal(result.activeSubscriptions, 8);
+  assert.equal(result.activeVipSubscriptions, 5);
+  assert.equal(result.activeBasicSubscriptions, 3);
+  assert.equal(result.expiringSoon, 1);
+  assert.equal(result.expiredSubscriptions, 2);
+  assert.equal(result.monthlyRevenueCents, 1198);
+  assert.equal(result.includedVipGroups.length, 3);
+});
+
+test('a listagem de pagamentos aplica paginação e converte os registos em dados públicos', async () => {
+  let trace = null;
+  models.Payment.find = filter => {
+    trace = {};
+    return queryChain(payments, trace);
+  };
+  const result = await painel.listPayments({
+    status: 'pending_review', kind: 'new', search: 'Cliente', page: 2, limit: 10,
+  });
+  assert.equal(result.total, 2);
+  assert.equal(result.page, 2);
+  assert.equal(result.limit, 10);
+  assert.equal(trace.skip, 10);
+  assert.equal(trace.limit, 10);
+  assert.equal(result.items[0].requestId, 'TK-A1B2C3D4');
+  assert.equal(result.items[0].hasInvite, true);
+  assert.equal(result.items[0].amountCents, 699);
+});
+
+test('a listagem separa assinaturas pagas dos grupos VIP permanentes', async () => {
+  const result = await painel.listSubscriptions({ status: 'all', plan: 'all', page: 1, limit: 20 });
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].active, true);
+  assert.equal(result.items[0].permanent, false);
+  assert.equal(result.includedGroups.length, 3);
+  assert.ok(result.includedGroups.every(group => group.permanent && group.amountCents === 0));
+});
+
+test('a recusa pelo painel reutiliza o fluxo canónico de cobrança e notifica o cliente', async () => {
+  const originalFindOne = models.Payment.findOne;
+  const originalFindOneAndUpdate = models.Payment.findOneAndUpdate;
+  let status = 'pending_review';
+  const payment = {
+    requestId: 'TK-A1B2C3D4',
+    ownerJid: '5565999999999@s.whatsapp.net',
+    ownerName: 'Cliente Um',
+    ownerPhone: '5565999999999',
+    plan: 'support',
+    amountCents: 699,
+    kind: 'new',
+    fulfillmentStatus: 'not_required',
+    groupId: null,
+  };
+  const sent = [];
+  const sock = {
+    sendMessage: async (...args) => {
+      sent.push(args);
+      return { ok: true };
+    },
+  };
+
+  models.Payment.findOne = () => ({
+    lean: async () => ({ ...payment, status }),
+  });
+  models.Payment.findOneAndUpdate = async (_filter, update) => {
+    status = update.$set.status;
+    return { ...payment, status };
+  };
+
+  try {
+    const result = await cobranca.handlePanelAdminAction(sock, 'reject', 'TK-A1B2C3D4');
+    assert.equal(result.status, 'rejected');
+    assert.equal(status, 'rejected');
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0][0], payment.ownerJid);
+  } finally {
+    models.Payment.findOne = originalFindOne;
+    models.Payment.findOneAndUpdate = originalFindOneAndUpdate;
+  }
+});

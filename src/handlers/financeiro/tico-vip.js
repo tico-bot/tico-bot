@@ -223,9 +223,16 @@ async function processVipBackupMaintenance(sock, overrides = {}, now = new Date(
 async function sendVipRequired(sock, msg, jid, prefix) {
   await sock.sendMessage(jid, {
     text: billingCard('RECURSO EXCLUSIVO DO TICO VIP', [
-      'Este recurso faz parte do Tico VIP e exige uma assinatura ativa neste grupo.',
-      'Confira os benefícios e as instruções em *' + prefix + 'menuvip*. Para comparar os planos, envie *' + prefix + 'planos*.',
-      'O responsável pela contratação pode solicitar o Tico VIP com *' + prefix + 'pagamento vip* no privado.',
+      'Este comando é exclusivo do Tico VIP e exige uma assinatura ativa neste grupo.',
+      '',
+      'BENEFÍCIOS',
+      'Consulte os recursos, limites e instruções em *' + prefix + 'menuvip*.',
+      '',
+      'PLANOS',
+      'Compare as opções disponíveis em *' + prefix + 'planos*.',
+      '',
+      'CONTRATAÇÃO',
+      'O responsável pelo grupo pode solicitar o VIP com *' + prefix + 'pagamento vip* no privado.',
     ]),
   }, { quoted: msg });
 }
@@ -240,7 +247,10 @@ async function handleGroupCommand(sock, msg, jid, caption, senderJid, alternateJ
   if (!isGroupAdmin) {
     await sock.sendMessage(jid, {
       text: billingCard('SOMENTE ADMINISTRADORES', [
-        'Por segurança, somente administradores deste grupo podem criar ou restaurar cópias das configurações.',
+        'Esta ação está disponível somente para administradores deste grupo.',
+        '',
+        'O comando *' + command.prefix + 'backupvip* cria uma cópia das configurações.',
+        'O comando *' + command.prefix + 'restaurarvip* aplica a cópia mais recente.',
       ], '🔒'),
     }, { quoted: msg });
     return true;
@@ -261,12 +271,17 @@ async function handleGroupCommand(sock, msg, jid, caption, senderJid, alternateJ
     const backups = await listBackups(Backup, jid);
     await sock.sendMessage(jid, {
       text: billingCard('BACKUP CRIADO', [
-        '✅ Backup concluído! As configurações atuais do grupo foram salvas.',
-        '📦 Cópias armazenadas: *' + Math.min(backups.length, MAX_BACKUPS_PER_GROUP) + '/' + MAX_BACKUPS_PER_GROUP + '*.',
-        '🕒 Data: *' + new Date(backup.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }) + '*.',
+        '✅ As configurações atuais do grupo foram salvas.',
         '',
-        'Para recuperar esta versão, use *' + command.prefix + 'restaurarvip*.',
-        'Antes da restauração, o Tico salvará o estado atual em outra cópia de segurança. Assim, será possível voltar atrás.',
+        'DETALHES',
+        'Cópias armazenadas: *' + Math.min(backups.length, MAX_BACKUPS_PER_GROUP) + '/' + MAX_BACKUPS_PER_GROUP + '*.',
+        'Criado em: *' + new Date(backup.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }) + '*.',
+        '',
+        'RESTAURAÇÃO',
+        'Para aplicar a cópia mais recente, use *' + command.prefix + 'restaurarvip*.',
+        '',
+        'SEGURANÇA',
+        'Antes de restaurar, o Tico salvará as configurações atuais em uma nova cópia de segurança.',
       ], '💾'),
     }, { quoted: msg });
     return true;
@@ -277,8 +292,10 @@ async function handleGroupCommand(sock, msg, jid, caption, senderJid, alternateJ
   if (!latest || !latest.snapshot || typeof latest.snapshot !== 'object') {
     await sock.sendMessage(jid, {
       text: billingCard('NENHUM BACKUP ENCONTRADO', [
-        'Ainda não existe uma cópia de segurança disponível para este grupo.',
-        'Gere a primeira cópia com *' + command.prefix + 'backupvip*.',
+        'Este grupo ainda não possui uma cópia de segurança disponível.',
+        '',
+        'PRÓXIMO PASSO',
+        'Crie a primeira cópia com *' + command.prefix + 'backupvip*.',
       ], '📂'),
     }, { quoted: msg });
     return true;
@@ -295,10 +312,13 @@ async function handleGroupCommand(sock, msg, jid, caption, senderJid, alternateJ
 
   await sock.sendMessage(jid, {
     text: billingCard('CONFIGURAÇÕES RESTAURADAS', [
-      '✅ Restauração concluída! O backup mais recente foi aplicado ao grupo.',
-      '🕒 Backup utilizado: *' + new Date(latest.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }) + '*.',
+      '✅ A cópia de segurança mais recente foi aplicada ao grupo.',
       '',
-      'O estado que existia antes da restauração também foi guardado em uma cópia de segurança.',
+      'DETALHES',
+      'Backup utilizado em: *' + new Date(latest.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }) + '*.',
+      '',
+      'SEGURANÇA',
+      'As configurações anteriores foram salvas antes da restauração. Assim, o grupo mantém uma cópia para recuperação.',
     ], '♻️'),
   }, { quoted: msg });
   return true;
@@ -313,12 +333,16 @@ async function handlePrivateSupport(sock, msg, jid, identity, rawArgs, prefix, o
   if (message.length < 10 || message.length > 2000) {
     await sock.sendMessage(jid, {
       text: billingCard('SUPORTE PRIORITÁRIO VIP', [
-        'Conte o que aconteceu e explique qual ajuste ou solução você precisa.',
+        'Descreva o problema e informe qual ajuda ou ajuste você precisa.',
         '',
-        'Uso: *' + prefix + 'suportevip <mensagem>*',
-        'Exemplo: *' + prefix + 'suportevip Quero ajuda para configurar as boas-vindas do meu grupo.*',
+        'FORMATO',
+        '*' + prefix + 'suportevip <mensagem>*',
         '',
-        'Seu chamado será enviado ao responsável do Tico e entrará na fila de atendimento prioritário.',
+        'EXEMPLO',
+        '*' + prefix + 'suportevip Quero ajuda para configurar as boas-vindas do meu grupo.*',
+        '',
+        'ATENDIMENTO',
+        'Sua solicitação será encaminhada ao responsável do Tico e entrará na fila prioritária.',
       ]),
     }, { quoted: msg });
     return true;
@@ -349,8 +373,13 @@ async function handlePrivateSupport(sock, msg, jid, identity, rawArgs, prefix, o
   if (!active.length) {
     await sock.sendMessage(jid, {
       text: billingCard('RECURSO EXCLUSIVO DO TICO VIP', [
-        'O atendimento prioritário é um benefício do Tico VIP e está disponível para responsáveis por grupos com este plano ativo.',
-        'Consulte os detalhes em *' + prefix + 'menuvip* e os planos em *' + prefix + 'planos*.',
+        'O suporte prioritário é exclusivo do Tico VIP e está disponível para responsáveis por grupos com uma assinatura ativa.',
+        '',
+        'BENEFÍCIOS E LIMITES',
+        'Consulte as informações em *' + prefix + 'menuvip*.',
+        '',
+        'PLANOS',
+        'Compare as opções em *' + prefix + 'planos*.',
       ]),
     }, { quoted: msg });
     return true;
@@ -367,9 +396,13 @@ async function handlePrivateSupport(sock, msg, jid, identity, rawArgs, prefix, o
   if (existing) {
     await sock.sendMessage(jid, {
       text: billingCard('SEU CHAMADO JÁ ESTÁ ABERTO', [
-        '🧾 Chamado: *' + existing.ticketId + '*.',
         'Seu pedido continua aberto e mantém a prioridade de atendimento.',
-        'Aguarde a resposta ou a conclusão deste chamado antes de enviar outro.',
+        '',
+        'ACOMPANHAMENTO',
+        'Código do chamado: *' + existing.ticketId + '*.',
+        '',
+        'PRÓXIMO PASSO',
+        'Aguarde a resposta ou a conclusão deste atendimento antes de abrir outra solicitação.',
       ]),
     }, { quoted: msg });
     return true;
@@ -386,25 +419,33 @@ async function handlePrivateSupport(sock, msg, jid, identity, rawArgs, prefix, o
     status: 'open',
   });
   const adminText = billingCard('NOVO CHAMADO — PRIORIDADE VIP', [
-    '🧾 Chamado: *' + ticket.ticketId + '*',
-    '👤 Cliente: *' + (ticket.ownerName || 'Cliente VIP') + '*',
-    '📱 Telefone: *' + (ticket.ownerPhone || 'Não informado') + '*',
-    '👥 Grupos: ' + active.map(item => item.groupName
-      ? item.groupName + ' (' + item.groupId + ')'
-      : item.groupId).join(', '),
+    'CHAMADO',
+    'Código: *' + ticket.ticketId + '*',
     '',
-    '📝 *SOLICITAÇÃO*',
+    'CLIENTE',
+    'Nome: *' + (ticket.ownerName || 'Cliente VIP') + '*',
+    'Telefone: *' + (ticket.ownerPhone || 'Não informado') + '*',
+    '',
+    'GRUPOS VINCULADOS',
+    ...active.map(item => '• ' + (item.groupName
+      ? item.groupName + ' (' + item.groupId + ')'
+      : item.groupId)),
+    '',
+    'SOLICITAÇÃO',
     ticket.message,
     '',
-    'Para listar chamados: *' + prefix + 'vipchamados*',
-    'Para concluir: *' + prefix + 'vipresolver ' + ticket.ticketId + '*',
+    'AÇÕES',
+    'Consultar chamados: *' + prefix + 'vipchamados*',
+    'Concluir este chamado: *' + prefix + 'vipresolver ' + ticket.ticketId + '*',
   ]);
   await sock.sendMessage(ADMIN_JID, { text: adminText });
   await sock.sendMessage(jid, {
     text: billingCard('CHAMADO VIP REGISTRADO', [
-      '✅ Chamado registrado! Sua solicitação foi encaminhada ao responsável do Tico com prioridade.',
-      '🧾 Código: *' + ticket.ticketId + '*',
-      'Acompanhe o atendimento pelo código acima. O chamado permanecerá aberto até ser concluído.',
+      '✅ Sua solicitação foi registrada e encaminhada ao responsável do Tico com prioridade VIP.',
+      '',
+      'ACOMPANHAMENTO',
+      'Código do chamado: *' + ticket.ticketId + '*.',
+      'O atendimento permanecerá aberto até a conclusão.',
     ]),
   }, { quoted: msg });
   return true;
@@ -420,21 +461,31 @@ async function handleAdminCommand(sock, msg, jid, command, overrides = {}) {
       .slice(0, 25);
     if (!tickets.length) {
       await sock.sendMessage(jid, {
-        text: billingCard('CHAMADOS VIP', ['✅ A fila está vazia. Não há chamados VIP aguardando atendimento.']),
+        text: billingCard('CHAMADOS VIP', [
+          'Não há chamados VIP aguardando atendimento.',
+          '',
+          'STATUS',
+          'A fila está vazia no momento.',
+        ]),
       }, { quoted: msg });
       return true;
     }
     const lines = [];
-    for (const ticket of tickets) {
+    for (const [index, ticket] of tickets.entries()) {
       lines.push(
-        '🧾 *' + ticket.ticketId + '* — ' + (ticket.ownerName || 'Cliente VIP'),
-        '📱 ' + (ticket.ownerPhone || 'Telefone não informado'),
-        '🕒 ' + new Date(ticket.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }),
-        '📝 ' + String(ticket.message || '').slice(0, 180),
+        'CHAMADO ' + (index + 1),
+        'Código: *' + ticket.ticketId + '*',
+        'Cliente: *' + (ticket.ownerName || 'Cliente VIP') + '*',
+        'Telefone: *' + (ticket.ownerPhone || 'Não informado') + '*',
+        'Aberto em: ' + new Date(ticket.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }),
+        'Solicitação: ' + String(ticket.message || '').slice(0, 180),
         ''
       );
     }
-    lines.push('Use ' + prefix + 'vipresolver CODIGO para concluir um chamado.');
+    lines.push(
+      'PRÓXIMA AÇÃO',
+      'Para concluir um chamado, use *' + prefix + 'vipresolver CODIGO*.'
+    );
     await sock.sendMessage(jid, { text: billingCard('CHAMADOS VIP EM ABERTO', lines) }, { quoted: msg });
     return true;
   }
@@ -444,8 +495,13 @@ async function handleAdminCommand(sock, msg, jid, command, overrides = {}) {
     if (!/^VIP-[A-F0-9]{8}$/.test(ticketId)) {
       await sock.sendMessage(jid, {
         text: billingCard('CONCLUIR CHAMADO VIP', [
-          'Digite o código do chamado que deseja concluir.',
-          'Exemplo: *' + prefix + 'vipresolver VIP-1A2B3C4D*.',
+          'Informe um código válido para concluir o chamado.',
+          '',
+          'FORMATO',
+          '*' + prefix + 'vipresolver CODIGO*',
+          '',
+          'EXEMPLO',
+          '*' + prefix + 'vipresolver VIP-1A2B3C4D*',
         ]),
       }, { quoted: msg });
       return true;
@@ -458,8 +514,10 @@ async function handleAdminCommand(sock, msg, jid, command, overrides = {}) {
     if (!ticket) {
       await sock.sendMessage(jid, {
         text: billingCard('CHAMADO NÃO ENCONTRADO', [
-          'Não localizei um chamado em aberto com esse código. Confira o identificador e tente novamente.',
-          'Confira os chamados em aberto com *' + prefix + 'vipchamados*.',
+          'Não há um chamado em aberto com esse código.',
+          '',
+          'PRÓXIMO PASSO',
+          'Confira o identificador e consulte os chamados disponíveis com *' + prefix + 'vipchamados*.',
         ]),
       }, { quoted: msg });
       return true;
@@ -467,12 +525,15 @@ async function handleAdminCommand(sock, msg, jid, command, overrides = {}) {
     await sock.sendMessage(ticket.ownerJid, {
       text: billingCard('CHAMADO VIP CONCLUÍDO', [
         '✅ O chamado *' + ticket.ticketId + '* foi concluído pelo responsável do Tico.',
-        'Ainda precisa de ajuda? Envie uma nova solicitação com *' + prefix + 'suportevip <mensagem>*.',
+        '',
+        'PRECISA DE NOVO ATENDIMENTO?',
+        'Envie uma nova solicitação com *' + prefix + 'suportevip <mensagem>*.',
       ]),
     }).catch(() => {});
     await sock.sendMessage(jid, {
       text: billingCard('CHAMADO CONCLUÍDO', [
-        '✅ O chamado *' + ticket.ticketId + '* foi encerrado. O cliente recebeu uma notificação.',
+        '✅ O chamado *' + ticket.ticketId + '* foi encerrado.',
+        'O cliente foi notificado sobre a conclusão do atendimento.',
       ]),
     }, { quoted: msg });
     return true;

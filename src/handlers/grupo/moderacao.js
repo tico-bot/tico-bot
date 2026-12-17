@@ -886,7 +886,7 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// ─── !removerreporte ───────────────────────────────────────────
+// ─── !rmreporte ───────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
 async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJid) {
@@ -894,7 +894,7 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
     return sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg });
   }
 
-  if (!await checkAdmin(sock, msg, jid, 'removerreporte')) return;
+  if (!await checkAdmin(sock, msg, jid, 'rmreporte')) return;
 
   const { senderBases } = getSenderIdentity(msg);
 
@@ -903,8 +903,8 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
   if (!targetJidRaw) {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
     return enviarAjudaModeracao(sock, msg, jid, {
-      comando: 'removerreporte',
-      prefixo: prefixoDoComando(textoComando, 'removerreporte'),
+      comando: 'rmreporte',
+      prefixo: prefixoDoComando(textoComando, 'rmreporte'),
       descricao: 'Retire uma advertência registrada para um participante.',
       formato: '@pessoa',
       exemplos: ['@fulano'],

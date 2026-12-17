@@ -61,7 +61,7 @@ async function handleQuizHelp(sock, msg, jid, prefix = '/') {
     '🏆 PONTOS E RECOMPENSAS',
     '  • Cada acerto: +10 pontos e +' + numero.format(QUIZ_GOLD_REWARD) + ' Pratas.',
     '  • Três respostas certas no dia: +500 Pratas extras.',
-    '  • Top 3 diário: primeiro grupo às 18h30; os demais recebem em intervalos de 40 minutos:',
+    '  • Top 3 diário: cada grupo tem um horário próprio de premiação entre 13h e 23h:',
     '    🥇 10.000 · 🥈 5.000 · 🥉 3.500 Pratas.',
     '  • Consulte sua pontuação com ' + P + 'pontos e o ranking com ' + P + 'rankjogos.',
     '',

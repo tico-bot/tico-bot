@@ -133,13 +133,13 @@ test('ADM não consegue reportar a si mesmo mesmo quando a mensagem chega como L
   assert.match(h.replies.at(-1).text, /não pode se reportar/);
 });
 
-test('ADM pode usar /removerreporte em outro membro', async t => {
+test('ADM pode usar /rmreporte em outro membro', async t => {
   let update = null;
   mockModels(t, {
     findOne: { idWhatsApp: target, warnings: { [groupKey]: 2 } },
     updateOne: async (...args) => { update = args; return { modifiedCount: 1 }; },
   });
-  const h = makeHarness({ command: '/removerreporte @5511999999999' });
+  const h = makeHarness({ command: '/rmreporte @5511999999999' });
 
   await handleRemoverReporte(h.sock, h.msg, h.content, group, {}, bot);
 
@@ -147,7 +147,7 @@ test('ADM pode usar /removerreporte em outro membro', async t => {
   assertCabecalhoModeracao(h.replies.at(-1).text, '✅ ADVERTÊNCIA REMOVIDA');
 });
 
-test('ADM não consegue remover a própria advertência usando /removerreporte', async t => {
+test('ADM não consegue remover a própria advertência usando /rmreporte', async t => {
   let updated = false;
   mockModels(t, {
     findOne: { idWhatsApp: admin, warnings: { [groupKey]: 2 } },
@@ -156,7 +156,7 @@ test('ADM não consegue remover a própria advertência usando /removerreporte',
   const h = makeHarness({
     sender: adminLid,
     senderPn: admin,
-    command: '/removerreporte @5511888888888',
+    command: '/rmreporte @5511888888888',
     targetJid: admin,
   });
 
@@ -276,9 +276,9 @@ test('ajuda de /reportar utiliza o cabeçalho compacto oficial', async t => {
   assert.match(h.replies.at(-1).text, /Ao acumular três advertências/u);
 });
 
-test('ajuda de /removerreporte utiliza o cabeçalho compacto oficial', async t => {
+test('ajuda de /rmreporte utiliza o cabeçalho compacto oficial', async t => {
   mockModels(t, { findOne: null });
-  const h = makeHarness({ command: '/removerreporte' });
+  const h = makeHarness({ command: '/rmreporte' });
   h.content.extendedTextMessage.contextInfo.mentionedJid = [];
 
   await handleRemoverReporte(h.sock, h.msg, h.content, group, {}, bot);
@@ -289,7 +289,7 @@ test('ajuda de /removerreporte utiliza o cabeçalho compacto oficial', async t =
 
 test('consulta sem advertências utiliza o cabeçalho aprovado', async t => {
   mockModels(t, { findOne: { idWhatsApp: target, warnings: {} } });
-  const h = makeHarness({ command: '/removerreporte @5511999999999' });
+  const h = makeHarness({ command: '/rmreporte @5511999999999' });
 
   await handleRemoverReporte(h.sock, h.msg, h.content, group, {}, bot);
 

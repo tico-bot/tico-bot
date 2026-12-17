@@ -303,7 +303,47 @@ test('não confunde duas pessoas distintas mesmo com vínculo PN/LID antigo inco
   assert.equal(caption.includes('Rafa está pedindo *Rafa*'), false);
 });
 
-test('usar /casar sem mencionar alguém apresenta ajuda no cartão oficial', async () => {
+test('usar !namorar sem mencionar alguém apresenta ajuda com cabeçalho compacto', async () => {
+  const group = '120363000000000102@g.us';
+  const sender = '5511999999999@s.whatsapp.net';
+  const replies = [];
+  const sock = {
+    async sendMessage(_jid, payload) { replies.push(payload); },
+  };
+  const msg = {
+    key: { remoteJid: group, participant: sender },
+    message: { conversation: '!namorar' },
+  };
+  const content = {
+    conversation: '!namorar',
+    extendedTextMessage: {
+      text: '!namorar',
+      contextInfo: { mentionedJid: [] },
+    },
+  };
+
+  await handleRelacionamento(
+    sock, msg, content, group, 'Participante', 'namoro',
+    new Map(), new Map(), {}
+  );
+
+  assert.equal(replies.length, 1);
+  const texto = replies[0].text;
+  const linhas = texto.split(/\r?\n/u);
+  const stringWidth = require('string-width');
+  assert.equal(linhas[0], '┏━ 📘 PEDIR ALGUÉM EM NAMORO ━┓');
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+  assert.ok(texto.includes('┋• Faça um pedido de namoro a alguém do grupo. A pessoa poderá aceitar ou recusar.'));
+  assert.ok(texto.includes('┋✧ COMO USAR ✧'));
+  assert.ok(texto.includes('┋⟡ !namorar @pessoa'));
+  assert.ok(texto.includes('┋⟡ !namorar @fulano'));
+  assert.ok(texto.includes('┋• Marque a pessoa que receberá o pedido.'));
+  assert.ok(texto.includes('┋⟡ !euaceito'));
+  assert.ok(texto.includes('┋⟡ !eurecuso'));
+  assert.doesNotMatch(texto, /⋆｡𖦹°⭒✦⭒°𖦹｡⋆/u);
+});
+
+test('usar /casar sem mencionar alguém apresenta ajuda com cabeçalho compacto', async () => {
   const group = '120363000000000101@g.us';
   const sender = '5511999999999@s.whatsapp.net';
   const replies = [];
@@ -330,11 +370,8 @@ test('usar /casar sem mencionar alguém apresenta ajuda no cartão oficial', asy
   const texto = replies[0].text;
   const linhas = texto.split(/\r?\n/u);
   const stringWidth = require('string-width');
-  assert.ok(linhas[0].startsWith('┏'));
-  assert.equal(linhas[1], '┋✦ 📘 PEDIR ALGUÉM EM CASAMENTO ✦');
-  assert.ok(linhas[2].startsWith('┗'));
-  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]) + 8);
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  assert.equal(linhas[0], '┏━ 📘 PEDIR ALGUÉM EM CASAMENTO ━┓');
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
   assert.ok(texto.includes('┋⟡ /casar @pessoa'));
   assert.ok(texto.includes('┋⟡ /casar @fulano'));
   assert.doesNotMatch(texto, /╔════════|🔥 Tico 🔥|RESPOSTA/u);

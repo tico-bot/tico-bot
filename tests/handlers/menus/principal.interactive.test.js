@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const test = require('node:test');
 
 const interactive = require('../../../src/handlers/utilidade/play-interactive');
+const { extractInteractiveCommand } = require('../../../src/services/tico-messages/interactive-commands');
 const originals = {
   sendNativeFlowMenu: interactive.sendNativeFlowMenu,
   sendNativeFlowList: interactive.sendNativeFlowList,
@@ -55,6 +56,35 @@ test('modo interativo envia o cartão principal com TicoNatal2.png e dados dinâ
     'tico:menu:categories',
     'tico:menu:support',
   ]);
+});
+
+test('modo grátis reutiliza o cartão principal, mas expõe apenas /sa e /s', async () => {
+  chamadas.length = 0;
+
+  await principal.handleMenu(
+    sock, msg, GROUP, '/menu categorias', getPrefix, null,
+    { modoInterface: 'interativo', modoGratis: true }
+  );
+
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].tipo, 'menu');
+  const options = chamadas[0].options;
+  assert.equal(options.title, '🔥 TICO BOT 🔥');
+  assert.match(options.subtitle, /Modo gratuito/u);
+  assert.match(options.bodyText, /MODO GRÁTIS/u);
+  assert.ok(options.bodyText.includes('/sa — Figurinha em áudio'));
+  assert.ok(options.bodyText.includes('/s — Figurinha'));
+  assert.doesNotMatch(options.bodyText, /MENU PRINCIPAL|Selecione uma categoria|Categorias disponíveis/u);
+  assert.deepEqual(options.buttons.map(button => button.id), [
+    'tico:menu:free:sa',
+    'tico:menu:free:s',
+  ]);
+  assert.deepEqual(options.buttons.map(button => button.label), [
+    '/sa · Áudio',
+    '/s · Figurinha',
+  ]);
+  assert.equal(extractInteractiveCommand({ buttonsResponseMessage: { selectedButtonId: 'tico:menu:free:sa' } }), '/sa');
+  assert.equal(extractInteractiveCommand({ buttonsResponseMessage: { selectedButtonId: 'tico:menu:free:s' } }), '/s');
 });
 
 test('Categorias abre uma lista com os nove grupos e o retorno ao menu principal', async () => {

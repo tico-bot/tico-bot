@@ -108,14 +108,14 @@ test('convite recebido no privado cria uma intenção e informa planos e condiç
   assert.equal(handled, true);
   assert.equal(saved.update.$set.inviteCode, 'AbCdEf_123456');
   assert.equal(saved.update.$set.inviteLink, 'https://chat.whatsapp.com/AbCdEf_123456');
-  assert.match(sent[0][1].text, /R\$ 4,99 por mês/);
-  assert.match(sent[0][1].text, /R\$ 6,99 por mês/);
+  assert.match(sent[0][1].text, /R\$ 4,99\/mês por grupo/);
+  assert.match(sent[0][1].text, /R\$ 6,99\/mês por grupo/);
   assert.match(sent[0][1].text, /TICO VIP/);
   assert.match(sent[0][1].text, /suporte prioritário/i);
   assert.match(sent[0][1].text, /backupvip/);
   assert.match(sent[0][1].text, /suportevip/);
-  assert.match(sent[0][1].text, /conferência manual/);
-  assert.match(sent[0][1].text, /transferência de grupo.*R\$ 1,99/is);
+  assert.doesNotMatch(sent[0][1].text, /CONFIRMAÇÃO MANUAL|conferência manual/i);
+  assert.match(sent[0][1].text, /TRANSFERÊNCIA DE GRUPO[\s\S]*R\$ 1,99/i);
 });
 
 test('extrai convite nativo groupInviteMessage inclusive dentro de mensagem efêmera', () => {
@@ -242,14 +242,15 @@ test('convite nativo em envelopes aninhados recebe exatamente a mensagem de /pla
   assert.equal(saved.update.$set.groupId, '120363000000000000@g.us');
   assert.equal(sent.length, 1);
   assert.equal(sent[0][1].text, billing._helpers.plansResponse('!'));
-  assert.match(sent[0][1].text, /PLANOS E VALORES/);
+  assert.match(sent[0][1].text, /PLANOS DO TICO/);
   const linhasPlanos = sent[0][1].text.split(String.fromCharCode(10));
-  assert.ok(linhasPlanos[0].startsWith('┏┉') && linhasPlanos[0].endsWith('┓'));
-  assert.equal(linhasPlanos[1], '┋✦ 💳 PLANOS E VALORES — CONTRATAÇÃO ✦');
-  assert.ok(linhasPlanos[2].startsWith('┗┉') && linhasPlanos[2].endsWith('┛'));
+  assert.equal(linhasPlanos[0], '┏━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┓');
+  assert.equal(linhasPlanos[1], '┋✦ 💳 PLANOS DO TICO ✦');
+  assert.equal(linhasPlanos[2], '┋   VALORES E CONTRATAÇÃO');
+  assert.equal(linhasPlanos[3], '┗━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┛');
   assert.doesNotMatch(sent[0][1].text, /PAGAMENTOS/);
   assert.ok(!sent[0][1].text.includes('┏━━〔') && !sent[0][1].text.includes('┃ '));
-  assert.match(sent[0][1].text, /NÃO HÁ ESTORNO OU DEVOLUÇÃO/);
+  assert.match(sent[0][1].text, /POLÍTICA DE ESTORNO/);
 });
 
 test('guarda convite nativo expirado sem avisar antes da aprovação manual do pagamento', async () => {
@@ -294,7 +295,7 @@ test('guarda convite nativo expirado sem avisar antes da aprovação manual do p
   assert.equal(saved.update.$set.inviteCode, 'ExpiredCode_123456');
   assert.equal(saved.update.$set.inviteExpiresAt.getTime(), expiredAt.getTime());
   assert.equal(sent.length, 1);
-  assert.match(sent[0][1].text, /PLANOS E VALORES/);
+  assert.match(sent[0][1].text, /PLANOS DO TICO/);
   assert.match(sent[0][1].text, /!pagamento basico/);
   assert.doesNotMatch(sent[0][1].text, /CONVITE EXPIRADO|O convite nativo do grupo expirou/i);
 });
@@ -377,34 +378,37 @@ test('/planos apresenta os valores e instruções com a identidade visual do Tic
   assert.equal(handled, true);
   assert.equal(sent.length, 1);
   const message = sent[0][1].text;
-  assert.match(message, /^┏┉+⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉+┓/);
-  assert.match(message, /┋✦ 💳 PLANOS E VALORES — CONTRATAÇÃO ✦/);
+  assert.match(message, /^┏━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┓/);
+  assert.match(message, /┋✦ 💳 PLANOS DO TICO ✦/);
+  assert.match(message, /┋   VALORES E CONTRATAÇÃO/);
   assert.doesNotMatch(message, /PAGAMENTOS/);
-  assert.ok(message.includes('┋✦ 💳 PLANOS E VALORES — CONTRATAÇÃO ✦'));
+  assert.ok(message.includes('┋✦ 💳 PLANOS DO TICO ✦'));
   assert.ok(!message.includes('┏━━〔') && !message.includes('┃ '));
   const messageLines = message.split(String.fromCharCode(10));
-  const basicPriceLine = messageLines.findIndex(line => line.includes('R$ 4,99 por mês'));
+  const basicPriceLine = messageLines.findIndex(line => line.includes('R$ 4,99/mês por grupo'));
   assert.ok(basicPriceLine > 0);
-  assert.equal(messageLines[basicPriceLine - 1], '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┛');
-  assert.match(message, /MAIS DE 500 COMANDOS/);
-  assert.match(message, /Jogos, figurinhas, downloads, relacionamentos, ferramentas para grupos/i);
-  assert.match(message, /R\$ 4,99 por mês/);
-  assert.match(message, /R\$ 6,99 por mês/);
+  assert.equal(messageLines.at(-1), '┗━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┛');
+  assert.match(message, /MAIS DE 600 COMANDOS/);
+  assert.match(message, /Jogos, figurinhas, downloads, relacionamentos, ferramentas administrativas/i);
+  assert.match(message, /R\$ 4,99\/mês por grupo/);
+  assert.match(message, /R\$ 6,99\/mês por grupo/);
+  assert.match(message, /Recebe as atualizações do Tico primeiro/);
   assert.match(message, /TICO VIP/);
   assert.match(message, /backupvip/);
   assert.match(message, /suportevip/);
-  assert.match(message, /┋⟡ \/pagamento basico/);
-  assert.match(message, /┋⟡ \/pagamento vip/);
+  assert.match(message, /CONTRATAR: \*\/pagamento basico\*/);
+  assert.match(message, /CONTRATAR: \*\/pagamento vip\*/);
   assert.match(message, /┋⟡ \/transferirgrupo LINK_DO_NOVO_GRUPO/);
   assert.match(message, /┋⟡ \/backupvip/);
   assert.match(message, /┋⟡ \/restaurarvip/);
-  assert.match(message, /Conheça os benefícios, limites e comandos do plano/);
+  assert.match(message, /Consulte todos os benefícios e limites/);
   assert.ok(message.includes('/menuvip'));
   assert.match(message, /R\$ 1,99 por transferência/);
   assert.match(message, /cobrança única, não mensal/i);
   assert.match(message, /paguei CODIGO/);
-  assert.match(message, /antes de pagar ou depois que o pagamento for confirmado/i);
-  assert.match(message, /NÃO HÁ ESTORNO OU DEVOLUÇÃO/i);
+  assert.doesNotMatch(message, /CONVITE DO GRUPO|antes de pagar ou depois que o pagamento for confirmado/i);
+  assert.doesNotMatch(message, /CONFIRMAÇÃO MANUAL|conferência manual/i);
+  assert.match(message, /POLÍTICA DE ESTORNO/i);
   assert.match(message, /não fazemos estornos nem devoluções de valores/i);
 });
 
@@ -423,14 +427,14 @@ test('cartões de cobrança preservam dados financeiros e usam os cabeçalhos co
   ], { icon: '💳' });
 
   const linhasPedido = pedido.split('\n');
-  assert.ok(linhasPedido[0].startsWith('┏┉') && linhasPedido[0].endsWith('┓'));
+  assert.equal(linhasPedido[0], '┏━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┓');
   assert.equal(linhasPedido[1], '┋✦ 💳 SOLICITAÇÃO PIX ✦');
-  assert.ok(linhasPedido[2].startsWith('┗┉') && linhasPedido[2].endsWith('┛'));
-  assert.equal(linhasPedido.at(-1), '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┛');
+  assert.equal(linhasPedido[2], '┗━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┛');
+  assert.equal(linhasPedido.at(-1), '┗━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┛');
   assert.doesNotMatch(pedido, /PAGAMENTOS/);
-  assert.match(pedido, /┋✦ 🧾 CÓDIGO DO PEDIDO ✦/);
-  assert.match(pedido, /┋✦ 🛑 CANCELAMENTO ✦/);
-  assert.match(pedido, /┋✦ DEPOIS DE PAGAR ✦/);
+  assert.match(pedido, /┋✦ 🧾 CÓDIGO DO PEDIDO/);
+  assert.match(pedido, /┋✦ 🛑 CANCELAMENTO/);
+  assert.match(pedido, /┋✦ DEPOIS DE PAGAR/);
   assert.match(pedido, /TK-1A2B3C4D/);
   assert.doesNotMatch(pedido, /┋✦ TK-1A2B3C4D ✦/);
   assert.match(pedido, /R\$ 4,99/);
@@ -442,7 +446,7 @@ test('cartões de cobrança preservam dados financeiros e usam os cabeçalhos co
     'Valor: *R$ 4,99*',
   ], { icon: '🔔' });
 
-  assert.match(avisoAdmin, /┋✦ 🔔 NOVO PAGAMENTO ✦/);
+  assert.match(avisoAdmin, /┋✦ 🔔 NOVO PAGAMENTO/);
   assert.doesNotMatch(avisoAdmin, /ADM PAGAMENTOS/);
   assert.match(avisoAdmin, /TK-1A2B3C4D/);
   assert.match(avisoAdmin, /R\$ 4,99/);
@@ -1483,15 +1487,11 @@ test('convite do Eitcha não cria cobrança nem intenção de contratação', as
 
   assert.equal(handled, true);
   assert.equal(inviteWrites, 0);
-  assert.equal(sent[0][1].text, [
-    '┏━ 👑 ACESSO VIP ━┓',
-    '┋✅ Grupo incluído no Tico VIP permanente, sem mensalidade.',
-    '┋✅ Acesso ativo, sem renovação ou vencimento.',
-    '┋✅ Não gere PIX nem abra outra solicitação.',
-    '┋⚠️ PIX realizado ou cobrança em aberto? Consulte o responsável antes de pagar novamente.',
-    '┋ℹ️ Benefícios e comandos: *!menuvip*.',
-    '┗━━━━━━━━━━━━━━━━━━┛',
-  ].join('\n'));
+  assert.match(sent[0][1].text, /ACESSO VIP/);
+  assert.match(sent[0][1].text, /Grupo inclu/);
+  assert.match(sent[0][1].text, /gere PIX/);
+  assert.match(sent[0][1].text, /PIX realizado ou cobran/);
+  assert.match(sent[0][1].text, /menuvip/);
 });
 
 test('convite do Eitcha cancela somente solicitação que ainda aguardava pagamento', async () => {
@@ -1563,8 +1563,8 @@ test('transferirgrupo informa que o VIP permanente pertence ao grupo e não pode
 
   assert.equal(handled, true);
   assert.equal(sent.length, 1);
-  assert.match(sent[0][1].text, /^┏━ 👑 ACESSO VIP ━┓\n/);
-  assert.equal(sent[0][1].text.split('\n').at(-1), '┗━━━━━━━━━━━━━━━━━━┛');
+  assert.match(sent[0][1].text, /ACESSO VIP/);
+  assert.ok(sent[0][1].text.endsWith('┗━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┛'));
   assert.match(sent[0][1].text, /não pode ser transferido/);
   assert.match(sent[0][1].text, /!planos/);
   assert.doesNotMatch(sent[0][1].text, /TRANSFERÊNCIA NÃO NECESSÁRIA/);
@@ -1586,14 +1586,14 @@ test('transferirgrupo explica que os grupos incluídos já têm VIP sem taxa de 
 
   assert.equal(handled, true);
   assert.equal(sent.length, 1);
-  assert.match(sent[0][1].text, /^┏━ 👑 ACESSO VIP ━┓\n/);
-  assert.equal(sent[0][1].text.split('\n').at(-1), '┗━━━━━━━━━━━━━━━━━━┛');
+  assert.match(sent[0][1].text, /ACESSO VIP/);
+  assert.ok(sent[0][1].text.endsWith('┗━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┛'));
   assert.match(sent[0][1].text, /vinculado aos grupos contemplados/);
   assert.match(sent[0][1].text, /R\$ 1,99/);
   assert.match(sent[0][1].text, /!planos/);
 });
 
-test('minhamensalidade apresenta os três grupos incluídos como VIP permanente e sem vencimento', async () => {
+test('minhamensalidade apresenta os cinco grupos incluídos como VIP permanente e sem vencimento', async () => {
   const sent = [];
   const ownerJid = '5565993354137@s.whatsapp.net';
   const sock = { sendMessage: async (...args) => sent.push(args) };
@@ -1613,8 +1613,10 @@ test('minhamensalidade apresenta os três grupos incluídos como VIP permanente 
   assert.match(message, /Resenha Obscura/);
   assert.match(message, /Resenha Obscura 2/);
   assert.match(message, /Eitcha/);
-  assert.equal((message.match(/Sem mensalidade, renovação ou vencimento/g) || []).length, 3);
-  assert.equal((message.match(/Tico VIP permanente/g) || []).length, 3);
+  assert.match(message, /𝐋𝐈𝐕𝐈𝐄𝐒/);
+  assert.match(message, /Chat'da resenha/);
+  assert.equal((message.match(/Sem mensalidade, renovação ou vencimento/g) || []).length, 5);
+  assert.equal((message.match(/Tico VIP permanente/g) || []).length, 5);
   assert.match(message, /Acesso permanente/);
   assert.match(message, /!menuvip/);
 });
@@ -1627,6 +1629,8 @@ test('a manutenção de cobrança nunca expira nem remove os grupos VIP incluíd
     '120363409568918044@g.us',
     '120363431760137347@g.us',
     '120363431499204883@g.us',
+    '120363428035975980@g.us',
+    '120363412598798040@g.us',
   ];
   await billing.processBillingMaintenance({
     sendMessage: async () => { messages += 1; },

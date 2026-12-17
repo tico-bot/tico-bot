@@ -614,15 +614,25 @@ function forcaAjuda(P) {
   ].join('\n');
 }
 
-function mensagemEstadoForca(g, P, titulo = '🎯 *FORCA — PARTIDA EM ANDAMENTO*') {
+function mensagemEstadoForca(
+  g,
+  P,
+  titulo = '🎯 FORCA — PARTIDA EM ANDAMENTO',
+  frase = 'A partida continua em andamento.'
+) {
   return [
-    titulo,
-    '🏷️ *Categoria:* ' + g.categoria,
+    '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┓',
+    '┋✦ ' + titulo + ' ✦',
+    '┋✧ ' + frase + ' ✧',
+    '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┛',
+    '┋',
+    '┋✧ 🎯 FORCA — PARTIDA EM ANDAMENTO ✧',
+    '┋• 🏷️ *Categoria:* ' + g.categoria,
     '',
     forcaTexto(g),
     '',
-    '🎮 ' + P + 'letra _a_  •  ' + P + 'chutar _palavra_',
-    '💡 ' + P + 'forca dica  •  📋 ' + P + 'forca status',
+    '┋• 🎮 ' + P + 'letra _a_  •  ' + P + 'chutar _palavra_',
+    '┋• 💡 ' + P + 'forca dica  •  📋 ' + P + 'forca status',
   ].join('\n');
 }
 
@@ -662,8 +672,14 @@ async function handleForca(sock, msg, jid, caption, getPrefix) {
     return reply(sock, msg, jid, 'ℹ️ Não há partida ativa. Use *' + P + 'forca* para iniciar uma.');
   }
   if (g) {
-    return reply(sock, msg, jid, mensagemEstadoForca(g, P,
-      comando === 'status' ? '📋 *STATUS DA FORCA*' : '🎯 *JÁ EXISTE UMA PARTIDA!*'));
+    return reply(sock, msg, jid, mensagemEstadoForca(
+      g,
+      P,
+      comando === 'status' ? '📋 STATUS DA FORCA' : '🎯 PARTIDA JÁ ATIVA',
+      comando === 'status'
+        ? 'Confira o andamento da partida.'
+        : 'O grupo já tem uma palavra para descobrir.'
+    ));
   }
 
   const novo = criarEstadoForca(PALAVRAS[rand(0, PALAVRAS.length - 1)]);
@@ -715,11 +731,12 @@ async function handleLetra(sock, msg, jid, caption, getPrefix) {
         '🤝 O grupo venceu a partida em equipe!',
       ].join('\n'), [quem]);
     }
-    return reply(sock, msg, jid, [
-      '✅ *Boa! A letra ' + l.toUpperCase() + ' está na palavra.*',
-      '',
-      mensagemEstadoForca(g, P),
-    ].join('\n'));
+    return reply(sock, msg, jid, mensagemEstadoForca(
+      g,
+      P,
+      '✅ LETRA ENCONTRADA',
+      'Boa! A letra ' + l.toUpperCase() + ' está na palavra.'
+    ));
   }
 
   g.erros.push('letra:' + l);
@@ -735,11 +752,12 @@ async function handleLetra(sock, msg, jid, caption, getPrefix) {
     ].join('\n'));
   }
 
-  return reply(sock, msg, jid, [
-    '❌ *A letra ' + l.toUpperCase() + ' não aparece na palavra.*',
-    '',
-    mensagemEstadoForca(g, P),
-  ].join('\n'));
+  return reply(sock, msg, jid, mensagemEstadoForca(
+    g,
+    P,
+    '❌ LETRA NÃO ENCONTRADA',
+    'A letra ' + l.toUpperCase() + ' não aparece na palavra.'
+  ));
 }
 
 async function handleChutar(sock, msg, jid, caption, getPrefix) {
@@ -784,11 +802,12 @@ async function handleChutar(sock, msg, jid, caption, getPrefix) {
     ].join('\n'));
   }
 
-  return reply(sock, msg, jid, [
-    '❌ *' + chuteOriginal.toLocaleUpperCase('pt-BR') + '* não é a palavra secreta.',
-    '',
-    mensagemEstadoForca(g, P),
-  ].join('\n'));
+  return reply(sock, msg, jid, mensagemEstadoForca(
+    g,
+    P,
+    '❌ PALPITE INCORRETO',
+    chuteOriginal.toLocaleUpperCase('pt-BR') + ' não é a palavra secreta.'
+  ));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -963,6 +982,7 @@ async function handleContas(sock, msg, jid, getPrefix) {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const charadaState = new Map();
+const { CHARADAS_ADICIONAIS } = require('./jogosExtras.charadas');
 const CHARADAS = [
   { p: 'O que é, o que é? Quanto mais se tira, maior fica.',                    r: ['buraco'] },
   { p: 'O que é, o que é? Cai em pé e corre deitada.',                           r: ['chuva'] },
@@ -980,6 +1000,7 @@ const CHARADAS = [
   { p: 'O que é, o que é? Tem pescoço, mas não tem cabeça.',                     r: ['garrafa'] },
   { p: 'O que é, o que é? Sobe quando a chuva desce.',                           r: ['guardachuva', 'guarda chuva'] },
   { p: 'O que é, o que é? Quanto mais quente, mais fresco é.',                   r: ['pao'] },
+  ...CHARADAS_ADICIONAIS,
 ];
 
 async function handleCharada(sock, msg, jid, getPrefix) {
@@ -1213,6 +1234,7 @@ module.exports = {
   handleVelha, handleJogar,
   handleContas, handleResp,
   handleCharada,
+  CHARADAS,
   handleTermo, handleTentar,
   handleBatata, handlePassar,
   handleDuelo,

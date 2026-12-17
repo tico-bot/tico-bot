@@ -85,6 +85,20 @@ Só funcionam no privado do número autorizado **+55 65 99335-4137**:
 
 A autorização usa o JID telefônico confirmado e também aceita o alias PN fornecido pelo WhatsApp quando a mensagem chega identificada por LID. Os comandos administrativos nunca são autorizados em grupos.
 
+## Painel administrativo do Site
+
+A área **Cobrança** do Painel Admin centraliza a gestão do mesmo sistema de assinaturas utilizado pelo bot:
+
+- Indicadores de pagamentos aguardando conferência, assinaturas activas, grupos VIP, vencimentos próximos e recebimentos aprovados no mês.
+- Pesquisa, filtros e paginação de pagamentos por estado e tipo (nova contratação, renovação ou transferência).
+- Consulta de mensalidades activas/vencidas, plano, responsável, grupo e vencimento.
+- Identificação separada dos grupos com Tico VIP permanente, sem mensalidade.
+- Aprovação ou recusa de pedidos que estejam em conferência manual.
+
+A aprovação pelo painel reutiliza o fluxo administrativo de cobrança do Tico, incluindo confirmação do PIX, aceitação do convite quando disponível e registo da assinatura. Quando ainda falta um convite válido, o pedido mantém o estado de pagamento aprovado e aguarda o novo link. A recusa também utiliza o fluxo existente e notifica o cliente.
+
+O Painel Admin não confirma PIX automaticamente nem cria uma segunda base de assinaturas. A consulta e as acções passam pela ponte interna HMAC entre a API do Site e o processo do bot. A conferência do recebimento continua manual.
+
 ## Grupos com VIP incluído permanentemente
 
 Os grupos cadastrados na configuração de inclusão recebem acesso VIP permanente sem mensalidade. Eles não geram cobrança, não têm vencimento, não são removidos pelo processo de expiração de mensalidades e aparecem como acesso permanente em `/minhamensalidade`.

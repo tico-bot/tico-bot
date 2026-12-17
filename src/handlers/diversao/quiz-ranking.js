@@ -9,10 +9,11 @@ const { enviarMensagemTico } = require('./tico-ui');
 const PREMIOS_PRATA = [10000, 5000, 3500];
 const PARTICIPATION_TARGET = 3;
 const PARTICIPATION_REWARD = 500;
-const HORA_INICIAL = 18;
-const MINUTO_INICIAL = 30;
-const INTERVALO_GRUPOS_MINUTOS = 40;
-const MINUTOS_DIA = 24 * 60;
+const HORA_INICIAL = 13;
+const HORA_FINAL = 23;
+const MINUTOS_INICIO_PREMIACAO = HORA_INICIAL * 60;
+const MINUTOS_FIM_PREMIACAO = HORA_FINAL * 60;
+const QUANTIDADE_HORARIOS_PREMIACAO = MINUTOS_FIM_PREMIACAO - MINUTOS_INICIO_PREMIACAO + 1;
 const CHAVE_HORARIOS_GRUPOS = 'quiz_premiacao_horarios_grupos';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -28,28 +29,119 @@ async function resolverGruposAtivos(gruposAtivos, filtro = {}) {
   return CarteiraGrupo.distinct('idGrupo', { idGrupo: { $regex: /@g\.us$/ }, ...filtro });
 }
 
-/** Reserva horários permanentes no MongoDB para não os trocar após reinícios. */
+function selecionarMinutoHorarioDisponivel(minutosOcupados = []) {
+  const ocupados = [...new Set(minutosOcupados)]
+    .filter(minuto => Number.isInteger(minuto) &&
+      minuto >= MINUTOS_INICIO_PREMIACAO &&
+      minuto <= MINUTOS_FIM_PREMIACAO)
+    .sort((a, b) => a - b);
+
+  if (ocupados.length >= QUANTIDADE_HORARIOS_PREMIACAO) return null;
+
+  const limites = [MINUTOS_INICIO_PREMIACAO - 1, ...ocupados, MINUTOS_FIM_PREMIACAO + 1];
+  let melhorMinuto = null;
+  let maiorEspaco = 0;
+
+  for (let i = 0; i < limites.length - 1; i++) {
+    const inicio = limites[i];
+    const fim = limites[i + 1];
+    const vagas = fim - inicio - 1;
+    if (vagas <= maiorEspaco) continue;
+
+    maiorEspaco = vagas;
+    melhorMinuto = Math.floor((inicio + fim) / 2);
+  }
+
+  return melhorMinuto;
+}
+
+function criarHorarioGrupo(indice, minutoDoDia) {
+  const hora = Math.floor(minutoDoDia / 60);
+  const minuto = minutoDoDia % 60;
+  return { indice, hora, minuto, minutoDoDia, texto: formatarHorario(hora, minuto) };
+}
+
+const horariosPadraoPorIndice = [];
+
+function obterHorarioGrupo(indiceGrupo = 0) {
+  const indice = Number.isFinite(Number(indiceGrupo))
+    ? Math.max(0, Math.floor(Number(indiceGrupo)))
+    : 0;
+
+  while (horariosPadraoPorIndice.length <= indice &&
+    horariosPadraoPorIndice.length < QUANTIDADE_HORARIOS_PREMIACAO) {
+    const proximo = selecionarMinutoHorarioDisponivel(horariosPadraoPorIndice);
+    if (proximo === null) break;
+    horariosPadraoPorIndice.push(proximo);
+  }
+
+  const minutoDoDia = horariosPadraoPorIndice[indice] ??
+    (MINUTOS_INICIO_PREMIACAO + (indice % QUANTIDADE_HORARIOS_PREMIACAO));
+  return criarHorarioGrupo(indice, minutoDoDia);
+}
+
+/** Reserva horários permanentes e distintos no MongoDB para não os trocar após reinícios. */
 async function resolverHorariosGrupos(gruposAtivos) {
   const grupos = [...new Set((await resolverGruposAtivos(gruposAtivos)).filter(Boolean))];
   const documento = await ExtraState.findById(CHAVE_HORARIOS_GRUPOS).lean();
   const estado = documento && documento.value && typeof documento.value === 'object'
     ? documento.value
     : {};
-  const atribuicoes = new Map(
-    (Array.isArray(estado.atribuicoes) ? estado.atribuicoes : [])
-      .filter(item => item && item.grupo && Number.isInteger(item.indice) && item.indice >= 0)
-      .map(item => [item.grupo, item.indice])
-  );
-  const indices = [...atribuicoes.values()];
-  const maiorIndice = indices.length ? Math.max(...indices) : -1;
+
+  const registros = [];
+  const gruposRegistrados = new Set();
+  for (const item of Array.isArray(estado.atribuicoes) ? estado.atribuicoes : []) {
+    if (!item || !item.grupo || !Number.isInteger(item.indice) || item.indice < 0 ||
+      gruposRegistrados.has(item.grupo)) continue;
+    gruposRegistrados.add(item.grupo);
+    registros.push({
+      grupo: item.grupo,
+      indice: item.indice,
+      minutoDoDia: item.minutoDoDia,
+    });
+  }
+
+  const atribuicoes = new Map(registros.map(item => [item.grupo, item.indice]));
+  const maiorIndice = registros.reduce((maior, item) => Math.max(maior, item.indice), -1);
   let proximoIndice = Math.max(
     Number.isInteger(estado.proximoIndice) ? estado.proximoIndice : 0,
     maiorIndice + 1
   );
-  let alterado = false;
+  let alterado = estado.versao !== 2;
+  const minutosOcupados = [];
+
+  // Migra os horários antigos para a nova janela e mantém os que já estiverem válidos.
+  for (const item of registros.sort((a, b) => a.indice - b.indice)) {
+    const horarioValido = Number.isInteger(item.minutoDoDia) &&
+      item.minutoDoDia >= MINUTOS_INICIO_PREMIACAO &&
+      item.minutoDoDia <= MINUTOS_FIM_PREMIACAO &&
+      !minutosOcupados.includes(item.minutoDoDia);
+
+    if (!horarioValido) {
+      item.minutoDoDia = selecionarMinutoHorarioDisponivel(minutosOcupados);
+      if (item.minutoDoDia === null) {
+        item.minutoDoDia = MINUTOS_INICIO_PREMIACAO +
+          (item.indice % QUANTIDADE_HORARIOS_PREMIACAO);
+        console.warn('[QuizRanking] A janela de 13h a 23h não tem mais horários exclusivos disponíveis.');
+      }
+      alterado = true;
+    }
+
+    minutosOcupados.push(item.minutoDoDia);
+  }
 
   for (const grupo of grupos.filter(grupo => !atribuicoes.has(grupo)).sort()) {
-    atribuicoes.set(grupo, proximoIndice++);
+    const indice = proximoIndice++;
+    let minutoDoDia = selecionarMinutoHorarioDisponivel(minutosOcupados);
+    if (minutoDoDia === null) {
+      minutoDoDia = MINUTOS_INICIO_PREMIACAO + (indice % QUANTIDADE_HORARIOS_PREMIACAO);
+      console.warn('[QuizRanking] Mais de ' + QUANTIDADE_HORARIOS_PREMIACAO +
+        ' grupos activos; pelo menos dois terão de partilhar um horário de premiação.');
+    }
+
+    registros.push({ grupo, indice, minutoDoDia });
+    atribuicoes.set(grupo, indice);
+    minutosOcupados.push(minutoDoDia);
     alterado = true;
   }
 
@@ -57,17 +149,28 @@ async function resolverHorariosGrupos(gruposAtivos) {
     await ExtraState.updateOne(
       { _id: CHAVE_HORARIOS_GRUPOS },
       { $set: { value: {
-        versao: 1,
+        versao: 2,
         proximoIndice,
-        atribuicoes: [...atribuicoes.entries()].map(([grupo, indice]) => ({ grupo, indice })),
+        atribuicoes: registros
+          .sort((a, b) => a.indice - b.indice)
+          .map(item => ({
+            grupo: item.grupo,
+            indice: item.indice,
+            minutoDoDia: item.minutoDoDia,
+          })),
       } } },
       { upsert: true }
     );
   }
 
+  const horarios = new Map(
+    registros.map(item => [item.grupo, criarHorarioGrupo(item.indice, item.minutoDoDia)])
+  );
+
   return {
     grupos: grupos.sort((a, b) => atribuicoes.get(a) - atribuicoes.get(b)),
     atribuicoes,
+    horarios,
   };
 }
 
@@ -90,18 +193,10 @@ function formatarHorario(hora, minuto) {
   return String(hora).padStart(2, '0') + 'h' + String(minuto).padStart(2, '0');
 }
 
-function obterHorarioGrupo(indiceGrupo = 0) {
-  const indice = Number.isFinite(Number(indiceGrupo))
-    ? Math.max(0, Math.floor(Number(indiceGrupo)))
-    : 0;
-  const minutosDoDia = (HORA_INICIAL * 60 + MINUTO_INICIAL + indice * INTERVALO_GRUPOS_MINUTOS) % MINUTOS_DIA;
-  const hora = Math.floor(minutosDoDia / 60);
-  const minuto = minutosDoDia % 60;
-  return { indice, hora, minuto, texto: formatarHorario(hora, minuto) };
-}
-
-function calcularProximaPremiacao(agora = new Date(), indiceGrupo = 0) {
-  const horario = obterHorarioGrupo(indiceGrupo);
+function calcularProximaPremiacao(agora = new Date(), indiceGrupo = 0, horarioReservado = null) {
+  const horario = Number.isInteger(horarioReservado?.minutoDoDia)
+    ? criarHorarioGrupo(indiceGrupo, horarioReservado.minutoDoDia)
+    : obterHorarioGrupo(indiceGrupo);
   let data = agoraLocal(agora).iso;
   let instante = converterHorarioLocalParaDate(data, horario.hora, horario.minuto);
   if (instante <= agora) {
@@ -231,7 +326,7 @@ async function executarPremiacao(sock, gruposAtivos, data = agoraLocal().iso, ho
 function criarTextoAviso(tipo, horario) {
   const hora = formatarHorario(horario.hora, horario.minuto);
   const textos = {
-    '60min': '⏰ *HOJE TEM PREMIAÇÃO DE QUIZ!*\n\nÀs *' + hora + '*, os três primeiros do ranking diário recebem:\n' + formatarPremiosPrata() + '\n\n🎁 E qualquer jogador que acertar *3 perguntas* no dia ganha mais *+500 Pratas*!\n\n_Jogue */quiz* para participar!_',
+    '60min': '*HOJE TEM PREMIAÇÃO DE QUIZ!*\n\nÀs *' + hora + '*, os três primeiros do ranking diário recebem:\n' + formatarPremiosPrata() + '\n\n🎁 E qualquer jogador que acertar *3 perguntas* no dia ganha mais *+500 Pratas*!\n\n_Jogue */quiz* para participar!_',
     '10min': '🔔 *FALTAM 10 MINUTOS!*\n\nÀs *' + hora + '* sai a premiação diária do Quiz. O Top 3 ganha até *10.000 Pratas* e quem acertar 3 perguntas recebe *+500 Pratas* de bônus.\n\n_Use */quiz* e */rankjogos*!_',
     '5min': '🚨 *ÚLTIMOS 5 MINUTOS!*\n\nA premiação diária começa às *' + hora + '*! Ainda dá tempo de jogar */quiz*, subir no ranking e completar a meta de 3 acertos para ganhar *+500 Pratas*!',
   };
@@ -261,9 +356,9 @@ function limparAgendamentoGrupo(groupJid) {
   timersPorGrupo.delete(groupJid);
 }
 
-function agendarPremiacaoGrupo(sock, groupJid, indiceGrupo) {
+function agendarPremiacaoGrupo(sock, groupJid, indiceGrupo, horarioReservado = null) {
   limparAgendamentoGrupo(groupJid);
-  const proxima = calcularProximaPremiacao(new Date(), indiceGrupo);
+  const proxima = calcularProximaPremiacao(new Date(), indiceGrupo, horarioReservado);
   const data = proxima.data;
   const instante = proxima.instante;
   const msRestantes = proxima.msRestantes;
@@ -293,12 +388,19 @@ function agendarPremiacaoGrupo(sock, groupJid, indiceGrupo) {
       console.error('[QuizRanking] Erro na premiação do grupo ' + groupJid + ':', erro && erro.message || erro);
     } finally {
       timersPorGrupo.delete(groupJid);
-      agendarPremiacaoGrupo(sock, groupJid, indiceGrupo);
+      agendarPremiacaoGrupo(sock, groupJid, indiceGrupo, horario);
     }
   }, msRestantes));
 
   timersPorGrupo.set(groupJid, timers);
   console.log('[QuizRanking] Próxima premiação de ' + groupJid + ': ' + data + ' às ' + horario.texto + ' (' + TZ + ').');
+}
+
+function estaDentroDaJanelaPremiacao(horarioLocal) {
+  if (!horarioLocal || !Number.isFinite(Number(horarioLocal.hora)) ||
+    !Number.isFinite(Number(horarioLocal.minuto))) return false;
+  const minutos = Number(horarioLocal.hora) * 60 + Number(horarioLocal.minuto);
+  return minutos >= MINUTOS_INICIO_PREMIACAO && minutos <= MINUTOS_FIM_PREMIACAO;
 }
 
 async function agendarProximasPremiacoes(sock, gruposAtivos) {
@@ -308,21 +410,23 @@ async function agendarProximasPremiacoes(sock, gruposAtivos) {
     const resultado = await resolverHorariosGrupos(gruposAtivos);
     const grupos = resultado.grupos;
     const atribuicoes = resultado.atribuicoes;
+    const horarios = resultado.horarios;
     const agora = new Date();
     const local = agoraLocal(agora);
 
-    if (grupos.length > MINUTOS_DIA / INTERVALO_GRUPOS_MINUTOS) {
-      console.warn('[QuizRanking] Há 36 horários diários distintos com intervalos de 40 minutos; grupos adicionais reutilizarão horários.');
+    if (grupos.length > QUANTIDADE_HORARIOS_PREMIACAO) {
+      console.warn('[QuizRanking] Há mais grupos do que os ' + QUANTIDADE_HORARIOS_PREMIACAO +
+        ' minutos disponíveis entre 13h e 23h; alguns grupos terão de partilhar horários.');
     }
 
     for (const groupJid of grupos) {
       if (timersPorGrupo.has(groupJid)) continue;
       const indiceGrupo = atribuicoes.get(groupJid) || 0;
-      const horario = obterHorarioGrupo(indiceGrupo);
+      const horario = horarios.get(groupJid) || obterHorarioGrupo(indiceGrupo);
       const instanteDeHoje = converterHorarioLocalParaDate(local.iso, horario.hora, horario.minuto);
 
-      // Recupera apenas o grupo cujo horário já passou durante uma interrupção.
-      if (instanteDeHoje <= agora) {
+      // Recupera atrasos somente dentro da janela diária de 13h a 23h.
+      if (instanteDeHoje <= agora && estaDentroDaJanelaPremiacao(local)) {
         try {
           await executarPremiacao(sock, new Set([groupJid]), local.iso, horario);
         } catch (erro) {
@@ -330,7 +434,7 @@ async function agendarProximasPremiacoes(sock, gruposAtivos) {
         }
       }
 
-      if (!timersPorGrupo.has(groupJid)) agendarPremiacaoGrupo(sock, groupJid, indiceGrupo);
+      if (!timersPorGrupo.has(groupJid)) agendarPremiacaoGrupo(sock, groupJid, indiceGrupo, horario);
     }
   } finally {
     sincronizacaoEmAndamento = false;
@@ -364,5 +468,6 @@ module.exports = {
   calcularProximaPremiacao,
   obterHorarioGrupo,
   resolverHorariosGrupos,
+  estaDentroDaJanelaPremiacao,
   converterHorarioLocalParaDate,
 };

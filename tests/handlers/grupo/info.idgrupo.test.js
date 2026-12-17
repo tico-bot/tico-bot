@@ -26,6 +26,17 @@ test('/idgrupo informa nome e JID quando usado por administrador do grupo', asyn
 
   assert.equal(metadataCalls, 1);
   assert.equal(sent.length, 1);
+  assert.equal(sent[0][1].text, [
+    '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┓',
+    '┋✦ 🆔 ID DO GRUPO ✦',
+    '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┛',
+    '┋• 👥 *Nome:* Grupo de teste',
+    '┋✧ 📋 ID do grupo: ✧',
+    '┋• ```' + group + '```',
+    '┋',
+    '┋• Use este identificador para localizar ou cadastrar o grupo.',
+    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join('\n'));
   assert.match(sent[0][1].text, /Grupo de teste/);
   assert.match(sent[0][1].text, new RegExp(group.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')));
 });
@@ -86,7 +97,7 @@ test('/idgrupo permite o ADM supremo pelo identificador PN mesmo quando a mensag
     await handleIdGrupo(sock, msg, group);
 
     assert.equal(sent.length, 1);
-    assert.match(sent[0][1].text, /IDENTIFICAÇÃO DO GRUPO/);
+    assert.match(sent[0][1].text, /🆔 ID DO GRUPO/);
     assert.ok(sent[0][1].text.includes(group));
   } finally {
     LidMapping.find = originalFind;
@@ -120,7 +131,7 @@ test('/idgrupo actualiza a metadata antes de rejeitar um administrador por cache
     await handleIdGrupo(sock, msg, group);
     assert.equal(metadataCalls, 1);
     assert.equal(sent.length, 1);
-    assert.match(sent[0][1].text, /IDENTIFICAÇÃO DO GRUPO/);
+    assert.match(sent[0][1].text, /🆔 ID DO GRUPO/);
     assert.match(sent[0][1].text, /Grupo actualizado/);
   } finally {
     if (previous) cache.set(group, previous);

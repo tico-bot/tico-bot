@@ -104,6 +104,8 @@ test('/anel aparece no menu do casal e está ligado ao router', () => {
   const economia = require('../../../src/config/economia');
 
   assert.match(router, /matchCmd\(cmdWord, 'anel'\).*handleAnel/s);
-  assert.match(menu, /\$\{P\}anel — presentear seu par com um anel/);
+  assert.match(menu, /\$\{P\}anel(?:\r?\n|$)/);
+  assert.match(menu, /▸ \$\{P\}abraço/);
+  assert.doesNotMatch(menu, /▸ \$\{P\}abraco(?:\r?\n|$)/);
   assert.equal(economia.ITENS_LOJA?.anel?.categoria, 'casal');
 });

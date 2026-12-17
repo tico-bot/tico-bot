@@ -1,7 +1,7 @@
 'use strict';
 
 const { formatarNumeroBR } = require('../../utils/numberFormat');
-const { enviarMenuComandos } = require('../menus/helpers');
+const stringWidth = require('string-width');
 
 /**
  * Sistema de Roubo — Tico Bot
@@ -25,6 +25,7 @@ const { incrementMission } = require('./missoes');
 const { normalizarJid, resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, resolveIdentityAliases } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { getWalletBalance } = require(path.join(__dirname, '..', '..', 'utils', 'carteira', 'wallet'));
 const { resolverChaveCatalogo, extrairArgumentosComando } = require(path.join(__dirname, '..', '..', 'utils', 'commandItem'));
+const { enviarMenuComandos } = require('../menus/helpers');
 
 const { bloqueadoPorVinculo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira', 'vinculo'));
 
@@ -84,6 +85,33 @@ const ITENS_SEGURANCA = {
 function calcularTaxaSucessoRoubo(taxaBase, bonusAtaque, defesa = 0) {
   const taxaBruta = Number(taxaBase) + Number(bonusAtaque) - Number(defesa || 0);
   return Math.max(TAXA_MIN, Math.min(TAXA_MAX, taxaBruta));
+}
+
+function formatarCartaoRoubo(titulo, conteudo = '') {
+  const cabecalho = `┏━ ${titulo} ━┓`;
+  const rodape = `┋${'━'.repeat(Math.max(1, stringWidth(cabecalho) - 1))}`;
+  const corpo = String(conteudo || '').replace(/\n+$/u, '');
+  return [cabecalho, ...(corpo ? corpo.split('\n') : []), rodape].join('\n');
+}
+
+function formatarCabecalhoEquipamento(mensagem) {
+  const [tituloOriginal = '', ...linhasCorpo] = String(mensagem || '').split('\n');
+  const titulo = tituloOriginal.replace(/\*/gu, '').trim().toUpperCase();
+
+  if (!titulo) return String(mensagem || '');
+
+  const corpoFormatado = linhasCorpo.map((linha) => (
+    linha.trim() ? `┋• ${linha}` : '┋'
+  ));
+  const rodape = `┋${'━'.repeat(28)}`;
+
+  return [
+    '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┓',
+    `┋✦ ${titulo} ✦`,
+    '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┛',
+    ...corpoFormatado,
+    rodape,
+  ].join('\n');
 }
 
 const FALAS_VARIADAS = {
@@ -490,37 +518,27 @@ async function incrementarItem(idWhatsApp, idGrupo, campo, itemSlug, delta = 1) 
 async function handleMenuRoubo(sock, msg, jid, getPrefix) {
   const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
 
-  let texto =
-`╔══════════════════════╗
-     🎭 LOJA DE ROUBO
-╚══════════════════════╝
+  const linhas = [
+    '🧰 EQUIPAMENTOS DISPONÍVEIS',
+    ...Object.values(ITENS_ROUBO).map(item =>
+      `  • ${item.nome} — ${formatarSaldo(item.preco)} · Chave: \`${item.codigo}\` · Bônus: +${item.bonus}%`
+    ),
+    '',
+    '🏦 FERRAMENTAS PARA ASSALTO A BANCO',
+    ...Object.values(ITENS_ROUBO_BANCO).map(item =>
+      `  • ${item.nome} — ${formatarSaldo(item.preco)} · Chave: \`${item.codigo}\` · Bônus: +${item.bonus}%`
+    ),
+    '',
+    '📜 COMANDOS',
+    `  ▸ ${P}buyroubo <chave>`,
+    `  ▸ ${P}equiparroubo <chave>`,
+    `  ▸ ${P}invroubo`,
+    `  ▸ ${P}roubar`,
+    `  ▸ ${P}roubarbanco`,
+    `  ▸ ${P}policia`,
+  ];
 
-🧰 *EQUIPAMENTOS DISPONÍVEIS*
-`;
-
-  for (const [key, item] of Object.entries(ITENS_ROUBO)) {
-    texto += `  ▸ ${item.nome} — ${formatarSaldo(item.preco)} · Chave: *${item.codigo}* · ${P}buyroubo ${item.codigo} · ${P}equiparroubo ${item.codigo} · Bônus: *+${item.bonus}%*\n`;
-
-
-  }
-
-  texto += `\n🏦 *FERRAMENTAS PARA ASSALTO A BANCO*\n`;
-  for (const [key, item] of Object.entries(ITENS_ROUBO_BANCO)) {
-    texto += `  ▸ ${item.nome} — ${formatarSaldo(item.preco)} · Chave: *${item.codigo}* · ${P}buyroubo ${item.codigo} · ${P}equiparroubo ${item.codigo} · Bônus: *+${item.bonus}%*\n`;
-
-
-  }
-
-  texto += `
-📜 *COMANDOS*
-  ▸ ${P}buyroubo <chave>
-  ▸ ${P}equiparroubo <chave>
-  ▸ ${P}invroubo
-  ▸ ${P}roubar
-  ▸ ${P}roubarbanco
-  ▸ ${P}policia`;
-
-  await enviarMenuComandos(sock, msg, jid, texto);
+  await enviarMenuComandos(sock, msg, jid, linhas.join('\n'), '🎭 LOJA DE ROUBO');
 }
 
 // ─── !menusec ─────────────────────────────────────────────────────────────────
@@ -528,30 +546,23 @@ async function handleMenuRoubo(sock, msg, jid, getPrefix) {
 async function handleMenuSec(sock, msg, jid, getPrefix) {
   const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
 
-  let texto =
-`╔══════════════════════╗
-    🔐 LOJA DE SEGURANÇA
-╚══════════════════════╝
+  const linhas = [
+    '🛡️ EQUIPAMENTOS DE DEFESA',
+    ...Object.values(ITENS_SEGURANCA).map(item =>
+      `  • ${item.nome} — ${formatarSaldo(item.preco)} · Chave: \`${item.codigo}\` · Defesa: ${item.defesa} pontos`
+    ),
+    '',
+    '⚠️ INFORMAÇÃO',
+    `  • A defesa não elimina o risco; o atacante mantém pelo menos ${TAXA_MIN}% de chance.`,
+    '',
+    '📜 COMANDOS',
+    `  ▸ ${P}buysec <chave>`,
+    `  ▸ ${P}equiparsec <chave>`,
+    `  ▸ ${P}invsec`,
+    `  ▸ ${P}meiosec`,
+  ];
 
-🛡️ *EQUIPAMENTOS DE DEFESA*
-`;
-
-  for (const [key, item] of Object.entries(ITENS_SEGURANCA)) {
-    texto += `  ▸ ${item.nome} — ${formatarSaldo(item.preco)} · Chave: *${item.codigo}* · ${P}buysec ${item.codigo} · ${P}equiparsec ${item.codigo} · Defesa: *${item.defesa} pontos*\n`;
-
-
-  }
-
-  texto += `
-• A defesa não elimina o risco; o atacante mantém pelo menos *${TAXA_MIN}%* de chance.
-
-📜 *COMANDOS*
-  ▸ ${P}buysec <chave>
-  ▸ ${P}equiparsec <chave>
-  ▸ ${P}invsec
-  ▸ ${P}meiosec`;
-
-  await enviarMenuComandos(sock, msg, jid, texto);
+  await enviarMenuComandos(sock, msg, jid, linhas.join('\n'), '🔐 LOJA DE SEGURANÇA');
 }
 
 // ─── !buyroubo ────────────────────────────────────────────────────────────────
@@ -739,7 +750,9 @@ async function handleEquiparRoubo(sock, msg, jid, caption) {
     : '!roubar @pessoa';
 
   await sock.sendMessage(jid, {
-    text: sortearFala('equiparRouboSucesso', { itemInfo, qtd, taxaRoubo, taxaBanco, ferramentaBanco, destino }),
+    text: formatarCabecalhoEquipamento(
+      sortearFala('equiparRouboSucesso', { itemInfo, qtd, taxaRoubo, taxaBanco, ferramentaBanco, destino })
+    ),
   }, { quoted: msg });
 }
 
@@ -782,7 +795,7 @@ async function handleEquiparSec(sock, msg, jid, caption) {
   );
 
   await sock.sendMessage(jid, {
-    text: sortearFala('equiparSecSucesso', { itemInfo, qtd }),
+    text: formatarCabecalhoEquipamento(sortearFala('equiparSecSucesso', { itemInfo, qtd })),
   }, { quoted: msg });
 }
 
@@ -809,7 +822,7 @@ async function handleInvRoubo(sock, msg, jid) {
       taxaBase: TAXA_SUCESSO_BASE_BANCO,
     },
   ];
-  let texto = `🎒 ═══ SEUS ITENS DE ROUBO ═══ 🎒\n\n`;
+  let texto = '';
   let possuiItens = false;
 
   for (const secao of secoes) {
@@ -847,7 +860,7 @@ async function handleInvRoubo(sock, msg, jid) {
     texto += `Use *!equiparroubo <chave>* para escolher o equipamento de cada categoria.`;
   }
 
-  await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+  await sock.sendMessage(jid, { text: formatarCartaoRoubo('🎒 SEUS ITENS DE ROUBO', texto) }, { quoted: msg });
 }
 
 // ─── !invsec ──────────────────────────────────────────────────────────────────
@@ -858,7 +871,7 @@ async function handleInvSec(sock, msg, jid) {
 
   const carteira = await getCarteira(userId, idGrupo);
 
-  let texto   = `🔐 ═══ SEUS ITENS DE SEGURANÇA ═══ 🔐\n\n`;
+  let texto   = '';
   let temItem = false;
 
   for (const [key, item] of Object.entries(ITENS_SEGURANCA)) {
@@ -890,7 +903,7 @@ async function handleInvSec(sock, msg, jid) {
     }
   }
 
-  await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+  await sock.sendMessage(jid, { text: formatarCartaoRoubo('🔐 SEUS ITENS DE SEGURANÇA', texto) }, { quoted: msg });
 }
 
 // ─── !meiosec ─────────────────────────────────────────────────────────────────
@@ -901,7 +914,7 @@ async function handleMeioSec(sock, msg, jid) {
 
   const carteira = await getCarteira(userId, idGrupo);
 
-  let texto = `🛡️ ═══ SUAS DEFESAS ATIVAS ═══ 🛡️\n\n`;
+  let texto = '';
 
   const eq = carteira.equiparsec && ITENS_SEGURANCA[carteira.equiparsec];
   if (eq) {
@@ -919,7 +932,7 @@ async function handleMeioSec(sock, msg, jid) {
     texto += `🛒 Consulte *!menusec* para escolher uma proteção.`;
   }
 
-  await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+  await sock.sendMessage(jid, { text: formatarCartaoRoubo('🛡️ SUAS DEFESAS ATIVAS', texto) }, { quoted: msg });
 }
 
 // ─── !roubar @pessoa ──────────────────────────────────────────────────────────
@@ -1041,9 +1054,7 @@ async function handleRoubar(sock, msg, jid) {
   const sucesso = rolagem < taxaSucesso;
 
   // ── Montar resposta ──────────────────────────────────────────────────────────
-  let textoResposta =
-    `🎭 ═══ TENTATIVA DE ROUBO! ═══ 🎭\n\n` +
-    `🔫 *Arma:* ${itemAtaque.nome}\n`;
+  let textoResposta = `🔫 *Arma:* ${itemAtaque.nome}\n`;
 
   if (itemDefesa) {
     textoResposta += `🛡️ *Defesa da vítima:* ${itemDefesa.nome}\n`;
@@ -1107,11 +1118,12 @@ async function handleRoubar(sock, msg, jid) {
 
     if (debitado === 0) {
       textoResposta +=
-        `😅 *AZAR!*\n\n` +
         `A vítima ficou sem saldo no último segundo!\n` +
         `🗑️ *Item consumido:* ${itemAtaque.nome}\n` +
         `⏱️ *Próxima tentativa em:* ${formatarTempo(COOLDOWN_ROUBO_MS)}`;
-      await sock.sendMessage(jid, { text: textoResposta }, { quoted: msg });
+      await sock.sendMessage(jid, {
+        text: formatarCartaoRoubo('😅 ROUBO SEM SALDO', textoResposta),
+      }, { quoted: msg });
       return;
     }
 
@@ -1134,7 +1146,6 @@ async function handleRoubar(sock, msg, jid) {
     );
 
     textoResposta +=
-      `✅ *ROUBO BEM-SUCEDIDO!*\n\n` +
       `💰 *Valor roubado:* ${formatarSaldo(debitado, carteiraAtualizada)} (${pct}% do saldo)\n` +
       `👤 *Seu novo saldo:* ${formatarSaldo(carteiraAtualizada.gold, carteiraAtualizada)}\n` +
       `😢 *Saldo da vítima:* ${formatarSaldo(carteiraVitimaAtualizada.gold, carteiraVitimaAtualizada)}\n` +
@@ -1149,7 +1160,6 @@ async function handleRoubar(sock, msg, jid) {
     );
 
     textoResposta +=
-      `❌ *ROUBO FRACASSADO!*\n\n` +
       `🚔 A polícia chegou e te prendeu!\n` +
       `😌 *Saldo da vítima:* ${formatarSaldo(saldoVitima, carteiraVitima)} (intacto)\n` +
       `🗑️ *Item consumido:* ${itemAtaque.nome}\n` +
@@ -1157,7 +1167,9 @@ async function handleRoubar(sock, msg, jid) {
       `🔒 *Você ficará preso por:* ${formatarTempo(COOLDOWN_PRESO_MS)}`;
   }
 
-  await sock.sendMessage(jid, { text: textoResposta }, { quoted: msg });
+  await sock.sendMessage(jid, {
+    text: formatarCartaoRoubo(sucesso ? '✅ ROUBO BEM-SUCEDIDO!' : '❌ ROUBO FRACASSADO!', textoResposta),
+  }, { quoted: msg });
 }
 
 // ─── Helpers locais ───────────────────────────────────────────────────────────
@@ -1186,7 +1198,6 @@ async function resolverVariantesJid(jid) {
 
 function _buildTextoCaptura(nomeLadrao, debitavel = 0) {
   const cabecalho =
-    `✅ *LADRÃO PRESO!*\n\n` +
     `🚔 *${nomeLadrao}* foi capturado!\n` +
     `🔒 *Ficará preso por mais:* ${formatarTempo(COOLDOWN_PRESO_MS)}\n`;
 
@@ -1310,18 +1321,18 @@ async function handlePolicia(sock, msg, jid) {
     textoResultado = _buildTextoCaptura(nomeLadrao, debitavel);
   } else {
     textoResultado =
-      `❌ *LADRÃO ESCAPOU!*\n\n` +
       `🏃 *${nomeLadrao}* conseguiu fugir da polícia!\n` +
       `😔 Nenhum saldo foi recuperado.`;
   }
 
   const texto =
-    `👮 ═══ ACIONANDO A POLÍCIA! ═══ 👮\n\n` +
     `🎲 *Rolagem:* ${rolagem.toFixed(1)} / ${CHANCE_POLICIA}% necessário\n` +
     `━━━━━━━━━━━━━━━━\n` +
     textoResultado;
 
-  await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+  await sock.sendMessage(jid, {
+    text: formatarCartaoRoubo(prendeu ? '✅ LADRÃO PRESO!' : '❌ LADRÃO ESCAPOU!', texto),
+  }, { quoted: msg });
 }
 
 // ─── Configuração !roubarbanco ────────────────────────────────────────────────
@@ -1472,9 +1483,7 @@ async function handleRoubarBanco(sock, msg, jid) {
   const sucesso = rolagem < taxaSucesso;
 
   // ── Cabeçalho da resposta ─────────────────────────────────────────────────
-  let texto =
-    `🏦 ═══ ASSALTO AO BANCO! ═══ 🏦\n\n` +
-    `🔫 *Ferramenta:* ${itemAtaque.nome}\n`;
+  let texto = `🔫 *Ferramenta:* ${itemAtaque.nome}\n`;
 
   if (itemDefesa) {
     texto += `🛡️ *Defesa da vítima:* ${itemDefesa.nome}\n`;
@@ -1512,7 +1521,6 @@ async function handleRoubarBanco(sock, msg, jid) {
     await consumirFerramentaBanco(atacanteId, idGrupo, itemSlugAtaque, carteiraAtacante);
 
     texto +=
-      `✅ *ASSALTO BEM-SUCEDIDO!*\n\n` +
       `🏦 *Roubado do banco:* ${formatarSaldo(valorRoubado, carteiraAtualizada)} (${pct}% do investimento)\n` +
       `💰 *Seu novo saldo:* ${formatarSaldo(carteiraAtualizada.gold, carteiraAtualizada)}\n` +
       `🏦 *Banco da vítima restante:* ${formatarSaldo(saldoBanco - valorRoubado, carteiraVitima)}\n` +
@@ -1551,7 +1559,6 @@ async function handleRoubarBanco(sock, msg, jid) {
     ]);
 
     texto +=
-      `❌ *ASSALTO FRACASSADO!*\n\n` +
       `🚔 A segurança do banco te capturou!\n\n` +
       `*PUNIÇÕES:*\n` +
       `  🔒 Preso por: *${formatarTempo(COOLDOWN_PRESO_BANCO_MS)}*\n` +
@@ -1560,7 +1567,9 @@ async function handleRoubarBanco(sock, msg, jid) {
       `😌 *Banco da vítima:* ${formatarSaldo(saldoBanco, carteiraVitima)} (intacto)`;
   }
 
-  await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+  await sock.sendMessage(jid, {
+    text: formatarCartaoRoubo(sucesso ? '✅ ASSALTO BEM-SUCEDIDO!' : '❌ ASSALTO FRACASSADO!', texto),
+  }, { quoted: msg });
 }
 
 // ─── Exportar ─────────────────────────────────────────────────────────────────
@@ -1570,6 +1579,8 @@ module.exports = {
   ITENS_ROUBO_BANCO,
   ITENS_SEGURANCA,
   calcularTaxaSucessoRoubo,
+  formatarCartaoRoubo,
+  formatarCabecalhoEquipamento,
   resolverChaveFerramenta,
   selecionarFerramentaRoubo,
   selecionarFerramentaBanco,

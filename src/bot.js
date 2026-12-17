@@ -33,6 +33,7 @@ const mongoose  = require('mongoose');
 const PetSpawn  = require('./models/PetSpawn');
 const GrupoConfig = require('./models/GrupoConfig');
 const CarteiraGrupo = require('./models/CarteiraGrupo');
+const Filho = require('./models/Filho');
 
 // ─── Scripts & Utils ──────────────────────────────────────────────────────────
 const { rodarAtualizacao } = require('./scripts/atualizarGrupos.js');
@@ -288,6 +289,7 @@ async function startBot() {
     normalizarJidUsuario,
     normalizarJidComDominio,
     resolveIdentityAliases,
+    Filho,
     CarteiraGrupo,
     GrupoConfig,
     logger: console,

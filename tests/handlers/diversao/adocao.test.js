@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const AdocaoSolicitacao = require('../../../src/models/AdocaoSolicitacao');
 const Filho = require('../../../src/models/Filho');
@@ -253,6 +255,30 @@ test('as mensagens de ajuda identificam o prefixo usado no comando', () => {
   assert.equal(filhosHandler._obterPrefixoComando({ message: {} }), '!');
 });
 
-test('o handler de adoção está exportado para o router', () => {
+test('o anúncio de nascimento usa um título curto', () => {
+  const source = fs.readFileSync(
+    path.resolve(__dirname, '../../../src/handlers/diversao/filhos.js'),
+    'utf8'
+  );
+
+  assert.ok(source.includes('BEB\u00CA NASCEU!'));
+  assert.ok(!source.includes('NASCEU UM(A) FILHO(A)!'));
+});
+
+test('!familia está exportado, encaminhado pelo router e listado no menu de filhos', () => {
+  const diversaoHandler = require('../../../src/handlers/diversao');
+  const routerSource = fs.readFileSync(
+    path.resolve(__dirname, '../../../src/router.js'),
+    'utf8'
+  );
+  const menuSource = fs.readFileSync(
+    path.resolve(__dirname, '../../../src/handlers/menus/casal.js'),
+    'utf8'
+  );
+
   assert.equal(typeof filhosHandler.handleAdotarFilho, 'function');
+  assert.equal(typeof filhosHandler.handleFamilia, 'function');
+  assert.equal(typeof diversaoHandler.handleFamilia, 'function');
+  assert.ok(routerSource.includes('await diversaoHandler.handleFamilia(sock, msg, jid)'));
+  assert.ok(menuSource.includes('${P}familia — ver o casal, os responsáveis e todos os filhos'));
 });

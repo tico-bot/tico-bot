@@ -5,6 +5,7 @@ const { normalizarJid, extrairNumero, sameWhatsAppIdentity, gerarVariantesTelefo
 const { unwrapMessageContent } = require('../../utils/messaging/message-content');
 const { TZ } = require('../../utils/config/tempo');
 const { invalidateVipSubscriptionCache } = require('./tico-vip');
+const { invalidateGroupAccessCache } = require('../../services/tico-group-access-policy');
 const { isIncludedVipGroup, getIncludedVipGroupsForOwner } = require('../../config/tico-vip-groups');
 
 const ADMIN_PHONE = '5565993354137';
@@ -192,19 +193,7 @@ function sendText(sock, jid, text, msg) {
 }
 
 const ORNAMENTO_PAGAMENTO = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-const MOLDURA_PAGAMENTO = '┏┉' + ORNAMENTO_PAGAMENTO + '┓';
-const MOLDURA_PAGAMENTO_RODAPE = '┗┉' + ORNAMENTO_PAGAMENTO + '┛';
 const SEPARADOR_PAGAMENTO = '┋━━━━━━━━━━━━━━━━━━━━';
-
-function criarMolduraTituloPagamento(linhaTitulo, superior = true) {
-  const larguraTitulo = Array.from(linhaTitulo).length;
-  const larguraOrnamento = Array.from(ORNAMENTO_PAGAMENTO).length + 2;
-  const extensao = Math.max(1, Math.ceil((larguraTitulo - larguraOrnamento) / 2));
-  const margem = '┉'.repeat(extensao);
-  return superior
-    ? '┏' + margem + ORNAMENTO_PAGAMENTO + margem + '┓'
-    : '┗' + margem + ORNAMENTO_PAGAMENTO + margem + '┛';
-}
 
 function formatarTituloPagamento(titulo) {
   return String(titulo || '')
@@ -215,18 +204,19 @@ function formatarTituloPagamento(titulo) {
 }
 
 /**
- * Aplica a identidade ornamental às mensagens transacionais sem filtrar
- * linhas: códigos, valores, instruções e dados dos pedidos são preservados.
+ * Formata cartões financeiros com cabeçalho compacto e secções simples.
+ * Preserva códigos, valores, instruções e dados dos pedidos.
  */
-function decorarMensagemPagamento(titulo, lines, { icon = '💳' } = {}) {
+function decorarMensagemPagamento(titulo, lines, { icon = '💳', subtitle = '' } = {}) {
   const content = Array.isArray(lines) ? lines : [String(lines ?? '')];
   const tituloLimpo = formatarTituloPagamento(titulo);
-  const linhaTitulo = '┋✦ ' + icon + ' ' + tituloLimpo + ' ✦';
   const saida = [
-    criarMolduraTituloPagamento(linhaTitulo),
-    linhaTitulo,
-    criarMolduraTituloPagamento(linhaTitulo, false),
+    '┏━━ ' + ORNAMENTO_PAGAMENTO + ' ━━┓',
+    '┋✦ ' + icon + ' ' + tituloLimpo + ' ✦',
   ];
+  const subtituloLimpo = formatarTituloPagamento(subtitle);
+  if (subtituloLimpo) saida.push('┋   ' + subtituloLimpo);
+  saida.push('┗━━ ' + ORNAMENTO_PAGAMENTO + ' ━━┛');
 
   function adicionarSeparador() {
     if (saida[saida.length - 1] !== SEPARADOR_PAGAMENTO) {
@@ -261,11 +251,7 @@ function decorarMensagemPagamento(titulo, lines, { icon = '💳' } = {}) {
       adicionarSeparador();
       const emoji = secao[1] ? secao[1] + ' ' : '';
       const nome = nomeSecao.replace(/\s+/gu, ' ').trim();
-      saida.push(
-        MOLDURA_PAGAMENTO,
-        '┋✦ ' + emoji + nome + ' ✦',
-        MOLDURA_PAGAMENTO_RODAPE
-      );
+      saida.push('┋✦ ' + emoji + nome);
       continue;
     }
     if (/^(?:\d+[.)])\s/u.test(linha)) {
@@ -284,9 +270,7 @@ function decorarMensagemPagamento(titulo, lines, { icon = '💳' } = {}) {
   }
 
   while (saida[saida.length - 1] === SEPARADOR_PAGAMENTO) saida.pop();
-  if (saida[saida.length - 1] !== MOLDURA_PAGAMENTO_RODAPE) {
-    saida.push(MOLDURA_PAGAMENTO_RODAPE);
-  }
+  saida.push('┗━━ ' + ORNAMENTO_PAGAMENTO + ' ━━┛');
   return saida.join('\n');
 }
 
@@ -304,9 +288,11 @@ function sendAdminBillingCard(sock, jid, title, lines, msg, icon = '💳') {
 
 function buildIncludedVipNotice(lines) {
   return [
-    '┏━ 👑 ACESSO VIP ━┓',
+    '┏━━ ' + ORNAMENTO_PAGAMENTO + ' ━━┓',
+    '┋✦ 👑 ACESSO VIP ✦',
+    '┗━━ ' + ORNAMENTO_PAGAMENTO + ' ━━┛',
     ...lines.map((line) => '┋' + String(line)),
-    '┗━━━━━━━━━━━━━━━━━━┛',
+    '┗━━ ' + ORNAMENTO_PAGAMENTO + ' ━━┛',
   ].join('\n');
 }
 
@@ -325,64 +311,87 @@ function sendIncludedVipGroupNotice(sock, jid, msg, prefix, { paymentCancelled =
 }
 
 function plansResponse(prefix) {
-  return billingCard('PLANOS E VALORES — CONTRATAÇÃO', [
-    'Escolha o acesso que combina com o seu grupo. Confira os valores e as condições antes de solicitar.',
+  return [
+    '┏━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┓',
+    '┋✦ 💳 PLANOS DO TICO ✦',
+    '┋   VALORES E CONTRATAÇÃO',
+    '┗━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┛',
     '',
-    '🚀 *MAIS DE 500 COMANDOS DISPONÍVEIS*',
-    'Jogos, figurinhas, downloads, relacionamentos, ferramentas para grupos, economia e muito mais.',
+    '┋• Escolha o plano ideal para o seu grupo e aproveite os recursos do Tico!',
     '',
-    '🟦 *PLANO BÁSICO*',
-    '*R$ 4,99 por mês* — para cada grupo contratado.',
-    '▸ Acesso ao Tico e aos principais módulos e ferramentas do bot.',
-    '▸ Ideal para quem deseja utilizar os recursos essenciais do Tico no grupo.',
-    '▸ Contratação no privado:',
-    '*' + prefix + 'pagamento basico*',
+    '┋✦ 🚀 MAIS DE 600 COMANDOS',
+    '┋• Jogos, figurinhas, downloads, relacionamentos, ferramentas administrativas, economia e muito mais.',
     '',
-    '👑 *TICO VIP*',
-    '*R$ 6,99 por mês* — para cada grupo contratado.',
-    '▸ Inclui tudo do Plano Básico.',
-    '▸ Suporte prioritário, com atendimento preferencial e configuração assistida.',
-    '▸ Prioridade na fila de downloads do YouTube realizados no grupo.',
-    '▸ Backup automático diário das configurações, com até 5 cópias recentes por grupo.',
-    '▸ Restauração do backup mais recente, com cópia de segurança antes da alteração.',
-    '▸ Chamados prioritários no privado:',
-    '*' + prefix + 'suportevip <mensagem>*',
-    '▸ Backups disponíveis no grupo para administradores:',
-    '*' + prefix + 'backupvip*',
-    '*' + prefix + 'restaurarvip*',
-    '📖 Conheça os benefícios, limites e comandos do plano: *' + prefix + 'menuvip*.',
-    '▸ Contratação no privado:',
-    '*' + prefix + 'pagamento vip*',
+    '┋━━━━━━━━━━━━━━━━━━━━',
+    '┋✦ 🟦 PLANO BÁSICO',
     '',
-    '🔁 *TRANSFERÊNCIA DE GRUPO*',
-    '*R$ 1,99 por transferência* — cobrança única, não mensal.',
-    '▸ Transfere uma assinatura mensal ativa do grupo atual para outro grupo.',
-    '▸ A transferência não cria um novo mês de acesso; ela mantém o vencimento da assinatura.',
-    '▸ Solicitação:',
-    '*' + prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*',
+    '┋• VALOR: *R$ 4,99/mês por grupo.*',
     '',
-    '📌 *COMO CONTRATAR*',
-    '1. Escolha o Plano Básico ou o Tico VIP.',
-    '2. Envie *' + prefix + 'pagamento basico* ou *' + prefix + 'pagamento vip* no privado.',
-    '3. O Tico gera um código de solicitação e envia a chave PIX.',
-    '4. Faça o PIX no valor indicado e envie *' + prefix + 'paguei CODIGO*.',
-    '5. O responsável confere o recebimento e informa a aprovação.',
+    '┋• Acesso ao Tico e aos principais módulos e ferramentas.',
+    '┋• Ideal para grupos que desejam aproveitar os recursos essenciais do bot.',
     '',
-    '📎 *CONVITE DO GRUPO*',
-    'Você pode enviar o convite antes de pagar ou depois que o pagamento for confirmado. Se enviar antes, o link ficará associado ao pedido. Se enviar depois, envie o convite atualizado nesta conversa privada para concluirmos a entrada do Tico.',
+    '┋⟡ CONTRATAR: *' + prefix + 'pagamento basico*',
     '',
-    '📅 *RENOVAÇÃO E CONSULTA*',
-    'Os planos Básico e Tico VIP são mensais. Consulte seus grupos, planos e vencimentos com o comando:',
-    '*' + prefix + 'minhamensalidade*',
-    'Consulte o andamento de um pedido com:',
-    '*' + prefix + 'statuspagamento CODIGO*',
+    '┋━━━━━━━━━━━━━━━━━━━━',
+    '┋✦ 👑 TICO VIP',
     '',
-    '⚠️ *CONFIRMAÇÃO MANUAL*',
-    'Avisar que pagou não confirma o recebimento. A liberação acontece somente depois da conferência manual e da aprovação do responsável.',
+    '┋• VALOR: *R$ 6,99/mês por grupo.*',
     '',
-    '🚫 *NÃO HÁ ESTORNO OU DEVOLUÇÃO*',
-    'Após a realização do pagamento, não fazemos estornos nem devoluções de valores.',
-  ], '💳');
+    '┋• Inclui todos os benefícios do Plano Básico.',
+    '┋• Recebe as atualizações do Tico primeiro.',
+    '┋• Suporte prioritário e configuração assistida.',
+    '┋• Prioridade na fila de downloads do YouTube.',
+    '┋• Backup automático diário, com até 5 cópias recentes.',
+    '┋• Restauração de backups com cópia de segurança prévia.',
+    '',
+    '┋• Atendimento prioritário pelo comando:',
+    '┋⟡ ' + prefix + 'suportevip <mensagem>',
+    '',
+    '┋• Gerenciamento de backups:',
+    '┋⟡ ' + prefix + 'backupvip',
+    '┋⟡ ' + prefix + 'restaurarvip',
+    '',
+    '┋• Consulte todos os benefícios e limites: *' + prefix + 'menuvip*.',
+    '',
+    '┋⟡ CONTRATAR: *' + prefix + 'pagamento vip*',
+    '',
+    '┋━━━━━━━━━━━━━━━━━━━━',
+    '┋✦ 🔁 TRANSFERÊNCIA DE GRUPO',
+    '',
+    '┋• VALOR: *R$ 1,99 por transferência.*',
+    '┋• Cobrança única, não mensal.',
+    '┋• Transfere uma assinatura mensal ativa para outro grupo.',
+    '┋• O vencimento original da assinatura é mantido.',
+    '',
+    '┋⟡ SOLICITAR:',
+    '┋⟡ ' + prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO',
+    '',
+    '┋━━━━━━━━━━━━━━━━━━━━',
+    '┋✦ 📌 COMO CONTRATAR',
+    '',
+    '┋1. Escolha o Plano Básico ou o Tico VIP.',
+    '┋2. Envie o comando de contratação no privado.',
+    '┋3. O Tico gera um código e envia a chave PIX.',
+    '┋4. Realize o pagamento e envie *' + prefix + 'paguei CODIGO*.',
+    '┋5. O responsável confere o pagamento e informa a aprovação.',
+    '',
+    '┋━━━━━━━━━━━━━━━━━━━━',
+    '┋✦ 📅 RENOVAÇÃO E CONSULTA',
+    '',
+    '┋• Os planos são mensais.',
+    '┋• Consulte seus grupos, planos e vencimentos:',
+    '┋⟡ ' + prefix + 'minhamensalidade',
+    '',
+    '┋• Consulte o andamento de um pedido:',
+    '┋⟡ ' + prefix + 'statuspagamento CODIGO',
+    '',
+    '┋━━━━━━━━━━━━━━━━━━━━',
+    '┋✦ ⚠️ POLÍTICA DE ESTORNO',
+    '',
+    '┋• Após a realização do pagamento, não fazemos estornos nem devoluções de valores.',
+    '',
+    '┗━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┛',
+  ].join('\n');
 }
 
 function inviteResponse(prefix) {
@@ -655,6 +664,7 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
         : await models.Subscription.create(subscriptionValues);
     if (!subscription) throw new Error('Não consegui registrar a assinatura do grupo.');
     invalidateVipSubscriptionCache(groupId);
+    invalidateGroupAccessCache(groupId);
 
     if (models.InviteIntent?.updateOne) {
       await models.InviteIntent.updateOne(
@@ -745,36 +755,32 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
   });
 
   const paymentLines = [
-    '🧾 *CÓDIGO DO PEDIDO*',
-    '*' + requestId + '*',
-    'Guarde este código. Ele identifica sua solicitação do início ao fim.',
+    '🧾 *DADOS DO PEDIDO*',
+    'Código: *' + requestId + '*',
+    'Guarde este código para acompanhar a solicitação.',
     '',
-    '📦 *SERVIÇO CONTRATADO*',
+    '📦 *PLANO E VALOR*',
     'Plano: *' + config.label + '*',
-    'Valor: *' + formatMoney(config.amountCents) + '*' + (config.monthly ? ' por mês' : ' — pagamento único'),
+    'Total: *' + formatMoney(config.amountCents) + '*' + (config.monthly ? ' por mês' : ' — pagamento único'),
     '',
     '📲 *CHAVE PIX — ALEATÓRIA*',
     'Tipo de chave: *Aleatória*',
     'Chave: *' + PIX_KEY_DISPLAY + '*',
     'A chave também será enviada em uma mensagem separada para facilitar a cópia.',
+    'Antes de confirmar, confira o destinatário e o valor no aplicativo do seu banco.',
     '',
-    '1. Abra o aplicativo do seu banco e escolha PIX.',
-    '2. Selecione pagamento por chave e cole a chave enviada pelo Tico.',
-    '3. Confira o nome do destinatário e o valor antes de confirmar.',
-    '4. Faça o pagamento exatamente no valor informado neste pedido.',
-    '',
-    '✅ *DEPOIS DE PAGAR*',
-    'Volte a esta conversa e envie:',
+    '✅ *APÓS O PAGAMENTO*',
+    'Envie nesta conversa:',
     '*' + prefix + 'paguei ' + requestId + '*',
-    'Esse aviso encaminha o pedido para conferência. Ele não aprova o pagamento automaticamente.',
+    'Esse comando apenas encaminha o pedido para conferência; não aprova o pagamento automaticamente.',
     '',
-    '⏳ *ANÁLISE DO RESPONSÁVEL*',
-    'A liberação ocorre somente depois que o responsável verificar o recebimento do PIX e aprovar a solicitação.',
+    '⏳ *ANÁLISE E LIBERAÇÃO*',
+    'O acesso será liberado após o responsável confirmar o recebimento do PIX e aprovar o pedido.',
     '',
-    '🛑 *CANCELAMENTO*',
-    'Ainda não pagou e mudou de ideia? Use o comando abaixo:',
+    '🛑 *CANCELAR PEDIDO*',
+    'Para cancelar enquanto ainda aguarda pagamento:',
     '*' + prefix + 'cancelarpagamento ' + requestId + '*',
-    'Se já fez o PIX, não cancele pelo comando. Fale com o responsável para conferência.',
+    'Se já realizou o PIX, não use o cancelamento. Fale com o responsável para conferência.',
   ];
   if (values.inviteCode) {
     paymentLines.push('', '📎 *CONVITE DO GRUPO*', '✅ O convite já está vinculado a este pedido.');
@@ -798,17 +804,17 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
 async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
   const plan = planFromInput(command.args[0]);
   if (plan !== 'basic' && plan !== 'support') {
-    await sendBillingCard(sock, jid, 'ESCOLHA UM PLANO', [
-      '🟦 *PLANO BÁSICO* — R$ 4,99 por mês',
-      '   ▸ Envie *' + command.prefix + 'pagamento basico*',
+    await sendBillingCard(sock, jid, 'ESCOLHA UM SERVIÇO', [
+      '🟦 *PLANO BÁSICO* — R$ 4,99 por mês, por grupo.',
+      'Contratar: *' + command.prefix + 'pagamento basico*',
       '',
-      '👑 *TICO VIP* — R$ 6,99 por mês',
-      '   ▸ Envie *' + command.prefix + 'pagamento vip*',
+      '👑 *TICO VIP* — R$ 6,99 por mês, por grupo.',
+      'Contratar: *' + command.prefix + 'pagamento vip*',
       '',
-      '🔁 *TRANSFERÊNCIA* — R$ 1,99, cobrança única.',
-      '   ▸ Envie *' + command.prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*',
+      '🔁 *TRANSFERÊNCIA DE GRUPO* — R$ 1,99, pagamento único.',
+      'Solicitar: *' + command.prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*',
       '',
-      'O convite pode ser enviado antes do PIX ou depois da aprovação.',
+      'Consulte todos os detalhes em *' + command.prefix + 'planos*.',
     ], msg);
     return;
   }
@@ -1547,6 +1553,56 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
   }
 }
 
+async function handlePanelAdminAction(sock, action, suppliedRequestId) {
+  const requestId = String(suppliedRequestId || '').trim().toUpperCase();
+  if (!/^TK-[A-Z0-9]{8}$/.test(requestId)) {
+    throw new Error('Código de pagamento inválido.');
+  }
+  if (!['approve', 'reject'].includes(action)) {
+    throw new Error('Ação de pagamento inválida.');
+  }
+  if (!sock || typeof sock.sendMessage !== 'function') {
+    throw new Error('O Tico precisa estar conectado para concluir esta operação.');
+  }
+
+  const models = getModelSet();
+  const existing = await models.Payment.findOne({ requestId }).lean();
+  if (!existing) throw new Error('Solicitação de pagamento não encontrada.');
+  if (existing.status !== 'pending_review') {
+    throw new Error('Este pagamento não está aguardando conferência. Estado actual: ' + existing.status + '.');
+  }
+
+  const commandName = action === 'approve' ? 'confirmarpagamento' : 'recusarpagamento';
+  const command = { name: commandName, args: [requestId], rawArgs: requestId, prefix: '!' };
+  const msg = {
+    key: { remoteJid: ADMIN_JID, fromMe: true, id: 'TICO-ADMIN-' + requestId },
+    messageTimestamp: Math.floor(Date.now() / 1000),
+    pushName: 'Painel administrativo do Tico',
+    message: { conversation: '!' + commandName + ' ' + requestId },
+  };
+
+  // Reutiliza exactamente o fluxo já usado pelo responsável no WhatsApp:
+  // validação do estado, entrada no grupo, registo da assinatura e avisos.
+  await handleAdminCommand(sock, msg, ADMIN_JID, models, command);
+  const updated = await models.Payment.findOne({ requestId }).lean();
+  const completed = action === 'approve'
+    ? updated?.status === 'approved'
+    : updated?.status === 'rejected';
+  if (!completed) {
+    throw new Error(action === 'approve'
+      ? 'A aprovação não foi concluída. Verifique o convite e o estado do grupo.'
+      : 'A recusa não foi concluída. O pedido pode já ter sido analisado.');
+  }
+
+  return {
+    ok: true,
+    requestId,
+    status: updated.status,
+    fulfillmentStatus: updated.fulfillmentStatus || null,
+    groupId: updated.groupId || null,
+  };
+}
+
 function isAdminPhone(phone) {
   const received = gerarVariantesTelefone(String(phone || '').replace(/\D/g, ''));
   const allowed = new Set(gerarVariantesTelefone(ADMIN_PHONE));
@@ -1751,6 +1807,6 @@ module.exports = {
   formatMoney, extractGroupInviteCode, extractGroupInviteDetails, parseGroupInviteExpiration,
   getConfiguredPixKey, addOneCalendarMonth, parseCommand, buildIdentity,
   isAuthorizedAdminSender, planFromInput, paymentStatusLabel,
-  handleBillingMessage, processBillingMaintenance,
+  handleBillingMessage, processBillingMaintenance, handlePanelAdminAction,
   _helpers: { plansResponse, inviteResponse, decorarMensagemPagamento, getOwnerQuery, newRequestId, handleInviteMessage },
 };

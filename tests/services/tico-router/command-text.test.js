@@ -12,6 +12,16 @@ test('detecta os prefixos configurados', () => {
   assert.equal(tools.isAnyCmd('menu'), false);
 });
 
+test('ignora mensagens formadas apenas por prefixos, sem nome de comando', () => {
+  for (const value of ['!', '.', '/', ',', '#', '!!', '!#']) {
+    assert.equal(tools.isPrefixOnly(value), true, value + ' deve ser tratado como prefixo sem comando');
+  }
+
+  for (const value of ['', 'menu', '!menu', '! menu', 'Texto normal']) {
+    assert.equal(tools.isPrefixOnly(value), false, value + ' não é apenas um prefixo');
+  }
+});
+
 test('normaliza apenas o nome do comando e preserva argumentos e capitalização', () => {
   assert.equal(tools.normalizeCommandCaption('/PlAy Taylor Swift - Love Story'), '/play Taylor Swift - Love Story');
   assert.equal(tools.normalizeCommandCaption('Texto Normal'), 'Texto Normal');

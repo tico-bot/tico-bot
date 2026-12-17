@@ -417,12 +417,17 @@ async function handleApostar(sock, msg, jid, senderJid, caption) {
 
     await enviarMensagemTico(sock, jid, {
       text:
-        `🎉 *APOSTA GANHA!* 🎉\n\n` +
-        `🪙 ${frase}\n\n` +
-        `💵 Valor apostado: *${formatWalletAmount(aposta, carteira)}*\n` +
-        `📈 Ganho: *+${formatWalletAmount(aposta, carteira)}*\n` +
-        `💰 Novo saldo: *${formatWalletAmount(novoSaldo, carteiraAtualizada)}*\n\n` +
-        `_Quer arriscar de novo? !apostar <valor>_`,
+        '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┓\n' +
+        '┋✦ 🎉 APOSTA GANHA! ✦\n' +
+        '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┛\n' +
+        `┋• 🪙 ${frase}\n` +
+        '┋\n' +
+        `┋• 💵 Valor apostado: *${formatWalletAmount(aposta, carteira)}*\n` +
+        `┋• 📈 Ganho: *+${formatWalletAmount(aposta, carteira)}*\n` +
+        `┋• 💰 Novo saldo: *${formatWalletAmount(novoSaldo, carteiraAtualizada)}*\n` +
+        '┋\n' +
+        '┋• _Quer arriscar de novo? !apostar <valor>_\n' +
+        '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
     }, { quoted: msg });
   } else {
     const frase = FRASES_DERROTA[randomInt(FRASES_DERROTA.length)];
@@ -431,12 +436,17 @@ async function handleApostar(sock, msg, jid, senderJid, caption) {
 
     await enviarMensagemTico(sock, jid, {
       text:
-        `💔 *APOSTA PERDIDA!* 💔\n\n` +
-        `🪙 ${frase}\n\n` +
-        `💵 Valor apostado: *${formatWalletAmount(aposta, carteira)}*\n` +
-        `📉 Perda: *-${formatWalletAmount(aposta, carteira)}*\n` +
-        `💰 Novo saldo: *${formatWalletAmount(novoSaldo, carteiraAtualizada)}*\n\n` +
-        `_Não desanima — tenta de novo! !apostar <valor>_`,
+        '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┓\n' +
+        '┋✦ 💔 APOSTA PERDIDA! ✦\n' +
+        '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┛\n' +
+        `┋• 🪙 ${frase}\n` +
+        '┋\n' +
+        `┋• 💵 Valor apostado: *${formatWalletAmount(aposta, carteira)}*\n` +
+        `┋• 📉 Perda: *-${formatWalletAmount(aposta, carteira)}*\n` +
+        `┋• 💰 Novo saldo: *${formatWalletAmount(novoSaldo, carteiraAtualizada)}*\n` +
+        '┋\n' +
+        '┋• _Não desanima — tenta de novo! !apostar <valor>_\n' +
+        '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
     }, { quoted: msg });
   }
 }

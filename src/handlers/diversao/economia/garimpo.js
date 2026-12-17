@@ -52,17 +52,21 @@ function formatarTempo(ms) {
 
 function formatarCartaoGarimpoCompacto(titulo, linhas) {
   const saida = formatarCartaoTico(titulo, linhas, { margemLargura: 0 }).split(/\r?\n/u);
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const linhaTitulo = `┋✦ ${String(titulo || '').trim()} ✦`;
-  const molduraBase = `┏┉${ornamento}┉┓`;
-  const extensao = Math.ceil(Math.max(0, stringWidth(linhaTitulo) - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(1 + extensao);
-  const molduraSuperior = `┏${margem}${ornamento}${margem}┓`;
-  const molduraInferior = `┗${margem}${ornamento}${margem}┛`;
+  const tituloNormalizado = String(titulo || '').trim();
 
-  saida[0] = molduraSuperior;
-  saida[2] = molduraInferior;
-  saida[saida.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(molduraSuperior) - 1))}`;
+  if (tituloNormalizado === '⛏️ GARIMPO CONCLUÍDO ⛏️') {
+    saida[0] = '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┓';
+    saida[2] = '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┛';
+  } else {
+    const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+    const linhaTitulo = `┋✦ ${tituloNormalizado} ✦`;
+    const molduraBase = `┏┉${ornamento}┉┓`;
+    const extensao = Math.ceil(Math.max(0, stringWidth(linhaTitulo) - stringWidth(molduraBase)) / 2);
+    const margem = '┉'.repeat(1 + extensao);
+    saida[0] = `┏${margem}${ornamento}${margem}┓`;
+    saida[2] = `┗${margem}${ornamento}${margem}┛`;
+  }
+  saida[saida.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(saida[0]) - 1))}`;
 
   return saida.join('\n');
 }

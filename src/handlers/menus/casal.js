@@ -12,47 +12,41 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
 💍 *COMEÇAR OU GERENCIAR*
   ▸ ${P}namorar
   ▸ ${P}casar
-  ▸ ${P}euaceito — aceitar um pedido recebido
-  ▸ ${P}eurecuso — recusar um pedido recebido
-  ▸ ${P}cancelarpedido — cancelar seu pedido pendente
-  ▸ ${P}terminar — encerrar o relacionamento
+  ▸ ${P}euaceito
+  ▸ ${P}eurecuso
+  ▸ ${P}cancelarpedido
+  ▸ ${P}terminar
 
 💐 *CARINHOS DIÁRIOS*
-  ▸ ${P}flores — enviar flores 🌹
-  ▸ ${P}doces — dar doces 🍬
-  ▸ ${P}carta — enviar uma carta 💌
-  ▸ ${P}mimo — dar um mimo 🎁
-  ▸ ${P}beijo — mandar um beijo 😘
-  ▸ ${P}anel — presentear seu par com um anel 💍 (consome 1 Anel)
-  _Os usos diários podem render XP e alguns exigem itens._
+  ▸ ${P}flores
+  ▸ ${P}doces
+  ▸ ${P}carta
+  ▸ ${P}mimo
+  ▸ ${P}beijo
+  ▸ ${P}anel
 
 💝 *MOMENTOS A DOIS*
   ▸ ${P}abraço
-  ▸ ${P}abraco
-  ▸ ${P}presente — presentear seu par
-  ▸ ${P}jantar — jantar romântico
-  ▸ ${P}cinema (alias: cinematel)
-  ▸ ${P}viajar — viajar juntos
-  ▸ ${P}serenata — fazer uma serenata
-  ▸ ${P}declarar — declarar seu amor
-  ▸ ${P}ciumento — demonstrar ciúme
-  ▸ ${P}surpresa — preparar uma surpresa
+  ▸ ${P}presente
+  ▸ ${P}jantar
+  ▸ ${P}cinema
+  ▸ ${P}cinematel
+  ▸ ${P}viajar
+  ▸ ${P}serenata
+  ▸ ${P}declarar
+  ▸ ${P}ciumento
+  ▸ ${P}surpresa
 
 🏆 *STATUS E COMPETIÇÃO*
-  ▸ ${P}status — ver status e nível do casal
-  ▸ ${P}meupar — ver quem é seu par
-  ▸ ${P}aniversariocasal — conferir a data do relacionamento
-  ▸ ${P}xpdobro — 200 Pratas: dobra o XP dos carinhos e surpresas por 1h (vale para os dois; não acumula)
-  ▸ ${P}rankcasais — ranking de casais
+  ▸ ${P}status
+  ▸ ${P}meupar
+  ▸ ${P}aniversariocasal
+  ▸ ${P}xpdobro
+  ▸ ${P}rankcasais
   ▸ ${P}duelodecasais
 
 🛍️ *ITENS E ACESSÓRIOS*
   ▸ ${P}lojacasal
-
-⚙️ *MENU*
-  ▸ ${P}menucasal
-  ▸ ${P}menurelacionamento
-  ▸ ${P}menurelacionamentos
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
@@ -74,7 +68,8 @@ async function handleMenuFilho(sock, msg, jid, getPrefix) {
   ▸ ${P}adotarfilho recusar — recusar o pedido ou o convite
   ▸ ${P}adotarfilho cancelar — cancelar um pedido iniciado por você
   _Se houver vários convites, escolha o número indicado pelo Tico._
-  ▸ ${P}filho — ver filhos e pais adotivos
+  ▸ ${P}familia — ver o casal, os responsáveis e todos os filhos
+  ▸ ${P}filho — ver os detalhes e atributos dos filhos
   ▸ ${P}cuidarfilho — cuidar dos filhos
 
 💊 *SAÚDE E CUIDADOS*

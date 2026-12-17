@@ -97,7 +97,8 @@ test('ajuda e status mostram comandos e o andamento sem reiniciar a partida', as
   assert.equal(forcaState.get(GROUP), estado);
 
   await handleForca(sock, msg, GROUP, '!forca status', PREFIX);
-  assert.match(mensagens[1].payload.text, /STATUS DA FORCA/);
+  assert.match(mensagens[1].payload.text, /┋✦ 📋 STATUS DA FORCA ✦/);
+  assert.match(mensagens[1].payload.text, /┋✧ Confira o andamento da partida\. ✧/);
   assert.match(mensagens[1].payload.text, /Natureza/);
   assert.equal(forcaState.get(GROUP), estado);
   forcaState.delete(GROUP);
@@ -127,6 +128,8 @@ test('entrada inválida e letra repetida não retiram chances', async () => {
 
   await handleLetra(sock, msg, GROUP, '!letra z', PREFIX);
   assert.equal(estado.erros.length, 1);
+  assert.match(mensagens[1].payload.text, /┋✦ ❌ LETRA NÃO ENCONTRADA ✦/);
+  assert.match(mensagens[1].payload.text, /A letra Z não aparece na palavra/);
   await handleLetra(sock, msg, GROUP, '!letra Z', PREFIX);
   assert.equal(estado.erros.length, 1);
   assert.match(mensagens[2].payload.text, /Nenhuma chance foi perdida/);
@@ -140,7 +143,9 @@ test('reconhece letras acentuadas e revela a letra sem acento digitada', async (
   await handleLetra(sock, msg, GROUP, '!letra ã', PREFIX);
   assert.equal(estado.acertos.has('a'), true);
   assert.equal(estado.letrasTentadas.has('a'), true);
-  assert.match(mensagens[0].payload.text, /letra A está na palavra/);
+  assert.match(mensagens[0].payload.text, /┋✦ ✅ LETRA ENCONTRADA ✦/);
+  assert.match(mensagens[0].payload.text, /┋✧ Boa! A letra A está na palavra\. ✧/);
+  assert.match(mensagens[0].payload.text, /┋✧ 🎯 FORCA — PARTIDA EM ANDAMENTO ✧/);
   assert.match(mensagens[0].payload.text, /Ã/);
   forcaState.delete(GROUP);
 });
@@ -151,6 +156,8 @@ test('palavra incorreta repetida, mesmo sem acento ou em outra caixa, não gasta
 
   await handleChutar(sock, msg, GROUP, '!chutar caminhão', PREFIX);
   assert.equal(estado.erros.length, 1);
+  assert.match(mensagens[0].payload.text, /┋✦ ❌ PALPITE INCORRETO ✦/);
+  assert.match(mensagens[0].payload.text, /CAMINHÃO não é a palavra secreta/);
   await handleChutar(sock, msg, GROUP, '!chutar CAMINHAO', PREFIX);
   assert.equal(estado.erros.length, 1);
   assert.match(mensagens[1].payload.text, /já foi tentada/);
