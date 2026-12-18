@@ -11,6 +11,7 @@ const {
   obterMensagemBoasVindas,
   obterVideoBoasVindasBuffer,
   enviarBoasVindasComVideo,
+  processarBemVindo,
   criarAtualizacaoBoasVindasPadrao,
 } = require('../../../src/handlers/grupo/configuracao');
 
@@ -124,6 +125,34 @@ test('respeita o desligamento geral das boas-vindas', () => {
     texto: false,
     legado: false,
   });
+});
+
+test('não envia a saudação automática em grupos no modo grátis', async () => {
+  const GrupoConfig = require('../../../src/models/GrupoConfig');
+  const findOneOriginal = GrupoConfig.findOne;
+  const envios = [];
+  let consultaConfig = false;
+
+  GrupoConfig.findOne = () => {
+    consultaConfig = true;
+    throw new Error('A configuração não deveria ser consultada no modo grátis.');
+  };
+
+  try {
+    await processarBemVindo({
+      async sendMessage(...args) { envios.push(args); },
+    }, 'grupo-gratis@g.us', '5511999999999@s.whatsapp.net', 'Visitante', [], {
+      getGroupAccessStatus: async jid => {
+        assert.equal(jid, 'grupo-gratis@g.us');
+        return 'limited';
+      },
+    });
+  } finally {
+    GrupoConfig.findOne = findOneOriginal;
+  }
+
+  assert.equal(consultaConfig, false);
+  assert.deepEqual(envios, []);
 });
 
 test('preserva o modo com foto e o modo legado quando configurados', () => {

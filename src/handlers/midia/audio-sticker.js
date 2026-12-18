@@ -18,6 +18,7 @@ const { videoToStickerBuffer, isViewOnceMessage } = require('./figurinha');
 const { unwrapMessageContent } = require('../../utils/messaging/message-content');
 const { contarSticker: registrarSticker } = require('../../utils/persistence');
 const { createTicoStickerMessage } = require('../../services/tico-media/sticker-metadata');
+const { cacheSoundStickerMessage } = require('../../services/tico-media/sound-sticker-cache');
 const downloadsHandler = require('../utilidade/downloads');
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 
@@ -264,11 +265,16 @@ async function toOpusAudio(buffer, ext, outputSeconds, speed = 1) {
 
   try {
     fs.writeFileSync(inputPath, buffer);
+    // O último pacote Opus pode ultrapassar ligeiramente o -t nominal.
+    // Mantemos 250 ms de margem para o arquivo real nunca exceder o limite do WhatsApp.
+    const requestedSeconds = Number(outputSeconds);
+    const encoderMargin = requestedSeconds <= MAX_SOUND_SECONDS ? 0.25 : 0;
+    const safeOutputSeconds = Math.max(0.1, requestedSeconds - encoderMargin);
     const args = ['-y', '-i', inputPath, '-map', '0:a:0', '-vn'];
     const atempo = buildAtempoFilter(speed);
     if (atempo) args.push('-filter:a', atempo);
     args.push(
-      '-t', String(outputSeconds),
+      '-t', String(safeOutputSeconds),
       '-ac', '1',
       '-ar', '48000',
       '-c:a', 'libopus',
@@ -288,7 +294,7 @@ async function toOpusAudio(buffer, ext, outputSeconds, speed = 1) {
     } catch { /* mantém a duração estimada se o ffprobe não conseguir ler o OGG */ }
     return {
       buffer: audio,
-      seconds: Math.max(1, Math.ceil(Math.min(outputSeconds, actualSeconds || outputSeconds))),
+      seconds: Math.max(1, Math.ceil(Math.min(safeOutputSeconds, actualSeconds || safeOutputSeconds))),
       mimetype: 'audio/ogg; codecs=opus',
     };
   } finally {
@@ -324,14 +330,16 @@ function storePending(sock, jid, key, pending, expiredText) {
 }
 
 async function sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount, creatorName = msg?.pushName) {
-  await sock.sendMessage(jid, createTicoStickerMessage({
+  // Baileys 7.2.2+ recebe o áudio pelo campo nativo `sound` e gera
+  // audioStickerMessage com a estrutura de protocolo esperada pelo WhatsApp.
+  const sentMessage = await sock.sendMessage(jid, createTicoStickerMessage({
     sticker,
-    stickerAudio: {
-      audio: audio.buffer,
-      seconds: audio.seconds,
-      mimetype: audio.mimetype,
-    },
+    sound: audio.buffer,
+    isAnimated: true,
+    width: 512,
+    height: 512,
   }, { creatorName: creatorName || 'Usuário' }), { quoted: msg });
+  if (sentMessage?.message) cacheSoundStickerMessage(sentMessage);
 
   if (senderJid) registrarSticker(senderJid, jid, stickerCount);
   await sendReaction(sock, msg, '✅');
@@ -1063,4 +1071,5 @@ module.exports = {
   formatarAvisoFigurinhaSonora,
   getVideoSoundAccelerationNotice,
   getVideoOnlyAccelerationNotice,
+  sendSoundSticker,
 };

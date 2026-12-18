@@ -142,41 +142,6 @@ async function enviarMenuPrincipalInterativo(sock, jid) {
   });
 }
 
-function obterResumoMenuGratis(sock, prefixo = '!') {
-  const linhas = obterResumoMenu(sock).split('\n');
-  linhas.splice(-2, 2);
-  linhas.push(
-    '🎨 *MODO GRÁTIS*',
-    'Este grupo tem acesso aos dois comandos de figurinhas:',
-    prefixo + 'sa — Figurinha em áudio.',
-    prefixo + 's — Figurinha.',
-  );
-  return linhas.join('\n');
-}
-
-async function enviarMenuGratisInterativo(sock, jid, getPrefix) {
-  let prefixo = '!';
-  try {
-    const configurado = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
-    if (typeof configurado === 'string' && configurado.trim()) prefixo = configurado.trim();
-  } catch (error) {
-    console.warn('[menu] Não foi possível obter o prefixo do grupo:', error.message);
-  }
-
-  const imageBuffer = await carregarImagemTico();
-  return sendNativeFlowMenu(sock, jid, {
-    title: '🔥 TICO BOT 🔥',
-    subtitle: 'Modo gratuito · 2 comandos',
-    bodyText: obterResumoMenuGratis(sock, prefixo),
-    footer: 'Tico Bot · Acesso gratuito',
-    imageBuffer,
-    buttons: [
-      { label: prefixo + 'sa · Áudio', id: 'tico:menu:free:sa' },
-      { label: prefixo + 's · Figurinha', id: 'tico:menu:free:s' },
-    ],
-  });
-}
-
 async function enviarCategoriasInterativas(sock, jid, msg) {
   const rows = [
     ...CATEGORIAS.map(categoria => ({
@@ -266,14 +231,6 @@ async function enviarCentralSuporte(sock, jid, msg) {
 }
 
 async function handleMenu(sock, msg, jid, caption, getPrefix, _author, _interfaceOptions = {}) {
-  if (_interfaceOptions.modoGratis === true) {
-    const enviado = await enviarMenuGratisInterativo(sock, jid, getPrefix).catch(error => {
-      console.warn('[menu] Falha ao enviar o menu do modo grátis:', error.message);
-      return false;
-    });
-    if (!enviado) await avisarFalhaMenuInterativo(sock, jid, msg, 'o menu do modo grátis');
-    return;
-  }
   const argumentos = String(caption || '').trim().split(/\s+/).slice(1);
   const acao = String(argumentos[0] || '').toLowerCase();
   const slug = String(argumentos[1] || '').toLowerCase();
@@ -309,8 +266,6 @@ module.exports = {
   _helpers: {
     formatarTempoAtivo,
     obterResumoMenu,
-    obterResumoMenuGratis,
-    enviarMenuGratisInterativo,
     CATEGORIAS,
   },
 };

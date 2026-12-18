@@ -75,22 +75,172 @@ function invalidateGroupAccessCache(groupId) {
   else groupAccessCache.clear();
 }
 
+const FREE_GROUP_COMMANDS = Object.freeze([
+  // Figurinhas: 2
+  's', 'sa',
+
+  // Utilidades e perfil: 17
+  'ping', 'cep', 'clima', 'calcular', 'moedas', 'traduzir', 'inverter',
+  'gerarnome', 'morse', 'demorse', 'perfil', 'bio', 'level', 'ranklevel',
+  'qrcode', 'piada', 'fato',
+
+  // Economia: 12
+  'prata', 'loja', 'inventario', 'buy', 'vender', 'garimpar', 'minerar',
+  'explorar', 'pesquisar', 'minerios', 'missao', 'rankprata',
+
+  // Jogos e continuacoes necessarias para completar partidas: 24
+  'quiz', 'quizhelp', 'quizfut', 'quizgeo', 'quizhis', 'quizmat', 'quizctec',
+  'quizanime', 'anagrama', 'ppt', 'forca', 'letra', 'chutar', 'adivinha',
+  'palpite', 'contas', 'resp', 'charada', 'termo', 'tentar', 'velha',
+  'jogar', 'dado', 'sorte',
+
+  // Entretenimento: 5
+  'animal', 'memoria', 'vilao', 'heroi', 'previsao',
+]);
+
+const FREE_GROUP_COMMAND_SET = new Set(FREE_GROUP_COMMANDS);
+
+const FREE_GROUP_COMMAND_ALIASES = Object.freeze({
+  gold: 'prata',
+  real: 'prata',
+  reais: 'prata',
+  inv: 'inventario',
+  missoes: 'missao',
+  rankgold: 'rankprata',
+  quizfutebol: 'quizfut',
+  charadas: 'charada',
+  codigomorse: 'morse',
+  decodificarmorse: 'demorse',
+  nivel: 'level',
+  mylevel: 'level',
+  meunivel: 'level',
+  ranknivel: 'ranklevel',
+  rankxp: 'ranklevel',
+  toplevel: 'ranklevel',
+  topnivel: 'ranklevel',
+  lojavara: 'varas',
+  varapesca: 'varas',
+  lojaisca: 'iscas',
+  isca: 'iscas',
+  pesca: 'pescar',
+  invpesca: 'inventariopesca',
+  minhapesca: 'inventariopesca',
+});
+
+const FREE_GROUP_COMMAND_DEPENDENCIES = new Set([
+  // Categories opened from the text-mode store menu.
+  'lojafood', 'lojapet', 'lojatec', 'lojacasal',
+
+  // Complete fishing loop exposed as a category by !loja and !menujogos.
+  'pescar', 'varas', 'iscas', 'buypesca', 'inventariopesca',
+  'sellpesca', 'givepesca', 'rankingpesca', 'statspesca',
+]);
+
+const FREE_GROUP_INTERNAL_INTERACTIVE_COMMANDS = new Set([
+  'quizresposta',
+  'ticoloja-categoria',
+  'ticoloja-item',
+  'ticoloja-confirm',
+  'ticoloja-cancel',
+]);
+
+const FREE_GROUP_MENU_COMMANDS = new Set([
+  'menu',
+  'menufig',
+  'menuefeitos',
+  'alteradores',
+  'menuadm',
+  'menujogos',
+  'brincadeiras',
+  'menuppp',
+  'menuprata',
+  'menugold',
+  'menumarket',
+  'menumercado',
+  'menuroubar',
+  'menusec',
+  'menupet',
+  'menumediev',
+  'menucasal',
+  'menurelacionamento',
+  'menurelacionamentos',
+  'menuaniversario',
+  'menufilho',
+  'menuutil',
+  'menuwork',
+  'menuemprego',
+  'menuvip',
+  'meupainel',
+  'painel',
+  'site',
+  'link',
+  'menubaixar',
+  'menufutebol',
+]);
+
+function normalizarNomeComando(valor) {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function extrairComandoEArgumentos(texto) {
+  const semPrefixo = String(texto || '').trim().replace(/^[^\p{L}\p{N}]+/u, '');
+  const correspondencia = semPrefixo.match(/^([\p{L}\p{N}_-]+)(?:\s+([\s\S]*))?$/u);
+  if (!correspondencia) return null;
+  return {
+    nome: normalizarNomeComando(correspondencia[1]),
+    argumentos: String(correspondencia[2] || '').trim(),
+  };
+}
+
+function isFreeGroupCommandAllowed(commandText, options = {}) {
+  const comando = extrairComandoEArgumentos(commandText);
+  if (!comando || !comando.nome) return false;
+
+  const { nome, argumentos } = comando;
+
+  // Menus are read-only navigation. Commands displayed in them remain gated.
+  if (FREE_GROUP_MENU_COMMANDS.has(nome)) return true;
+  if (nome === 'planos') return argumentos.length === 0;
+
+  // Quiz and shop buttons use Tico-owned callbacks, not public free commands.
+  if (FREE_GROUP_INTERNAL_INTERACTIVE_COMMANDS.has(nome)) {
+    const callback = extrairComandoEArgumentos(options.interactiveCommand);
+    return Boolean(
+      callback &&
+      callback.nome === nome &&
+      callback.argumentos === argumentos
+    );
+  }
+
+  const comandoCanonico = FREE_GROUP_COMMAND_ALIASES[nome] || nome;
+
+  // Auxiliary routes complete features already exposed by the free catalog.
+  if (FREE_GROUP_COMMAND_DEPENDENCIES.has(comandoCanonico)) return true;
+  if (!FREE_GROUP_COMMAND_SET.has(comandoCanonico)) return false;
+
+  // The handler itself verifies admin status before changing group XP settings.
+  if (comandoCanonico === 'level' && argumentos && !/^(on|off)$/iu.test(argumentos)) return false;
+
+  return true;
+}
+
 function buildLimitedGroupAccessNotice(prefix = '!') {
   const commandPrefix = String(prefix || '!').trim() || '!';
   return [
-    '⚠️ MODO GRÁTIS',
+    '\u26A0\uFE0F MODO GR\u00C1TIS',
     '',
     'Este grupo utiliza o acesso gratuito do Tico.',
     '',
-    'COMANDOS LIBERADOS',
-    commandPrefix + 'sa — Figurinha em áudio.',
-    commandPrefix + 's — Figurinha.',
-    '',
-    'Os demais comandos estão disponíveis somente nos planos pagos.',
+    '60 COMANDOS PRINCIPAIS + 13 AUXILIARES',
+    'Use ' + commandPrefix + 'menu para consultar o cat\u00E1logo completo do Tico B\u00E1sico.',
+    'Os auxiliares completam os jogos, as categorias da loja e o sistema de pesca.',
+    'Os demais comandos e recursos continuam bloqueados neste plano.',
     '',
     'QUER LIBERAR TODOS OS RECURSOS?',
-    'Conheça nossos planos e escolha o ideal para seu grupo.',
-    'Para consultar valores, envie *!planos* no privado do Tico.',
+    'Consulte os planos dispon\u00EDveis com ' + commandPrefix + 'planos no privado do Tico.',
   ].join('\n');
 }
 
@@ -98,4 +248,10 @@ module.exports = {
   getGroupAccessStatus,
   invalidateGroupAccessCache,
   buildLimitedGroupAccessNotice,
+  FREE_GROUP_COMMANDS,
+  FREE_GROUP_COMMAND_ALIASES,
+  FREE_GROUP_MENU_COMMANDS,
+  FREE_GROUP_COMMAND_DEPENDENCIES,
+  FREE_GROUP_INTERNAL_INTERACTIVE_COMMANDS,
+  isFreeGroupCommandAllowed,
 };

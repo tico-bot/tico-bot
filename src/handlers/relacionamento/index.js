@@ -18,6 +18,7 @@ const CasalEstado   = require(path.join(__dirname, '..', '..', 'models', 'CasalE
 const Relacionamento = require(path.join(__dirname, '..', '..', 'models', 'Relacionamento'));
 const {
   normalizarRegistro,
+  obterDatasRelacionamento,
   podeConverterNamoroEmCasamento,
 } = require(path.join(__dirname, '..', '..', 'utils', 'relacionamentos'));
 const {
@@ -205,7 +206,7 @@ function getRelacionamento(jid, a, b, relacionamentos) {
   return relacionamentos.get(relKey(normalizarJid(jid), normalizarJidUsuario(a), normalizarJidUsuario(b))) || null;
 }
 
-async function syncCasamentoToDb(jidA, jidB, tipo = 'casamento', desde = Date.now(), idGrupo = null, nomeA = '', nomeB = '', xpInicial = 0) {
+async function syncCasamentoToDb(jidA, jidB, tipo = 'casamento', desde = Date.now(), idGrupo = null, nomeA = '', nomeB = '', xpInicial = 0, datas = {}) {
   const normA = normalizarJidUsuario(jidA);
   const normB = normalizarJidUsuario(jidB);
   const registro = normalizarRegistro({
@@ -214,6 +215,8 @@ async function syncCasamentoToDb(jidA, jidB, tipo = 'casamento', desde = Date.no
     jidB: normB,
     tipo,
     desde,
+    namoroDesde: datas.namoroDesde ?? (tipo === 'namoro' ? desde : null),
+    casamentoDesde: datas.casamentoDesde ?? (tipo === 'casamento' ? desde : null),
     nomeA,
     nomeB,
     xpCasal: xpInicial,
@@ -235,12 +238,12 @@ async function syncCasamentoToDb(jidA, jidB, tipo = 'casamento', desde = Date.no
       const dataDesde = registro.desde;
       await Usuario.updateOne(
         { idWhatsApp: normA },
-        { $set: { casadoCom: normB, casadoTipo: tipo, casadoDesde: dataDesde, casadoGrupo: idGrupo, xpCasal: xpInicial, idWhatsApp: normA } },
+        { $set: { casadoCom: normB, casadoTipo: tipo, casadoDesde: dataDesde, casadoNamoroDesde: registro.namoroDesde, casadoCasamentoDesde: registro.casamentoDesde, casadoGrupo: idGrupo, xpCasal: xpInicial, idWhatsApp: normA } },
         { upsert: true, session }
       );
       await Usuario.updateOne(
         { idWhatsApp: normB },
-        { $set: { casadoCom: normA, casadoTipo: tipo, casadoDesde: dataDesde, casadoGrupo: idGrupo, xpCasal: xpInicial, idWhatsApp: normB } },
+        { $set: { casadoCom: normA, casadoTipo: tipo, casadoDesde: dataDesde, casadoNamoroDesde: registro.namoroDesde, casadoCasamentoDesde: registro.casamentoDesde, casadoGrupo: idGrupo, xpCasal: xpInicial, idWhatsApp: normB } },
         { upsert: true, session }
       );
     });
@@ -260,7 +263,7 @@ async function clearCasamentoDb(jidA, jidB, idGrupo) {
   }
 
   const chave = relKey(idGrupo, normA, normB);
-  const limpar = { $set: { casadoCom: null, casadoTipo: null, casadoDesde: null, casadoGrupo: null, xpCasal: 0 } };
+  const limpar = { $set: { casadoCom: null, casadoTipo: null, casadoDesde: null, casadoNamoroDesde: null, casadoCasamentoDesde: null, casadoGrupo: null, xpCasal: 0 } };
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
@@ -316,12 +319,16 @@ function calcularXpCasal(key, xpBase) {
 }
 
 function formatarTempo(ms) {
-  const dias   = Math.floor(ms / (1000 * 60 * 60 * 24));
-  const horas  = Math.floor((ms % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-  const mins   = Math.floor((ms % (1000 * 60 * 60)) / (1000 * 60));
-  if (dias > 0)  return `${dias} dia(s) e ${horas}h`;
-  if (horas > 0) return `${horas}h e ${mins}min`;
-  return `${mins} minuto(s)`;
+  const totalSegundos = Math.floor(Math.max(0, Number(ms) || 0) / 1000);
+  const dias = Math.floor(totalSegundos / 86400);
+  const horas = Math.floor((totalSegundos % 86400) / 3600);
+  const mins = Math.floor((totalSegundos % 3600) / 60);
+  const segundos = totalSegundos % 60;
+
+  if (dias > 0) return `${dias} dia(s), ${horas}h, ${mins}min e ${segundos}s`;
+  if (horas > 0) return `${horas}h, ${mins}min e ${segundos}s`;
+  if (mins > 0) return `${mins}min e ${segundos}s`;
+  return `${segundos}s`;
 }
 
 /** Prefixo configurado no grupo (com fallback seguro para "!"). */
@@ -1010,6 +1017,12 @@ async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedido
 
   const agora = Date.now();
   const tipoFinal = tipo || 'casamento';
+  const datasRelacionamento = obterDatasRelacionamento({
+    tipo: tipoFinal,
+    agora,
+    relacionamentoAtual: atualizandoNamoro ? relacionamentoAtual : null,
+  });
+  const { desde: inicioRelacionamento, namoroDesde: inicioNamoro, casamentoDesde: inicioCasamento } = datasRelacionamento;
   try {
     // Persistir primeiro: se o MongoDB falhar, não anuncia nem ativa um estado
     // que desapareceria no próximo reinício.
@@ -1017,11 +1030,12 @@ async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedido
       pedinteNorm,
       senderNorm,
       tipoFinal,
-      agora,
+      inicioRelacionamento,
       grupoOrigem,
       nomePedinte,
       nomeAlvo,
-      atualizandoNamoro ? (xpCasais.get(key) || 0) : 0
+      atualizandoNamoro ? (xpCasais.get(key) || 0) : 0,
+      { namoroDesde: inicioNamoro, casamentoDesde: inicioCasamento }
     );
   } catch (error) {
     await sock.sendMessage(jid, {
@@ -1040,7 +1054,9 @@ async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedido
     nomeB: nomeAlvo,
     jidA: pedinteNorm,
     jidB: senderNorm,
-    desde: agora,
+    desde: inicioRelacionamento,
+    namoroDesde: inicioNamoro,
+    casamentoDesde: inicioCasamento,
     idGrupo: grupoOrigem,
   });
   // A conversão de namoro para casamento conserva todo o XP já conquistado.

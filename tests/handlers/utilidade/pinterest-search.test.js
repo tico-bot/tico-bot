@@ -7,6 +7,7 @@ const {
   buildPinterestSearchUrl,
   extractPinterestResults,
   searchPinterestImages,
+  formatPinterestCaption,
   handlePinterestImageSearch,
 } = require('../../../src/handlers/utilidade/pinterest-search');
 const downloads = require('../../../src/handlers/utilidade/downloads');
@@ -65,22 +66,44 @@ test('searchPinterestImages informa quando SERPAPI_KEY não está configurada', 
   );
 });
 
-test('handlePinterestImageSearch envia até cinco imagens e reações de estado', async () => {
+test('handlePinterestImageSearch envia uma imagem por pesquisa e alterna o Pin em consultas repetidas', async () => {
   const messages = [];
   const sock = { sendMessage: async (...args) => messages.push(args) };
-  await handlePinterestImageSearch(sock, { key: {} }, 'grupo@g.us', 'Vinicius Junior', {
-    search: async query => Array.from({ length: 7 }, (_, index) => ({
-      imageUrl: `https://i.pinimg.com/${index}.jpg`,
-      title: `Vinicius ${index + 1}`,
-      pinUrl: `https://www.pinterest.com/pin/${index}/`,
-    })),
+  const msg = { key: { participant: '5511999999999@s.whatsapp.net', remoteJid: 'grupo@g.us' } };
+  const search = async () => Array.from({ length: 7 }, (_, index) => ({
+    imageUrl: `https://i.pinimg.com/${index}.jpg`,
+    title: `Vinicius ${index + 1}`,
+    pinUrl: `https://www.pinterest.com/pin/${index}/`,
+  }));
+  const dependencies = {
+    search,
     downloadImage: async url => Buffer.from(url),
-  });
+  };
 
-  assert.equal(messages.filter(item => item[1].image).length, 5);
-  assert.equal(messages.filter(item => item[1].react?.text === '⏳').length, 1);
-  assert.equal(messages.filter(item => item[1].react?.text === '✅').length, 1);
-  assert.match(messages.find(item => item[1].image)[1].caption, /Vinicius Junior/);
+  await handlePinterestImageSearch(sock, msg, 'grupo@g.us', 'Vinicius Junior', dependencies);
+  await handlePinterestImageSearch(sock, msg, 'grupo@g.us', 'Vinicius Junior', dependencies);
+
+  const sentImages = messages.filter(item => item[1].image);
+  assert.equal(sentImages.length, 2);
+  assert.notEqual(sentImages[0][1].image.toString(), sentImages[1][1].image.toString());
+  assert.match(sentImages[0][1].caption, /Vinicius 1/);
+  assert.match(sentImages[0][1].caption, /┏━ 📌 Vinicius 1 ━┓/);
+  assert.match(sentImages[1][1].caption, /Vinicius 2/);
+  assert.equal(messages.filter(item => item[1].react?.text === '⏳').length, 2);
+  assert.equal(messages.filter(item => item[1].react?.text === '✅').length, 2);
+});
+
+test('formatPinterestCaption usa um cabeçalho compacto e mantém os dados do Pin', () => {
+  const caption = formatPinterestCaption({
+    title: 'Neymar Jr Brazil x Serbia World Cup 2022',
+    pinUrl: 'https://www.pinterest.com/pin/123/',
+    websiteUrl: 'https://example.com/photo',
+  }, 1, 1, 'Neymar Jr');
+
+  assert.match(caption, /^┏━ 📌 Neymar Jr Brazil x Serbia World Cup 2022 ━┓/);
+  assert.match(caption, /Pesquisa: Neymar Jr/);
+  assert.match(caption, /Pin: https:\/\/www\.pinterest\.com\/pin\/123\//);
+  assert.match(caption, /Site relacionado: https:\/\/example\.com\/photo/);
 });
 
 test('handlePinterestImageSearch informa quando a pesquisa não retorna Pins', async () => {

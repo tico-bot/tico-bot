@@ -28,7 +28,7 @@ require.cache[persistencePath].exports = {
 };
 
 const downloads = require('../../src/handlers/utilidade/downloads');
-const { handleYoutubeSoundSticker, formatDurationLabel } = require('../../src/handlers/audio-sticker');
+const { handleYoutubeSoundSticker, formatDurationLabel, getDuration } = require('../../src/handlers/audio-sticker');
 const originalLinkDownloader = downloads.downloadVideoForSoundSticker;
 const originalYoutubeDownloader = downloads.getYoutubeAudioForSticker;
 
@@ -111,11 +111,11 @@ test('/splay transforma a figurinha respondida em figurinha sonora com áudio pe
     assert.equal(downloadedMessage.key.id, 'quoted-media-1');
     assert.ok(downloadedMessage.message.stickerMessage, 'should download the quoted sticker');
 
-    const stickerSend = sent.find(item => item.payload?.sticker && item.payload?.stickerAudio);
+    const stickerSend = sent.find(item => item.payload?.sticker && item.payload?.sound);
     assert.ok(stickerSend, 'should send a sticker with embedded sound');
     assert.deepEqual(stickerSend.payload.sticker, stickerBuffer, 'should preserve the original sticker artwork');
-    assert.equal(stickerSend.payload.stickerAudio.mimetype, 'audio/ogg; codecs=opus');
-    assert.ok(stickerSend.payload.stickerAudio.seconds <= 10, 'should trim the sound to the WhatsApp sticker limit');
+    assert.equal(stickerSend.payload.sound.toString('ascii', 0, 4), 'OggS');
+    assert.ok(await getDuration(stickerSend.payload.sound, 'ogg') <= 10, 'should trim the sound to the WhatsApp sticker limit');
 
     const warning = sent.find(item =>
       typeof item.payload?.text === 'string' && item.payload.text.includes('ÁUDIO ENCONTRADO'));
@@ -207,10 +207,10 @@ test('/splay aceita link do YouTube sem precisar responder a outra mídia', asyn
       link: 'https://youtu.be/video-test',
       targetJid: jid,
     }]);
-    const stickerSend = sent.find(item => item.payload?.sticker && item.payload?.stickerAudio);
+    const stickerSend = sent.find(item => item.payload?.sticker && item.payload?.sound);
     assert.ok(stickerSend, 'should create and send a sound sticker from the linked video');
-    assert.equal(stickerSend.payload.stickerAudio.mimetype, 'audio/ogg; codecs=opus');
-    assert.ok(stickerSend.payload.stickerAudio.seconds <= 10);
+    assert.equal(stickerSend.payload.sound.toString('ascii', 0, 4), 'OggS');
+    assert.ok(await getDuration(stickerSend.payload.sound, 'ogg') <= 10);
     assert.equal(stickerSend.payload.sticker.toString('ascii', 0, 4), 'RIFF');
     assert.equal(stickerSend.payload.sticker.toString('ascii', 8, 12), 'WEBP');
     assert.ok(sent.some(item => item.payload?.react?.text === '✅'));
@@ -255,12 +255,12 @@ async function assertSplayMediaWorks({ mediaMessage, mediaBuffer, audioBuffer, e
   assert.deepEqual(searches, [{ query: 'som de teste', targetJid: jid }]);
   assert.equal(downloadedMessage.key.id, 'quoted-media-1');
   assert.ok(downloadedMessage.message[expectedType], 'should download the quoted source media');
-  const stickerSend = sent.find(item => item.payload?.sticker && item.payload?.stickerAudio);
+  const stickerSend = sent.find(item => item.payload?.sticker && item.payload?.sound);
   assert.ok(stickerSend, 'should send the resulting media as a sound sticker');
   assert.equal(stickerSend.payload.sticker.toString('ascii', 0, 4), 'RIFF');
   assert.equal(stickerSend.payload.sticker.toString('ascii', 8, 12), 'WEBP');
-  assert.equal(stickerSend.payload.stickerAudio.mimetype, 'audio/ogg; codecs=opus');
-  assert.ok(stickerSend.payload.stickerAudio.seconds >= 1 && stickerSend.payload.stickerAudio.seconds <= 10);
+  assert.equal(stickerSend.payload.sound.toString('ascii', 0, 4), 'OggS');
+  assert.ok((await getDuration(stickerSend.payload.sound, 'ogg')) >= 1 && (await getDuration(stickerSend.payload.sound, 'ogg')) <= 10);
   assert.ok(sent.some(item => item.payload?.react?.text === '✅'));
 }
 

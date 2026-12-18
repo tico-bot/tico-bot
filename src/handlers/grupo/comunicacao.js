@@ -4,12 +4,12 @@ const { getAggregateVotesInPollMessage } = require('@whiskeysockets/baileys');
 const { resolveDisplayName, getParticipantJids } = require('../../utils/identity');
 const { normalizarJidUsuario } = require('../../utils/identity');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
+const { formatarCartaoTicoOrnamentado } = require('../../services/tico-messages/formatting');
 
 const {
   somenteGrupo,
   checkAdmin,
   getGroupMetadataCached,
-  normalizeJidBase,
   isBotJid,
 } = require('./helpers');
 
@@ -257,12 +257,37 @@ async function handleTodos(sock, msg, jid, caption) {
     await sock.sendMessage(jid, { text: '❌ Não consegui buscar os membros.' }, { quoted: msg }); return;
   }
 
-  const members = meta.participants.map(p => p.id);
-  const texto   = caption.replace(/^[!.,\/#]todos\s*/i, '').trim() || '📢 *Atenção galera!*';
-  const mencoes = members.map(m => `@${normalizeJidBase(m)}`).join(' ');
+  // Ghost Mention: keep JIDs only in the message metadata.
+  // Usa um unico JID principal por participante; prioriza participant.id.
+  const seenMembers = new Set();
+  const members = meta.participants
+    .map(participant => getParticipantJids(participant)[0])
+    .filter(member => {
+      if (!member || seenMembers.has(member)) return false;
+      seenMembers.add(member);
+      return true;
+    });
+  let mensagem = String(caption || '').replace(/^[!.,\/#]todos\s*/i, '').trim();
+  const linhasMensagem = mensagem.split(/\r?\n/u);
+  const possuiCabecalhoAntigo =
+    /^\u250f\u2509+.*\u2513$/u.test(linhasMensagem[0] || '') &&
+    /^\u250b\u2726\s.+\s\u2726$/u.test(linhasMensagem[1] || '') &&
+    /^\u2517\u2509+.*\u251b$/u.test(linhasMensagem[2] || '');
+
+  if (possuiCabecalhoAntigo) {
+    mensagem = linhasMensagem.slice(3).join('\n').replace(/\n?\u250b\u2501{3,}\s*$/u, '').trim();
+  }
+
+  // Substitui a frase longa anterior pelo titulo compacto.
+  if (/^(?:\u{1F4E2}\s*)?\*?Aten\u00e7\u00e3o galera!?\*?$/iu.test(mensagem)) mensagem = '';
+
+  const texto = formatarCartaoTicoOrnamentado(
+    '\u{1F4E2} Aten\u00e7\u00e3o!',
+    mensagem ? mensagem.split(/\r?\n/u) : []
+  );
 
   await sock.sendMessage(jid, {
-    text: `${texto}\n\n${mencoes}`,
+    text: texto,
     mentions: members,
   }, { quoted: msg });
 }

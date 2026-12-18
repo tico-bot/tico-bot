@@ -13,6 +13,11 @@ const { bloqueadoPorVinculo } = require(path.join(__dirname, '..', '..', 'utils'
 const { alterarGold, getCarteira, formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+const {
+  calcularAniversariosCasal,
+  formatarData,
+  partesData: partesDataParaAniversario,
+} = require('../../utils/aniversarios-casal');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── CONFIGURAÇÃO ──────────────────────────────────────────────
@@ -119,7 +124,8 @@ async function exigirRelacionamento(sock, msg, jid, senderNorm, relacionamentos,
 
 /** Timestamp de início do relacionamento, com fallback seguro. */
 function inicioDe(r) {
-  const t = new Date(r.desde).getTime();
+  const inicio = r?.namoroDesde ?? r?.desde ?? r?.casamentoDesde;
+  const t = new Date(inicio).getTime();
   return Number.isFinite(t) ? t : Date.now();
 }
 
@@ -359,17 +365,63 @@ async function handleAniversarioCasal(sock, msg, jid, senderJid, relacionamentos
   if (!found) return;
 
   const { rel: r } = found;
-  const desde      = inicioDe(r);
-  const dataInicio = new Date(desde).toLocaleDateString('pt-BR', { timeZone: CONFIG.FUSO });
-  const tempoStr   = formatarTempo(Date.now() - desde);
-  const parcJid    = await parceiroDe(r, senderNorm, sock, msg);
+  const agora = Date.now();
+  const inicioTotal = inicioDe(r);
+  const namoroDesde = r.namoroDesde ?? (r.tipo === 'namoro' ? r.desde : null);
+  const casamentoDesde = r.casamentoDesde !== undefined
+    ? r.casamentoDesde
+    : (r.tipo === 'casamento' ? r.desde : null);
+  const tempoTotal = formatarTempo(Math.max(0, agora - inicioTotal));
+  const aniversarios = calcularAniversariosCasal({
+    namoroDesde,
+    casamentoDesde,
+    agora,
+    timeZone: CONFIG.FUSO,
+  });
+  const parcJid = await parceiroDe(r, senderNorm, sock, msg);
   const nomeParceiro = await resolveDisplayName(parcJid, sock, {}, { fallback: 'Parceiro(a)' });
-  const acao       = r.tipo === 'namoro' ? 'a namorar' : 'a casar';
 
-  await responder(sock, msg, jid,
-    '🎉 *ANIVERSÁRIO DO CASAL* 🎉\n\n' +
-    '👩‍❤️‍👨 Você e *' + nomeParceiro + '* começaram ' + acao + ' em *' + dataInicio + '*!\n' +
-    '⏳ Vocês já estão juntos há *' + tempoStr + '*! Parabéns ao casal! 🥳🥂');
+  const linhas = [
+    '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┓',
+    '┋✦ 🎉 ANIVERSÁRIO DO CASAL ✦',
+    '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┛',
+    '',
+    '👩‍❤️‍👨 *Parceiro(a):* *' + nomeParceiro + '*',
+    '💞 *Relacionamento atual:* ' + (r.tipo === 'casamento' ? 'Casamento' : 'Namoro'),
+  ];
+
+  if (namoroDesde !== null && namoroDesde !== undefined) {
+    linhas.push('💖 *Início do namoro:* ' + formatarData(partesDataParaAniversario(namoroDesde, CONFIG.FUSO)));
+  }
+  if (casamentoDesde !== null && casamentoDesde !== undefined) {
+    linhas.push('💍 *Data do casamento:* ' + formatarData(partesDataParaAniversario(casamentoDesde, CONFIG.FUSO)));
+  }
+
+  linhas.push('', '⏳ *Tempo total juntos:* ' + tempoTotal, '');
+
+  if (aniversarios.comemoracoesHoje.length) {
+    linhas.push('🎊 *HOJE É DIA DE COMEMORAR!*');
+    for (const aniversario of aniversarios.comemoracoesHoje) {
+      const emoji = aniversario.tipo === 'namoro' ? '💖' : '💍';
+      linhas.push(`${emoji} Hoje vocês completam *${aniversario.descricao}*!`);
+    }
+    linhas.push('🥂 Parabéns ao casal! Que venham muitos outros momentos juntos.');
+  } else {
+    linhas.push('💌 Hoje não é uma data de aniversário mensal ou anual do casal.');
+    if (aniversarios.proximaComemoracao) {
+      const proxima = aniversarios.proximaComemoracao;
+      linhas.push(
+        '',
+        '⏭️ *Próxima comemoração:* ' + proxima.descricao,
+        '📅 *Data:* ' + proxima.dataFormatada,
+        '⏳ *Faltam:* ' + proxima.diasRestantes + ' dia(s).'
+      );
+    } else {
+      linhas.push('', '💖 Continuem criando boas lembranças juntos!');
+    }
+  }
+
+  await responder(sock, msg, jid, linhas.join('\n'));
 }
 
 async function handleMeuPar(sock, msg, jid, senderJid, relacionamentos) {
@@ -382,7 +434,6 @@ async function handleMeuPar(sock, msg, jid, senderJid, relacionamentos) {
   const parcJid = await parceiroDe(relacionamento, senderNorm, sock, msg);
   const nomeParceiro = await resolveDisplayName(parcJid, sock, {}, { fallback: 'Parceiro(a)' });
   const tipo = relacionamento.tipo === 'namoro' ? 'Namoro' : 'Casamento';
-  const tipoEmoji = relacionamento.tipo === 'namoro' ? '\u{1F495}' : '\u{1F48D}';
   const desde = inicioDe(relacionamento);
   const dataInicio = new Date(desde).toLocaleDateString('pt-BR', {
     timeZone: CONFIG.FUSO,
@@ -396,7 +447,9 @@ async function handleMeuPar(sock, msg, jid, senderJid, relacionamentos) {
   const tituloNivel = nivelInfo.nome || nivelInfo.titulo || 'Casal Iniciante';
 
   const texto =
-    '\u{1F496} *SEU PAR E SEU RELACIONAMENTO* ' + tipoEmoji + '\n\n' +
+    '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┓\n' +
+    '┋✦ 💖 SEU PAR E SEU RELACIONAMENTO ✦\n' +
+    '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┛\n\n' +
     '\u{1F464} *Parceiro(a):* *' + nomeParceiro + '*\n' +
     '\u{1F49E} *Tipo de relacionamento:* ' + tipo + '\n' +
     '\u{1F4C5} *Juntos desde:* ' + dataInicio + '\n' +

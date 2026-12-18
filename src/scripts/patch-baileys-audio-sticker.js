@@ -26,10 +26,97 @@ function patchSection(text, startMarker, endMarker, patcher, label) {
   return text.slice(0, start) + patcher(text.slice(start, end)) + text.slice(end);
 }
 
-// Baileys 7.x já inclui audioMessage no StickerMessage. Nessa versão,
- // só instalamos o construtor de envio e a declaração da opção customizada.
+// Baileys 7.2.2+ já oferece suporte nativo a figurinhas sonoras.
+// Abaixo há compatibilidade apenas para versões anteriores a 7.2.2.
 const installedPackage = JSON.parse(read('package.json'));
 const installedMajor = Number(String(installedPackage.version || '0').split('.')[0]);
+const [installedVersionMajor, installedVersionMinor, installedVersionPatch] = String(installedPackage.version || '0.0.0')
+  .split('.')
+  .map(part => Number.parseInt(part, 10) || 0);
+const hasNativeSoundStickerSupport = installedVersionMajor > 7 ||
+  (installedVersionMajor === 7 && (
+    installedVersionMinor > 2 ||
+    (installedVersionMinor === 2 && installedVersionPatch >= 2)
+  ));
+
+if (hasNativeSoundStickerSupport) {
+  // Baileys 7.2.2+ já possui o fluxo oficial `sound`: valida Ogg/Opus ou MP4/M4A,
+  // prepara os dois uploads e monta audioStickerMessage. Remove o patch experimental
+  // stickerAudio de instalações antigas, pois ele contorna a validação nativa.
+  const rel = 'lib/Utils/messages.js';
+  let source = read(rel).replace(/\r\n/g, '\n');
+  const sidecarImport = "import { createStickerSoundSidecar } from './sticker-sound-sidecar.js';";
+  const sidecarAssignment = '        audioMessage.streamingSidecar = await createStickerSoundSidecar(audio, audioMessage.mediaKey, audioMessage.fileEncSha256);';
+  source = source.replaceAll(sidecarImport + '\n' + sidecarImport, sidecarImport);
+  source = source.replaceAll(sidecarAssignment + '\n' + sidecarAssignment, sidecarAssignment);
+  const branchStartMarker = "    else if (hasNonNullishProperty(message, 'stickerAudio') && hasNonNullishProperty(message, 'sticker')) {";
+  const branchEndMarker = "    else if (hasNonNullishProperty(message, 'sharePhoneNumber')) {";
+  const branchStart = source.indexOf(branchStartMarker);
+  const branchEnd = source.indexOf(branchEndMarker, branchStart + branchStartMarker.length);
+
+  if (branchStart >= 0 && branchEnd > branchStart) {
+    source = source.slice(0, branchStart) + source.slice(branchEnd);
+  }
+
+  // Baileys prepares and uploads the audio, but its native branch omits
+  // AudioMessage.streamingSidecar. WhatsApp can render the sticker without
+  // playing its sound when this sidecar is missing.
+  const sidecarRel = 'lib/Utils/sticker-sound-sidecar.js';
+  const sidecarSource = [
+    "import { createCipheriv, createHash, createHmac, timingSafeEqual } from 'crypto';",
+    "import { getMediaKeys } from './messages-media.js';",
+    'const SIDECAR_CHUNK = 64 * 1024;',
+    'export async function createStickerSoundSidecar(audio, mediaKey, fileEncSha256) {',
+    "  const { iv, cipherKey, macKey } = await getMediaKeys(Buffer.from(mediaKey), 'audio');",
+    "  if (!iv || !cipherKey || !macKey) throw new Error('Unable to derive sound sticker media keys.');",
+    "  const cipher = createCipheriv('aes-256-cbc', cipherKey, iv);",
+    '  const encrypted = Buffer.concat([cipher.update(audio), cipher.final()]);',
+    "  const mac = createHmac('sha256', macKey).update(iv).update(encrypted).digest().subarray(0, 10);",
+    "  const actualHash = createHash('sha256').update(encrypted).update(mac).digest();",
+    '  const expectedHash = Buffer.from(fileEncSha256 || []);',
+    "  if (expectedHash.length !== actualHash.length || !timingSafeEqual(actualHash, expectedHash)) {",
+    "    throw new Error('Sound sticker encrypted audio hash does not match the uploaded media.');",
+    '  }',
+    '  const parts = [];',
+    '  for (let start = 0; start < encrypted.length; start += SIDECAR_CHUNK) {',
+    '    const previous = start === 0 ? iv : encrypted.subarray(start - 16, start);',
+    '    const chunk = encrypted.subarray(start, start + SIDECAR_CHUNK);',
+    "    parts.push(createHmac('sha256', macKey).update(previous).update(chunk).digest().subarray(0, 10));",
+    '  }',
+    '  return Buffer.concat(parts);',
+    '}',
+  ].join('\n');
+  write(sidecarRel, sidecarSource);
+
+  const importAnchor = "import { shouldIncludeReportingToken } from './reporting-utils.js';";
+  source = replaceOnce(
+    source,
+    importAnchor,
+    importAnchor + "\nimport { createStickerSoundSidecar } from './sticker-sound-sidecar.js';",
+    'Baileys sound sticker streamingSidecar import'
+  );
+  source = replaceOnce(
+    source,
+    '        prepared.stickerMessage.audioMessage = audioMessage;',
+    '        audioMessage.streamingSidecar = await createStickerSoundSidecar(audio, audioMessage.mediaKey, audioMessage.fileEncSha256);\n' +
+      '        prepared.stickerMessage.audioMessage = audioMessage;',
+    'Baileys sound sticker streamingSidecar'
+  );
+  write(rel, source);
+
+  const typesRel = 'lib/Types/Message.d.ts';
+  const typesFile = path.join(baileys, typesRel);
+  if (fs.existsSync(typesFile)) {
+    const types = read(typesRel).replace(
+      /^\s*stickerAudio\?: WAMediaUpload \| \{ audio: WAMediaUpload; seconds\?: number; mimetype\?: string \};\r?\n/gm,
+      ''
+    );
+    write(typesRel, types);
+  }
+
+  console.log('[sticker-audio-patch] Baileys native sound message builder is active.');
+  process.exit(0);
+}
 
 if (installedMajor >= 7) {
   const rel = 'lib/Utils/messages.js';

@@ -67,7 +67,12 @@ const { createMessageUpsertDeduper } = require('./utils/message-upsert-deduper')
 const atividadeSemanalHandler = require('./handlers/grupo/atividade-semanal');
 const { iniciarAgendadorAutoFechar } = require('./handlers/grupo/autofechar');
 
-const { initPetScheduler, registerActiveGroup, initFilhosScheduler } = require('./handlers/diversao');
+const {
+  initPetScheduler,
+  registerActiveGroup,
+  iniciarAgendador,
+  tratarSaidaPessoaAdotada,
+} = require('./handlers/diversao');
 const { initQuizRankingScheduler }                                   = require('./handlers/quizRanking');
 const downloadsHandler                                               = require('./handlers/utilidade/downloads');
 const { iniciarAgendadorAvisosEmprego, pararAgendadorAvisosEmprego } = require('./handlers/diversao/empregoAvisos');
@@ -292,6 +297,7 @@ async function startBot() {
     Filho,
     CarteiraGrupo,
     GrupoConfig,
+    tratarSaidaPessoaAdotada,
     logger: console,
   });
 
@@ -390,7 +396,7 @@ async function startBot() {
         initPetScheduler(sock);
         atividadeSemanalHandler.iniciarAgendadorAtividade(sock);
         initQuizRankingScheduler(sock, new Set());
-        initFilhosScheduler();
+        iniciarAgendador();
         iniciarAgendadorAvisosEmprego(sock);
         republicaScheduler.iniciarCiclo(sock);
 

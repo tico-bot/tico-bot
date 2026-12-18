@@ -6,10 +6,18 @@ const {
   downloadImage,
   reagirAoComando,
 } = require('./google-images');
+const {
+  formatarCartaoTico,
+  compactarCabecalhoCartaoTico,
+} = require('../../services/tico-messages/formatting');
 
 const SERPAPI_URL = 'https://serpapi.com/search.json';
-const MAX_RESULTS = 5;
+// Mantém candidatos suficientes para alternar imagens, mas o comando envia só um Pin.
+const MAX_CANDIDATES = 5;
 const MAX_QUERY_LENGTH = 180;
+const MAX_RECENT_IMAGES_PER_QUERY = 12;
+const MAX_TRACKED_SEARCHES = 300;
+const recentImagesBySearch = new Map();
 
 function buildPinterestSearchUrl(query) {
   const term = String(query || '').trim();
@@ -19,7 +27,7 @@ function buildPinterestSearchUrl(query) {
   return url.toString();
 }
 
-function extractPinterestResults(payload, limit = MAX_RESULTS) {
+function extractPinterestResults(payload, limit = MAX_CANDIDATES) {
   const pins = Array.isArray(payload?.pins) ? payload.pins : [];
   const seen = new Set();
   const results = [];
@@ -67,11 +75,58 @@ async function searchPinterestImages(query, apiKey = process.env.SERPAPI_KEY, cl
   return extractPinterestResults(response.data);
 }
 
-function formatPinterestCaption(item, index, total, query) {
-  const title = String(item?.title || 'Imagem do Pinterest').slice(0, 100);
-  const pin = item?.pinUrl ? `\n📌 *Pin:* ${item.pinUrl}` : '';
-  const website = item?.websiteUrl ? `\n🌐 *Site relacionado:* ${item.websiteUrl}` : '';
-  return `📌 *${title}*\n🔎 *Pesquisa:* ${query}\n📷 *Resultado:* ${index}/${total}${pin}${website}`.slice(0, 1024);
+function formatPinterestCaption(item, _index, _total, query) {
+  const title = String(item?.title || 'Imagem do Pinterest')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  const lines = [`🔎 Pesquisa: ${query}`];
+  if (item?.pinUrl) lines.push(`📌 Pin: ${item.pinUrl}`);
+  if (item?.websiteUrl) lines.push(`🌐 Site relacionado: ${item.websiteUrl}`);
+
+  const card = formatarCartaoTico(`📌 ${title}`, lines, { margemLargura: 0 });
+  return compactarCabecalhoCartaoTico(card).slice(0, 1024);
+}
+
+function normalizarChavePesquisa(query, requester) {
+  const termo = String(query || '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLocaleLowerCase('pt-BR')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${String(requester || 'unknown').trim()}:${termo}`;
+}
+
+function ordenarCandidatosPinterest(results, query, requester) {
+  const candidates = Array.isArray(results)
+    ? results.filter(item => typeof item?.imageUrl === 'string' && item.imageUrl)
+    : [];
+  if (candidates.length <= 1) return candidates;
+
+  const key = normalizarChavePesquisa(query, requester);
+  const recent = recentImagesBySearch.get(key) || [];
+  const recentSet = new Set(recent);
+  const unseen = candidates.filter(item => !recentSet.has(item.imageUrl));
+  const fallback = candidates.filter(item => item.imageUrl !== recent[0]);
+  const unseenUrls = new Set(unseen.map(item => item.imageUrl));
+
+  return [...unseen, ...fallback.filter(item => !unseenUrls.has(item.imageUrl))];
+}
+
+function registrarImagemPinterest(query, requester, imageUrl, availableCount) {
+  const key = normalizarChavePesquisa(query, requester);
+  const recent = recentImagesBySearch.get(key) || [];
+  const updated = [imageUrl, ...recent.filter(url => url !== imageUrl)]
+    .slice(0, Math.max(1, Math.min(MAX_RECENT_IMAGES_PER_QUERY, availableCount)));
+
+  // Reinsere a chave no fim do Map para manter as pesquisas mais recentes.
+  recentImagesBySearch.delete(key);
+  recentImagesBySearch.set(key, updated);
+  while (recentImagesBySearch.size > MAX_TRACKED_SEARCHES) {
+    const oldestKey = recentImagesBySearch.keys().next().value;
+    recentImagesBySearch.delete(oldestKey);
+  }
 }
 
 async function handlePinterestImageSearch(sock, msg, jid, query, dependencies = {}) {
@@ -101,7 +156,7 @@ async function handlePinterestImageSearch(sock, msg, jid, query, dependencies = 
     return;
   }
 
-  const items = Array.isArray(results) ? results.slice(0, MAX_RESULTS) : [];
+  const items = Array.isArray(results) ? results.slice(0, MAX_CANDIDATES) : [];
   if (!items.length) {
     await sock.sendMessage(jid, {
       text: `🔎 Não encontrei imagens utilizáveis para *${term}*.\n\nPesquisa no Pinterest: ${buildPinterestSearchUrl(term)}`,
@@ -110,20 +165,23 @@ async function handlePinterestImageSearch(sock, msg, jid, query, dependencies = 
     return;
   }
 
-  let sent = 0;
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index];
+  const requester = msg?.key?.participant || msg?.key?.remoteJid || jid;
+  const candidates = ordenarCandidatosPinterest(items, term, requester);
+  let sent = false;
+  for (const item of candidates) {
     try {
       const buffer = await fetchImage(item.imageUrl);
       if (!Buffer.isBuffer(buffer) || buffer.length === 0) continue;
       await sock.sendMessage(jid, {
         image: buffer,
         mimetype: 'image/jpeg',
-        caption: formatPinterestCaption(item, index + 1, items.length, term),
+        caption: formatPinterestCaption(item, 1, 1, term),
       }, { quoted: msg });
-      sent += 1;
+      registrarImagemPinterest(term, requester, item.imageUrl, items.length);
+      sent = true;
+      break;
     } catch {
-      // Um Pin indisponível não impede o envio dos demais resultados.
+      // Tenta o próximo Pin sem enviar mais de uma imagem na mesma pesquisa.
     }
   }
 

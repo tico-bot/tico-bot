@@ -1,5 +1,7 @@
 'use strict';
 
+const { cacheSoundStickerMessage } = require('../tico-media/sound-sticker-cache');
+
 /**
  * Registers the WhatsApp message stream and delegates message processing.
  * Eligibility is evaluated per message so historical append batches cannot
@@ -22,6 +24,14 @@ function registerMessageUpsertEvent(sock, {
 
   async function onMessagesUpsert({ messages, type } = {}) {
     const batch = Array.isArray(messages) ? messages : [];
+    // Index sound stickers even when the original event is not a command.
+    // WhatsApp can omit the embedded audio from a later quotedMessage payload.
+    for (const message of batch) {
+      if (cacheSoundStickerMessage(message)) {
+        logger.log(`[SoundSticker] áudio indexado — id=${message.key?.id || 'unknown'}`);
+      }
+    }
+
     const eligible = batch.filter(message => shouldProcessMessageUpsert(type, message));
     logger.log(`[Messages] upsert recebido — type=${type} count=${batch.length} elegíveis=${eligible.length}`);
 

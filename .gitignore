@@ -25,6 +25,12 @@ functions/node_modules/
 
 # Estado e artefactos gerados pelo bot
 /data.json
+# Cópias locais de recuperação do histórico; nunca publicar no repositório
+/data.json.bak
+/data.json.corrupt-*.bak
+/data.json.recovered-*.json
+/sound-sticker-memory.json
+/sound-sticker-memory.json.*.tmp
 /qrcode.png
 /session/
 /.venv/

@@ -15,6 +15,12 @@ const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('../../utils/mensagens');
 const { listGroupCounters, agruparContadoresPorIdentidade } = require('../../utils/group-activity');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+const { obterEstadoFiltro } = require('./moderacao-filtros');
+const { CONTENT_FILTERS } = require('../../services/tico-security/message-filter-moderation');
+const {
+  normalizeModerationMode,
+  describeModerationMode,
+} = require('../../services/tico-security/moderation-consequence');
 
 const {
   somenteGrupo,
@@ -738,49 +744,95 @@ async function handleAdms(sock, msg, jid, caption, contactNames) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// ─── !statsgrupo / !estatisticas (NOVA FUNÇÃO) ─────────────────
+// ─── !filtros ─────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleStatsGrupo(sock, msg, jid) {
+async function handleFiltros(sock, msg, jid) {
   if (!somenteGrupo(jid)) {
-    await sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg }); return;
+    await sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg });
+    return;
   }
+  if (!await checkAdmin(sock, msg, jid, 'filtros')) return;
 
-  let meta;
+  let cfg;
   try {
-    meta = await getGroupMetadataCached(sock, jid);
-  } catch {
-    await sock.sendMessage(jid, { text: '❌ Erro ao obter estatísticas do grupo.' }, { quoted: msg });
+    cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+  } catch (error) {
+    console.error('[handleFiltros] Erro ao consultar filtros:', error?.message || error);
+    await sock.sendMessage(jid, {
+      text: '❌ Não consegui consultar os filtros deste grupo.',
+    }, { quoted: msg });
     return;
   }
 
-  const total = meta?.participants?.length || 0;
-  const admins = meta?.participants?.filter(p => p.admin)?.length || 0;
-  const membros = total - admins;
-  const mutados = mutedCount(jid);
+  const entradas = [];
+  const adicionarFiltro = (titulo, ativo, detalhe = '', mostrarDetalheDesativado = false) => {
+    const ligado = ativo === true;
+    const detalheVisivel = ligado || mostrarDetalheDesativado;
+    entradas.push({
+      ativo: ligado,
+      texto: `${ligado ? '✅' : '❌'} *${titulo}:* ${ligado ? 'Ativo' : 'Inativo'}${detalheVisivel && detalhe ? ' · ' + detalhe : ''}`,
+    });
+  };
+  const descreverModo = (valor, padrao = 'adv_del') =>
+    describeModerationMode(normalizeModerationMode(valor, padrao));
 
-  const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+  adicionarFiltro('Anti-Link', cfg?.antiLink, descreverModo(cfg?.antiLinkMode));
 
-  const statusStr = (val) => val ? '✅ Ativo' : '❌ Inativo';
+  const estadoLinkGrupo = obterEstadoFiltro(cfg, {
+    activeField: 'antiLinkGp',
+    legacyActiveField: 'antiLink',
+  });
+  adicionarFiltro(
+    'Anti-Link de Grupos',
+    estadoLinkGrupo.ativo,
+    estadoLinkGrupo.herdado ? '' : descreverModo(cfg?.antiLinkGpMode, 'ban'),
+  );
 
-  await sock.sendMessage(jid, {
-    text:
-      `📊 ═══ *PAINEL DE ESTATÍSTICAS* ═══ 📊\n\n` +
-      `📌 *Grupo:* ${meta?.subject || '—'}\n` +
-      `👥 *Membros Normais:* ${membros}\n` +
-      `🛡️ *Administradores:* ${admins}\n` +
-      `🔇 *Membros Mutados:* ${mutados}\n` +
-      `📈 *Total Integrantes:* ${total}\n\n` +
-      `⚙️ *STATUS DAS CONFIGURAÇÕES:*\n` +
-      `• 🤖 Bot no Grupo: ${cfg?.botAtivo !== false ? '✅ Ligado' : '🔕 Desligado'}\n` +
-      `• 🔗 Anti-Link: ${statusStr(cfg?.antiLink)}\n` +
-      `• 🛡️ Anti-Flood: ${statusStr(cfg?.antiFloodAtivo)}\n` +
-      `• ⏱️ Slow Mode: ${statusStr(cfg?.slowModeAtivo)}\n` +
-      `• 👋 Boas-Vindas: ${statusStr(cfg?.bemVindoAtivo !== false && cfg?.bemVindoAtivo)}\n` +
-      `• 🖼️ Auto-Sticker: ${statusStr(cfg?.autoSticker)}\n` +
-      `• 🐾 Spawn de Pets: ${statusStr(cfg?.sistemaPet)}\n` +
-      `• 📜 Regras Customizadas: ${cfg?.regras ? '✅ Definidas' : 'ℹ️ Padrão'}`,
-  }, { quoted: msg });
+  for (const filtro of CONTENT_FILTERS) {
+    const estado = obterEstadoFiltro(cfg, filtro);
+    const detalhes = [];
+    if (filtro.wordsField) {
+      const palavras = Array.isArray(cfg?.[filtro.wordsField]) ? cfg[filtro.wordsField].length : 0;
+      detalhes.push(`${palavras} palavra(s)`);
+    }
+    detalhes.push(descreverModo(cfg?.[filtro.modeField], filtro.defaultMode || 'adv_del'));
+    adicionarFiltro(filtro.title, estado.ativo, detalhes.join(' · '));
+  }
+
+  const modoFigurinha = cfg?.figurinhaBanidaConsequencia === 'banimento'
+    ? 'Banimento'
+    : 'Advertência';
+  adicionarFiltro(
+    'Figurinhas Banidas',
+    cfg?.figurinhaBanidaAtiva !== false,
+    modoFigurinha,
+  );
+
+  const limiteFlood = Number.isFinite(Number(cfg?.antiFloodLimite))
+    ? Number(cfg.antiFloodLimite)
+    : 5;
+  const janelaFlood = Number.isFinite(Number(cfg?.antiFloodJanelaMs))
+    ? Number(cfg.antiFloodJanelaMs) / 1000
+    : 10;
+  adicionarFiltro('Anti-Flood', cfg?.antiFloodAtivo, `${limiteFlood} msgs/${janelaFlood}s`);
+
+  const segundosSlow = Number.isFinite(Number(cfg?.slowModeSegundos))
+    ? Number(cfg.slowModeSegundos)
+    : 30;
+  adicionarFiltro('Slow Mode', cfg?.slowModeAtivo, `${segundosSlow}s por mensagem`);
+
+  const ativos = entradas.filter(item => item.ativo).length;
+  const linhas = [
+    'Estado atual do grupo',
+    `${ativos} ativos · ${entradas.length - ativos} inativos`,
+    ...entradas.map(item => item.texto),
+  ];
+  const cartao = compactarCabecalhoCartaoTico(
+    formatarCartaoTicoOrnamentado('🛡️ FILTROS', linhas),
+  );
+
+  await sock.sendMessage(jid, { text: cartao }, { quoted: msg });
 }
 
 module.exports = {
@@ -795,5 +847,5 @@ module.exports = {
   handleRegras,
   handleSetRegras,
   handleAdms,
-  handleStatsGrupo,
+  handleFiltros,
 };

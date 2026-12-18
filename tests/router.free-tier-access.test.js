@@ -14,7 +14,7 @@ const figurinhaHandler = require('../src/handlers/figurinha');
 const utilidadeHandler = require('../src/handlers/utilidade');
 const { invalidateGroupAccessCache } = require('../src/services/tico-group-access-policy');
 
-test('grupo sem assinatura só executa !sa e !s e recebe aviso nos restantes', async () => {
+test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', async () => {
   const originalSubscriptionFindOne = Subscription.findOne;
   const originalConfigFindOne = GrupoConfig.findOne;
   const originalUserFindOne = Usuario.findOne;
@@ -26,8 +26,14 @@ test('grupo sem assinatura só executa !sa e !s e recebe aviso nos restantes', a
   const originalSoundImage = audioStickerHandler.handleSoundStickerImage;
   const originalMenu = utilidadeHandler.handleMenu;
   const originalMenuUtil = utilidadeHandler.handleMenuUtil;
+  const originalMenuJogos = utilidadeHandler.handleMenuJogos;
+  const originalPiada = utilidadeHandler.handlePiada;
+  const originalLevelToggle = utilidadeHandler.handleLevelToggle;
   const menuCalls = [];
   const menuUtilCalls = [];
+  const menuJogosCalls = [];
+  const piadaCalls = [];
+  const levelToggleCalls = [];
   let metadataTargetGroup = null;
   let metadataParticipant = null;
   const sent = [];
@@ -61,6 +67,9 @@ test('grupo sem assinatura só executa !sa e !s e recebe aviso nos restantes', a
   audioStickerHandler.handleSoundStickerImage = async (...args) => { deniedSoundImageCalls.push(args); };
   utilidadeHandler.handleMenu = async (...args) => { menuCalls.push(args); };
   utilidadeHandler.handleMenuUtil = async (...args) => { menuUtilCalls.push(args); };
+  utilidadeHandler.handleMenuJogos = async (...args) => { menuJogosCalls.push(args); };
+  utilidadeHandler.handlePiada = async (...args) => { piadaCalls.push(args); };
+  utilidadeHandler.handleLevelToggle = async (...args) => { levelToggleCalls.push(args); };
   global._groupMetadataCache = new Map();
 
   const makeMessage = (groupId, message, label, participant = '5511999999999@s.whatsapp.net') => ({
@@ -88,9 +97,26 @@ test('grupo sem assinatura só executa !sa e !s e recebe aviso nos restantes', a
 
     await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!menu' }, 'menu'));
 
-    assert.equal(menuCalls.length, 1, '!menu deve abrir o menu específico do modo grátis');
-    assert.equal(menuCalls[0][6].modoGratis, true, 'o roteador deve informar ao menu que o grupo é gratuito');
+    assert.equal(menuCalls.length, 1, '!menu deve abrir o menu principal do Tico Básico');
+    assert.equal(menuCalls[0][6].modoGratis, undefined, 'o menu não deve receber uma versão especial para grupos grátis');
     assert.equal(sent.length, 0, '!menu não deve ser bloqueado nem receber o aviso genérico');
+
+    await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!menujogos' }, 'free-menujogos'));
+    assert.equal(menuJogosCalls.length, 1, 'os grupos grátis podem consultar os submenus do menu Básico');
+
+    await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!piada' }, 'free-piada'));
+    assert.equal(piadaCalls.length, 1, 'um comando da lista de 60 deve chegar ao handler normalmente');
+
+    await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!level on' }, 'free-level-on'));
+    assert.equal(levelToggleCalls.length, 1, 'level on deve chegar ao handler com a verificação de administrador');
+    assert.equal(levelToggleCalls[0][3], 'on');
+    assert.equal(levelToggleCalls[0][4], false, 'um membro comum não deve ganhar permissões administrativas');
+
+    const restrictedBefore = sent.length;
+    await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!level enable' }, 'free-level-invalid'));
+    assert.equal(sent.length, restrictedBefore + 1, 'argumentos inválidos de level continuam bloqueados');
+    assert.match(sent.at(-1)[1].text, /60 COMANDOS PRINCIPAIS \+ 13 AUXILIARES/u);
+    sent.length = 0;
 
     const groupOwner = '120363000000000105@g.us';
     invalidateGroupAccessCache(groupOwner);
@@ -100,7 +126,7 @@ test('grupo sem assinatura só executa !sa e !s e recebe aviso nos restantes', a
       makeMessage(groupOwner, { conversation: '!menu' }, 'owner-menu', '5565993354137@s.whatsapp.net'),
     );
     assert.equal(menuCalls.length, 2, 'o usuário autorizado deve abrir o menu');
-    assert.equal(menuCalls[1][6].modoGratis, false, 'o usuário autorizado recebe o menu completo em grupo sem plano');
+    assert.equal(menuCalls[1][6].modoGratis, undefined, 'o usuário autorizado também usa o menu principal normal');
     assert.equal(subscriptionLookups, lookupsBeforeOwner, 'a exceção individual não deve consultar a assinatura do grupo');
     assert.equal(sent.length, 0, 'o usuário autorizado não deve receber o aviso de modo grátis');
 
@@ -118,7 +144,7 @@ test('grupo sem assinatura só executa !sa e !s e recebe aviso nos restantes', a
       makeMessage(groupOwnerLid, { conversation: '!menu' }, 'owner-lid-menu', ownerLid),
     );
     assert.equal(menuCalls.length, 3, 'o LID confirmado pela metadata deve abrir o menu');
-    assert.equal(menuCalls[2][6].modoGratis, false, 'o menu do LID autorizado deve ser completo');
+    assert.equal(menuCalls[2][6].modoGratis, undefined, 'o LID autorizado também usa o menu principal normal');
     assert.equal(subscriptionLookups, lookupsBeforeOwnerLid, 'a metadata confirmada deve liberar sem consultar o plano');
 
     await router.handleMessage(
@@ -158,6 +184,9 @@ test('grupo sem assinatura só executa !sa e !s e recebe aviso nos restantes', a
     audioStickerHandler.handleSoundStickerImage = originalSoundImage;
     utilidadeHandler.handleMenu = originalMenu;
     utilidadeHandler.handleMenuUtil = originalMenuUtil;
+    utilidadeHandler.handleMenuJogos = originalMenuJogos;
+    utilidadeHandler.handlePiada = originalPiada;
+    utilidadeHandler.handleLevelToggle = originalLevelToggle;
     invalidateGroupAccessCache();
   }
 });

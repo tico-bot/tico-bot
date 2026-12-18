@@ -11,6 +11,11 @@ function timestampValido(value) {
   return Number.isFinite(time) ? time : null;
 }
 
+function timestampOpcional(value) {
+  if (value === null || value === undefined || value === '') return null;
+  return timestampValido(value);
+}
+
 function nomeParticipanteSeguro(value) {
   if (typeof value !== 'string') return 'Participante';
   const nome = value.trim().replace(/[\r\n]+/g, ' ').slice(0, 80);
@@ -28,6 +33,12 @@ function normalizarRegistro(registro) {
   const originalB = String(registro.jidB || '').trim();
   const tipo = String(registro.tipo || '').trim();
   const desde = timestampValido(registro.desde);
+  const namoroDesdeInformado = timestampOpcional(registro.namoroDesde);
+  const namoroDesde = namoroDesdeInformado ?? (tipo === 'namoro' ? desde : null);
+  const casamentoDesdeInformado = timestampOpcional(registro.casamentoDesde);
+  const casamentoDesde = casamentoDesdeInformado ?? (
+    tipo === 'casamento' && namoroDesde === null ? desde : null
+  );
 
   if (!idGrupo.endsWith('@g.us') || !originalA || !originalB ||
       originalA === originalB || !TIPOS_VALIDOS.has(tipo) || desde === null) {
@@ -48,6 +59,8 @@ function normalizarRegistro(registro) {
     participantes: [jidA, jidB],
     tipo,
     desde: new Date(desde),
+    namoroDesde: namoroDesde === null ? null : new Date(namoroDesde),
+    casamentoDesde: casamentoDesde === null ? null : new Date(casamentoDesde),
     xpCasal: Math.max(0, Number(registro.xpCasal) || 0),
     nomeA: nomePorJid.get(jidA),
     nomeB: nomePorJid.get(jidB),
@@ -65,6 +78,8 @@ function paraEstadoEmMemoria(registro) {
     jidA: normalizado.jidA,
     jidB: normalizado.jidB,
     desde: normalizado.desde.getTime(),
+    namoroDesde: normalizado.namoroDesde?.getTime() ?? null,
+    casamentoDesde: normalizado.casamentoDesde?.getTime() ?? null,
     xpCasal: normalizado.xpCasal,
     idGrupo: normalizado.idGrupo,
   };
@@ -83,6 +98,8 @@ async function migrarRelacionamentosLegados({ Usuario, Relacionamento, log = con
       casadoCom: 1,
       casadoTipo: 1,
       casadoDesde: 1,
+      casadoNamoroDesde: 1,
+      casadoCasamentoDesde: 1,
       casadoGrupo: 1,
       xpCasal: 1,
       nome: 1,
@@ -120,6 +137,8 @@ async function migrarRelacionamentosLegados({ Usuario, Relacionamento, log = con
       jidB: parceiro.idWhatsApp,
       tipo: usuario.casadoTipo,
       desde: usuario.casadoDesde,
+      namoroDesde: usuario.casadoNamoroDesde || (usuario.casadoTipo === 'namoro' ? usuario.casadoDesde : null),
+      casamentoDesde: usuario.casadoCasamentoDesde || (usuario.casadoTipo === 'casamento' ? usuario.casadoDesde : null),
       xpCasal: Math.max(Number(usuario.xpCasal) || 0, Number(parceiro.xpCasal) || 0),
       nomeA: usuario.displayName || usuario.nome,
       nomeB: parceiro.displayName || parceiro.nome,
@@ -215,6 +234,19 @@ async function hidratarRelacionamentos({
   return { total: reconstruido.size, invalidos, migracao };
 }
 
+function obterDatasRelacionamento({ tipo, agora = Date.now(), relacionamentoAtual = null } = {}) {
+  const convertendoNamoro = tipo === 'casamento' && relacionamentoAtual?.tipo === 'namoro';
+  const inicioNamoro = convertendoNamoro
+    ? (timestampOpcional(relacionamentoAtual.namoroDesde) ?? timestampValido(relacionamentoAtual.desde))
+    : (tipo === 'namoro' ? agora : null);
+
+  return {
+    desde: convertendoNamoro ? inicioNamoro : agora,
+    namoroDesde: inicioNamoro,
+    casamentoDesde: tipo === 'casamento' ? agora : null,
+  };
+}
+
 function podeConverterNamoroEmCasamento({
   tipoPedido,
   chave,
@@ -228,7 +260,8 @@ function podeConverterNamoroEmCasamento({
   if (!chave || relA?.key !== chave || relB?.key !== chave) return false;
   if (ignorarPrazo === true) return true;
 
-  const desde = Number(relacionamento.desde) || new Date(relacionamento.desde).getTime();
+  const inicioNamoro = relacionamento.namoroDesde ?? relacionamento.desde;
+  const desde = Number(inicioNamoro) || new Date(inicioNamoro).getTime();
   const tresDiasMs = 3 * 24 * 60 * 60 * 1000;
   return Number.isFinite(desde) && agora - desde >= tresDiasMs;
 }
@@ -240,5 +273,6 @@ module.exports = {
   paraEstadoEmMemoria,
   migrarRelacionamentosLegados,
   hidratarRelacionamentos,
+  obterDatasRelacionamento,
   podeConverterNamoroEmCasamento,
 };

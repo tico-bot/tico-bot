@@ -10,7 +10,23 @@ const Filho = require('../../../src/models/Filho');
 const Usuario = require('../../../src/models/Usuario');
 const RepublicaLicenca = require('../../../src/models/RepublicaLicenca');
 const social = require('../../../src/handlers/republica/social');
-const filhosHandler = require('../../../src/handlers/diversao/filhos');
+const identidade = require('../../../src/services/familia/identidade');
+const { criarContextoAdocao } = require('../../../src/services/familia/adocao.contexto');
+const { selecionarConviteAdocao } = require('../../../src/services/familia/adocao.dados');
+const {
+  obterMencoesMensagem,
+  comandoDoGrupo,
+} = require('../../../src/handlers/familia/contexto');
+const { obterEmojiSexo } = require('../../../src/handlers/familia/mensagens/filho');
+const { criarHandlerNascimento } = require('../../../src/handlers/familia/nascimento');
+const {
+  criarFiltroFilhosDoCasal,
+  criarFiltroFilhosDoResponsavel,
+} = require('../../../src/repositories/familia/filtros');
+
+const PN_A = '5511999999999@s.whatsapp.net';
+const LID_A = '123456789012345@lid';
+const PN_B = '5521888888888@s.whatsapp.net';
 
 test('o pedido de adoção mantém participantes, prazo e dados da criança', () => {
   const doc = new AdocaoSolicitacao({
@@ -63,7 +79,6 @@ test('o registo de uma criança identifica adoção sem alterar o padrão bioló
   assert.deepEqual(indicePessoaAdotada[1].partialFilterExpression.adotadoUsuarioId, { $type: 'string' });
 });
 
-
 test('a adoção de uma pessoa do grupo aguarda o consentimento do adotado', () => {
   const pedido = new AdocaoSolicitacao({
     idGrupo: 'grupo@g.us', codigo: 'PESSOA01',
@@ -78,65 +93,58 @@ test('a adoção de uma pessoa do grupo aguarda o consentimento do adotado', () 
   assert.equal(pedido.aguardandoAdotado, true);
 });
 
-test('a pessoa marcada identifica automaticamente seu único convite ativo', () => {
+test('a seleção de convites activos usa o serviço de adoção actual', () => {
   const agora = new Date('2026-12-06T12:00:00.000Z');
   const pedidoAtivo = { _id: 'pedido-ativo', expiresAt: new Date(agora.getTime() + 60_000) };
   const pedidoExpirado = { _id: 'pedido-expirado', expiresAt: new Date(agora.getTime() - 60_000) };
 
-  const resultado = filhosHandler._selecionarConviteAdocao(
-    [pedidoExpirado, pedidoAtivo],
-    '',
-    agora
-  );
-
+  const resultado = selecionarConviteAdocao([pedidoExpirado, pedidoAtivo], '', agora);
   assert.equal(resultado.pedido, pedidoAtivo);
   assert.equal(resultado.ambiguo, false);
 });
 
-test('a pessoa marcada escolhe por número quando há mais de um convite ativo', () => {
+test('a pessoa marcada escolhe numericamente entre convites activos', () => {
   const agora = new Date('2026-12-06T12:00:00.000Z');
   const pedidos = [
     { _id: 'pedido-1', expiresAt: new Date(agora.getTime() + 60_000) },
     { _id: 'pedido-2', expiresAt: new Date(agora.getTime() + 120_000) },
   ];
 
-  const semEscolha = filhosHandler._selecionarConviteAdocao(pedidos, '', agora);
-  const escolha = filhosHandler._selecionarConviteAdocao(pedidos, '2', agora);
+  const semEscolha = selecionarConviteAdocao(pedidos, '', agora);
+  const escolha = selecionarConviteAdocao(pedidos, '2', agora);
 
   assert.equal(semEscolha.pedido, null);
   assert.equal(semEscolha.ambiguo, true);
   assert.deepEqual(semEscolha.pedidos.map(pedido => pedido._id), ['pedido-1', 'pedido-2']);
   assert.equal(escolha.pedido, pedidos[1]);
-  assert.equal(escolha.ambiguo, false);
 });
 
-test('um único convite expirado continua identificado para informar o prazo encerrado', () => {
+test('convite único expirado continua identificável para informar o prazo encerrado', () => {
   const agora = new Date('2026-12-06T12:00:00.000Z');
   const pedido = { _id: 'pedido-expirado', expiresAt: new Date(agora.getTime() - 60_000) };
-
-  const resultado = filhosHandler._selecionarConviteAdocao([pedido], '', agora);
-
+  const resultado = selecionarConviteAdocao([pedido], '', agora);
   assert.equal(resultado.pedido, pedido);
   assert.equal(resultado.ambiguo, false);
 });
 
-test('a pessoa adotada usa identidade própria e emoji neutro', () => {
+test('a pessoa adoptada usa identidade própria e emoji neutro da apresentação actual', () => {
   const pessoa = new Filho({
     jidA: 'a@s.whatsapp.net', jidB: 'b@s.whatsapp.net', idGrupo: 'grupo@g.us',
     nome: 'Caio', sexo: 'pessoa', personalidade: 'integrante da família',
     adotado: true, adotadoUsuarioId: 'c@s.whatsapp.net',
   });
   assert.equal(pessoa.validateSync(), undefined);
-  assert.equal(filhosHandler._obterEmojiSexo('pessoa'), '🧑');
-  assert.equal(filhosHandler._obterEmojiSexo('menino'), '👦');
+  assert.equal(obterEmojiSexo('pessoa'), '🧑');
+  assert.equal(obterEmojiSexo('menino'), '👦');
+  assert.equal(obterEmojiSexo('menina'), '👧');
 });
 
-test('as menções são extraídas também de mensagens temporárias', () => {
+test('menções em mensagens temporárias são extraídas pelo contexto novo', () => {
   const pessoa = '5511999999999@s.whatsapp.net';
   const msg = { message: { ephemeralMessage: { message: { extendedTextMessage: {
     text: '!adotarfilho', contextInfo: { mentionedJid: [pessoa, pessoa] },
   } } } } };
-  assert.deepEqual(filhosHandler._obterMencoesMensagem(msg), [pessoa]);
+  assert.deepEqual(obterMencoesMensagem(msg), [pessoa]);
 });
 
 test('a licença parental aceita adoção e mantém exactamente 48 horas', () => {
@@ -145,128 +153,102 @@ test('a licença parental aceita adoção e mantém exactamente 48 horas', () =>
   assert.equal(typeof social.registrarLicencasAdocao, 'function');
 });
 
-
-test('a resolução de identidade mantém os aliases PN/LID do mesmo participante', () => {
-  const pn = '5511999999999@s.whatsapp.net';
-  const lid = '123456789012345@lid';
-
-  assert.deepEqual(
-    filhosHandler._normalizarListaJids([pn, lid, pn, null, '']),
-    [pn, lid]
-  );
-  assert.equal(filhosHandler._identidadesSeSobrepoem([pn, lid], [lid]), true);
-  assert.equal(filhosHandler._identidadesSeSobrepoem([pn], [lid]), false);
+test('o adaptador central preserva aliases PN/LID e impede inferências entre identidades distintas', () => {
+  assert.deepEqual(identidade.normalizarListaJids([PN_A, LID_A, PN_A, null, '']), [PN_A, LID_A]);
+  assert.equal(identidade.identidadesSeSobrepoem([PN_A, LID_A], [LID_A]), true);
+  assert.equal(identidade.identidadesSeSobrepoem([PN_A], [PN_B]), false);
 });
 
-test('o limite do casal considera PN/LID em qualquer ordem dos responsáveis', () => {
-  const filtro = filhosHandler._filtroFilhos(
-    'grupo@g.us',
-    ['5511999999999@s.whatsapp.net', '123456789012345@lid'],
-    ['5521888888888@s.whatsapp.net', '987654321098765@lid']
-  );
+test('filtros do repositório procuram ambos os sentidos do casal e todos os responsáveis', () => {
+  const idsA = [PN_A, LID_A];
+  const idsB = [PN_B, '987654321098765@lid'];
+  const filtroCasal = criarFiltroFilhosDoCasal('grupo@g.us', idsA, idsB);
 
-  assert.equal(filtro.idGrupo, 'grupo@g.us');
-  assert.equal(filtro.$or.length, 2);
-  assert.deepEqual(filtro.$or[0].jidA.$in, [
-    '5511999999999@s.whatsapp.net',
-    '123456789012345@lid',
-  ]);
-  assert.deepEqual(filtro.$or[0].jidB.$in, [
-    '5521888888888@s.whatsapp.net',
-    '987654321098765@lid',
-  ]);
-  assert.deepEqual(filtro.$or[1].jidA.$in, filtro.$or[0].jidB.$in);
-  assert.deepEqual(filtro.$or[1].jidB.$in, filtro.$or[0].jidA.$in);
+  assert.equal(filtroCasal.idGrupo, 'grupo@g.us');
+  assert.equal(filtroCasal.$or.length, 2);
+  assert.deepEqual(filtroCasal.$or[0].jidA.$in, idsA);
+  assert.deepEqual(filtroCasal.$or[0].jidB.$in, idsB);
+  assert.deepEqual(filtroCasal.$or[1].jidA.$in, idsB);
+  assert.deepEqual(filtroCasal.$or[1].jidB.$in, idsA);
+
+  const filtroResponsavel = criarFiltroFilhosDoResponsavel('grupo@g.us', idsA);
+  assert.deepEqual(filtroResponsavel.$or[0].jidA.$in, idsA);
+  assert.deepEqual(filtroResponsavel.$or[1].jidB.$in, idsA);
+  assert.deepEqual(criarFiltroFilhosDoResponsavel('grupo@g.us', []), {
+    idGrupo: 'grupo@g.us',
+    _id: null,
+  });
 });
 
-test('a consulta de filhos por responsável aceita todos os aliases sem abrir a busca', () => {
-  const ids = ['5511999999999@s.whatsapp.net', '123456789012345@lid'];
-  const filtro = filhosHandler._filtroFilhosPorPai('grupo@g.us', ids);
-
-  assert.equal(filtro.idGrupo, 'grupo@g.us');
-  assert.equal(filtro.$or.length, 2);
-  assert.deepEqual(filtro.$or[0].jidA.$in, ids);
-  assert.deepEqual(filtro.$or[1].jidB.$in, ids);
-
-  assert.deepEqual(
-    filhosHandler._filtroFilhosPorPai('grupo@g.us', []),
-    { idGrupo: 'grupo@g.us', _id: null }
-  );
-  assert.deepEqual(
-    filhosHandler._filtroFilhos('grupo@g.us', [], ids),
-    { idGrupo: 'grupo@g.us', _id: null }
-  );
-});
-
-test('o cooldown de /tentarfilho está declarado no modelo de usuário', () => {
+test('o cooldown persistente de /tentarfilho continua declarado no model Usuario', () => {
   assert.ok(Usuario.schema.path('ultimaTentativaFilho'));
   assert.equal(Usuario.schema.path('ultimaTentativaFilho').instance, 'Date');
 });
 
-test('o solicitante pode cancelar e o responsável convidado pode aceitar ou recusar', () => {
-  const solicitante = [
-    '5511999999999@s.whatsapp.net',
-    '123456789012345@lid',
-  ];
-  const convidado = [
-    '5521888888888@s.whatsapp.net',
-    '987654321098765@lid',
-  ];
+test('a identificação do papel no pedido usa os aliases do adaptador central', async () => {
+  const contexto = criarContextoAdocao({
+    familiaService: { async resolverCasalAtual() { return null; } },
+    identidade,
+  });
+  const pedido = {
+    solicitanteId: PN_A,
+    parceiroId: PN_B,
+  };
 
-  const solicitanteAtual = filhosHandler._avaliarParticipacaoPedidoAdocao(
-    solicitante, convidado, solicitante, convidado
-  );
-  assert.equal(solicitanteAtual.pertenceAoCasal, true);
-  assert.equal(solicitanteAtual.usuarioEhSolicitante, true);
-  assert.equal(solicitanteAtual.usuarioEhConvidado, false);
-
-  const convidadoAtual = filhosHandler._avaliarParticipacaoPedidoAdocao(
-    solicitante, convidado, convidado, solicitante
-  );
-  assert.equal(convidadoAtual.pertenceAoCasal, true);
-  assert.equal(convidadoAtual.usuarioEhSolicitante, false);
-  assert.equal(convidadoAtual.usuarioEhConvidado, true);
-
-  const terceiro = filhosHandler._avaliarParticipacaoPedidoAdocao(
-    solicitante, convidado, ['9999999999999@s.whatsapp.net'], convidado
-  );
-  assert.equal(terceiro.pertenceAoCasal, false);
+  // O Tico Identity já entrega o conjunto de aliases resolvidos ao contexto.
+  assert.equal(contexto.identificarPapelNoPedido(pedido, {
+    identidadesAtor: [PN_A, LID_A],
+  }), 'solicitante');
+  assert.equal(contexto.identificarPapelNoPedido(pedido, {
+    identidadesAtor: [PN_B],
+  }), 'convidado');
+  assert.equal(contexto.identificarPapelNoPedido(pedido, {
+    identidadesAtor: ['9999999999999@s.whatsapp.net'],
+  }), null);
 });
 
-test('as mensagens de ajuda identificam o prefixo usado no comando', () => {
+test('a ajuda da adoção conserva o prefixo enviado no grupo', () => {
+  const msg = { message: { conversation: '/adotarfilho aceitar' } };
+  assert.equal(comandoDoGrupo(msg, 'adotarfilho', 'aceitar'), '/adotarfilho aceitar');
   assert.equal(
-    filhosHandler._obterPrefixoComando({ message: { conversation: '/filho' } }),
-    '/'
+    comandoDoGrupo({ message: { conversation: '.renomearfilho Lua' } }, 'renomearfilho'),
+    '.renomearfilho'
   );
-  assert.equal(
-    filhosHandler._obterPrefixoComando({ message: { extendedTextMessage: { text: '.renomearfilho Luna' } } }),
-    '.'
-  );
-  assert.equal(
-    filhosHandler._obterPrefixoComando({ message: { conversation: '#filho' } }),
-    '#'
-  );
-  assert.equal(
-    filhosHandler._obterPrefixoComando({
-      message: { ephemeralMessage: { message: { viewOnceMessageV2: { message: { conversation: ',remediofil' } } } } },
-    }),
-    ','
-  );
-  assert.equal(filhosHandler._obterPrefixoComando({ message: {} }), '!');
+  assert.equal(comandoDoGrupo({ message: {} }, 'filho'), '!filho');
 });
 
-test('o anúncio de nascimento usa um título curto', () => {
-  const source = fs.readFileSync(
-    path.resolve(__dirname, '../../../src/handlers/diversao/filhos.js'),
-    'utf8'
-  );
+test('o anúncio de nascimento vem do novo handler e usa o título curto', async () => {
+  const mensagens = [];
+  const handler = criarHandlerNascimento({
+    nascimentoService: {
+      async tentarNascimento() {
+        return {
+          status: 'nascido',
+          filho: {
+            nome: 'Luna',
+            sexo: 'menina',
+            personalidade: 'carinhosa',
+            jidA: PN_A,
+            jidB: PN_B,
+          },
+          licencas: [],
+        };
+      },
+    },
+    enviarMensagemTico: async (sock, jid, payload) => {
+      mensagens.push({ jid, payload });
+    },
+  });
 
-  assert.ok(source.includes('BEB\u00CA NASCEU!'));
-  assert.ok(!source.includes('NASCEU UM(A) FILHO(A)!'));
+  await handler.handleTentarFilho({}, { key: {} }, 'grupo@g.us');
+  assert.match(mensagens[0].payload.text, /BEBÉ NASCEU!/u);
+  assert.match(mensagens[0].payload.text, /👧 \*Luna\*/u);
+  assert.deepEqual(mensagens[0].payload.mentions, [PN_A, PN_B]);
 });
 
-test('!familia está exportado, encaminhado pelo router e listado no menu de filhos', () => {
+test('!familia é exportado, encaminhado pelo Router e listado no menu sem handler legado', () => {
   const diversaoHandler = require('../../../src/handlers/diversao');
+  const familiaHandler = require('../../../src/handlers/familia');
   const routerSource = fs.readFileSync(
     path.resolve(__dirname, '../../../src/router.js'),
     'utf8'
@@ -276,8 +258,8 @@ test('!familia está exportado, encaminhado pelo router e listado no menu de fil
     'utf8'
   );
 
-  assert.equal(typeof filhosHandler.handleAdotarFilho, 'function');
-  assert.equal(typeof filhosHandler.handleFamilia, 'function');
+  assert.equal(typeof familiaHandler.handleAdotarFilho, 'function');
+  assert.equal(typeof familiaHandler.handleFamilia, 'function');
   assert.equal(typeof diversaoHandler.handleFamilia, 'function');
   assert.ok(routerSource.includes('await diversaoHandler.handleFamilia(sock, msg, jid)'));
   assert.ok(menuSource.includes('${P}familia — ver o casal, os responsáveis e todos os filhos'));

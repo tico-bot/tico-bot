@@ -17,6 +17,8 @@ const relacionamentoSchema = new mongoose.Schema({
   },
   tipo: { type: String, enum: ['namoro', 'casamento'], required: true },
   desde: { type: Date, required: true },
+  namoroDesde: { type: Date, default: null },
+  casamentoDesde: { type: Date, default: null },
   xpCasal: { type: Number, default: 0, min: 0 },
   nomeA: { type: String, default: '' },
   nomeB: { type: String, default: '' },

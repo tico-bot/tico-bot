@@ -3,10 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const Filho = require('../../../src/models/Filho');
-const Usuario = require('../../../src/models/Usuario');
-const LidMapping = require('../../../src/models/LidMapping');
-const { handleFamilia } = require('../../../src/handlers/diversao/filhos');
+const { criarHandlerConsultas } = require('../../../src/handlers/familia/consultas');
 
 const GROUP = '120363000000000101@g.us';
 const PAI_A = '5511999999991@s.whatsapp.net';
@@ -21,6 +18,7 @@ function criarFilho(overrides = {}) {
     nome: 'Luna',
     sexo: 'menina',
     personalidade: 'curiosa 🔍',
+    idade: 1,
     nascidoEm: new Date('2026-12-01T12:00:00.000Z'),
     adotado: false,
     adotadoUsuarioId: null,
@@ -29,91 +27,87 @@ function criarFilho(overrides = {}) {
   };
 }
 
-async function executarFamilia(t, {
+async function executarFamilia(_t, {
   remetente = PAI_A,
-  usuarios = {},
   filhos = [],
-  filhosDoParticipante = [],
-  adocoes = [],
+  nucleos = [{
+    jidA: PAI_A,
+    jidB: PAI_B,
+    relacionamentoAtual: true,
+    familiaAdotiva: false,
+    possuiFilhos: true,
+  }],
+  casalAtual = { tipo: 'casamento' },
   participantes = null,
 } = {}) {
-  const originais = {
-    usuarioFindOne: Usuario.findOne,
-    filhoFind: Filho.find,
-    lidFind: LidMapping.find,
-  };
-
-  LidMapping.find = () => ({
-    select() { return this; },
-    lean: async () => [],
-  });
-
-  Usuario.findOne = query => ({
-    lean: async () => usuarios[query.idWhatsApp] || null,
-  });
-
-  Filho.find = query => ({
-    sort: async () => {
-      if (Object.prototype.hasOwnProperty.call(query, 'adotadoUsuarioId')) return adocoes;
-      if (query._id === null) return [];
-      if (query.$or?.some(condicao =>
-        condicao.jidA?.$in?.includes(remetente) || condicao.jidB?.$in?.includes(remetente)
-      )) return filhosDoParticipante;
-      return filhos;
-    },
-  });
-
-  t.after(() => {
-    Usuario.findOne = originais.usuarioFindOne;
-    Filho.find = originais.filhoFind;
-    LidMapping.find = originais.lidFind;
-  });
-
   const enviados = [];
-  const membrosDoGrupo = participantes || [...new Set([PAI_A, PAI_B, remetente])];
-  const sock = {
-    async groupMetadata() {
-      return { participants: membrosDoGrupo.map(id => ({ id })) };
+  const membrosDoGrupo = new Set(participantes || [PAI_A, PAI_B, remetente]);
+  const visao = {
+    idGrupo: GROUP,
+    identidadesParticipante: [remetente],
+    casalAtual,
+    nucleos,
+    filhos,
+  };
+  const identidade = {
+    async resolverIdentidadesRemetente() {
+      return [remetente];
     },
-    async sendMessage(_jid, payload, options) {
-      enviados.push({ payload, options });
+    identidadesSeSobrepoem(idsA, idsB) {
+      const a = new Set(Array.isArray(idsA) ? idsA : [idsA]);
+      return (Array.isArray(idsB) ? idsB : [idsB]).some(id => a.has(id));
+    },
+  };
+  const handler = criarHandlerConsultas({
+    familiaService: {
+      async obterVisaoDoParticipante() {
+        return visao;
+      },
+    },
+    filhoService: {
+      async renomearFilho() {
+        return { status: 'nao_encontrado' };
+      },
+    },
+    cicloVidaService: {
+      async atualizarAtributosFilho() {},
+      async atualizarGuarda() {},
+    },
+    filhoRepository: {},
+    identidade,
+    criarContextoGrupo: async () => ({
+      async resolverJidMencao(jid) {
+        return membrosDoGrupo.has(jid) ? jid : null;
+      },
+    }),
+    enviarMensagemTico: async (sock, jid, payload, options) => {
+      enviados.push({ jid, payload, options });
       return {};
     },
-  };
+    logger: { error() {} },
+  });
+
   const msg = {
     key: { remoteJid: GROUP, participant: remetente },
     message: { conversation: '!familia' },
   };
+  await handler.handleFamilia({}, msg, GROUP);
 
-  await handleFamilia(sock, msg, GROUP);
   assert.equal(enviados.length, 1);
-  return { texto: enviados[0].payload.text, mentions: enviados[0].payload.mentions || [] };
+  const texto = enviados[0].payload.text;
+  assert.doesNotMatch(texto, /┋•\s+┋/u, 'o formatador central deve aplicar apenas um marcador por linha');
+  return { texto, mentions: enviados[0].payload.mentions || [] };
 }
 
 test('!familia mostra o casal actual e os filhos do núcleo', async t => {
-  const parceiroA = {
-    idWhatsApp: PAI_A,
-    casadoCom: PAI_B,
-    casadoTipo: 'casamento',
-    casadoGrupo: GROUP,
-  };
-  const parceiroB = {
-    idWhatsApp: PAI_B,
-    casadoCom: PAI_A,
-    casadoTipo: 'casamento',
-    casadoGrupo: GROUP,
-  };
   const filha = criarFilho();
   const { texto, mentions } = await executarFamilia(t, {
-    usuarios: { [PAI_A]: parceiroA, [PAI_B]: parceiroB },
     filhos: [filha],
-    filhosDoParticipante: [filha],
   });
 
   assert.match(texto, /SUA FAMÍLIA/u);
-  assert.ok(texto.startsWith('┏━ '), 'o cabeçalho da família deve ser compacto');
-  assert.match(texto, /^┏━ .*SUA FAMÍLIA.*━┓/u);
-  assert.match(texto, /Casamento ativo/u);
+  assert.match(texto, /RESPONSÁVEIS E VÍNCULOS/u);
+  assert.match(texto, /Casamento activo/u);
   assert.ok(texto.includes('@' + PAI_A.split('@')[0]));
   assert.ok(texto.includes('@' + PAI_B.split('@')[0]));
   assert.deepEqual(new Set(mentions), new Set([PAI_A, PAI_B]));
@@ -125,18 +119,25 @@ test('!familia mostra o casal actual e os filhos do núcleo', async t => {
 test('!familia mantém os filhos e os dois responsáveis após a separação', async t => {
   const filho = criarFilho({ nome: 'Theo', sexo: 'menino' });
   const { texto, mentions } = await executarFamilia(t, {
-    usuarios: { [PAI_A]: { idWhatsApp: PAI_A, casadoCom: null, casadoGrupo: null } },
+    casalAtual: null,
+    nucleos: [{
+      jidA: PAI_A,
+      jidB: PAI_B,
+      relacionamentoAtual: false,
+      familiaAdotiva: false,
+      possuiFilhos: true,
+    }],
     filhos: [filho],
-    filhosDoParticipante: [filho],
   });
 
   assert.match(texto, /Responsáveis pelos filhos/u);
   assert.ok(texto.includes('@' + PAI_A.split('@')[0]));
   assert.ok(texto.includes('@' + PAI_B.split('@')[0]));
   assert.match(texto, /Theo/u);
+  assert.deepEqual(new Set(mentions), new Set([PAI_A, PAI_B]));
 });
 
-test('!familia mostra os pais adotivos e os irmãos de uma pessoa adotada', async t => {
+test('!familia mostra os pais adotivos e os irmãos de uma pessoa adoptada', async t => {
   const adotado = '5511999999993@s.whatsapp.net';
   const registroAdocao = criarFilho({
     _id: 'adocao-pessoa',
@@ -152,11 +153,18 @@ test('!familia mostra os pais adotivos e os irmãos de uma pessoa adotada', asyn
   });
   const { texto, mentions } = await executarFamilia(t, {
     remetente: adotado,
-    adocoes: [registroAdocao],
+    casalAtual: null,
+    nucleos: [{
+      jidA: PAI_A,
+      jidB: PAI_B,
+      relacionamentoAtual: false,
+      familiaAdotiva: true,
+      possuiFilhos: true,
+    }],
     filhos: [registroAdocao, irmao],
   });
 
-  assert.match(texto, /Família adotiva/u);
+  assert.match(texto, /Família adoptiva/u);
   assert.ok(texto.includes('@' + PAI_A.split('@')[0]));
   assert.ok(texto.includes('@' + PAI_B.split('@')[0]));
   assert.match(texto, /Caio/u);
@@ -165,29 +173,15 @@ test('!familia mostra os pais adotivos e os irmãos de uma pessoa adotada', asyn
   assert.match(texto, /Luna/u);
 });
 
-test('!familia não marca a pessoa adotada quando ela não participa do grupo', async t => {
+test('!familia não marca a pessoa adoptada quando ela não participa do grupo', async t => {
   const adotado = '5511999999993@s.whatsapp.net';
-  const parceiroA = {
-    idWhatsApp: PAI_A,
-    casadoCom: PAI_B,
-    casadoTipo: 'casamento',
-    casadoGrupo: GROUP,
-  };
-  const parceiroB = {
-    idWhatsApp: PAI_B,
-    casadoCom: PAI_A,
-    casadoTipo: 'casamento',
-    casadoGrupo: GROUP,
-  };
   const filhoAdotivo = criarFilho({
     nome: 'Caio',
     adotado: true,
     adotadoUsuarioId: adotado,
   });
   const { texto, mentions } = await executarFamilia(t, {
-    usuarios: { [PAI_A]: parceiroA, [PAI_B]: parceiroB },
     filhos: [filhoAdotivo],
-    filhosDoParticipante: [filhoAdotivo],
     participantes: [PAI_A, PAI_B],
   });
 

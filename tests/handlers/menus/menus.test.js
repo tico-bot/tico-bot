@@ -291,8 +291,9 @@ test('/menuadm contém categorias e comandos sem cabeçalho ou explicações ant
     '!antisticker',
     '!antiloc',
     '!anticatalogo',
-    '!antistatusgrupo',
+    '!antistatus',
   ]) assert.ok(menu.includes('┋⟡ ' + comando), 'menuadm should include ' + comando);
+  assert.doesNotMatch(menu, /antistatusgrupo/u);
   assert.doesNotMatch(menu, /┋⟡ !on\/off|┋⟡ !del \/ adv \/ ban|!antivideo \/ antiimg \/ antiaudio/u);
   assert.doesNotMatch(menu, /atividade pendente|atividade meta|atividade verificar/u);
   assert.doesNotMatch(menu, /DICAS DE USO|PERMISSÕES|CENTRAL DE ADMINISTRAÇÃO|listar participantes do grupo/u);
@@ -355,7 +356,7 @@ test('menufig mantém comandos de stickers, conversão e áudio sem descrições
     figurinha.handleMenuFig(sock, msg, jid, getPrefix));
   assertFormatoOficial(menu, 'menufig');
   for (const comando of [
-    '!s', '!f', '!roubarfig', '!renomearfig', '!renamefig <descrição>',
+    '!s', '!f', '!roubarfig', '!rename <texto>',
     '!attp', '!attp2', '!attp3', '!brat <texto>', '!figtexto <texto>',
     '!qc <texto>', '!qc2 <texto>', '!emojimix <emoji+emoji>', '!emoji <emoji>',
     '!gif', '!desfig', '!toimg', '!togif', '!sa', '!saudio', '!splay <som>',
@@ -363,6 +364,11 @@ test('menufig mantém comandos de stickers, conversão e áudio sem descrições
     '!figroblox', '!figmeme', '!figcoreana', '!figraiva',
     '!figengracada', '!figdesenho', '!pesquisafig',
   ]) assert.ok(menu.includes(comando), 'menufig should include ' + comando);
+  assert.ok(!menu.includes('!renamefig'), 'menufig must not expose the removed !renamefig alias');
+  assert.ok(!menu.includes('!renomearfig'), 'menufig must not expose the removed !renomearfig alias');
+  const routerSource = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
+  assert.doesNotMatch(routerSource, /matchCmd(?:Start)?\([^\n]*(?:renamefig|renomearfig)/u,
+    'the router must not register either removed command alias');
 });
 
 test('menu de efeitos não transforma o aviso de imagens em comando', async () => {

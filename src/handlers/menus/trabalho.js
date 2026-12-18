@@ -1,12 +1,11 @@
 'use strict';
 
 const { obterPrefixo, enviarMenuComandos } = require('./helpers');
+const { formatarCabecalhoTrabalho } = require('../../utils/trabalho-format');
 
 async function handleMenuWork(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
-  const menu = [
-    '💼 *CENTRAL DE TRABALHO*',
-    '',
+  const menu = formatarCabecalhoTrabalho('CENTRAL DE TRABALHO') + [
     '📋 *CARREIRA & VAGAS*',
     '  ▸ ' + P + 'procuraremprego',
     '  ▸ ' + P + 'buscaemprego',

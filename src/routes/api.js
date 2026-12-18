@@ -4042,7 +4042,7 @@ router.get('/admin/relacionamentos', adminAuth, async (req, res) => {
   try {
     const comRelacionamento = await Usuario.find({
       casadoCom: { $exists: true, $ne: null, $ne: '' }
-    }).select('idWhatsApp nome telefone casadoCom casadoTipo casadoDesde casadoGrupo').lean();
+    }).select('idWhatsApp nome telefone casadoCom casadoTipo casadoDesde casadoNamoroDesde casadoCasamentoDesde casadoGrupo').lean();
 
     // Resolve os pares PN/LID pela camada central de identidade.
     const idsRelacionamento = comRelacionamento.map(u => u.idWhatsApp);
@@ -4071,7 +4071,7 @@ router.get('/admin/relacionamentos', adminAuth, async (req, res) => {
       const jidsFantasma = fantasmas.map(u => u.idWhatsApp);
       await Usuario.updateMany(
         { idWhatsApp: { $in: jidsFantasma } },
-        { $unset: { casadoCom: '', casadoTipo: '', casadoDesde: '' } }
+        { $unset: { casadoCom: '', casadoTipo: '', casadoDesde: '', casadoNamoroDesde: '', casadoCasamentoDesde: '' } }
       );
       console.log(`[Admin] Limpou ${fantasmas.length} relacionamento(s) fantasma(s).`);
     }
@@ -4140,6 +4140,8 @@ router.get('/admin/relacionamentos', adminAuth, async (req, res) => {
         telefoneB: telefoneExibicao(jidB),
         tipo:      u.casadoTipo  || 'namoro',
         desde:     u.casadoDesde || null,
+        namoroDesde: u.casadoNamoroDesde || null,
+        casamentoDesde: u.casadoCasamentoDesde || null,
         idGrupo:   u.casadoGrupo || null,
         nomeGrupo: u.casadoGrupo
           ? (nomesGruposRelMap[u.casadoGrupo] || nomeGrupoFallback(u.casadoGrupo))
@@ -4167,7 +4169,7 @@ router.post('/admin/relacionamentos/encerrar', adminAuth, async (req, res) => {
 
     await Usuario.updateMany(
       { idWhatsApp: { $in: [jidA, jidB] } },
-      { $unset: { casadoCom: '', casadoTipo: '', casadoDesde: '' } }
+      { $unset: { casadoCom: '', casadoTipo: '', casadoDesde: '', casadoNamoroDesde: '', casadoCasamentoDesde: '' } }
     );
 
     return res.json({ ok: true });
@@ -4369,6 +4371,16 @@ router.delete('/auth/conta', auth, async (req, res) => {
 });
 
 // ─── Moderação PPP: somente sessões administrativas autenticadas ──────────────
+const { createAdminBillingRouter } = require('./api.admin.billing');
+router.use('/admin/billing', createAdminBillingRouter({
+  adminAuth,
+  getBotSock: () => {
+    try {
+      const botModule = require.cache[require.resolve('../bot')];
+      return botModule?.exports?.getBotSock?.() || null;
+    } catch { return null; }
+  },
+}));
 const { createAdminPppRouter } = require('./api.admin.ppp');
 router.use('/admin/ppp', createAdminPppRouter({
   adminAuth,

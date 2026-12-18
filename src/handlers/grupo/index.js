@@ -49,7 +49,7 @@ const {
   handleRegras,
   handleSetRegras,
   handleAdms,
-  handleStatsGrupo,
+  handleFiltros,
 } = require('./info');
 
 const {
@@ -110,7 +110,7 @@ module.exports = {
   handleRegras,
   handleSetRegras,
   handleAdms,
-  handleStatsGrupo,
+  handleFiltros,
 
   // Interação com o grupo
   handleSorteio,

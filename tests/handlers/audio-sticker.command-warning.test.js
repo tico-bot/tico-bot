@@ -236,12 +236,13 @@ test('/saudio também aceita selecionar primeiro o áudio e depois enviar a imag
       sock, imageMsg, imageMsg.message, jid, null, jid, null
     );
 
-    const sticker = sent.find(payload => payload?.sticker && payload?.stickerAudio);
+    const sticker = sent.find(payload => payload?.sticker && payload?.sound);
     assert.equal(handled, true);
     assert.ok(sticker, 'should send the sound sticker after the image arrives');
     assert.ok(downloadedMessage?.message?.imageMessage, 'should download the image sent after the audio');
-    assert.ok(sticker.stickerAudio.seconds >= 1 && sticker.stickerAudio.seconds <= 10);
-    assert.equal(sticker.stickerAudio.mimetype, 'audio/ogg; codecs=opus');
+    assert.ok(Buffer.isBuffer(sticker.sound));
+    assert.ok(await getDuration(sticker.sound, 'ogg') <= 10);
+    assert.equal(sticker.sound.toString('ascii', 0, 4), 'OggS');
   } finally {
     mediaBuffer = null;
     downloadedMessage = null;
@@ -346,12 +347,12 @@ test('/saudio também aceita selecionar primeiro o áudio e depois enviar um ví
       message: { videoMessage: { mimetype: 'video/mp4', seconds: 5 } },
     };
     const handled = await handlePendingVisual(sock, videoMsg, videoMsg.message, jid, null, jid, null);
-    const sticker = sent.find(payload => payload?.sticker && payload?.stickerAudio);
+    const sticker = sent.find(payload => payload?.sticker && payload?.sound);
 
     assert.equal(handled, true);
     assert.ok(sticker, 'should create a sound sticker after the video arrives');
     assert.ok(sticker.sticker.length > 100);
-    assert.ok(sticker.stickerAudio.seconds <= 10);
+    assert.ok(await getDuration(sticker.sound, 'ogg') <= 10);
   } finally {
     mediaBuffer = null;
     downloadedMessage = null;
@@ -408,12 +409,12 @@ test('/saudio corta automaticamente o áudio acima de 10 segundos e avisa antes 
 
     const trimNoticeIndex = sent.findIndex(payload =>
       typeof payload?.text === 'string' && /Vou cortar e manter os primeiros/.test(payload.text));
-    const stickerIndex = sent.findIndex(payload => payload?.sticker && payload?.stickerAudio);
+    const stickerIndex = sent.findIndex(payload => payload?.sticker && payload?.sound);
     assert.equal(handled, true);
     assert.ok(trimNoticeIndex >= 0, 'should explain that the audio will be trimmed');
     assert.match(sent[trimNoticeIndex].text, /10 segundos/);
     assert.ok(stickerIndex > trimNoticeIndex, 'the warning should arrive before the sound sticker');
-    assert.ok(sent[stickerIndex].stickerAudio.seconds <= 10);
+    assert.ok(await getDuration(sent[stickerIndex].sound, 'ogg') <= 10);
   } finally {
     mediaBuffer = null;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -478,7 +479,7 @@ test('/saudio aceita vídeo animado e depois anexa o áudio enviado separadament
       null,
     );
 
-    const soundSticker = sent.find(payload => payload?.sticker && payload?.stickerAudio);
+    const soundSticker = sent.find(payload => payload?.sticker && payload?.sound);
     assert.equal(handled, true);
     assert.ok(soundSticker, 'should send the animated sticker with the separately provided audio');
   } finally {
@@ -541,11 +542,11 @@ test('/saudio corta áudio longo quando a pessoa envia o áudio antes da imagem'
       message: { imageMessage: { mimetype: 'image/png' } },
     };
     const handled = await handlePendingVisual(sock, imageMsg, imageMsg.message, jid, null, jid, null);
-    const sticker = sent.find(payload => payload?.sticker && payload?.stickerAudio);
+    const sticker = sent.find(payload => payload?.sticker && payload?.sound);
 
     assert.equal(handled, true);
     assert.ok(sticker, 'should send the sound sticker with the cropped audio');
-    assert.ok(sticker.stickerAudio.seconds <= 10);
+    assert.ok(await getDuration(sticker.sound, 'ogg') <= 10);
   } finally {
     mediaBuffer = null;
     downloadedMessage = null;

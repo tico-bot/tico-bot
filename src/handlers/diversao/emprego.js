@@ -12,6 +12,7 @@ const { enviarMensagemTico } = require('./tico-ui');
 const { normalizarNomeComando, extrairArgumentosComando } = require('../../utils/commandItem');
 const { randomUUID } = require('node:crypto');
 const { obterMinutosDia } = require('../../utils/tempo');
+const { formatarCabecalhoTrabalho } = require('../../utils/trabalho-format');
 let CarteiraGrupo;
 let getCarteira;
 let alterarGold;
@@ -517,7 +518,7 @@ function calcularTempoForaHorario(desde, ate) {
 function _msgForaHorario() {
   const falta = msParaAbertura();
   return (
-    `🌙 *FORA DO HORÁRIO COMERCIAL*\n\n` +
+    formatarCabecalhoTrabalho('FORA DO HORÁRIO') +
     `Os empregos funcionam das *${LABEL_HORARIO}*.\n\n` +
     `⏰ Expediente abre em: *${formatMs(falta)}*\n` +
     `💡 _Seu tempo de tolerância está congelado até a abertura!_`
@@ -553,7 +554,7 @@ async function handleProcurarEmprego(sock, msg, jid, caption) {
       const falta    = bloqueio - Date.now();
       if (falta > 0) {
         return reply(sock, jid, msg,
-          `⏳ *AGUARDE PARA SE REEMPREGAR*\n\n` +
+          formatarCabecalhoTrabalho('REEMPREGAR') +
           `Você pediu demissão recentemente.\n` +
           `Agência de empregos liberada em: *${formatMs(falta)}*\n\n` +
           `_Aguarde o processamento da sua saída voluntária._`
@@ -564,7 +565,7 @@ async function handleProcurarEmprego(sock, msg, jid, caption) {
     // 2. Histórico sujo
     if (carteira.historicoSujo && Math.random() >= 0.30) {
       return reply(sock, jid, msg,
-        `📋 *HISTÓRICO SUJO DETECTADO*\n\n` +
+        formatarCabecalhoTrabalho('HISTÓRICO SUJO') +
         `Você foi demitido por justa causa anteriormente.\n` +
         `As empresas recusaram sua candidatura desta vez...\n\n` +
         `💡 Tente novamente! Você tem *30%* de chance de ser contratado.`
@@ -588,7 +589,7 @@ async function handleProcurarEmprego(sock, msg, jid, caption) {
       ).join('\n\n');
 
       return reply(sock, jid, msg,
-        `🏢 *AGÊNCIA DE EMPREGOS — VAGAS DISPONÍVEIS*\n\n` +
+        formatarCabecalhoTrabalho('VAGAS DISPONÍVEIS') +
         `📊 Seu Nível Atual: *Lv.${userLevel}*\n` +
         `🎖️ Categoria Liberada: *${tierAtual.nomeTier}*\n\n` +
         `👇 *ESCOLHA SEU NOVO EMPREGO (1 a 7):*\n\n` +
@@ -622,7 +623,8 @@ async function handleProcurarEmprego(sock, msg, jid, caption) {
 
     if (!cargoEscolhido) {
       return reply(sock, jid, msg,
-        `⚠️ Vaga inválida! Escolha um número de *1 a 7* referente às vagas disponíveis para o seu nível.\n\n` +
+        formatarCabecalhoTrabalho('VAGA INVÁLIDA') +
+        `⚠️ Escolha um número de *1 a 7* referente às vagas disponíveis para o seu nível.\n\n` +
         `Digite apenas *!procuraremprego* para ver a lista.`
       );
     }
@@ -630,7 +632,7 @@ async function handleProcurarEmprego(sock, msg, jid, caption) {
     // Verifica se possui nível mínimo para a vaga escolhida
     if (userLevel < cargoEscolhido.tierInfo.nivelMin) {
       return reply(sock, jid, msg,
-        `⚠️ *NÍVEL INSUFICIENTE*\n\n` +
+        formatarCabecalhoTrabalho('NÍVEL INSUFICIENTE') +
         `A vaga *${cargoEscolhido.nome}* exige Nível *${cargoEscolhido.tierInfo.nivelMin}+*.\n` +
         `Seu nível atual: *Lv.${userLevel}*.`
       );
@@ -656,7 +658,7 @@ async function handleProcurarEmprego(sock, msg, jid, caption) {
       cargoEscolhido.funcoes.map((f, i) => `  ${i + 1}. ${f}`).join('\n');
 
     return reply(sock, jid, msg,
-      `🎉 *PARABÉNS! VOCÊ FOI CONTRATADO!* 🎉\n\n` +
+      formatarCabecalhoTrabalho('CONTRATAÇÃO CONFIRMADA') +
       `💼 Cargo: *${cargoEscolhido.nome}*\n` +
       `🏅 Categoria: *${cargoEscolhido.tierInfo.nomeTier}*\n` +
       `💰 Salário por turno: *${formatarSaldo(cargoEscolhido.tierInfo.salarioMin, carteira)}–${formatarSaldo(cargoEscolhido.tierInfo.salarioMax, carteira)}*\n\n` +
@@ -685,13 +687,14 @@ async function handleTrabalhar(sock, msg, jid, caption = '') {
     const licenca = await republicaSocial.obterLicencaAtiva(groupId, userId);
     if (licenca) {
       return reply(sock, jid, msg,
-        `👶 *LICENÇA PARENTAL ACTIVA!*\n\n` +
+        formatarCabecalhoTrabalho('LICENÇA PARENTAL') +
         `Você está em licença de ${licenca.tipo} até *${new Date(licenca.fim).toLocaleString('pt-BR')}*.\n` +
         `A remuneração é processada pelo Fundo de Licença Parental. Você poderá voltar ao trabalho após o término.`
       );
     }
     if (!carteira.empregoAtual || carteira.empregoAtual === 'desempregado') {
       return reply(sock, jid, msg,
+        formatarCabecalhoTrabalho('SEM EMPREGO') +
         `😴 *VOCÊ ESTÁ DESEMPREGADO!*\n\n` +
         `Use *!procuraremprego* para escolher um cargo e começar a trabalhar.`
       );
@@ -700,7 +703,10 @@ async function handleTrabalhar(sock, msg, jid, caption = '') {
     const cargo = CARGO_MAP.get(carteira.empregoAtual);
     if (!cargo) {
       await CarteiraGrupo.findOneAndUpdate(filtro(userId, groupId), { $set: { empregoAtual: null } });
-      return reply(sock, jid, msg, `⚠️ Cargo inválido. Seu emprego foi resetado. Use *!procuraremprego* para se reempregar.`);
+      return reply(sock, jid, msg,
+        formatarCabecalhoTrabalho('CARGO INVÁLIDO') +
+        `Seu emprego foi resetado. Use *!procuraremprego* para se reempregar.`
+      );
     }
 
     const agora          = Date.now();
@@ -722,7 +728,7 @@ async function handleTrabalhar(sock, msg, jid, caption = '') {
     if (decorridoEfetivo < TEMPO.COOLDOWN_MS) {
       const falta = TEMPO.COOLDOWN_MS - decorridoEfetivo;
       return reply(sock, jid, msg,
-        `⏳ *TURNO EM ANDAMENTO!*\n\n` +
+        formatarCabecalhoTrabalho('TURNO EM ANDAMENTO') +
         `💼 Cargo: *${cargo.nome}*\n` +
         `🕐 Próximo turno em: *${formatMs(falta)}* _(tempo comercial)_\n\n` +
         `💡 _Você possui ${LABEL_JANELA} de tolerância após o cooldown para bater o ponto._`
@@ -750,7 +756,7 @@ async function handleTrabalhar(sock, msg, jid, caption = '') {
       );
 
       return reply(sock, jid, msg,
-        `🔴 *DEMITIDO POR JUSTA CAUSA!*\n\n` +
+        formatarCabecalhoTrabalho('🔴 JUSTA CAUSA!') +
         `Você excedeu a janela de tolerância de *${LABEL_JANELA}* no horário comercial.\n\n` +
         `📋 *Consequências:*\n` +
         `  ❌ Cargo perdido: *${cargo.nome}*\n` +
@@ -807,7 +813,7 @@ async function _executarTurno(sock, msg, jid, userId, groupId, carteira, cargo, 
   }
 
   return reply(sock, jid, msg,
-    `✅ *TURNO DE TRABALHO CONCLUÍDO!* ✅\n\n` +
+    formatarCabecalhoTrabalho('TURNO CONCLUÍDO') +
     `💼 Cargo: *${cargo.nome}*\n` +
     `🎖️ Categoria: *${tierInfo.nomeTier}*\n` +
     `${detalheFuncoes}\n` +
@@ -831,12 +837,18 @@ async function handlePromocao(sock, msg, jid) {
   try {
     const carteira = await getCarteira(userId, groupId);
     if (!carteira.empregoAtual || carteira.empregoAtual === 'desempregado') {
-      return reply(sock, jid, msg, `😴 *VOCÊ ESTÁ DESEMPREGADO!*\n\nUse *!procuraremprego* primeiro.`);
+      return reply(sock, jid, msg,
+        formatarCabecalhoTrabalho('SEM EMPREGO') +
+        `😴 *VOCÊ ESTÁ DESEMPREGADO!*\n\nUse *!procuraremprego* primeiro.`
+      );
     }
 
     const cargoAtual = CARGO_MAP.get(carteira.empregoAtual);
     if (!cargoAtual) {
-      return reply(sock, jid, msg, '⚠️ Cargo inválido. Use *!procuraremprego* para se reempregar.');
+      return reply(sock, jid, msg,
+        formatarCabecalhoTrabalho('CARGO INVÁLIDO') +
+        'Use *!procuraremprego* para se reempregar.'
+      );
     }
 
     const tierInfo   = cargoAtual.tierInfo;
@@ -844,7 +856,7 @@ async function handlePromocao(sock, msg, jid) {
 
     if (!proximoTier) {
       return reply(sock, jid, msg,
-        `🏆 *VOCÊ JÁ ESTÁ NA CATEGORIA MÁXIMA!*\n\n` +
+        formatarCabecalhoTrabalho('CATEGORIA MÁXIMA') +
         `Cargo: *${cargoAtual.nome}*\n\n` +
         `Você atingiu o topo do mercado de trabalho!`
       );
@@ -853,7 +865,7 @@ async function handlePromocao(sock, msg, jid) {
     const userLevel = CarteiraGrupo.levelFromXp(carteira?.xp ?? 0);
     if (userLevel < proximoTier.nivelMin) {
       return reply(sock, jid, msg,
-        `📋 *PROMOÇÃO INDISPONÍVEL*\n\n` +
+        formatarCabecalhoTrabalho('PROMOÇÃO INDISPONÍVEL') +
         `A próxima categoria (*${proximoTier.nomeTier}*) exige Nível *${proximoTier.nivelMin}+*.\n` +
         `Seu nível atual: *Lv.${userLevel}*.\n\n` +
         `Ganhe mais XP no grupo para desbloquear!`
@@ -864,7 +876,7 @@ async function handlePromocao(sock, msg, jid) {
     if (sucessos < tierInfo.exigenciaTurnos) {
       const faltam = tierInfo.exigenciaTurnos - sucessos;
       return reply(sock, jid, msg,
-        `📋 *PROMOÇÃO INDISPONÍVEL*\n\n` +
+        formatarCabecalhoTrabalho('PROMOÇÃO INDISPONÍVEL') +
         `Categoria Atual: *${tierInfo.nomeTier}*\n` +
         `✅ Turnos na categoria: *${sucessos}*\n` +
         `🎯 Exigência: *${tierInfo.exigenciaTurnos} turnos*\n` +
@@ -876,7 +888,7 @@ async function handlePromocao(sock, msg, jid) {
     const vagasTexto = proximoTier.cargos.map(c => `  • *${c.id}.* ${c.nome}`).join('\n');
 
     return reply(sock, jid, msg,
-      `🎊 *PARABÉNS! VOCÊ QUALIFICOU PARA PROMOÇÃO DE CATEGORIA!* 🎊\n\n` +
+      formatarCabecalhoTrabalho('PROMOÇÃO LIBERADA') +
       `📤 Categoria anterior: *${tierInfo.nomeTier}*\n` +
       `📥 Nova categoria liberada: *${proximoTier.nomeTier}*\n\n` +
       `👇 *Vagas liberadas na nova categoria:*\n${vagasTexto}\n\n` +
@@ -900,6 +912,7 @@ async function handleEmprego(sock, msg, jid) {
     const carteira = await getCarteira(userId, groupId);
     if (!carteira.empregoAtual || carteira.empregoAtual === 'desempregado') {
       return reply(sock, jid, msg,
+        formatarCabecalhoTrabalho('SEM EMPREGO') +
         `😴 *VOCÊ ESTÁ DESEMPREGADO*\n\n` +
         `Use *!procuraremprego* para escolher um cargo entre as vagas disponíveis!`
       );
@@ -908,7 +921,10 @@ async function handleEmprego(sock, msg, jid) {
     const cargo = CARGO_MAP.get(carteira.empregoAtual);
     if (!cargo) {
       await CarteiraGrupo.findOneAndUpdate(filtro(userId, groupId), { $set: { empregoAtual: null } });
-      return reply(sock, jid, msg, `⚠️ Cargo inválido. Seu emprego foi resetado. Use *!procuraremprego* para escolher um novo.`);
+      return reply(sock, jid, msg,
+        formatarCabecalhoTrabalho('CARGO INVÁLIDO') +
+        `Seu emprego foi resetado. Use *!procuraremprego* para escolher um novo.`
+      );
     }
 
     const tierInfo   = cargo.tierInfo;
@@ -938,7 +954,7 @@ async function handleEmprego(sock, msg, jid) {
       cargo.funcoes.map((f, i) => `  ${i + 1}. ${f}`).join('\n');
 
     let texto =
-      `💼 *SEU CARGO ATUAL NESTE GRUPO*\n\n` +
+      formatarCabecalhoTrabalho('MEU EMPREGO') +
       `🏢 Cargo: *${cargo.nome}*\n` +
       `🎖️ Categoria: *${tierInfo.nomeTier}*\n` +
       `💰 Salário por turno: *${formatarSaldo(tierInfo.salarioMin, carteira)}–${formatarSaldo(tierInfo.salarioMax, carteira)}*\n` +
@@ -965,7 +981,10 @@ async function handleDemitir(sock, msg, jid) {
   try {
     const carteira = await getCarteira(userId, groupId);
     if (!carteira.empregoAtual || carteira.empregoAtual === 'desempregado') {
-      return reply(sock, jid, msg, `😴 *VOCÊ JÁ ESTÁ DESEMPREGADO!*\n\nUse *!procuraremprego* para se candidatar.`);
+      return reply(sock, jid, msg,
+        formatarCabecalhoTrabalho('SEM EMPREGO') +
+        `😴 *VOCÊ JÁ ESTÁ DESEMPREGADO!*\n\nUse *!procuraremprego* para se candidatar.`
+      );
     }
 
     const cargo = CARGO_MAP.get(carteira.empregoAtual);
@@ -985,7 +1004,7 @@ async function handleDemitir(sock, msg, jid) {
     );
 
     return reply(sock, jid, msg,
-      `👋 *VOCÊ PEDIU DEMISSÃO!* 👋\n\n` +
+      formatarCabecalhoTrabalho('👋 VOCÊ PEDIU DEMISSÃO!') +
       `Cargo encerrado: *${cargo?.nome ?? carteira.empregoAtual}*\n\n` +
       `✅ Seu histórico permanece limpo (saída voluntária).\n` +
       `⏳ Agência de empregos liberada em *20 minutos*.\n\n` +

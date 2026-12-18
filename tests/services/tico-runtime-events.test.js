@@ -182,3 +182,58 @@ test('saída de membro resolve aliases, encerra relações e remove entradas do 
   assert.ok(calls.some(call => call[0] === 'delete-wallet'));
   assert.ok(calls.some(call => call[0] === 'delete-config'));
 });
+
+test('saída de participante delega ao Tico Família quando o serviço novo está injectado', async () => {
+  const socket = createSocket({
+    id: 'bot@s.whatsapp.net',
+    lid: 'bot@lid',
+  });
+  const calls = [];
+  registerGroupParticipantsUpdateEvent(socket, {
+    invalidateGroupMetadataCached: id => calls.push(['invalidate', id]),
+    atividadeSemanalHandler: {
+      registrarEntradaGrupo: async () => {},
+      registrarSaidaGrupo: async (id, participants) => calls.push(['activity-leave', id, participants]),
+      limparGrupoAtividade: async () => {},
+    },
+    relacionamentoHandler: {
+      handleGroupParticipantLeave: async () => 0,
+    },
+    relacionamentos: {},
+    saveData() {},
+    processarBemVindo: async () => {},
+    getParticipantJids: participant => participant.ids || [],
+    normalizarJidUsuario: value => value,
+    normalizarJidComDominio: value => value,
+    resolveIdentityAliases: async ids => [...ids, 'resolved@s.whatsapp.net'],
+    Filho: {
+      find() { throw new Error('Não deve consultar o model legado'); },
+      deleteMany() { throw new Error('Não deve remover directamente pelo Runtime'); },
+    },
+    CarteiraGrupo: { deleteMany: async () => ({ deletedCount: 0 }) },
+    GrupoConfig: { deleteOne: async () => ({}) },
+    tratarSaidaPessoaAdotada: async args => {
+      calls.push(['familia-service', args]);
+      return {
+        filhos: [{ _id: 'filho-adotivo-1', nome: 'Caio' }],
+        quantidadeRemovida: 1,
+      };
+    },
+    logger: { log() {}, error() {} },
+  });
+
+  const listener = socket.ev.listeners('group-participants.update')[0];
+  await listener({
+    id: 'grupo@g.us',
+    participants: [{ ids: ['pessoa@lid', '5511999999999@s.whatsapp.net'] }],
+    action: 'remove',
+  });
+
+  const chamadaFamilia = calls.find(call => call[0] === 'familia-service');
+  assert.ok(chamadaFamilia);
+  assert.equal(chamadaFamilia[1].idGrupo, 'grupo@g.us');
+  assert.ok(chamadaFamilia[1].identidades.includes('pessoa@lid'));
+  assert.ok(chamadaFamilia[1].identidades.includes('resolved@s.whatsapp.net'));
+  assert.equal(socket.messages.length, 1);
+  assert.match(socket.messages[0].payload.text, /Caio.*saiu do grupo/su);
+});

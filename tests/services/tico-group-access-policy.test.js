@@ -6,8 +6,12 @@ const {
   getGroupAccessStatus,
   invalidateGroupAccessCache,
   buildLimitedGroupAccessNotice,
+  FREE_GROUP_COMMANDS,
+  FREE_GROUP_COMMAND_DEPENDENCIES,
+  isFreeGroupCommandAllowed,
 } = require('../../src/services/tico-group-access-policy');
 const { formatarSaidaTico } = require('../../src/services/tico-messages/socket');
+const { extractInteractiveCommand } = require('../../src/services/tico-messages');
 
 const groupId = '120363000000000001@g.us';
 const now = new Date('2026-12-16T12:00:00.000Z');
@@ -75,10 +79,10 @@ test('não bloqueia comandos quando o banco está indisponível', async () => {
 
 test('monta o aviso com os comandos liberados e a orientação dos planos', () => {
   const notice = buildLimitedGroupAccessNotice('!');
-  assert.match(notice, /!sa — Figurinha em áudio/u);
-  assert.match(notice, /!s — Figurinha/u);
-  assert.match(notice, /somente nos planos pagos/u);
+  assert.match(notice, /60 COMANDOS PRINCIPAIS \+ 13 AUXILIARES/u);
+  assert.match(notice, /!menu/u);
   assert.match(notice, /!planos/u);
+  assert.doesNotMatch(notice, /!sa — Figurinha/u);
 
   const formatted = formatarSaidaTico(notice);
   const headerLines = formatted.split(/\r?\n/u).filter(line => line.startsWith('┏'));
@@ -89,6 +93,90 @@ test('monta o aviso com os comandos liberados e a orientação dos planos', () =
   );
   assert.deepEqual(duplicatedSidebars, [], 'cada linha deve ter no máximo um marcador lateral');
   assert.doesNotMatch(formatted, /⋆｡𖦹°✦/u, 'não deve preservar a moldura manual antiga');
+});
+
+test('o catálogo do modo grátis contém exactamente 60 comandos públicos únicos', () => {
+  assert.equal(FREE_GROUP_COMMANDS.length, 60);
+  assert.equal(new Set(FREE_GROUP_COMMANDS).size, 60);
+});
+
+test('há 13 comandos auxiliares para completar os recursos liberados', () => {
+  assert.equal(FREE_GROUP_COMMAND_DEPENDENCIES.size, 13);
+  for (const command of [
+    'lojafood', 'lojapet', 'lojatec', 'lojacasal',
+    'pescar', 'varas', 'iscas', 'buypesca', 'inventariopesca',
+    'sellpesca', 'givepesca', 'rankingpesca', 'statspesca',
+  ]) assert.equal(FREE_GROUP_COMMAND_DEPENDENCIES.has(command), true, command);
+});
+
+test('libera comandos gratuitos, aliases oficiais e navegação de menus', () => {
+  for (const command of [
+    '!s', '/sa', '!ping', '.piada', '#prata', '!quiz', '!quizfutebol',
+    '!gold', '!rankgold', '!inv', '!codigomorse', '!charadas', '!nivel',
+    '!menu', '!menu categoria admin', '/menujogos', '!menuadm', '!menuvip',
+    '!menubaixar', '!planos', '!lojafood', '!lojapet', '!lojatec', '!lojacasal',
+    '!pescar', '!varas', '!lojavara', '!iscas', '!lojaisca', '!buypesca Vara de Bambu',
+    '!inventariopesca', '!invpesca', '!sellpesca peixe', '!givepesca',
+    '!rankingpesca', '!statspesca', '!level on', '/level off',
+  ]) {
+    assert.equal(isFreeGroupCommandAllowed(command), true, command + ' should be allowed');
+  }
+});
+
+test('bloqueia comandos fora do catálogo e subcomandos administrativos', () => {
+  for (const command of [
+    '!antilink', '!promover', '!som', '!tiktok https://example.com',
+    '!level enable', '!nivel qualquer-coisa', '!suportevip', '!planos vip',
+  ]) {
+    assert.equal(isFreeGroupCommandAllowed(command), false, command + ' should be blocked');
+  }
+  assert.equal(isFreeGroupCommandAllowed('!level'), true);
+  assert.equal(isFreeGroupCommandAllowed('!level on'), true);
+  assert.equal(isFreeGroupCommandAllowed('!level off'), true);
+});
+
+test('aceita a resposta interna do Quiz somente quando veio de botão interactivo', () => {
+  assert.equal(isFreeGroupCommandAllowed('/quizresposta A'), false);
+  assert.equal(isFreeGroupCommandAllowed('/quizresposta A', {
+    interactiveCommand: '/quizresposta A',
+  }), true);
+  assert.equal(isFreeGroupCommandAllowed('/quizresposta B', {
+    interactiveCommand: '/quizresposta A',
+  }), false);
+  const shopCallbacks = [
+    '/ticoloja-categoria food 1',
+    '/ticoloja-item item_key',
+    '/ticoloja-confirm abc123def4567890',
+    '/ticoloja-cancel abc123def4567890',
+  ];
+  for (const callback of shopCallbacks) {
+    assert.equal(isFreeGroupCommandAllowed(callback), false, 'typed internal callback must be blocked');
+    assert.equal(isFreeGroupCommandAllowed(callback, { interactiveCommand: callback }), true,
+      'trusted button callback must pass: ' + callback);
+  }
+});
+
+test('converte os botões reais da loja em callbacks internos autorizados', () => {
+  const callbacks = [
+    ['tico:shop:category:food', '/ticoloja-categoria food 1'],
+    ['tico:shop:category:pets:2', '/ticoloja-categoria pets 2'],
+    ['tico:shop:item:pao_de_queijo', '/ticoloja-item pao_de_queijo'],
+    ['tico:shop:confirm:0123456789abcdef', '/ticoloja-confirm 0123456789abcdef'],
+    ['tico:shop:cancel:0123456789abcdef', '/ticoloja-cancel 0123456789abcdef'],
+  ];
+
+  for (const [id, expected] of callbacks) {
+    const extracted = extractInteractiveCommand({
+      interactiveResponseMessage: {
+        nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }) },
+      },
+    });
+    assert.equal(extracted, expected, 'unexpected callback mapping for ' + id);
+    assert.equal(isFreeGroupCommandAllowed(extracted), false,
+      'internal command text must not be executable manually');
+    assert.equal(isFreeGroupCommandAllowed(extracted, { interactiveCommand: extracted }), true,
+      'trusted Native Flow response should pass: ' + id);
+  }
 });
 
 test('permite invalidar o cache de um grupo ou de todos', () => {

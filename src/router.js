@@ -53,6 +53,7 @@ const { isBotNumberBlocked } = require('./services/tico-security/bot-access-poli
 const {
   getGroupAccessStatus,
   buildLimitedGroupAccessNotice,
+  isFreeGroupCommandAllowed,
 } = require('./services/tico-group-access-policy');
 const { hasUnrestrictedTicoAccess } = require('./config/tico-access-users');
 
@@ -425,8 +426,18 @@ async function handleMessage(sock, msg) {
       : []),
   ]);
 
-  // Grupos sem assinatura mantêm apenas os comandos gratuitos de figurinhas.
-  // O estado é consultado antes de qualquer handler para impedir acessos indirectos.
+  if (isGroup && (
+    matchCmd(cmdWord, 'recuperar')
+    || matchCmd(cmdWord, 'recuperarsenha')
+    || matchCmd(cmdWord, 'token')
+  )) {
+    await sock.sendMessage(jid, {
+      text: '🔐 Por segurança, solicite o código de recuperação diretamente na conversa privada com o Tico. Este comando não pode ser usado em grupos.',
+    }, { quoted: msg });
+    return;
+  }
+
+  // Free groups can execute only the centrally listed commands and view-only menus.
   let grupoAcessoLimitado = false;
   const mensagemComMidia = Boolean(imageMsg || videoMsg || audioMsg || documentMsg);
   if (isGroup && (isAnyCmd(caption) || mensagemComMidia)) {
@@ -436,9 +447,10 @@ async function handleMessage(sock, msg) {
     grupoAcessoLimitado = statusAcesso === 'limited';
 
     if (grupoAcessoLimitado && isAnyCmd(caption)) {
-      const comandoGratuito = matchCmd(cmdWord, 'sa') || matchCmd(cmdWord, 's');
-      const comandoMenu = matchCmd(cmdWord, 'menu');
-      if (!comandoGratuito && !comandoMenu) {
+      const comandoPermitido = isFreeGroupCommandAllowed(caption, {
+        interactiveCommand: interactivePlayCommand,
+      });
+      if (!comandoPermitido) {
         await sock.sendMessage(jid, {
           text: buildLimitedGroupAccessNotice(getPrefix(jid)),
         }, { quoted: msg });
@@ -1117,7 +1129,7 @@ async function handleMessage(sock, msg) {
           : null));
 
     if (!usuario?.idWhatsApp) {
-      await sock.sendMessage(jid, { text: '❌ Não consegui localizar um perfil para esse número. Envie uma mensagem ao bot em um grupo e tente novamente.' }, { quoted: msg });
+      await sock.sendMessage(jid, { text: '❌ Não consegui localizar um perfil para esse número. Confirme se sua conta está cadastrada no Tico e tente novamente.' }, { quoted: msg });
       return;
     }
 
@@ -1154,13 +1166,16 @@ async function handleMessage(sock, msg) {
     try {
       await sock.sendMessage(pnJid, {
         text:
-          `🔐 *TICO BOT — CÓDIGO DE RECUPERAÇÃO / VERIFICAÇÃO*\n\n` +
-          `Seu código de 6 dígitos é:\n\n👉 *${codigo}*\n\n` +
-          `⏰ Válido por 15 minutos. Não compartilhe com ninguém.`,
+          `┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓\n` +
+          `┋✦ 🔐 TICO BOT — RECUPERAÇÃO ✦\n` +
+          `┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛\n\n` +
+          `┋• Seu código de 6 dígitos é:\n` +
+          `┋\n` +
+          `┋• 👉 *${codigo}*\n` +
+          `┋\n` +
+          `┋• ⏰ Válido por 15 minutos. Não compartilhe com ninguém.\n` +
+          `┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
       });
-      await sock.sendMessage(jid, {
-        text: '🔐 Enviei o código de recuperação na sua conversa privada com o bot. Por segurança, ele não é exibido no grupo. Não compartilhe esse código.',
-      }, { quoted: msg });
     } catch (sendError) {
       await OtpCadastro.updateOne(
         { idWhatsApp: idCanonico, codigo: codigoHash, usado: false },
@@ -1185,7 +1200,7 @@ async function handleMessage(sock, msg) {
 
   // ── MENUS ─────────────────────────────────────────────────────
   if (matchCmd(cmdWord, 'menu') || matchCmdStart(cmd, 'menu '))
-    { await utilidadeHandler.handleMenu(sock, msg, jid, caption, getPrefix, author, { modoInterface: modoInterfaceAtual, modoGratis: grupoAcessoLimitado }); return; }
+    { await utilidadeHandler.handleMenu(sock, msg, jid, caption, getPrefix, author, { modoInterface: modoInterfaceAtual }); return; }
   if (matchCmd(cmdWord, 'menuutil'))
     { await utilidadeHandler.handleMenuUtil(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'menujogos'))
@@ -1379,8 +1394,8 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleAdms(sock, msg, jid, caption, contactNames); return; }
   if (matchCmd(cmdWord, 'rankmsg'))
     { await grupoHandler.handleRanking(sock, msg, jid, groupMsgCount, contactNames); return; }
-  if (matchCmd(cmdWord, 'statsgrupo') || matchCmd(cmdWord, 'estatisticas'))
-    { await grupoHandler.handleStatsGrupo(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'filtros'))
+    { await grupoHandler.handleFiltros(sock, msg, jid); return; }
 
   // ── ECONOMIA ──────────────────────────────────────────────────
   if (matchCmd(cmdWord, 'prata') || matchCmd(cmdWord, 'reais') || matchCmd(cmdWord, 'real') || matchCmd(cmdWord, 'gold'))
@@ -1980,14 +1995,6 @@ async function handleMessage(sock, msg) {
 
   if (matchCmd(cmdWord, 'rename') || matchCmdStart(cmd, 'rename ')) {
     await renomearFigHandler.handleRenameSticker(sock, msg, content, jid, caption, author, stickerCount);
-    return;
-  }
-
-  if (
-    matchCmd(cmdWord, 'renomearfig') || matchCmdStart(cmd, 'renomearfig ') ||
-    matchCmd(cmdWord, 'renamefig') || matchCmdStart(cmd, 'renamefig ')
-  ) {
-    await renomearFigHandler.handleRenomearFig(sock, msg, content, jid, caption, author, stickerCount);
     return;
   }
 

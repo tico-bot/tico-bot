@@ -4,6 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+process.env.TICO_SOUND_STICKER_CACHE_FILE = path.join(os.tmpdir(), 'tico-sound-cache-handler-' + process.pid + '.json');
 const sharp = require('sharp');
 const WebP = require('node-webpmux');
 const {
@@ -17,6 +19,11 @@ const {
   handleRenameSticker,
   MAX_DESCRIPTION_LENGTH,
 } = require('../../src/handlers/renomearfig');
+const { cacheSoundStickerMessage, clearSoundStickerCache } = require('../../src/services/tico-media/sound-sticker-cache');
+test.after(() => {
+  try { fs.rmSync(process.env.TICO_SOUND_STICKER_CACHE_FILE, { force: true }); } catch { /* ignore */ }
+  delete process.env.TICO_SOUND_STICKER_CACHE_FILE;
+});
 
 const jid = 'renomearfig-test@g.us';
 const sender = '5565990000000@s.whatsapp.net';
@@ -34,7 +41,7 @@ function makeContent(withSticker = true) {
     participant: sender,
     quotedMessage: withSticker ? { stickerMessage: { mimetype: 'image/webp' } } : { imageMessage: {} },
   };
-  return { extendedTextMessage: { text: '/renomearfig texto', contextInfo } };
+  return { extendedTextMessage: { text: '/rename texto', contextInfo } };
 }
 
 function makeSocket() {
@@ -54,6 +61,13 @@ async function readStickerMetadata(buffer) {
   await image.load(buffer);
   const length = image.exif.readUIntLE(14, 4);
   return JSON.parse(image.exif.subarray(22, 22 + length).toString('utf8'));
+}
+
+function createSoundAudio(length = 256, fill = 7) {
+  const audio = Buffer.alloc(length, fill);
+  Buffer.from('OggS').copy(audio, 0);
+  Buffer.from('OpusHead').copy(audio, 28);
+  return audio;
 }
 
 async function createSticker() {
@@ -79,7 +93,7 @@ test('renomeia uma figurinha citada, mantendo o Tico, o telefone e adicionando d
     msg,
     content,
     jid,
-    '/renomearfig Minha figurinha especial',
+    '/rename Minha figurinha especial',
     'Fulano',
     new Map(),
     {
@@ -105,11 +119,11 @@ test('renomeia uma figurinha citada, mantendo o Tico, o telefone e adicionando d
   assert.deepEqual(sock.sent[1][1].react.text, '✅');
 });
 
-test('renomeia figurinha sonora preservando o áudio incorporado', async () => {
+test('renomeia figurinha sonora usando o campo nativo sound do Baileys', async () => {
   const sock = makeSocket();
   const msg = makeMessage();
   const sourceSticker = await createSticker();
-  const sourceAudio = Buffer.alloc(256, 7);
+  const sourceAudio = createSoundAudio(256, 7);
   const quotedSticker = {
     stickerMessage: {
       mimetype: 'image/webp',
@@ -123,7 +137,7 @@ test('renomeia figurinha sonora preservando o áudio incorporado', async () => {
   };
   const content = {
     extendedTextMessage: {
-      text: '/renomearfig figurinha com som',
+      text: '/rename figurinha com som',
       contextInfo: {
         stanzaId: 'quoted-sound-sticker',
         participant: sender,
@@ -138,7 +152,7 @@ test('renomeia figurinha sonora preservando o áudio incorporado', async () => {
     msg,
     content,
     jid,
-    '/renomearfig Figurinha sonora renomeada',
+    '/rename Figurinha sonora renomeada',
     'Fulano',
     new Map(),
     {
@@ -164,9 +178,8 @@ test('renomeia figurinha sonora preservando o áudio incorporado', async () => {
 
   const payload = sock.sent[0][1];
   assert.ok(Buffer.isBuffer(payload.sticker));
-  assert.deepEqual(payload.stickerAudio.audio, sourceAudio);
-  assert.equal(payload.stickerAudio.seconds, 3);
-  assert.equal(payload.stickerAudio.mimetype, 'audio/ogg; codecs=opus');
+  assert.deepEqual(payload.sound, sourceAudio);
+  assert.equal(payload.stickerAudio, undefined);
 
   const metadata = await readStickerMetadata(payload.sticker);
   assert.match(metadata['sticker-pack-publisher'], /Descrição: Figurinha sonora renomeada/);
@@ -179,14 +192,14 @@ test('exige uma descrição e resposta directa a uma figurinha', async () => {
   const msg = makeMessage();
 
   const noDescription = await handleRenomearFig(
-    sock, msg, makeContent(true), jid, '/renamefig', 'Fulano', new Map(),
+    sock, msg, makeContent(true), jid, '/rename', 'Fulano', new Map(),
     { async downloadMediaMessage() { throw new Error('não deveria baixar'); } },
   );
   assert.equal(noDescription, false);
   assert.match(sock.sent[0][1].text, /Minha descrição/);
 
   const noSticker = await handleRenomearFig(
-    sock, msg, makeContent(false), jid, '/renamefig texto', 'Fulano', new Map(),
+    sock, msg, makeContent(false), jid, '/rename texto', 'Fulano', new Map(),
     { async downloadMediaMessage() { throw new Error('não deveria baixar'); } },
   );
   assert.equal(noSticker, false);
@@ -201,7 +214,7 @@ test('recusa descrições acima de 120 caracteres sem baixar a mídia', async ()
     msg,
     makeContent(true),
     jid,
-    '/renomearfig ' + 'x'.repeat(MAX_DESCRIPTION_LENGTH + 1),
+    '/rename ' + 'x'.repeat(MAX_DESCRIPTION_LENGTH + 1),
     'Fulano',
     new Map(),
     { async downloadMediaMessage() { throw new Error('não deveria baixar'); } },
@@ -303,7 +316,7 @@ test('!rename preserva o áudio incorporado na figurinha sonora', async () => {
   const sock = makeSocket();
   const msg = makeMessage();
   const sourceSticker = await createSticker();
-  const sourceAudio = Buffer.alloc(256, 9);
+  const sourceAudio = createSoundAudio(256, 9);
   const quotedSticker = {
     stickerMessage: {
       mimetype: 'image/webp',
@@ -346,8 +359,8 @@ test('!rename preserva o áudio incorporado na figurinha sonora', async () => {
 
   assert.equal(result, true);
   const payload = sock.sent[0][1];
-  assert.deepEqual(payload.stickerAudio.audio, sourceAudio);
-  assert.equal(payload.stickerAudio.seconds, 4);
+  assert.deepEqual(payload.sound, sourceAudio);
+  assert.equal(payload.stickerAudio, undefined);
   const metadata = await readStickerMetadata(payload.sticker);
   assert.equal(metadata['sticker-pack-name'], 'tema novo');
   assert.equal(metadata['sticker-pack-publisher'], 'Tico Bot');
@@ -389,7 +402,7 @@ test('não envia dados inválidos como figurinha', async () => {
     makeMessage(),
     makeContent(true),
     jid,
-    '/renomearfig descrição',
+    '/rename descrição',
     'Fulano',
     new Map(),
     { async downloadMediaMessage() { return Buffer.from('não é WebP'); } },
@@ -398,4 +411,188 @@ test('não envia dados inválidos como figurinha', async () => {
   assert.equal(result, false);
   assert.equal(sock.sent.some(([, payload]) => Boolean(payload.sticker)), false);
   assert.match(sock.sent[sock.sent.length - 1][1].text, /não consegui renomear/i);
+});
+
+test('!rename and !roubarfig preserve sound and the quoted sticker key', async () => {
+  const sourceSticker = await createSticker();
+  const sourceAudio = createSoundAudio(512, 23);
+  const commands = [
+    { name: '!rename', handler: handleRenameSticker, caption: '!rename Nome novo' },
+    { name: '!roubarfig', handler: handleRoubarFig, caption: '!roubarfig' },
+  ];
+
+  for (const command of commands) {
+    const sock = makeSocket();
+    const msg = makeMessage();
+    const content = {
+      extendedTextMessage: {
+        text: command.caption,
+        contextInfo: {
+          stanzaId: 'quoted-sound-' + command.name.slice(1),
+          participant: sender,
+          // Simula uma figurinha enviada pelo próprio bot/usuário.
+          fromMe: true,
+          quotedMessage: {
+            stickerMessage: {
+              mimetype: 'image/webp',
+              audioMessage: {
+                mimetype: 'audio/ogg; codecs=opus',
+                seconds: 4,
+                ptt: false,
+                fileLength: sourceAudio.length,
+              },
+            },
+          },
+        },
+      },
+    };
+    const downloadedTypes = [];
+
+    const result = await command.handler(
+      sock,
+      msg,
+      content,
+      jid,
+      command.caption,
+      'Pessoa que usou o comando',
+      new Map(),
+      {
+        async downloadMediaMessage(quotedMsg, mode) {
+          assert.equal(mode, 'buffer');
+          assert.equal(quotedMsg.key.fromMe, true, command.name + ' deve preservar fromMe da figurinha citada');
+          assert.equal(quotedMsg.key.id, 'quoted-sound-' + command.name.slice(1));
+          if (quotedMsg.message.stickerMessage) {
+            downloadedTypes.push('sticker');
+            return sourceSticker;
+          }
+          if (quotedMsg.message.audioMessage) {
+            downloadedTypes.push('audio');
+            return sourceAudio;
+          }
+          throw new Error('Tipo de mídia inesperado.');
+        },
+      },
+    );
+
+    assert.equal(result, true, command.name + ' deve concluir o comando');
+    assert.deepEqual(downloadedTypes, ['sticker', 'audio'], command.name + ' deve baixar imagem e áudio');
+    const payload = sock.sent[0][1];
+    assert.ok(Buffer.isBuffer(payload.sticker), command.name + ' deve reenviar o WebP');
+    assert.deepEqual(payload.sound, sourceAudio, command.name + ' deve preservar o áudio original');
+    assert.equal(payload.stickerAudio, undefined, command.name + ' deve usar o formato nativo sound');
+    assert.equal(payload.isAnimated, true, command.name + ' deve ser enviada como figurinha animada com som');
+    assert.equal(payload.width, 512);
+    assert.equal(payload.height, 512);
+  }
+});
+
+test('recupera áudio persistido quando a citação do WhatsApp omite a faixa sonora', async () => {
+  clearSoundStickerCache();
+  const sock = makeSocket();
+  const msg = makeMessage();
+  const sourceSticker = await createSticker();
+  const sourceAudio = createSoundAudio(384, 19);
+  const audioMessage = {
+    mimetype: 'audio/ogg; codecs=opus',
+    seconds: 5,
+    fileLength: sourceAudio.length,
+    mediaKey: Buffer.alloc(32, 1),
+    directPath: '/sound-sticker/audio',
+  };
+  const originalMessage = {
+    key: {
+      remoteJid: jid,
+      id: 'original-audio-sticker',
+      fromMe: true,
+      participant: sender,
+    },
+    message: {
+      audioStickerMessage: {
+        message: {
+          stickerMessage: {
+            mimetype: 'image/webp',
+            audioMessage,
+          },
+        },
+      },
+    },
+  };
+
+  assert.equal(cacheSoundStickerMessage(originalMessage), true);
+
+  const content = {
+    extendedTextMessage: {
+      text: '!rename Nome actualizado',
+      contextInfo: {
+        stanzaId: 'original-audio-sticker',
+        participant: sender,
+        // O WhatsApp omitiu audioMessage na citação, embora o original o tivesse.
+        quotedMessage: { stickerMessage: { mimetype: 'image/webp' } },
+      },
+    },
+  };
+  const downloaded = [];
+
+  const result = await handleRenomearFig(
+    sock,
+    msg,
+    content,
+    jid,
+    '!rename Nome actualizado',
+    'Fulano',
+    new Map(),
+    {
+      async downloadMediaMessage(quotedMsg, mode) {
+        assert.equal(mode, 'buffer');
+        if (quotedMsg.message.stickerMessage) {
+          downloaded.push('sticker');
+          assert.equal(quotedMsg.key.id, 'original-audio-sticker');
+          return sourceSticker;
+        }
+        if (quotedMsg.message.audioMessage) {
+          downloaded.push('audio');
+          assert.equal(quotedMsg.key.id, 'original-audio-sticker');
+          assert.equal(quotedMsg.key.fromMe, true);
+          assert.equal(quotedMsg.message.audioMessage, audioMessage);
+          return sourceAudio;
+        }
+        throw new Error('Tipo de mídia inesperado.');
+      },
+    },
+  );
+
+  assert.equal(result, true);
+  assert.deepEqual(downloaded, ['sticker', 'audio']);
+  assert.deepEqual(sock.sent[0][1].sound, sourceAudio);
+  clearSoundStickerCache();
+});
+
+test('mantém a referência do áudio em disco para figurinhas citadas após reiniciar o Tico', async () => {
+  clearSoundStickerCache({ removePersisted: true });
+  const audioMessage = {
+    mimetype: 'audio/ogg; codecs=opus',
+    seconds: 6,
+    mediaKey: Buffer.alloc(32, 3),
+    directPath: '/persisted/sound-sticker',
+  };
+  const original = {
+    key: { remoteJid: jid, id: 'persistent-sound-sticker', fromMe: false, participant: sender },
+    message: {
+      audioStickerMessage: {
+        message: { stickerMessage: { audioMessage } },
+      },
+    },
+  };
+
+  assert.equal(cacheSoundStickerMessage(original), true);
+  const cacheModulePath = require.resolve('../../src/services/tico-media/sound-sticker-cache');
+  delete require.cache[cacheModulePath];
+  const restartedCache = require(cacheModulePath);
+  const restored = restartedCache.getCachedSoundSticker(jid, 'persistent-sound-sticker');
+
+  assert.ok(restored);
+  assert.equal(restored.key.id, 'persistent-sound-sticker');
+  assert.deepEqual(restored.audioMessage.mediaKey, audioMessage.mediaKey);
+  assert.equal(restored.audioMessage.directPath, audioMessage.directPath);
+  restartedCache.clearSoundStickerCache({ removePersisted: true });
 });

@@ -3,23 +3,16 @@
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const { unwrapMessageContent } = require('../../utils/messaging/message-content');
 const { createTicoStickerMessage } = require('../../utils/sticker-metadata');
+const {
+  buildQuotedMessage,
+  getCachedSoundStickerForQuote,
+  sendStickerWithSound,
+} = require('../../services/tico-media/sound-sticker');
 const { contarSticker: registrarSticker } = require('../../utils/persistence');
 const { logError } = require('../../utils/logging');
 
 const logger = { level: 'silent' };
 const MAX_DESCRIPTION_LENGTH = 120;
-
-function buildQuotedMessage(jid, contextInfo, quoted) {
-  return {
-    key: {
-      remoteJid: jid,
-      id: contextInfo.stanzaId,
-      fromMe: false,
-      participant: contextInfo.participant,
-    },
-    message: quoted,
-  };
-}
 
 /**
  * Aplica uma descrição personalizada a uma figurinha citada.
@@ -28,7 +21,7 @@ function buildQuotedMessage(jid, contextInfo, quoted) {
 async function handleRenomearFig(sock, msg, content, jid, caption, author, stickerCount, dependencies = {}) {
   const description = String(caption || '')
     .trim()
-    .replace(/^[!.,/]*(?:renomearfig|renamefig|roubarfig|rename)\b/i, '')
+    .replace(/^[!.,/]*(?:roubarfig|rename)\b/i, '')
     .trim();
 
   const creatorOnly = dependencies.creatorOnly === true;
@@ -39,7 +32,7 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
         ? '🎭 Responda diretamente à figurinha com /roubarfig. A cópia manterá o pacote oficial do Tico e registrará seu nome em *Feito por:*.'
         : renameOnly
           ? '🏷️ Responda a uma figurinha com:\n!rename Seu texto\n\nSeu texto ficará em destaque nos metadados e, abaixo, aparecerá apenas *Tico Bot*.'
-          : '✏️ Responda a uma figurinha com:\n/renomearfig Minha descrição\n\nO nome e o número do Tico serão preservados. Também será incluído: Feito por: seu nome.',
+          : '✏️ Responda a uma figurinha com:\n/rename Minha descrição\n\nO nome e o número do Tico serão preservados. Também será incluído: Feito por: seu nome.',
     }, { quoted: msg });
     return false;
   }
@@ -64,14 +57,19 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
         ? '⚠️ Responda diretamente à *figurinha* com /roubarfig. O comando precisa ser enviado como resposta à figurinha.'
         : renameOnly
           ? '⚠️ Responda directamente à *figurinha* com /rename e o texto que deseja destacar.'
-          : '⚠️ Responda directamente à *figurinha* com /renomearfig e a descrição desejada.',
+          : '⚠️ Responda directamente à *figurinha* com /rename e a descrição desejada.',
     }, { quoted: msg });
     return false;
   }
 
   try {
     const downloader = dependencies.downloadMediaMessage || downloadMediaMessage;
-    const quotedMsg = buildQuotedMessage(jid, contextInfo, quoted);
+    const cachedSoundSticker = getCachedSoundStickerForQuote(jid, contextInfo);
+    // Usa também a mensagem original para baixar o WebP: a citação pode ter perdido
+    // o áudio e a chave original é necessária quando a figurinha foi enviada pelo Tico.
+    const quotedMsg = cachedSoundSticker
+      ? { key: cachedSoundSticker.key, message: { stickerMessage: quotedContent.stickerMessage } }
+      : buildQuotedMessage(jid, contextInfo, quoted);
     const downloaded = await downloader(
       quotedMsg,
       'buffer',
@@ -91,9 +89,9 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
     const senderJid = msg && msg.key && (msg.key.participant || msg.key.remoteJid);
     const creatorName = String(author || (msg && msg.pushName) || '').trim() || 'Participante';
 
-    // Figurinhas sonoras guardam o áudio dentro do próprio StickerMessage.
-    // Baixar apenas o WebP preserva a animação, mas remove a faixa de áudio.
-    const embeddedAudio = quotedContent.stickerMessage.audioMessage || null;
+    // O WhatsApp Web pode remover audioMessage da citação. Nesse caso,
+    // recuperamos a referência da mensagem original guardada no evento upsert.
+    // A chave e os metadados da mensagem original são preferidos à citação reconstruída.
     const stickerPayload = createTicoStickerMessage(
       sticker,
       renameOnly
@@ -101,34 +99,18 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
         : { description, creatorName },
     );
 
-    if (embeddedAudio) {
-      const audioQuotedMsg = buildQuotedMessage(jid, contextInfo, {
-        audioMessage: embeddedAudio,
-      });
-      const downloadedAudio = await downloader(
-        audioQuotedMsg,
-        'buffer',
-        {},
-        { logger, reuploadRequest: sock.updateMediaMessage },
-      );
-      const audioBuffer = Buffer.isBuffer(downloadedAudio)
-        ? downloadedAudio
-        : Buffer.from(downloadedAudio || []);
-
-      if (audioBuffer.length < 100) {
-        throw new Error('O áudio incorporado na figurinha está vazio ou inválido.');
-      }
-
-      stickerPayload.stickerAudio = {
-        audio: audioBuffer,
-        ...(Number.isFinite(Number(embeddedAudio.seconds)) && Number(embeddedAudio.seconds) > 0
-          ? { seconds: Number(embeddedAudio.seconds) }
-          : {}),
-        mimetype: embeddedAudio.mimetype || 'audio/ogg; codecs=opus',
-      };
-    }
-
-    await sock.sendMessage(jid, stickerPayload);
+    const commandLabel = creatorOnly ? '/roubarfig' : '/rename';
+    await sendStickerWithSound({
+      sock,
+      jid,
+      contextInfo,
+      quotedContent,
+      stickerPayload,
+      downloader,
+      cachedSoundSticker,
+      logger,
+      commandLabel,
+    });
 
     if (senderJid) registrarSticker(senderJid, jid, stickerCount);
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });

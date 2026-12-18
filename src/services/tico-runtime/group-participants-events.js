@@ -19,6 +19,7 @@ function registerGroupParticipantsUpdateEvent(sock, dependencies = {}) {
     Filho,
     CarteiraGrupo,
     GrupoConfig,
+    tratarSaidaPessoaAdotada,
     logger = console,
   } = dependencies;
 
@@ -96,42 +97,60 @@ function registerGroupParticipantsUpdateEvent(sock, dependencies = {}) {
     const resolvedJids = await resolveIdentityAliases(targetJids, { includeBrazilianVariants: true });
 
     if (resolvedJids.length) {
-      const filhosAdotivos = await Filho.find({
-        idGrupo: id,
-        adotado: true,
-        adotadoUsuarioId: { $in: resolvedJids },
-      }).select('_id nome').lean();
+      let filhosRemovidos = [];
+      let quantidadeRemovida = 0;
 
-      if (filhosAdotivos.length) {
-        const idsFilhosRemovidos = filhosAdotivos.map(filho => filho._id);
-        const resultadoRemocaoFamilia = await Filho.deleteMany({
-          _id: { $in: idsFilhosRemovidos },
+      if (typeof tratarSaidaPessoaAdotada === 'function') {
+        const resultadoFamilia = await tratarSaidaPessoaAdotada({
+          idGrupo: id,
+          identidades: resolvedJids,
+        });
+        filhosRemovidos = Array.isArray(resultadoFamilia?.filhos)
+          ? resultadoFamilia.filhos
+          : [];
+        quantidadeRemovida = Number(
+          resultadoFamilia?.quantidadeRemovida || filhosRemovidos.length
+        );
+      } else {
+        // Compatibilidade para consumidores antigos do Runtime durante a migração.
+        const filhosAdotivos = await Filho.find({
           idGrupo: id,
           adotado: true,
-        });
-        const quantidadeRemovida = Number(resultadoRemocaoFamilia?.deletedCount || 0);
+          adotadoUsuarioId: { $in: resolvedJids },
+        }).select('_id nome').lean();
 
-        if (quantidadeRemovida > 0) {
-          logger.log(
-            '[família] Removidos ' + quantidadeRemovida +
-            ' vínculo(s) de adoção após a saída de participante do grupo ' + id + '.'
-          );
+        if (filhosAdotivos.length) {
+          const idsFilhosRemovidos = filhosAdotivos.map(filho => filho._id);
+          const resultadoRemocaoFamilia = await Filho.deleteMany({
+            _id: { $in: idsFilhosRemovidos },
+            idGrupo: id,
+            adotado: true,
+          });
+          quantidadeRemovida = Number(resultadoRemocaoFamilia?.deletedCount || 0);
+          filhosRemovidos = filhosAdotivos.slice(0, quantidadeRemovida);
+        }
+      }
 
-          for (const filho of filhosAdotivos.slice(0, quantidadeRemovida)) {
-            const nome = String(filho.nome || 'Um integrante')
-              .replace(/[\r\n]+/gu, ' ')
-              .trim()
-              .slice(0, 40) || 'Um integrante';
-            await sock.sendMessage(id, {
-              text:
-                '🏠 *VÍNCULO DA FAMÍLIA ENCERRADO*\n\n' +
-                '👋 *' + nome + '* saiu do grupo.\n\n' +
-                'O vínculo de filho adotivo foi removido desta família. ' +
-                'Os demais responsáveis e filhos permanecem registados.',
-            }).catch(error => {
-              logger.error('[família] Não foi possível avisar sobre a saída do filho adotivo:', error?.message || error);
-            });
-          }
+      if (quantidadeRemovida > 0) {
+        logger.log(
+          '[família] Removidos ' + quantidadeRemovida +
+          ' vínculo(s) de adoção após a saída de participante do grupo ' + id + '.'
+        );
+
+        for (const filho of filhosRemovidos.slice(0, quantidadeRemovida)) {
+          const nome = String(filho.nome || 'Um integrante')
+            .replace(/[\r\n]+/gu, ' ')
+            .trim()
+            .slice(0, 40) || 'Um integrante';
+          await sock.sendMessage(id, {
+            text:
+              '🏠 *VÍNCULO DA FAMÍLIA ENCERRADO*\n\n' +
+              '👋 *' + nome + '* saiu do grupo.\n\n' +
+              'O vínculo de filho adotivo foi removido desta família. ' +
+              'Os demais responsáveis e filhos permanecem registados.',
+          }).catch(error => {
+            logger.error('[família] Não foi possível avisar sobre a saída do filho adotivo:', error?.message || error);
+          });
         }
       }
     }

@@ -1699,7 +1699,6 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
   ▸ ${P}f — alias do ${P}s
   ▸ ${P}roubarfig — responde a uma figurinha e coloca seu nome em *Feito por:*
   ▸ ${P}rename <texto> — destaca o texto nos metadados e deixa *Tico Bot* como autor
-  ▸ ${P}renomearfig / ${P}renamefig <descrição> — altera a descrição e mantém seu crédito
   ▸ ${P}attp — texto animado
   ▸ ${P}attp2 — texto animado v2
   ▸ ${P}attp3 — texto animado colorido

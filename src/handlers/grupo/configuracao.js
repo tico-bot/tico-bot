@@ -4,6 +4,7 @@ const fs   = require('fs');
 const path = require('path');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const GrupoConfig = require('../../models/GrupoConfig');
+const { getGroupAccessStatus } = require('../../services/tico-group-access-policy');
 const {
   resolveDisplayName,
   resolvePhoneAndJid,
@@ -936,8 +937,14 @@ async function handleFundoBoasVindas(sock, msg, jid) {
   }
 }
 
-async function processarBemVindo(sock, jid, novoMembro, nomeDisplay, participantAliases = []) {
+async function processarBemVindo(sock, jid, novoMembro, nomeDisplay, participantAliases = [], options = {}) {
   try {
+    const consultarAcesso = typeof options.getGroupAccessStatus === 'function'
+      ? options.getGroupAccessStatus
+      : getGroupAccessStatus;
+    const statusAcesso = await consultarAcesso(jid);
+    if (statusAcesso === 'limited') return;
+
     const cfg = await GrupoConfig.findOne({ idGrupo: jid })
       .select('+boasVindasFotoFundo +boasVindasMidia')
       .lean();

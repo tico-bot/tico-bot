@@ -5,12 +5,22 @@ const assert = require('node:assert/strict');
 const {
   obterArgumentos,
   obterEstadoFiltro,
+  CONTENT_FILTER_COMMANDS,
+  getContentFilterDefinition,
 } = require('../../../src/handlers/grupo/moderacao-filtros');
 
 test('extrai opções do filtro com prefixos suportados', () => {
   assert.equal(obterArgumentos('!antivideo adv del', 'antivideo', '!'), 'adv del');
   assert.equal(obterArgumentos('/antilinkgp ban', 'antilinkgp', '/'), 'ban');
   assert.equal(obterArgumentos('!antipalavra', 'antipalavra', '!'), '');
+});
+
+test('Anti-Status usa apenas o comando /antistatus', () => {
+  const filtro = getContentFilterDefinition('antistatus');
+  assert.ok(CONTENT_FILTER_COMMANDS.includes('antistatus'));
+  assert.equal(filtro?.activeField, 'antiStatusGrupoAtivo');
+  assert.equal(getContentFilterDefinition('antistatusgrupo'), null);
+  assert.equal(CONTENT_FILTER_COMMANDS.includes('antistatusgrupo'), false);
 });
 
 test('o Anti-Link de Grupos herda o estado do Anti-Link apenas antes de uma escolha explícita', () => {

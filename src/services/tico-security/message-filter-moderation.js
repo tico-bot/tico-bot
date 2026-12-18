@@ -24,7 +24,7 @@ const CONTENT_FILTERS = Object.freeze([
   { command: 'antisticker', title: 'Anti-Figurinha', icon: '🧩', activeField: 'antiStickerAtivo', modeField: 'antiStickerMode', category: 'sticker' },
   { command: 'antiloc', title: 'Anti-Localização', icon: '📍', activeField: 'antiLocAtivo', modeField: 'antiLocMode', category: 'location' },
   { command: 'anticatalogo', title: 'Anti-Catálogo', icon: '🛍️', activeField: 'antiCatalogoAtivo', modeField: 'antiCatalogoMode', category: 'catalog' },
-  { command: 'antistatusgrupo', title: 'Anti-Status do Grupo', icon: '📣', activeField: 'antiStatusGrupoAtivo', modeField: 'antiStatusGrupoMode', category: 'status' },
+  { command: 'antistatus', title: 'Anti-Status do Grupo', icon: '📣', activeField: 'antiStatusGrupoAtivo', modeField: 'antiStatusGrupoMode', category: 'status' },
 ]);
 
 const LEET_MAP = Object.freeze({

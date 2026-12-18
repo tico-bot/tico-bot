@@ -119,7 +119,7 @@ test('intercepta envios normais e sonoros sem alterar o payload de áudio ou as 
       background: '#bb44cc',
     },
   }).webp().toBuffer();
-  const audio = { audio: Buffer.from('audio-test'), seconds: 1, mimetype: 'audio/ogg' };
+  const sound = Buffer.from('audio-test');
   const options = { quoted: { key: { id: 'quoted-message' } } };
   const sock = {
     sent: [],
@@ -134,13 +134,13 @@ test('intercepta envios normais e sonoros sem alterar o payload de áudio ou as 
 
   await sock.sendMessage('group@g.us', {
     sticker: source,
-    stickerAudio: audio,
+    sound,
   }, options);
 
   assert.equal(sock.sent.length, 1);
   const [jid, payload, sentOptions] = sock.sent[0];
   assert.equal(jid, 'group@g.us');
-  assert.deepEqual(payload.stickerAudio, audio);
+  assert.deepEqual(payload.sound, sound);
   assert.equal(sentOptions, options);
   assert.notDeepEqual(payload.sticker, source);
 
@@ -181,7 +181,7 @@ test('preserva o áudio da figurinha sonora e adiciona o nome de quem a criou', 
   const source = await sharp({
     create: { width: 128, height: 128, channels: 3, background: '#55aa77' },
   }).webp().toBuffer();
-  const audio = { audio: Buffer.from('sound-sticker-audio'), seconds: 2, mimetype: 'audio/ogg' };
+  const sound = Buffer.from('sound-sticker-audio');
   const sock = {
     sent: [],
     async sendMessage(...args) { this.sent.push(args); return true; },
@@ -190,11 +190,11 @@ test('preserva o áudio da figurinha sonora e adiciona o nome de quem a criou', 
 
   await sock.sendMessage('group@g.us', createTicoStickerMessage({
     sticker: source,
-    stickerAudio: audio,
+    sound,
   }, { creatorName: 'Fulano' }));
 
   const payload = sock.sent[0][1];
-  assert.deepEqual(payload.stickerAudio, audio);
+  assert.deepEqual(payload.sound, sound);
   const metadata = (await extractMetadata(payload.sticker)).metadata;
   assert.match(metadata['sticker-pack-publisher'], /Feito por: Fulano/);
 });
@@ -203,7 +203,7 @@ test('preserva o crédito do criador no envio sonoro através do cartão visual 
   const source = await sharp({
     create: { width: 128, height: 128, channels: 3, background: '#5577aa' },
   }).webp().toBuffer();
-  const audio = { audio: Buffer.from('sound-sticker-audio'), seconds: 2, mimetype: 'audio/ogg' };
+  const sound = Buffer.from('sound-sticker-audio');
   const sock = {
     sent: [],
     async sendMessage(...args) { this.sent.push(args); return true; },
@@ -213,11 +213,11 @@ test('preserva o crédito do criador no envio sonoro através do cartão visual 
 
   await decoratedSock.sendMessage('group@g.us', createTicoStickerMessage({
     sticker: source,
-    stickerAudio: audio,
+    sound,
   }, { creatorName: 'Criador do teste' }));
 
   const payload = sock.sent[0][1];
-  assert.deepEqual(payload.stickerAudio, audio);
+  assert.deepEqual(payload.sound, sound);
   const metadata = (await extractMetadata(payload.sticker)).metadata;
   assert.match(metadata['sticker-pack-publisher'], /Feito por: Criador do teste/);
 });

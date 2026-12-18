@@ -38,8 +38,9 @@ const {
   handleCuidarFilho,
   handleRemedioFilho,
   handleRenomearFilho,
-  initFilhosScheduler,
-} = require('./filhos');
+  iniciarAgendador,
+  tratarSaidaPessoaAdotada,
+} = require('../familia');
 
 // Economia
 const {
@@ -292,7 +293,8 @@ handleFamilia,
 handleCuidarFilho,
 handleRemedioFilho,
 handleRenomearFilho,
-initFilhosScheduler,
+iniciarAgendador,
+tratarSaidaPessoaAdotada,
 
   // ── Pets (14 itens) ───────────────────────────────────────────────────────
   handleCapturarPet,

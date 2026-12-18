@@ -130,6 +130,8 @@ const usuarioSchema = new mongoose.Schema({
   // Cooldown persistente de 20 minutos do comando /tentarfilho.
   ultimaTentativaFilho: { type: Date, default: null },
   casadoDesde: { type: Date,   default: null },
+  casadoNamoroDesde: { type: Date, default: null },
+  casadoCasamentoDesde: { type: Date, default: null },
   casadoGrupo: { type: String, default: null },
   casalItens:  { type: [casalItemSchema], default: [] },
 

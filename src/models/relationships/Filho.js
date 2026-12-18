@@ -31,6 +31,8 @@ const FilhoSchema = new mongoose.Schema({
 
   // Estado
   doente: { type: Boolean, default: false },
+  // Base de tempo persistida para deterioração catch-up; null migra de forma segura.
+  ultimaAtualizacaoAtributos: { type: Date, default: null },
 
   // Guarda compartilhada
   guardaAtual: { type: String, default: null, trim: true, lowercase: true }, // jid de quem está com o filho agora

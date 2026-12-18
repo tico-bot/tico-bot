@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const CarteiraGrupo = require('../../src/models/CarteiraGrupo');
 const ExtraState = require('../../src/models/ExtraState');
+const groupAccessPolicy = require('../../src/services/tico-group-access-policy');
 const {
   enviarAviso,
   executarPremiacao,
@@ -19,7 +20,8 @@ const {
 const groupJid = '120363000000000000@g.us';
 const dataPremiacao = '2026-11-13';
 
-test('aviso diário anuncia os novos prémios e o bônus de participação', async () => {
+test('aviso diário anuncia os novos prémios e o bônus de participação', async t => {
+  t.mock.method(groupAccessPolicy, 'getGroupAccessStatus', async () => 'full');
   const sent = [];
   const sock = { async sendMessage(jid, payload) { sent.push({ jid, payload }); } };
   await enviarAviso(sock, new Set([groupJid]), '60min');
@@ -35,7 +37,8 @@ test('aviso diário anuncia os novos prémios e o bônus de participação', asy
   assert.doesNotMatch(texto, /R\$|reais?/i);
 });
 
-test('avisos do quiz usam o horário específico do grupo', async () => {
+test('avisos do quiz usam o horário específico do grupo', async t => {
+  t.mock.method(groupAccessPolicy, 'getGroupAccessStatus', async () => 'full');
   const sent = [];
   const sock = { async sendMessage(jid, payload) { sent.push({ jid, payload }); } };
   const horarioGrupo = obterHorarioGrupo(1);
@@ -49,6 +52,7 @@ test('avisos do quiz usam o horário específico do grupo', async () => {
 });
 
 test('premiação diária multiplica os prêmios por dez, registra o pagamento e zera o placar', async t => {
+  t.mock.method(groupAccessPolicy, 'getGroupAccessStatus', async () => 'full');
   const top3 = [
     { idWhatsApp: '5511999999991@s.whatsapp.net', quizPoints: 120 },
     { idWhatsApp: '5511999999992@s.whatsapp.net', quizPoints: 90 },
@@ -119,6 +123,67 @@ test('premiação diária multiplica os prêmios por dez, registra o pagamento e
   await executarPremiacao(sock, new Set([groupJid]), dataPremiacao);
   assert.equal(pagamentos.length, 3);
   assert.equal(mensagens.length, 1);
+});
+
+
+test('avisos de premiacao sao enviados apenas a grupos com acesso completo', async t => {
+  const paidGroup = '120363000000000101@g.us';
+  const freeGroup = '120363000000000102@g.us';
+  const unavailableGroup = '120363000000000103@g.us';
+  const statuses = new Map([
+    [paidGroup, 'full'],
+    [freeGroup, 'limited'],
+    [unavailableGroup, 'unavailable'],
+  ]);
+  t.mock.method(groupAccessPolicy, 'getGroupAccessStatus', async groupId => statuses.get(groupId));
+
+  const sent = [];
+  const sock = { async sendMessage(jid, payload) { sent.push({ jid, payload }); } };
+  for (const type of ['60min', '10min', '5min']) {
+    sent.length = 0;
+    await enviarAviso(sock, new Set([paidGroup, freeGroup, unavailableGroup]), type);
+    assert.deepEqual(sent.map(item => item.jid), [paidGroup], 'notice type: ' + type);
+    assert.ok(sent[0].payload.text.length > 0);
+  }
+});
+
+test('grupo gratis recebe creditos, mas nao recebe o anuncio diario', async t => {
+  const top3 = [
+    { idWhatsApp: '5511999999901@s.whatsapp.net', quizPoints: 120 },
+    { idWhatsApp: '5511999999902@s.whatsapp.net', quizPoints: 90 },
+    { idWhatsApp: '5511999999903@s.whatsapp.net', quizPoints: 60 },
+  ];
+  const events = new Map();
+  const payments = [];
+  const messages = [];
+  t.mock.method(groupAccessPolicy, 'getGroupAccessStatus', async () => 'limited');
+  t.mock.method(ExtraState, 'findById', id => ({
+    async lean() { return events.has(id) ? { value: events.get(id) } : null; },
+  }));
+  t.mock.method(ExtraState, 'updateOne', async (filter, update) => {
+    const current = events.get(filter._id);
+    if (update.$setOnInsert && !current) events.set(filter._id, update.$setOnInsert.value);
+    if (update.$set?.value) events.set(filter._id, update.$set.value);
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(CarteiraGrupo, 'find', () => ({
+    sort() { return this; },
+    limit() { return this; },
+    async lean() { return top3; },
+  }));
+  t.mock.method(CarteiraGrupo, 'updateOne', async (...args) => {
+    payments.push(args);
+    return { modifiedCount: 1 };
+  });
+  t.mock.method(CarteiraGrupo, 'updateMany', async () => ({ modifiedCount: 1 }));
+
+  const sock = { async sendMessage(jid, payload) { messages.push({ jid, payload }); } };
+  await executarPremiacao(sock, new Set([groupJid]), dataPremiacao);
+
+  assert.equal(payments.length, 3, 'all three prizes must still be credited');
+  assert.equal(messages.length, 0, 'the free group must not receive the prize announcement');
+  const event = [...events.values()][0];
+  assert.equal(event.status, 'completed', 'the event must finish without a pending announcement');
 });
 
 test('os horários dos grupos são distintos e ficam entre 13h e 23h', () => {

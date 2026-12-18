@@ -66,17 +66,50 @@ function formatarCartaoGarimpoCompacto(titulo, linhas) {
     saida[0] = `┏${margem}${ornamento}${margem}┓`;
     saida[2] = `┗${margem}${ornamento}${margem}┛`;
   }
+  // Mantém a barra lateral em todas as linhas do corpo, sem marcadores de lista.
+  for (let indice = 3; indice < saida.length - 1; indice += 1) {
+    const linha = saida[indice];
+    if (!linha.trim()) {
+      saida[indice] = '┋';
+      continue;
+    }
+    if (linha.startsWith('┋✧ ') && linha.endsWith(' ✧')) {
+      saida[indice] = `┋ **${linha.slice(3, -2)}**`;
+      continue;
+    }
+    if (linha.startsWith('┋• ')) {
+      saida[indice] = `┋ ${linha.slice(3)}`;
+      continue;
+    }
+    if (!linha.startsWith('┋')) saida[indice] = `┋ ${linha}`;
+  }
+
   saida[saida.length - 1] = `┋${'━'.repeat(Math.max(1, stringWidth(saida[0]) - 1))}`;
 
   return saida.join('\n');
 }
 
-function msgCooldown(restante, prefix = '!') {
+function msgCooldown(restante, prefix = '!', tituloPersonalizado = null) {
+  const linhas = [
+    '⏳ GARIMPO EM COOLDOWN',
+    'Você já garimpou recentemente!',
+    `⏰ Próximo garimpo em: *${formatarTempo(restante)}*`,
+    `_Quando o tempo acabar, use ${prefix}garimpar ou ${prefix}minerar._`,
+  ];
+
+  if (tituloPersonalizado) {
+    return formatarCartaoGarimpoCompacto(tituloPersonalizado, linhas);
+  }
+
   return formatarCartaoTico('⏳ GARIMPO EM COOLDOWN ⏳', [
     '⛏️ Você já garimpou recentemente!',
     `⏰ Próximo garimpo em: *${formatarTempo(restante)}*`,
     `_Quando o tempo acabar, use ${prefix}garimpar ou ${prefix}minerar._`,
   ]);
+}
+
+function criarMensagemStatusGarimpo(titulo, secao, mensagem) {
+  return formatarCartaoGarimpoCompacto(titulo, [secao, mensagem]);
 }
 
 function criarMensagemResultadoGarimpo({
@@ -95,24 +128,44 @@ function criarMensagemResultadoGarimpo({
   saldoFormatado,
 }) {
   const linhas = [];
+
+  // 1. Descoberta: narrativa, personagem e características do minério.
+  linhas.push('🪨 DESCOBERTA');
   if (narrativa) linhas.push(`_${narrativa}_`);
   if (fala) linhas.push(`💬 *${fala.personagem}:* “${fala.texto}”`);
   linhas.push(
     `⛏️ Minério: *${minerio?.nome || 'Não identificado'}*`,
     `⭐ Raridade: ${raridadeTxt || 'Comum'}`,
   );
-  if (evento) linhas.push(`⚡ *EVENTO:* ${eventoTxt || 'Acontecimento especial'}`);
-  if (goldFinal > 0) {
-    linhas.push(`💰 Bruto encontrado: *${brutoFormatado}*`);
-    if (impostoFormatado) linhas.push(`🧾 IRPF-Tico: *-${impostoFormatado}*`);
-    linhas.push(`💵 Líquido recebido: *+${liquidoFormatado}*`);
-  } else {
-    linhas.push('💰 Encontrado: *nada — evento destruiu tudo!*');
+
+  // 2. Evento: só aparece quando o sorteio ativa uma ocorrência especial.
+  if (evento) {
+    linhas.push(
+      '',
+      '⚡ EVENTO ESPECIAL',
+      eventoTxt || 'Acontecimento especial',
+    );
   }
+
+  // 3. Recompensa: deixa bruto, imposto e valor recebido no mesmo bloco.
+  linhas.push('', '💰 RECOMPENSA');
+  if (goldFinal > 0) {
+    linhas.push(`Bruto encontrado: *${brutoFormatado}*`);
+    if (impostoFormatado) linhas.push(`🧾 IRPF-Tico: *-${impostoFormatado}*`);
+    linhas.push(`Líquido recebido: *+${liquidoFormatado}*`);
+  } else {
+    linhas.push('Encontrado: *nada — evento destruiu tudo!*');
+  }
+
+  // 4. Progresso e carteira ficam separados para facilitar a leitura rápida.
   linhas.push(
+    '',
+    '📈 PROGRESSO',
     `⚡ XP ganho: *+${xpFinal} XP*`,
-    `💳 Novo saldo: *${saldoFormatado}*`,
-    '⏰ Próximo garimpo em: *15 minutos*',
+    '',
+    '💳 CARTEIRA',
+    `Novo saldo: *${saldoFormatado}*`,
+    '⏰ Próximo garimpo: *15 minutos*',
   );
 
   return formatarCartaoGarimpoCompacto(titulo, linhas);
@@ -130,6 +183,7 @@ async function handleMinerios(sock, msg, jid, getPrefix) {
 
 async function handleGarimpar(sock, msg, jid, getPrefix, opcoes = {}) {
   const prefix = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
+  const tituloPersonalizado = Boolean(opcoes?.tituloResultado);
   const tituloResultado = opcoes?.tituloResultado || '⛏️ GARIMPO CONCLUÍDO ⛏️';
   const userIdRaw = getSenderJid(msg);
   const userId    = normalizarJidUsuario(userIdRaw);
@@ -142,7 +196,9 @@ async function handleGarimpar(sock, msg, jid, getPrefix, opcoes = {}) {
   } catch (e) {
     logError('handleGarimpar', e, 'Falha ao consultar carteira');
     await sock.sendMessage(jid, {
-      text: '⚠️ Carteira temporariamente indisponível. Tente novamente em instantes.',
+      text: tituloPersonalizado
+        ? criarMensagemStatusGarimpo(tituloResultado, '⚠️ CARTEIRA INDISPONÍVEL', 'Tente novamente em instantes.')
+        : '⚠️ Carteira temporariamente indisponível. Tente novamente em instantes.',
     }, { quoted: msg });
     return;
   }
@@ -150,7 +206,11 @@ async function handleGarimpar(sock, msg, jid, getPrefix, opcoes = {}) {
 
   if (!global._garimpoInFlight) global._garimpoInFlight = new Set();
   if (global._garimpoInFlight.has(userId)) {
-    await sock.sendMessage(jid, { text: '⏳ Já estou processando seu garimpo, aguarde um instante...' }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      text: tituloPersonalizado
+        ? criarMensagemStatusGarimpo(tituloResultado, '⏳ PROCESSANDO GARIMPO', 'Já estou processando seu garimpo. Aguarde um instante!')
+        : '⏳ Já estou processando seu garimpo, aguarde um instante...',
+    }, { quoted: msg });
     return;
   }
   global._garimpoInFlight.add(userId);
@@ -163,7 +223,9 @@ async function handleGarimpar(sock, msg, jid, getPrefix, opcoes = {}) {
     if (tsCache > 0) {
       const passado = agora - tsCache;
       if (passado < GARIMPO_COOLDOWN_MS) {
-        await sock.sendMessage(jid, { text: msgCooldown(GARIMPO_COOLDOWN_MS - passado, prefix) }, { quoted: msg });
+        await sock.sendMessage(jid, {
+          text: msgCooldown(GARIMPO_COOLDOWN_MS - passado, prefix, tituloPersonalizado ? tituloResultado : null),
+        }, { quoted: msg });
         return;
       }
     }
@@ -178,7 +240,9 @@ async function handleGarimpar(sock, msg, jid, getPrefix, opcoes = {}) {
       const passadoDB = agora - tsUltimo;
       if (passadoDB < GARIMPO_COOLDOWN_MS) {
         garimpoCache.set(userId, tsUltimo);
-        await sock.sendMessage(jid, { text: msgCooldown(GARIMPO_COOLDOWN_MS - passadoDB, prefix) }, { quoted: msg });
+        await sock.sendMessage(jid, {
+          text: msgCooldown(GARIMPO_COOLDOWN_MS - passadoDB, prefix, tituloPersonalizado ? tituloResultado : null),
+        }, { quoted: msg });
         return;
       }
     }
@@ -303,9 +367,17 @@ async function handleGarimpar(sock, msg, jid, getPrefix, opcoes = {}) {
 
       logError('handleGarimpar', e, resultadoIncerto ? 'Resultado do crédito incerto' : 'Falha ao processar garimpo');
       await sock.sendMessage(jid, {
-        text: resultadoIncerto
-          ? '⚠️ Não consegui confirmar o garimpo agora. Confira seu saldo com *!prata* antes de tentar de novo.'
-          : '⚠️ Erro ao garimpar! Tente novamente.',
+        text: tituloPersonalizado
+          ? criarMensagemStatusGarimpo(
+            tituloResultado,
+            resultadoIncerto ? '⚠️ RESULTADO INCERTO' : '⚠️ GARIMPO NÃO CONCLUÍDO',
+            resultadoIncerto
+              ? 'Não consegui confirmar o resultado. Confira seu saldo com *!prata* antes de tentar novamente.'
+              : 'Ocorreu um erro ao minerar. Tente novamente em instantes.',
+          )
+          : resultadoIncerto
+            ? '⚠️ Não consegui confirmar o garimpo agora. Confira seu saldo com *!prata* antes de tentar de novo.'
+            : '⚠️ Erro ao garimpar! Tente novamente.',
       }, { quoted: msg });
     }
   } finally {
@@ -318,6 +390,7 @@ module.exports = {
   handleMinerios,
   _helpers: {
     msgCooldown,
+    criarMensagemStatusGarimpo,
     criarMensagemResultadoGarimpo,
   },
 };

@@ -7,6 +7,7 @@ const {
   normalizarRegistro,
   paraEstadoEmMemoria,
   hidratarRelacionamentos,
+  obterDatasRelacionamento,
   podeConverterNamoroEmCasamento,
 } = require('../../src/utils/relacionamentos');
 
@@ -69,6 +70,8 @@ test('normaliza o par e mantém nomes associados ao participante correto', () =>
   assert.equal(registro.nomeA, 'Pessoa A');
   assert.equal(registro.nomeB, 'Pessoa B');
   assert.equal(registro.tipo, 'casamento');
+  assert.equal(registro.namoroDesde, null);
+  assert.equal(registro.casamentoDesde.getTime(), desde.getTime());
 });
 
 test('recusa registros sem grupo, com tipo inválido ou participantes repetidos', () => {
@@ -118,6 +121,8 @@ test('migra pares legados recíprocos e restaura o Map após simular reinicializ
   assert.equal(key, chaveRelacionamento(grupoA, jidA, jidB));
   assert.equal(rel.tipo, 'namoro');
   assert.equal(rel.desde, desde.getTime());
+  assert.equal(rel.namoroDesde, desde.getTime());
+  assert.equal(rel.casamentoDesde, null);
   assert.equal(rel.nomeA, 'Alice');
   assert.equal(rel.nomeB, 'Bruno');
   assert.equal(rel.xpCasal, 32);
@@ -203,4 +208,78 @@ test('permite converter o mesmo namoro em casamento somente após três dias', (
     relacionamento: { ...rel, tipo: 'casamento' }, relA, relB,
     agora: desdeMs + 4 * 24 * 60 * 60 * 1000,
   }), false);
+});
+
+
+test('preserva o início do namoro ao converter para casamento', () => {
+  const inicioNamoro = desde.getTime();
+  const dataCasamento = inicioNamoro + 5 * 24 * 60 * 60 * 1000;
+  const datas = obterDatasRelacionamento({
+    tipo: 'casamento',
+    agora: dataCasamento,
+    relacionamentoAtual: {
+      tipo: 'namoro',
+      desde: inicioNamoro,
+      namoroDesde: inicioNamoro,
+    },
+  });
+
+  assert.equal(datas.desde, inicioNamoro);
+  assert.equal(datas.namoroDesde, inicioNamoro);
+  assert.equal(datas.casamentoDesde, dataCasamento);
+});
+
+test('inicia namoro e casamento direto com datas independentes', () => {
+  const agora = desde.getTime();
+  const namoro = obterDatasRelacionamento({ tipo: 'namoro', agora });
+  const casamentoDireto = obterDatasRelacionamento({ tipo: 'casamento', agora });
+
+  assert.deepEqual(namoro, { desde: agora, namoroDesde: agora, casamentoDesde: null });
+  assert.deepEqual(casamentoDireto, { desde: agora, namoroDesde: null, casamentoDesde: agora });
+});
+
+test('registros antigos de casamento não inventam uma data de namoro', () => {
+  const registro = normalizarRegistro({
+    idGrupo: grupoA,
+    jidA,
+    jidB,
+    tipo: 'casamento',
+    desde,
+  });
+  const estado = paraEstadoEmMemoria(registro);
+
+  assert.equal(estado.namoroDesde, null);
+  assert.equal(estado.casamentoDesde, desde.getTime());
+});
+
+
+test('migra as datas de namoro e casamento preservadas nos perfis dos dois participantes', async () => {
+  const casamentoDesde = new Date('2026-01-10T12:00:00.000Z');
+  const namoroDesde = new Date('2025-10-10T12:00:00.000Z');
+  const legados = [
+    usuario(jidA, jidB, {
+      casadoTipo: 'casamento',
+      casadoDesde: namoroDesde,
+      casadoNamoroDesde: namoroDesde,
+      casadoCasamentoDesde: casamentoDesde,
+    }),
+    usuario(jidB, jidA, {
+      casadoTipo: 'casamento',
+      casadoDesde: namoroDesde,
+      casadoNamoroDesde: namoroDesde,
+      casadoCasamentoDesde: casamentoDesde,
+    }),
+  ];
+  const { Usuario, Relacionamento, registros } = criarModelsFake(legados);
+  await hidratarRelacionamentos({
+    Usuario,
+    Relacionamento,
+    relacionamentos: new Map(),
+    log: () => {},
+  });
+
+  const registro = [...registros.values()][0];
+  assert.equal(registro.desde.getTime(), namoroDesde.getTime());
+  assert.equal(registro.namoroDesde.getTime(), namoroDesde.getTime());
+  assert.equal(registro.casamentoDesde.getTime(), casamentoDesde.getTime());
 });

@@ -5,6 +5,7 @@ const ExtraState = require('../../models/games/ExtraState');
 const { resolveDisplayName, normalizarJidUsuario } = require('../../utils/identity/identity');
 const { TZ, agoraLocal, criarDataNoFuso, adicionarDiasDataLocal } = require('../../utils/config/tempo');
 const { enviarMensagemTico } = require('./tico-ui');
+const groupAccessPolicy = require('../../services/tico-group-access-policy');
 
 const PREMIOS_PRATA = [10000, 5000, 3500];
 const PARTICIPATION_TARGET = 3;
@@ -20,6 +21,16 @@ const MEDALS = ['🥇', '🥈', '🥉'];
 const timersPorGrupo = new Map();
 let intervaloSincronizacao = null;
 let sincronizacaoEmAndamento = false;
+
+async function grupoPodeReceberAvisosPremiacao(groupJid) {
+  try {
+    // Only groups with an active paid plan receive prize communications.
+    return (await groupAccessPolicy.getGroupAccessStatus(groupJid)) === 'full';
+  } catch (error) {
+    console.warn('[QuizRanking] Could not verify group plan; prize notice skipped:', error?.message || error);
+    return false;
+  }
+}
 
 async function resolverGruposAtivos(gruposAtivos, filtro = {}) {
   const informados = gruposAtivos instanceof Set
@@ -293,24 +304,27 @@ async function executarPremiacao(sock, gruposAtivos, data = agoraLocal().iso, ho
       }
 
       if (evento.status === 'paid') {
-        let texto = '🏆 *PREMIAÇÃO DIÁRIA DE QUIZ!* 🏆\n\n';
-        texto += 'Parabéns aos campeões de hoje!\n\n';
-        for (const vencedor of evento.vencedores) {
-          const nome = await resolveDisplayName(
-            vencedor.jidNormalizado || normalizarJidUsuario(vencedor.idWhatsApp),
-            sock,
-            {},
-            { fallback: 'Participante' }
-          );
-          texto += MEDALS[vencedor.colocacao - 1] + ' *' + nome + '* — ' + vencedor.pontos + ' pts → *+' + vencedor.premio.toLocaleString('pt-BR') + ' Prata!*\n';
-        }
-        texto += '\n_O placar diário foi zerado. Amanhã haverá uma nova disputa às ' + formatarHorario(horario.hora, horario.minuto) + '!_ 🍀\n';
-        texto += '_Use */quiz* para participar e conquistar o bônus diário de 500 Pratas ao acertar 3 perguntas!_';
+        if (await grupoPodeReceberAvisosPremiacao(groupJid)) {
+          let texto = '🏆 *PREMIAÇÃO DIÁRIA DE QUIZ!* 🏆\n\n';
+          texto += 'Parabéns aos campeões de hoje!\n\n';
+          for (const vencedor of evento.vencedores) {
+            const nome = await resolveDisplayName(
+              vencedor.jidNormalizado || normalizarJidUsuario(vencedor.idWhatsApp),
+              sock,
+              {},
+              { fallback: 'Participante' }
+            );
+            texto += MEDALS[vencedor.colocacao - 1] + ' *' + nome + '* — ' + vencedor.pontos + ' pts → *+' + vencedor.premio.toLocaleString('pt-BR') + ' Prata!*\n';
+          }
+          texto += '\n_O placar diário foi zerado. Amanhã haverá uma nova disputa às ' + formatarHorario(horario.hora, horario.minuto) + '!_ 🍀\n';
+          texto += '_Use */quiz* para participar e conquistar o bônus diário de 500 Pratas ao acertar 3 perguntas!_';
 
-        await enviarMensagemTico(sock, groupJid, { text: texto });
+          await enviarMensagemTico(sock, groupJid, { text: texto });
+        }
+
         evento.status = 'completed';
         await ExtraState.updateOne({ _id: eventId }, { $set: { value: evento } }, { upsert: true });
-        console.log('[QuizRanking] Premiação diária enviada para ' + groupJid);
+        console.log('[QuizRanking] Daily prize cycle completed for ' + groupJid);
       }
     } catch (erro) {
       falhas++;
@@ -339,6 +353,7 @@ async function enviarAviso(sock, gruposAtivos, tipo, horariosPorGrupo = null) {
   for (const groupJid of grupos) {
     if (!groupJid) continue;
     try {
+      if (!await grupoPodeReceberAvisosPremiacao(groupJid)) continue;
       const horario = horariosPorGrupo instanceof Map
         ? (horariosPorGrupo.get(groupJid) || obterHorarioGrupo(0))
         : (horariosPorGrupo || obterHorarioGrupo(0));

@@ -44,6 +44,19 @@ test('resultado padrão de /garimpar mantém o cabeçalho Tico alinhado', () => 
   assertCabecalhoAlinhado(texto, '┋✦ ⛏️ GARIMPO CONCLUÍDO ⛏️ ✦', { compacto: true });
   assert.equal(texto.split(/\r?\n/u)[0], '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┓');
   assert.equal(texto.split(/\r?\n/u)[2], '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┛');
+  const secaoDescoberta = texto.indexOf('┋ **🪨 DESCOBERTA**');
+  const secaoEvento = texto.indexOf('┋ **⚡ EVENTO ESPECIAL**');
+  const secaoRecompensa = texto.indexOf('┋ **💰 RECOMPENSA**');
+  const secaoProgresso = texto.indexOf('┋ **📈 PROGRESSO**');
+  const secaoCarteira = texto.indexOf('┋ **💳 CARTEIRA**');
+  assert.ok(secaoDescoberta >= 0 && secaoDescoberta < secaoEvento);
+  assert.ok(secaoEvento < secaoRecompensa && secaoRecompensa < secaoProgresso);
+  assert.ok(secaoProgresso < secaoCarteira);
+  const linhas = texto.split(/\r?\n/u);
+  assert.ok(linhas.slice(3).every(linha => linha.startsWith('┋')), 'todas as linhas do corpo devem manter a barra lateral');
+  assert.doesNotMatch(texto, /┋• /u, 'o corpo não deve voltar ao formato de lista');
+  assert.ok(texto.includes('┋ _A caverna revelou uma formação brilhante._'));
+
   for (const trecho of [
     'A caverna revelou uma formação brilhante.',
     'Geólogo',
@@ -110,4 +123,26 @@ test('aviso de cooldown usa cabeçalho alinhado e mantém os dois aliases', () =
   assertCabecalhoAlinhado(texto, '┋✦ ⏳ GARIMPO EM COOLDOWN ⏳ ✦');
   assert.match(texto, /2min 5s/u);
   assert.match(texto, /\/garimpar ou \/minerar/u);
+});
+
+test('/minerar usa o cabeçalho próprio e a linha lateral também no cooldown', () => {
+  const texto = _helpers.msgCooldown(125000, '/', '⛏️ MINERAR');
+  assertCabecalhoAlinhado(texto, '┋✦ ⛏️ MINERAR ✦', { compacto: true });
+  assert.match(texto, /┋ \*\*⏳ GARIMPO EM COOLDOWN\*\*/u);
+  assert.match(texto, /2min 5s/u);
+  assert.match(texto, /\/garimpar ou \/minerar/u);
+  assert.ok(texto.split(/\r?\n/u).slice(3).every(linha => linha.startsWith('┋')));
+});
+
+test('/minerar mantém o mesmo padrão nas mensagens de processamento e erro', () => {
+  for (const [secao, mensagem] of [
+    ['⏳ PROCESSANDO GARIMPO', 'Já estou processando seu garimpo. Aguarde um instante!'],
+    ['⚠️ CARTEIRA INDISPONÍVEL', 'Tente novamente em instantes.'],
+    ['⚠️ GARIMPO NÃO CONCLUÍDO', 'Ocorreu um erro ao minerar. Tente novamente em instantes.'],
+  ]) {
+    const texto = _helpers.criarMensagemStatusGarimpo('⛏️ MINERAR', secao, mensagem);
+    assertCabecalhoAlinhado(texto, '┋✦ ⛏️ MINERAR ✦', { compacto: true });
+    assert.ok(texto.split(/\r?\n/u).slice(3).every(linha => linha.startsWith('┋')));
+    assert.ok(texto.includes(mensagem));
+  }
 });

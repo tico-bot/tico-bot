@@ -9,6 +9,8 @@ const MESSAGE_WRAPPERS = [
   'documentWithCaptionMessage',
   'editedMessage',
   'associatedChildMessage',
+  // WhatsApp sound stickers arrive inside this FutureProof envelope.
+  'audioStickerMessage',
   'pollCreationOptionImageMessage',
   'groupStatusMessage',
   'groupStatusMessageV2',
@@ -52,6 +54,7 @@ const MESSAGE_TYPE_CATEGORIES = Object.freeze({
   audioMessage: 'audio',
   documentMessage: 'document',
   stickerMessage: 'sticker',
+  audioStickerMessage: 'sticker',
   contactMessage: 'contact',
   contactsArrayMessage: 'contact',
   locationMessage: 'location',

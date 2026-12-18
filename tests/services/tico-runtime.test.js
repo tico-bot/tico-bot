@@ -2,11 +2,20 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+process.env.TICO_SOUND_STICKER_CACHE_FILE = path.join(os.tmpdir(), 'tico-sound-cache-runtime-' + process.pid + '.json');
 const { EventEmitter } = require('node:events');
 const {
   registerProcessGuards,
   createFatalShutdown,
 } = require('../../src/services/tico-runtime');
+const { getCachedSoundSticker, clearSoundStickerCache } = require('../../src/services/tico-media/sound-sticker-cache');
+test.after(() => {
+  try { fs.rmSync(process.env.TICO_SOUND_STICKER_CACHE_FILE, { force: true }); } catch { /* ignore */ }
+  delete process.env.TICO_SOUND_STICKER_CACHE_FILE;
+});
 
 test('regista e remove os guards de processo sem duplicar a API pública', async () => {
   const processRef = new EventEmitter();
@@ -140,4 +149,47 @@ test('uma falha num handler não impede o processamento das mensagens seguintes'
   assert.deepEqual(delivered, ['broken', 'next']);
   assert.equal(errors.length, 1);
   assert.match(String(errors[0][0]), /MessageHandler/);
+});
+
+test('guarda figurinhas sonoras antes do filtro de comandos do runtime', async () => {
+  clearSoundStickerCache();
+  const socket = { ev: new EventEmitter() };
+  const dispose = require('../../src/services/tico-runtime').registerMessageUpsertEvent(socket, {
+    shouldProcessMessageUpsert: () => false,
+    isDuplicateMessageUpsert: () => false,
+    handleMessage: async () => {
+      throw new Error('uma figurinha normal não deve ser encaminhada ao roteador');
+    },
+    logger: { log() {}, warn() {}, error() {} },
+  });
+
+  const audioMessage = {
+    mimetype: 'audio/ogg; codecs=opus',
+    seconds: 4,
+    mediaKey: Buffer.alloc(32, 2),
+    directPath: '/sound-cache/runtime-test',
+  };
+  const original = {
+    key: {
+      remoteJid: 'sound-cache@g.us',
+      id: 'sound-sticker-1',
+      fromMe: false,
+      participant: '5511999999999@s.whatsapp.net',
+    },
+    message: {
+      audioStickerMessage: {
+        message: {
+          stickerMessage: { mimetype: 'image/webp', audioMessage },
+        },
+      },
+    },
+  };
+
+  await socket.ev.listeners('messages.upsert')[0]({ type: 'notify', messages: [original] });
+
+  const cached = getCachedSoundSticker('sound-cache@g.us', 'sound-sticker-1');
+  assert.equal(cached.key.id, 'sound-sticker-1');
+  assert.equal(cached.audioMessage, audioMessage);
+  assert.equal(dispose(), true);
+  clearSoundStickerCache();
 });
