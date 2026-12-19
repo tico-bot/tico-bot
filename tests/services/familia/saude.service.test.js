@@ -99,9 +99,9 @@ function criarFixture({
     sessoes: [],
   };
   const repositorio = {
-    async buscarPrimeiroDoentePorResponsavel(args) {
+    async listarPorResponsavel(args) {
       chamadas.buscarDoente.push(args);
-      return lista.find(item => item.doente) || null;
+      return lista;
     },
     async buscarPorId(args) {
       chamadas.buscarId.push(args);
@@ -155,6 +155,7 @@ test('remédio usa transação central, debita 300 Pratas e cura para atributos 
   const resultado = await fixture.service.comprarRemedio({
     idGrupo: GRUPO,
     msg: mensagem(),
+    nomeFilho: 'Luna',
   });
 
   assert.equal(resultado.status, 'curado');
@@ -186,9 +187,10 @@ test('sem filho doente não consulta nem debita a carteira', async () => {
   const resultado = await fixture.service.comprarRemedio({
     idGrupo: GRUPO,
     msg: mensagem(),
+    nomeFilho: 'Luna',
   });
 
-  assert.equal(resultado.status, 'nenhum_filho_doente');
+  assert.equal(resultado.status, 'filho_nao_doente');
   assert.equal(fixture.chamadas.carteira.length, 0);
   assert.equal(fixture.chamadas.sessoes.length, 0);
 });
@@ -203,6 +205,7 @@ test('saldo insuficiente é informado sem alterar o filho', async () => {
   const resultado = await fixture.service.comprarRemedio({
     idGrupo: GRUPO,
     msg: mensagem(),
+    nomeFilho: 'Luna',
   });
 
   assert.equal(resultado.status, 'saldo_insuficiente');
@@ -221,7 +224,7 @@ test('MongoDB standalone usa débito central e estorno se salvar o filho falhar'
   });
 
   await assert.rejects(
-    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem() }),
+    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem(), nomeFilho: 'Luna' }),
     /falha ao salvar Filho/u
   );
 
@@ -243,7 +246,7 @@ test('falha ao estornar um remédio gera erro crítico identificável', async ()
   });
 
   await assert.rejects(
-    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem() }),
+    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem(), nomeFilho: 'Luna' }),
     erro => erro.code === 'MEDICINE_REFUND_FAILED'
   );
 });
@@ -254,7 +257,7 @@ test('falha não relacionada com suporte transacional não cai para débito sem 
   });
 
   await assert.rejects(
-    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem() }),
+    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem(), nomeFilho: 'Luna' }),
     /Mongo network timeout/u
   );
   assert.equal(fixture.chamadas.carteira.length, 0);
@@ -264,8 +267,8 @@ test('a trava familiar impede que duas compras curem e cobrem pelo mesmo filho',
   const filho = criarFilho();
   const fixture = criarFixture({ filho });
   const resultados = await Promise.all([
-    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem() }),
-    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem() }),
+    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem(), nomeFilho: 'Luna' }),
+    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem(), nomeFilho: 'Luna' }),
   ]);
 
   assert.equal(resultados.filter(item => item.status === 'curado').length, 1);
@@ -291,7 +294,7 @@ test('falha no save dentro de uma transação replica-set não tenta estorno for
   const fixture = criarFixture({ filho });
 
   await assert.rejects(
-    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem() }),
+    fixture.service.comprarRemedio({ idGrupo: GRUPO, msg: mensagem(), nomeFilho: 'Luna' }),
     /Erro de validação do Filho/u
   );
 

@@ -273,3 +273,30 @@ test('falha de criação após consentimento individual restaura o estado de esp
   assert.equal(fixture.adocaoRepository.pedidos[0].aguardandoAdotado, true);
   assert.equal(fixture.adocaoRepository.pedidos[0].processamentoEm, null);
 });
+
+
+test('adoção funciona com a República desligada e não activa a política de licença parental', async () => {
+  let tentouCriarLicenca = false;
+  const fixture = criarService({
+    random: () => 0.1,
+    modoRepublicaAtivo: async () => false,
+    registrarLicencasAdocao: async () => {
+      tentouCriarLicenca = true;
+      throw new Error('A licença política não deveria ser chamada.');
+    },
+  });
+  await criarPedidoFicticio(fixture);
+
+  const resultado = await fixture.service.aprovarResponsavel({
+    idGrupo: GRUPO,
+    msg: mensagem(PN_B),
+    relacionamentos: new Map(),
+    grupoContext: fixture.grupoContext,
+  });
+
+  assert.equal(resultado.status, 'adocao_concluida');
+  assert.equal(resultado.pedido.status, 'aceita');
+  assert.equal(fixture.filhoRepository.filhos.length, 1);
+  assert.equal(resultado.erroEfeitoSecundario, null);
+  assert.equal(tentouCriarLicenca, false);
+});

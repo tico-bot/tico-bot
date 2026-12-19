@@ -3,6 +3,12 @@
 const { criarContextoParticipantesGrupo } = require('./grupo');
 const { formatarIdade, formatarBarraStatus, obterEmojiSexo } = require('./mensagens/filho');
 const { comandoDoGrupo } = require('./contexto');
+const { REGRAS_FAMILIA } = require('../../services/familia/config');
+const {
+  normalizarNomeFilho,
+  formatarNomeFilhoParaSelecao,
+  selecionarFilhoPorNome,
+} = require('../../services/familia/nome-filho');
 
 function criarHandlerConsultas(dependencias = {}) {
   const familiaService = dependencias.familiaService;
@@ -49,9 +55,17 @@ function criarHandlerConsultas(dependencias = {}) {
       }
 
       const mencoes = new Set();
+      const contagemNomes = new Map();
+      for (const filho of filhos) {
+        const chave = normalizarNomeFilho(filho.nome);
+        contagemNomes.set(chave, (contagemNomes.get(chave) || 0) + 1);
+      }
       const linhas = ['👶 *SEUS FILHOS (' + filhos.length + ')*', ''];
-      for (let i = 0; i < filhos.length; i++) {
-        const filho = filhos[i];
+      for (const filho of filhos) {
+        const chaveNome = normalizarNomeFilho(filho.nome);
+        const nomeExibicao = contagemNomes.get(chaveNome) > 1
+          ? formatarNomeFilhoParaSelecao(filho)
+          : filho.nome;
         const idade = filho.adotadoUsuarioId ? 'integrante do grupo' : formatarIdade(filho.idade);
         const guarda = filho.guardaAtual || null;
         const pessoaAdotada = filho.adotadoUsuarioId
@@ -59,11 +73,13 @@ function criarHandlerConsultas(dependencias = {}) {
           : null;
         if (pessoaAdotada) mencoes.add(pessoaAdotada);
         const doente = filho.doente
-          ? '\n\n⚠️ *ESTÁ DOENTE*\nUse *' + comandoDoGrupo(msg, 'remediofil') + '* para tratar.'
+          ? '\n\n⚠️ *ESTÁ DOENTE*\n💊 Trate com *' +
+            comandoDoGrupo(msg, 'remediofil', '"' + nomeExibicao + '"') +
+            '* — ' + REGRAS_FAMILIA.CUSTO_REMEDIO.toLocaleString('pt-BR') + ' Pratas.'
           : '';
 
         linhas.push(
-          '*' + (i + 1) + '. ' + obterEmojiSexo(filho.sexo) + ' ' + filho.nome +
+          '*' + obterEmojiSexo(filho.sexo) + ' ' + nomeExibicao +
             ' — ' + idade + '*',
           '✨ Personalidade: ' + (filho.personalidade || 'não definida'),
           '📊 *ATRIBUTOS*',
@@ -82,7 +98,16 @@ function criarHandlerConsultas(dependencias = {}) {
           ''
         );
       }
-      linhas.push('_Use *' + comandoDoGrupo(msg, 'renomearfilho') + '* para ajustar o nome de exibição._');
+      linhas.push(
+        '',
+        '_Use sempre o nome da criança para seleccionar o filho. Nomes repetidos mostram origem, sexo, data e código curto para distinguir cada criança._',
+        '🍽️ Alimentar (alimento automático): *' + comandoDoGrupo(msg, 'alimentarfilho', '"nome"') + '*',
+        '😴 Dormir: *' + comandoDoGrupo(msg, 'dormirfilho', '"nome"') + '*',
+        '💗 Carinho: *' + comandoDoGrupo(msg, 'carinhofilho', '"nome"') + '*',
+        '🧸 Brincar: *' + comandoDoGrupo(msg, 'brincarfilho', '"nome" <brinquedo>') + '*',
+        '🛒 Artigos: *' + comandoDoGrupo(msg, 'lojafamilia') + '*',
+        '✏️ Renomear: *' + comandoDoGrupo(msg, 'renomearfilho', '"nome actual" | novo nome') + '*'
+      );
       return enviar(sock, jid, {
         text: linhas.join('\n').trim(),
         mentions: [...mencoes],
@@ -100,6 +125,11 @@ function criarHandlerConsultas(dependencias = {}) {
       const visao = await obterVisao(msg, jid);
       const grupo = await criarContextoGrupo(sock, jid);
       const mencoes = new Set();
+      const contagemNomes = new Map();
+      for (const filho of visao.filhos) {
+        const chave = normalizarNomeFilho(filho.nome);
+        contagemNomes.set(chave, (contagemNomes.get(chave) || 0) + 1);
+      }
       const linhas = ['👨‍👩‍👧‍👦 *SUA FAMÍLIA*'];
 
       if (visao.nucleos.length) {
@@ -133,20 +163,33 @@ function criarHandlerConsultas(dependencias = {}) {
           if (jidPessoa) mencoes.add(jidPessoa);
           const idade = filho.adotadoUsuarioId ? 'integrante do grupo' : formatarIdade(filho.idade);
           const origem = filho.adotado ? 'adoptivo' : 'biológico';
+          const nomeNormalizado = normalizarNomeFilho(filho.nome);
+          const nomeExibicao = contagemNomes.get(nomeNormalizado) > 1
+            ? formatarNomeFilhoParaSelecao(filho)
+            : filho.nome;
           const estado = filho.doente ? ' • ⚠️ doente' : '';
           linhas.push(
-            obterEmojiSexo(filho.sexo) + ' *' + filho.nome + '* — ' + idade +
+            obterEmojiSexo(filho.sexo) + ' *' + nomeExibicao + '* — ' + idade +
             ' (' + origem + ')' + estado +
             (jidPessoa ? ' — @' + jidPessoa.split('@')[0] : '')
           );
           linhas.push('✨ Personalidade: ' + (filho.personalidade || 'não definida'));
+          if (filho.doente) {
+            linhas.push(
+              '💊 Tratar: *' + comandoDoGrupo(msg, 'remediofil', '"' + nomeExibicao + '"') +
+                '* — ' + REGRAS_FAMILIA.CUSTO_REMEDIO.toLocaleString('pt-BR') + ' Pratas.'
+            );
+          }
         }
       }
 
       linhas.push(
         '',
         'Consultar atributos: *' + comandoDoGrupo(msg, 'filho') + '*.',
-        'Cuidar: *' + comandoDoGrupo(msg, 'cuidarfilho') + '*.'
+        'Alimentar (alimento automático): *' + comandoDoGrupo(msg, 'alimentarfilho', '"nome"') + '*.',
+        'Dormir: *' + comandoDoGrupo(msg, 'dormirfilho', '"nome"') + '*.',
+        'Carinho: *' + comandoDoGrupo(msg, 'carinhofilho', '"nome"') + '*.',
+        'Brincar: *' + comandoDoGrupo(msg, 'brincarfilho', '"nome" <brinquedo>') + '*.'
       );
       return enviar(sock, jid, {
         text: linhas.join('\n'),
@@ -174,39 +217,49 @@ function criarHandlerConsultas(dependencias = {}) {
         }, { quoted: msg });
       }
 
-      const texto = String(args || '').trim();
-      if (filhos.length === 1 && !texto) {
+      const partes = String(args || '').split('|');
+      if (partes.length !== 2) {
         return enviar(sock, jid, {
           text: '✏️ *COMO RENOMEAR*\n\nUse: *' +
-            comandoDoGrupo(msg, 'renomearfilho', '<novo nome>') +
-            '*\n\nExemplo: *' + comandoDoGrupo(msg, 'renomearfilho', 'Enzo') + '*',
+            comandoDoGrupo(msg, 'renomearfilho', '"nome actual" | novo nome') +
+            '*\n\nO nome à esquerda identifica a criança. O nome à direita será o novo nome.',
         }, { quoted: msg });
       }
 
-      let alvo;
-      let novoNome;
-      if (filhos.length === 1) {
-        alvo = filhos[0];
-        novoNome = texto;
-      } else {
-        const match = texto.match(/^(\d+)\s+(.+)$/u);
-        if (!match) {
-          const lista = filhos.map((filho, i) =>
-            '  *' + (i + 1) + '.* ' + filho.nome
-          ).join('\n');
-          return enviar(sock, jid, {
-            text: '✏️ *ESCOLHA QUAL FILHO RENOMEAR*\n\nUse: *' +
-              comandoDoGrupo(msg, 'renomearfilho', '<número> <novo nome>') +
-              '*\n\n👨‍👩‍👧‍👦 *SEUS FILHOS*\n\n' + lista,
-          }, { quoted: msg });
-        }
-        alvo = filhos[Number(match[1]) - 1];
-        novoNome = match[2];
-      }
-      if (!alvo) {
+      const nomeAtual = partes[0].trim().replace(/^["']|["']$/gu, '').trim();
+      const novoNome = partes[1].trim();
+      if (!nomeAtual || !novoNome) {
         return enviar(sock, jid, {
-          text: '❌ *NÚMERO INVÁLIDO*\n\nUse *' +
-            comandoDoGrupo(msg, 'filho') + '* para consultar novamente a lista.',
+          text: '⚠️ Informe o nome actual e o novo nome, separados por *|*.',
+        }, { quoted: msg });
+      }
+
+      const selecao = selecionarFilhoPorNome(filhos, nomeAtual);
+      if (selecao.status === 'filho_nao_encontrado') {
+        return enviar(sock, jid, {
+          text: '🔎 Não encontrei um filho chamado *' + nomeAtual + '*. Consulte *' +
+            comandoDoGrupo(msg, 'filho') + '*.',
+        }, { quoted: msg });
+      }
+      if (selecao.status === 'nome_ambiguo') {
+        const opcoes = selecao.filhos.map(filho =>
+          '• ' + filho.nomeParaSelecao
+        ).join('\n');
+        return enviar(sock, jid, {
+          text: '⚠️ *NOME REPETIDO*\n\nHá mais de um filho chamado *' + nomeAtual +
+            '*. Copie o nome completo de uma das opções abaixo para renomear a criança certa.\n\n' + opcoes,
+        }, { quoted: msg });
+      }
+
+      const alvo = selecao.filho;
+      const nomeNovoNormalizado = normalizarNomeFilho(novoNome);
+      const nomeJaUtilizado = filhos.some(filho =>
+        String(filho._id) !== String(alvo._id) &&
+        normalizarNomeFilho(filho.nome) === nomeNovoNormalizado
+      );
+      if (nomeJaUtilizado) {
+        return enviar(sock, jid, {
+          text: '⚠️ Já existe outro filho chamado *' + novoNome + '*. Escolha um nome único.',
         }, { quoted: msg });
       }
 
@@ -241,10 +294,33 @@ function criarHandlerConsultas(dependencias = {}) {
     }
   }
 
+  async function handleCuidarFilhosLegado(sock, msg, jid) {
+    const linhas = [
+      '⚠️ *COMANDO SUBSTITUÍDO*',
+      'O comando *' + comandoDoGrupo(msg, 'cuidarfilhos') +
+        '* foi substituído por comandos individuais de cuidado.',
+      '',
+      '🍽️ Alimentar (alimento escolhido automaticamente): *' + comandoDoGrupo(msg, 'alimentarfilho', '"nome"') + '*',
+      '😴 Dormir: *' + comandoDoGrupo(msg, 'dormirfilho', '"nome"') + '*',
+      '💗 Carinho: *' + comandoDoGrupo(msg, 'carinhofilho', '"nome"') + '*',
+      '🧸 Brincar: *' + comandoDoGrupo(msg, 'brincarfilho', '"nome" <brinquedo>') + '*',
+      '💊 Remédio: *' + comandoDoGrupo(msg, 'remediofil', '<nome>') + '*',
+      '🛒 Comprar alimentos e brinquedos: *' + comandoDoGrupo(msg, 'lojafamilia') + '*',
+      '',
+      '👶 Consultar filhos e atributos: *' + comandoDoGrupo(msg, 'filho') + '*',
+      '👨‍👩‍👧‍👦 Ver a família: *' + comandoDoGrupo(msg, 'familia') + '*',
+    ];
+
+    return enviar(sock, jid, {
+      text: linhas.join('\\n'),
+    }, { quoted: msg });
+  }
+
   return Object.freeze({
     handleVerFilho,
     handleFamilia,
     handleRenomearFilho,
+    handleCuidarFilhosLegado,
   });
 }
 

@@ -7,14 +7,16 @@ const UM_DIA_MS = 24 * 60 * 60 * 1000;
 const REGRAS_FAMILIA = Object.freeze({
   CHANCE_NASCIMENTO: 0.40,
   MAX_FILHOS_POR_CASAL: 3,
-  DIAS_REAIS_POR_ANO: 7,
-  COOLDOWN_CUIDADO_MS: 20 * 60 * 60 * 1000,
+  DIAS_REAIS_POR_ANO: 3,
   COOLDOWN_TENTATIVA_MS: 20 * 60 * 1000,
   // 300 Pratas na apresentação; o ledger central persiste a moeda no campo legado gold.
   CUSTO_REMEDIO: 300,
   TAMANHO_MAXIMO_NOME: 20,
   PRAZO_ADOCAO_MS: 15 * 60 * 1000,
   INTERVALO_ATRIBUTOS_MS: 30 * 60 * 1000,
+  COOLDOWN_CUIDADO_INDIVIDUAL_MS: 30 * 60 * 1000,
+  COOLDOWN_DESCANSO_MS: 4 * 60 * 60 * 1000,
+  DURACAO_DESCANSO_MS: 2 * 60 * 60 * 1000,
 });
 
 const ATRIBUTOS_FILHO = Object.freeze({

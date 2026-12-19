@@ -8,18 +8,20 @@ const { createAdminBillingRouter } = require('../../src/routes/api.admin.billing
 const mainApiRouter = require('../../src/routes/api');
 
 function fixture(t, options = {}) {
-  const calls = { overview: 0, payments: [], subscriptions: [], actions: [] };
+  const calls = { overview: 0, payments: [], subscriptions: [], actions: [], overviewRuntime: [], subscriptionRuntime: [] };
   const billingPanel = {
-    getOverview: async () => {
+    getOverview: async (now, communityRuntime) => {
       calls.overview += 1;
+      calls.overviewRuntime.push({ now, communityRuntime });
       return { pendingPayments: 3, activeSubscriptions: 8, monthlyRevenueCents: 12500 };
     },
     listPayments: async input => {
       calls.payments.push(input);
       return { items: [], page: input.page || 1, total: 0, pages: 1 };
     },
-    listSubscriptions: async input => {
+    listSubscriptions: async (input, now, communityRuntime) => {
       calls.subscriptions.push(input);
+      calls.subscriptionRuntime.push({ now, communityRuntime });
       return { items: [], includedGroups: [], page: input.page || 1, total: 0, pages: 1 };
     },
   };
@@ -32,6 +34,7 @@ function fixture(t, options = {}) {
   app.use('/api/admin/billing', createAdminBillingRouter({
     adminAuth,
     billingPanel,
+    communityRuntime: options.communityRuntime,
     getBotSock: () => options.sock || null,
     handlePanelAdminAction: async (sock, action, requestId) => {
       calls.actions.push({ sock, action, requestId });
@@ -73,6 +76,19 @@ test('listas de pagamentos e assinaturas encaminham filtros à camada de domíni
   assert.equal(subscriptions.status, 200);
   assert.deepEqual(calls.payments, [{ status: 'pending_review', page: 2 }]);
   assert.deepEqual(calls.subscriptions, [{ plan: 'support', search: 'Grupo' }]);
+});
+
+test('overview e assinaturas recebem a fonte partilhada do Tico VIP Comunidade', async t => {
+  const communityRuntime = { listAllCommunitySubscriptions: async () => [] };
+  const { request, calls } = fixture(t, { communityRuntime });
+  assert.equal((await request('overview')).status, 200);
+  assert.equal((await request('subscriptions', { plan: 'community' })).status, 200);
+  assert.equal(calls.overviewRuntime.length, 1);
+  assert.equal(calls.overviewRuntime[0].communityRuntime, communityRuntime);
+  assert.ok(calls.overviewRuntime[0].now instanceof Date);
+  assert.equal(calls.subscriptionRuntime.length, 1);
+  assert.equal(calls.subscriptionRuntime[0].communityRuntime, communityRuntime);
+  assert.ok(calls.subscriptionRuntime[0].now instanceof Date);
 });
 
 test('aprovação e recusa usam o socket activo do próprio Tico', async t => {

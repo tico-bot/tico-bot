@@ -20,6 +20,26 @@ function assertSemCabecalho(texto) {
   assert.doesNotMatch(texto, /╔═+╗|╚═+╝/u);
 }
 
+test('compacta o cabeçalho do resultado da seleção sem alterar o conteúdo', () => {
+  const mensagem = [
+    '📋 *RESULTADO DA SELEÇÃO*',
+    '',
+    'Sua candidatura para *Gerente* na *Havan* não foi aprovada desta vez.',
+    'Consulte /empregos para tentar outra oportunidade.',
+  ].join('\n');
+
+  const esperado = [
+    '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓',
+    '┋✦ 📋 RESULTADO DA SELEÇÃO ✦',
+    '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛',
+    '┋• Sua candidatura para *Gerente* na *Havan* não foi aprovada desta vez.',
+    '┋• Consulte /empregos para tentar outra oportunidade.',
+    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join('\n');
+
+  assert.equal(formatarSaidaTico(mensagem), esperado);
+});
+
 test('menus de comandos preservam o cabeçalho e não recebem um cartão vazio adicional', async () => {
   const textoMenu = decorarMenuComandos([
     '👶 *MENU FILHOS*',

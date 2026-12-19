@@ -64,6 +64,7 @@ const gifHandler             = require('./handlers/gif');
 const renomearFigHandler    = require('./handlers/renomearfig');
 const audioStickerHandler   = require('./handlers/audio-sticker');
 const diversaoHandler       = require('./handlers/diversao');
+const trabalhoHandler       = require('./handlers/trabalho');
 const pppHandler            = require('./handlers/diversao/ppp');
 const futebolApiHandler     = require('./handlers/futebol-api');
 const relacionamentoHandler = require('./handlers/relacionamento');
@@ -922,6 +923,19 @@ async function handleMessage(sock, msg) {
     contactNames,
   })) return;
 
+  // ── Gestão do Tico VIP Comunidade ──
+  const communityHandled = await require('./handlers/tico-vip-comunidade')
+    .handleCommunityMessage(sock, msg, {
+      jid,
+      caption,
+      senderJid,
+      alternateJids: senderAlternateJids,
+      isPrivate,
+      prefixes: VALID_PREFIXES,
+      instanceId: process.env.TICO_INSTANCE_ID || null,
+    });
+  if (communityHandled) return;
+
   // ── Planos, pagamentos e convites para adicionar o Tico a grupos ──
   const billingHandled = await require('./handlers/cobranca').handleBillingMessage(sock, msg, {
     jid,
@@ -1432,6 +1446,8 @@ async function handleMessage(sock, msg) {
     { await diversaoHandler.handleLojaFood(sock, msg, jid, getPrefix, interfaceOptions); return; }
   if (matchCmd(cmdWord, 'lojapet'))
     { await diversaoHandler.handleLojaPet(sock, msg, jid, getPrefix, interfaceOptions); return; }
+  if (matchCmd(cmdWord, 'lojafamilia'))
+    { await diversaoHandler.handleLojaFamilia(sock, msg, jid, getPrefix, interfaceOptions); return; }
   if (matchCmd(cmdWord, 'lojatec'))
     { await diversaoHandler.handleLojaTec(sock, msg, jid, getPrefix, interfaceOptions); return; }
   if (matchCmd(cmdWord, 'lojacasal'))
@@ -1858,19 +1874,47 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'statspesca'))
     { await pescaHandler.handleStatsPesca(sock, msg, jid); return; }
 
-  // ── EMPREGO ───────────────────────────────────────────────────
-  if (matchCmd(cmdWord, 'procuraremprego') || matchCmd(cmdWord, 'buscaemprego') || matchCmdStart(cmd, 'procuraremprego ') || matchCmdStart(cmd, 'escolheremprego'))
-    { await diversaoHandler.handleProcurarEmprego(sock, msg, jid, caption); return; }
-  if (matchCmd(cmdWord, 'trabalhar') || matchCmd(cmdWord, 'work') || matchCmdStart(cmd, 'trabalhar ') || matchCmdStart(cmd, 'work '))
-    { await diversaoHandler.handleTrabalhar(sock, msg, jid, caption); return; }
+  // ── TICO CLT ───────────────────────────────────────────────────
+  if (matchCmd(cmdWord, 'bolsa') || matchCmdStart(cmd, 'bolsa '))
+    { await trabalhoHandler.handleBolsaTico(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'empregos'))
+    { await trabalhoHandler.handleEmpregos(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'candidatar') || matchCmdStart(cmd, 'candidatar '))
+    { await trabalhoHandler.handleCandidatar(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'empresa') || matchCmdStart(cmd, 'empresa '))
+    { await trabalhoHandler.handleEmpresa(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'vaga') || matchCmdStart(cmd, 'vaga '))
+    { await trabalhoHandler.handleVaga(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'proporvaga') || matchCmdStart(cmd, 'proporvaga '))
+    { await trabalhoHandler.handleProporVaga(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'cargos') || matchCmdStart(cmd, 'cargos '))
+    { await trabalhoHandler.handleCargos(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'vagas') || matchCmd(cmdWord, 'propostas'))
+    { await trabalhoHandler.handlePropostas(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'aceitarproposta') || matchCmdStart(cmd, 'aceitarproposta '))
+    { await trabalhoHandler.handleAceitarProposta(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'recusarproposta') || matchCmdStart(cmd, 'recusarproposta '))
+    { await trabalhoHandler.handleRecusarProposta(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'demitirfuncionario') || matchCmdStart(cmd, 'demitirfuncionario '))
+    { await trabalhoHandler.handleDemitirFuncionario(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'ferias') || matchCmdStart(cmd, 'ferias '))
+    { await trabalhoHandler.handleFerias(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'ben') || matchCmd(cmdWord, 'beneficios'))
+    { await trabalhoHandler.handleBeneficios(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'folha') || matchCmd(cmdWord, 'holerite'))
+    { await trabalhoHandler.handleFolha(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'work') || matchCmd(cmdWord, 'trabalhar'))
+    { await trabalhoHandler.handleWork(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'contrato') || matchCmd(cmdWord, 'emprego') || matchCmd(cmdWord, 'meuemprego'))
+    { await trabalhoHandler.handleMeuContrato(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'procuraremprego') || matchCmd(cmdWord, 'buscaemprego') || matchCmdStart(cmd, 'procuraremprego '))
+    { await trabalhoHandler.handleProcurarEmprego(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'promocao') || matchCmd(cmdWord, 'promcao'))
-    { await diversaoHandler.handlePromocao(sock, msg, jid); return; }
-  if (matchCmd(cmdWord, 'emprego') || matchCmd(cmdWord, 'meuemprego'))
-    { await diversaoHandler.handleEmprego(sock, msg, jid); return; }
-  if (matchCmd(cmdWord, 'demitir') || matchCmd(cmdWord, 'pedirdemissao'))
-    { await diversaoHandler.handleDemitir(sock, msg, jid); return; }
-  if (matchCmd(cmdWord, 'menuwork') || matchCmd(cmdWord, 'menuemprego'))
-    { await diversaoHandler.handleMenuWork(sock, msg, jid, getPrefix); return; }
+    { await trabalhoHandler.handlePromocao(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'demissao') || matchCmd(cmdWord, 'demitir') || matchCmd(cmdWord, 'pedirdemissao'))
+    { await trabalhoHandler.handlePedirDemissao(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'clt') || matchCmd(cmdWord, 'menuwork') || matchCmd(cmdWord, 'menuemprego'))
+    { await trabalhoHandler.handleMenuWork(sock, msg, jid, getPrefix); return; }
 
   // ── ROUBO ─────────────────────────────────────────────────────
   if (matchCmd(cmdWord, 'menuroubar'))   { await diversaoHandler.handleMenuRoubo(sock, msg, jid, getPrefix); return; }
@@ -1961,6 +2005,21 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'playdoc')) {
     const tokenPlay = interactivePlayCommand.match(/^\/playdoc ([a-f0-9]{16})$/i)?.[1] || null;
     await utilidadeHandler.handlePlayDoc(sock, msg, jid, getPrefix, pendingMusic, tokenPlay);
+    return;
+  }
+  if (matchCmd(cmdWord, 'playlist-add')) {
+    const tokenPlaylist = interactivePlayCommand.match(/^\/playlist-add ([a-f0-9]{16})$/i)?.[1] || null;
+    await downloadsHandler.handlePlaylistSave(sock, msg, jid, pendingMusic, tokenPlaylist);
+    return;
+  }
+  if (matchCmd(cmdWord, 'playlist-clear-confirm') || matchCmd(cmdWord, 'playlist-clear-cancel')) {
+    const tokenPlaylist = interactivePlayCommand.match(/^\/playlist-clear-(?:confirm|cancel) ([a-f0-9]{16})$/i)?.[1] || null;
+    const decision = matchCmd(cmdWord, 'playlist-clear-confirm') ? 'confirm' : 'cancel';
+    await utilidadeHandler.handlePlaylistClearConfirmation(sock, msg, jid, tokenPlaylist, decision);
+    return;
+  }
+  if (matchCmd(cmdWord, 'playlist')) {
+    await utilidadeHandler.handlePlaylist(sock, msg, jid, caption);
     return;
   }
   if (['letramúsica', 'letramusica', 'letramsc'].some((name) => matchCmd(cmdWord, name)))
@@ -2087,6 +2146,10 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'rankcasais'))       { await relacionamentoHandler.handleRankCasais(sock, msg, jid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'surpresa'))
     { await relacionamentoHandler.handleSurpresa(sock, msg, jid, author, senderJid, relacionamentos); return; }
+  if (matchCmd(cmdWord, 'cuidarfilhos')) {
+    await diversaoHandler.handleCuidarFilhosLegado(sock, msg, jid);
+    return;
+  }
   if (matchCmd(cmdWord, 'adotarfilho')) { await diversaoHandler.handleAdotarFilho(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'tentarfilho'))  { await diversaoHandler.handleTentarFilho(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'filho'))        { await diversaoHandler.handleVerFilho(sock, msg, jid); return; }
@@ -2094,8 +2157,26 @@ async function handleMessage(sock, msg) {
     await diversaoHandler.handleFamilia(sock, msg, jid);
     return;
   }
-  if (matchCmd(cmdWord, 'cuidarfilho'))  { await diversaoHandler.handleCuidarFilho(sock, msg, jid); return; }
-  if (matchCmd(cmdWord, 'remediofil'))   { await diversaoHandler.handleRemedioFilho(sock, msg, jid); return; }
+  if (matchCmdStart(cmd, 'alimentarfilho')) {
+    await diversaoHandler.handleAlimentarFilho(sock, msg, jid, caption);
+    return;
+  }
+  if (matchCmdStart(cmd, 'dormirfilho')) {
+    await diversaoHandler.handleDormirFilho(sock, msg, jid, caption);
+    return;
+  }
+  if (matchCmdStart(cmd, 'carinhofilho')) {
+    await diversaoHandler.handleCarinhoFilho(sock, msg, jid, caption);
+    return;
+  }
+  if (matchCmdStart(cmd, 'brincarfilho')) {
+    await diversaoHandler.handleBrincarFilho(sock, msg, jid, caption);
+    return;
+  }
+  if (matchCmdStart(cmd, 'remediofil')) {
+    await diversaoHandler.handleRemedioFilho(sock, msg, jid, caption);
+    return;
+  }
   if (matchCmd(cmdWord, 'renomearfilho') || matchCmdStart(cmd, 'renomearfilho ')) {
     const argsRenomear = caption.replace(/^[!.,\/]renomearfilho\s*/i, '');
     await diversaoHandler.handleRenomearFilho(sock, msg, jid, argsRenomear);

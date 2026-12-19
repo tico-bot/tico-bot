@@ -2,6 +2,28 @@
 
 const mongoose = require('mongoose');
 const { initAuthCreds, proto, BufferJSON } = require('@whiskeysockets/baileys');
+const { getSecondaryInstanceId } = require('./config/tico-runtime-instance');
+
+function resolveAuthNamespace(env = process.env) {
+  if (String(env.TICO_INSTANCE_ROLE || 'primary').trim().toLowerCase() !== 'secondary') return '';
+  return getSecondaryInstanceId(env) + ':';
+}
+
+const AUTH_NAMESPACE = resolveAuthNamespace();
+
+function getAuthStorageId(id, instanceId = null) {
+  const namespace = instanceId
+    ? getSecondaryInstanceId({ TICO_INSTANCE_ID: instanceId }) + ':'
+    : AUTH_NAMESPACE;
+  return namespace + String(id || '');
+}
+
+function escapeRegex(value) {
+  const escapable = '\\^$.*+?()[]{}|';
+  return Array.from(String(value || ''), character =>
+    escapable.includes(character) ? '\\' + character : character
+  ).join('');
+}
 
 // ─── Schema: dados de autenticação (creds + chaves) ──────────────────────────
 
@@ -102,42 +124,47 @@ async function useMongoAuthState({ onStorageError } = {}) {
   }
 
   async function readJson(id) {
-    const cached = keyCache.get(id);
+    const storageId = getAuthStorageId(id);
+    const cached = keyCache.get(storageId);
     if (cached !== undefined) { stats.cacheHits++; return cached; }
     stats.cacheMiss++;
-    const doc = await AuthData.findById(id).lean();
+    const doc = await AuthData.findById(storageId).lean();
     if (!doc) return null;
-    cacheSet(id, doc.data);
+    cacheSet(storageId, doc.data);
     return doc.data;
   }
 
   async function readData(id) {
     const json = await readJson(id);
     if (json == null) return null;
-    return parseAuthData(id, json);
+    return parseAuthData(getAuthStorageId(id), json);
   }
 
   async function writeData(id, data) {
     const json = JSON.stringify(data, BufferJSON.replacer);
+    const storageId = getAuthStorageId(id);
     try {
       return await enqueueAuthWrite(async () => {
         await withAuthRetry(
-          () => AuthData.findByIdAndUpdate(id, { data: json }, { upsert: true }),
-          `guardar ${id}`
+          () => AuthData.findByIdAndUpdate(storageId, { data: json }, { upsert: true }),
+          `guardar ${storageId}`
         );
-        cacheSet(id, json);
+        cacheSet(storageId, json);
         return json;
       });
     } catch (error) {
-      keyCache.delete(id);
-      reportStorageError(error, `guardar ${id}`);
+      keyCache.delete(storageId);
+      reportStorageError(error, `guardar ${storageId}`);
       throw error;
     }
   }
 
   let creds = await readData('creds');
   if (!creds) {
-    const storedRecords = await AuthData.countDocuments({});
+    const authRecordsFilter = AUTH_NAMESPACE
+      ? { _id: { $regex: new RegExp('^' + escapeRegex(AUTH_NAMESPACE)) } }
+      : {};
+    const storedRecords = await AuthData.countDocuments(authRecordsFilter);
     assertAuthStateConsistency(creds, storedRecords);
     creds = initAuthCreds();
     // Persiste o estado inicial antes de o socket começar a negociar chaves.
@@ -170,7 +197,7 @@ async function useMongoAuthState({ onStorageError } = {}) {
         // O Baileys 7.2 usa listIds para eliminar todos os segredos de mensagens
         // associados a uma conversa quando o histórico é limpo ou apagado.
         async *listIds(type) {
-          const prefix = `${type}-`;
+          const prefix = `${AUTH_NAMESPACE}${type}-`;
           let cursor;
           try {
             await authWriteQueue;
@@ -196,7 +223,7 @@ async function useMongoAuthState({ onStorageError } = {}) {
 
           for (const [type, ids] of Object.entries(data)) {
             for (const [id, val] of Object.entries(ids)) {
-              const docId = `${type}-${id}`;
+              const docId = getAuthStorageId(`${type}-${id}`);
               if (val != null) {
                 const json = JSON.stringify(val, BufferJSON.replacer);
                 ops.push({ updateOne: { filter: { _id: docId }, update: { $set: { data: json } }, upsert: true } });
@@ -241,8 +268,17 @@ async function clearMongoAuthState() {
   // Mesmo o fluxo de logout só pode apagar a sessão se ainda for o dono
   // exclusivo do lock. Um processo antigo jamais pode limpar a sessão nova.
   await enqueueAuthWrite(async () => {
-    await withAuthRetry(() => AuthData.deleteMany({}), 'limpar credenciais');
-    keyCache.clear();
+    const filter = AUTH_NAMESPACE
+      ? { _id: { $regex: new RegExp('^' + escapeRegex(AUTH_NAMESPACE)) } }
+      : {};
+    await withAuthRetry(() => AuthData.deleteMany(filter), 'limpar credenciais');
+    if (!AUTH_NAMESPACE) {
+      keyCache.clear();
+    } else {
+      for (const key of [...keyCache.keys()]) {
+        if (key.startsWith(AUTH_NAMESPACE)) keyCache.delete(key);
+      }
+    }
   });
   console.log('🧹 Credenciais da sessão do WhatsApp limpas com sucesso no MongoDB.');
 }
@@ -258,12 +294,12 @@ async function removeSessionsForUser(user) {
   const clean = String(user || '').split('@')[0].split(':')[0].replace(/[^0-9A-Za-z]/g, '');
   if (!clean) return 0;
 
-  const prefixo = `session-${clean}`;
+  const prefixo = getAuthStorageId(`session-${clean}`);
 
   try {
     const n = await enqueueAuthWrite(async () => {
       const res = await withAuthRetry(
-        () => AuthData.deleteMany({ _id: { $regex: new RegExp(`^session-${clean}[._]`) } }),
+        () => AuthData.deleteMany({ _id: { $regex: new RegExp('^' + escapeRegex(prefixo) + '[._]') } }),
         `remover sessões de ${clean}`
       );
       for (const k of Array.from(keyCache.keys())) {
@@ -291,4 +327,6 @@ module.exports = {
   getAuthStats,
   _parseAuthData: parseAuthData,
   _assertAuthStateConsistency: assertAuthStateConsistency,
+  _resolveAuthNamespace: resolveAuthNamespace,
+  _getAuthStorageId: getAuthStorageId,
 };

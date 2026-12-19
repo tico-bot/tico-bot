@@ -107,6 +107,7 @@ async function handleMenuAdm(sock, msg, jid, getPrefix) {
     '  ▸ ' + P + 'menuvip',
     '  ▸ ' + P + 'backupvip',
     '  ▸ ' + P + 'restaurarvip',
+    '  ▸ ' + P + 'vipnovidade <mensagem> — acesso antecipado aos clientes VIP',
     '',
     '📌 *MENSAGENS & FIXAÇÃO*',
     '  ▸ ' + P + 'fixargrupo',

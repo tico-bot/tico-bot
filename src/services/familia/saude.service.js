@@ -9,6 +9,7 @@ const {
 } = require('../../utils/carteira');
 const { criarFilhoRepository } = require('../../repositories/familia/filho.repository');
 const capacidadePadrao = require('./capacidade.service');
+const { selecionarFilhoPorNome } = require('./nome-filho');
 
 const ERROS_TRANSACAO_NAO_SUPORTADA = /replica set|standalone|Transaction numbers|does not support transactions/i;
 
@@ -42,7 +43,7 @@ function criarSaudeService(dependencias = {}) {
   const descricaoDebito = dependencias.descricaoDebito || 'Remédio para filho';
 
   if (!filhoRepository ||
-      typeof filhoRepository.buscarPrimeiroDoentePorResponsavel !== 'function' ||
+      typeof filhoRepository.listarPorResponsavel !== 'function' ||
       typeof filhoRepository.buscarPorId !== 'function') {
     throw new TypeError('SaudeService precisa de um FilhoRepository válido.');
   }
@@ -170,6 +171,7 @@ function criarSaudeService(dependencias = {}) {
   async function comprarRemedio({
     idGrupo,
     msg,
+    nomeFilho,
     cicloVidaService = cicloVidaPadrao,
   } = {}) {
     if (typeof idGrupo !== 'string' || !idGrupo.endsWith('@g.us')) {
@@ -181,12 +183,16 @@ function criarSaudeService(dependencias = {}) {
     );
     if (!identidades.length) return { status: 'participante_nao_identificado' };
 
-    const primeiroDoente = await filhoRepository.buscarPrimeiroDoentePorResponsavel({
+    const filhos = await filhoRepository.listarPorResponsavel({
       idGrupo,
       identidades,
+      ordem: 'nascimento',
       lean: false,
     });
-    if (!primeiroDoente) return { status: 'nenhum_filho_doente' };
+    const selecao = selecionarFilhoPorNome(filhos, nomeFilho);
+    if (selecao.status !== 'encontrado') return selecao;
+    const primeiroDoente = selecao.filho;
+    if (!primeiroDoente.doente) return { status: 'filho_nao_doente', filho: primeiroDoente };
 
     const [aliasesA, aliasesB] = await Promise.all([
       aliasesDoResponsavel(primeiroDoente.jidA),

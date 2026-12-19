@@ -49,17 +49,43 @@ test('regista e remove os guards de processo sem duplicar a API pública', async
   assert.equal(processRef.listenerCount('SIGTERM'), 0);
 });
 
+test('usa o encerramento gracioso personalizado uma única vez para SIGTERM e SIGINT', async () => {
+  const processRef = new EventEmitter();
+  const events = [];
+  processRef.exit = code => events.push('exit:' + code);
+  const dispose = registerProcessGuards({
+    processRef,
+    gracefulShutdown: async signal => {
+      events.push('cleanup:' + signal);
+    },
+    releaseLock: async () => events.push('release-fallback'),
+    logger: { error() {} },
+  });
+
+  const sigterm = processRef.listeners('SIGTERM')[0];
+  const sigint = processRef.listeners('SIGINT')[0];
+  await Promise.all([sigterm('SIGTERM'), sigint('SIGINT')]);
+
+  assert.deepEqual(events, ['cleanup:SIGTERM', 'exit:0']);
+  dispose();
+});
+
 test('encerramento fatal fecha o socket, liberta o lock e só executa uma vez', async () => {
   let socket = { end(error) { this.error = error; } };
   let scheduled = null;
   let releases = 0;
+  const cleanupSteps = [];
   const exits = [];
   const logs = [];
 
   const runtime = createFatalShutdown({
     getSocket: () => socket,
     setSocket: value => { socket = value; },
-    releaseLock: async () => { releases += 1; },
+    beforeExit: async () => { cleanupSteps.push('secondary-instances-stopped'); },
+    releaseLock: async () => {
+      releases += 1;
+      cleanupSteps.push('lock-released');
+    },
     processRef: { exit: code => exits.push(code) },
     setTimeoutFn: (fn, ms) => { scheduled = { fn, ms }; return scheduled; },
     logger: { error: (...args) => logs.push(args) },
@@ -75,6 +101,7 @@ test('encerramento fatal fecha o socket, liberta o lock e só executa uma vez', 
 
   await scheduled.fn();
   assert.equal(releases, 1);
+  assert.deepEqual(cleanupSteps, ['secondary-instances-stopped', 'lock-released']);
   assert.deepEqual(exits, [1]);
 });
 

@@ -147,3 +147,31 @@ test('efeito de licença demorado não mantém a trava de capacidade do núcleo'
   assert.equal(resultadoA.status, 'nascido');
   assert.equal(resultadoA.filho.nascidoEm.getTime(), AGORA.getTime());
 });
+
+
+test('nascimento funciona com a República desligada e não cria licença parental política', async () => {
+  let tentouCriarLicenca = false;
+  const filhoRepository = criarFilhoRepository();
+  const service = criarService({
+    filhoRepository,
+    random: () => 0,
+    modoRepublicaAtivo: async () => false,
+    registrarLicencasNascimento: async () => {
+      tentouCriarLicenca = true;
+      throw new Error('A licença política não deveria ser chamada.');
+    },
+  });
+
+  const resultado = await service.tentarNascimento({
+    idGrupo: GRUPO,
+    msg: { key: { participant: PN_A } },
+    relacionamentos: new Map(),
+  });
+
+  assert.equal(resultado.status, 'nascido');
+  assert.equal(filhoRepository.filhos.length, 1);
+  assert.equal(resultado.licencasVerificadas, true);
+  assert.deepEqual(resultado.licencas, []);
+  assert.equal(resultado.erroEfeitoSecundario, null);
+  assert.equal(tentouCriarLicenca, false);
+});

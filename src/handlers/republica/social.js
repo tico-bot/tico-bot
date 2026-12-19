@@ -5,13 +5,17 @@ const mongoose = require('mongoose');
 const Filho = require('../../models/Filho');
 const Relacionamento = require('../../models/Relacionamento');
 const CarteiraGrupo = require('../../models/CarteiraGrupo');
-const RepublicaBeneficio = require('../../models/RepublicaBeneficio');
+const RepublicaBeneficio = require('../../models/trabalho/BolsaTico');
 const RepublicaLicenca = require('../../models/RepublicaLicenca');
 const RepublicaLancamento = require('../../models/RepublicaLancamento');
 const RepublicaRenda = require('../../models/RepublicaRenda');
+const LancamentoEmpresa = require('../../models/trabalho/LancamentoEmpresa');
 const RepublicaEstado = require('../../models/RepublicaEstado');
+const ContratoTrabalho = require('../../models/trabalho/ContratoTrabalho');
+const { obterSalarioMedioLegado } = require('../../config/trabalho');
+const { REGRAS_FAMILIA } = require('../../services/familia/config');
 const { alterarGold, getCarteira } = require('../../utils/carteira');
-const { resolveJidComLid } = require('../../utils/identity');
+const { resolveJidComLid, resolveIdentityAliases } = require('../../utils/identity');
 const { diaBrasilia, modoAtivo } = require('./economia');
 
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -25,7 +29,7 @@ const LIMITE_PROTECAO_DIA = 1250;
 const locks = new Map();
 
 function idadeTico(nascidoEm, agora = Date.now()) {
-  return Math.max(0, Math.floor((agora - new Date(nascidoEm || agora).getTime()) / (7 * DIA_MS)));
+  return Math.max(0, Math.floor((agora - new Date(nascidoEm || agora).getTime()) / (REGRAS_FAMILIA.DIAS_REAIS_POR_ANO * DIA_MS)));
 }
 
 function chaveFamilia(adultos) {
@@ -79,14 +83,16 @@ async function montarFamilia(idGrupo, usuarioId, candidatos = []) {
   };
 }
 
-async function solicitarBolsa(idGrupo, usuarioId) {
-  if (!(await modoAtivo(idGrupo))) return { ok: false, motivo: 'MODO_DESLIGADO' };
-  const familia = await montarFamilia(idGrupo, usuarioId);
-  const carteiraTitular = await getCarteira(familia.titular, idGrupo);
+async function solicitarBolsa(idGrupo, usuarioId, dependencias = {}) {
+  const ModeloBeneficio = dependencias.ModeloBeneficio || RepublicaBeneficio;
+  const montarFamiliaAtual = dependencias.montarFamilia || montarFamilia;
+  const obterCarteira = dependencias.getCarteira || getCarteira;
+  const familia = await montarFamiliaAtual(idGrupo, usuarioId);
+  const carteiraTitular = await obterCarteira(familia.titular, idGrupo);
   if (carteiraTitular?.walletLinked || carteiraTitular?.currencyInfo) {
     return { ok: false, motivo: 'CARTEIRA_EXTERNA' };
   }
-  const conflito = await RepublicaBeneficio.findOne({
+  const conflito = await ModeloBeneficio.findOne({
     idGrupo,
     ativo: true,
     adultos: { $in: familia.adultos },
@@ -94,7 +100,7 @@ async function solicitarBolsa(idGrupo, usuarioId) {
   }).lean();
   if (conflito) return { ok: false, motivo: 'MEMBRO_JA_VINCULADO' };
 
-  const beneficio = await RepublicaBeneficio.findOneAndUpdate(
+  const beneficio = await ModeloBeneficio.findOneAndUpdate(
     { idGrupo, householdKey: familia.householdKey },
     {
       $setOnInsert: {
@@ -110,19 +116,141 @@ async function solicitarBolsa(idGrupo, usuarioId) {
         motivoSuspensao: null,
       },
     },
-    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
   );
   return { ok: true, beneficio, familia };
 }
 
-async function rendaDiariaMedia(idGrupo, adultos, dias = 7) {
+async function obterStatusBolsa(idGrupo, usuarioId, dependencias = {}) {
+  const ModeloBeneficio = dependencias.ModeloBeneficio || RepublicaBeneficio;
+  const montarFamiliaAtual = dependencias.montarFamilia || montarFamilia;
+  const familia = await montarFamiliaAtual(idGrupo, usuarioId);
+  const beneficio = await ModeloBeneficio.findOne({
+    idGrupo,
+    householdKey: familia.householdKey,
+  }).lean();
+  if (!beneficio) return { ok: false, motivo: 'SEM_SOLICITACAO', familia };
+  return {
+    ok: true,
+    beneficio,
+    familia,
+    valorDiarioPrevisto: calcularBolsa(beneficio.dependentes || []),
+  };
+}
+
+async function listarGruposComBolsaAtiva(ModeloBeneficio = RepublicaBeneficio) {
+  return ModeloBeneficio.distinct('idGrupo', { ativo: true });
+}
+async function rendaDiariaMedia(idGrupo, adultos, dias = 7, dependencias = {}) {
+  const ModeloRenda = dependencias.RepublicaRenda || RepublicaRenda;
+  const ModeloLancamento = dependencias.LancamentoEmpresa || LancamentoEmpresa;
+  const ModeloCarteira = dependencias.CarteiraGrupo || CarteiraGrupo;
+  const resolverAliases = dependencias.resolveIdentityAliases || resolveIdentityAliases;
+  const identidadePorAlias = new Map();
+
+  for (const adulto of adultos) {
+    const principal = String(adulto || '').trim().toLowerCase();
+    const resolvidos = await resolverAliases([principal], { verifiedOnly: true })
+      .catch(() => [principal]);
+    for (const alias of new Set([principal, ...(resolvidos || [])])) {
+      if (alias) identidadePorAlias.set(String(alias).trim().toLowerCase(), principal);
+    }
+  }
+
+  const aliases = [...identidadePorAlias.keys()];
   const chaves = [];
   for (let i = 0; i < dias; i++) chaves.push(diaBrasilia(new Date(Date.now() - i * DIA_MS)));
-  const rendas = await RepublicaRenda.find({
-    idGrupo, usuarioId: { $in: adultos }, dia: { $in: chaves },
-  }).select('totalBruto').lean();
-  const bruto = rendas.reduce((s, r) => s + (Number(r.totalBruto) || 0), 0);
-  return { total: bruto, mediaDia: bruto / dias };
+  const diasValidos = new Set(chaves);
+  const valoresPorPessoaDia = new Map();
+  const diasCobertosPelaRepublica = new Set();
+  const diasCobertosPeloCLT = new Set();
+
+  const rendas = await ModeloRenda.find({
+    idGrupo,
+    usuarioId: { $in: aliases },
+    dia: { $in: chaves },
+  }).select('usuarioId dia totalBruto').lean();
+
+  for (const renda of rendas) {
+    const pessoa = identidadePorAlias.get(String(renda.usuarioId || '').toLowerCase());
+    const dia = String(renda.dia || '');
+    if (!pessoa || !diasValidos.has(dia)) continue;
+    const chave = pessoa + '|' + dia;
+    diasCobertosPelaRepublica.add(chave);
+    valoresPorPessoaDia.set(
+      chave,
+      (valoresPorPessoaDia.get(chave) || 0) + (Number(renda.totalBruto) || 0),
+    );
+  }
+
+  // Com a República desligada, liquidarRenda não cria RepublicaRenda.
+  // O ledger CLT passa a ser a fonte de renda verificável para esses dias.
+  const desde = new Date(Date.now() - (dias + 1) * DIA_MS);
+  const lancamentos = await ModeloLancamento.find({
+    idGrupo,
+    beneficiarioJid: { $in: aliases },
+    tipo: { $in: ['salario', 'ferias', 'decimo_terceiro', 'beneficio'] },
+    createdAt: { $gte: desde },
+  }).select('beneficiarioJid tipo valor salarioBruto createdAt').lean();
+
+  for (const lancamento of lancamentos) {
+    const pessoa = identidadePorAlias.get(String(lancamento.beneficiarioJid || '').toLowerCase());
+    const dia = diaBrasilia(new Date(lancamento.createdAt || 0));
+    if (!pessoa || !diasValidos.has(dia)) continue;
+    const chave = pessoa + '|' + dia;
+    if (diasCobertosPelaRepublica.has(chave)) continue;
+    const bruto = Math.max(0, Number(lancamento.salarioBruto) || Number(lancamento.valor) || 0);
+    valoresPorPessoaDia.set(chave, (valoresPorPessoaDia.get(chave) || 0) + bruto);
+    diasCobertosPeloCLT.add(chave);
+  }
+
+  // Mantém compatibilidade com salários do sistema de emprego anterior ao CLT.
+  const carteiras = await ModeloCarteira.find({
+    idGrupo,
+    idWhatsApp: { $in: aliases },
+  }).select('idWhatsApp goldHistory').lean();
+
+  for (const carteira of carteiras) {
+    const pessoa = identidadePorAlias.get(String(carteira.idWhatsApp || '').toLowerCase());
+    if (!pessoa) continue;
+    for (const item of carteira.goldHistory || []) {
+      if (item.type !== 'recebido' || item.item !== 'Salário do emprego') continue;
+      const data = new Date(item.date || 0);
+      if (!Number.isFinite(data.getTime())) continue;
+      const dia = diaBrasilia(data);
+      if (!diasValidos.has(dia)) continue;
+      const chave = pessoa + '|' + dia;
+      if (diasCobertosPelaRepublica.has(chave) || diasCobertosPeloCLT.has(chave)) continue;
+      valoresPorPessoaDia.set(chave, (valoresPorPessoaDia.get(chave) || 0) + (Number(item.amount) || 0));
+      diasCobertosPeloCLT.add(chave);
+    }
+  }
+
+  const total = [...valoresPorPessoaDia.values()]
+    .reduce((soma, valor) => soma + valor, 0);
+  return { total, mediaDia: total / dias };
+}
+
+async function obterContratoCLTAtivo(idGrupo, usuarioId) {
+  const aliases = await resolveIdentityAliases([usuarioId], { verifiedOnly: true })
+    .catch(() => [usuarioId]);
+  return ContratoTrabalho.findOne({
+    idGrupo,
+    funcionarioAliases: { $in: [...new Set([usuarioId, ...(aliases || [])])] },
+    status: 'ativo',
+  }).lean();
+}
+
+async function obterVinculoEmprego(idGrupo, usuarioId) {
+  const [carteiraLegada, contrato] = await Promise.all([
+    CarteiraGrupo.findOne({
+      idGrupo,
+      idWhatsApp: usuarioId,
+      empregoAtual: { $nin: [null, '', 'desempregado'] },
+    }).lean(),
+    obterContratoCLTAtivo(idGrupo, usuarioId),
+  ]);
+  return { carteiraLegada, contrato };
 }
 
 async function salarioDiarioMedio(idGrupo, usuarioId, dias = 7) {
@@ -184,7 +312,7 @@ async function avaliarBolsa(beneficio) {
 async function pagarDoFundoSocial(idGrupo, fundo, valor, tipo, categoria, usuarioId, requestId) {
   const montante = Math.floor(Number(valor) || 0);
   const campos = {
-    bolsaFamilia: { estado: 'bolsaFamilia', lancamento: 'bolsa_familia', nome: 'Fundo Bolsa Família' },
+    bolsaFamilia: { estado: 'bolsaFamilia', lancamento: 'bolsa_familia', nome: 'Fundo Bolsa Tico' },
     licencaParental: { estado: 'licencaParental', lancamento: 'licenca_parental', nome: 'Fundo de Licença Parental' },
   };
   const destino = campos[fundo];
@@ -216,7 +344,7 @@ async function pagarDoFundoSocial(idGrupo, fundo, valor, tipo, categoria, usuari
         idGrupo, requestId, tipo, fundo: destino.lancamento, categoria,
         valor: montante, origem: destino.nome,
         usuarioId,
-        observacao: 'Pagamento automático do Modo República.',
+        observacao: fundo === 'bolsaFamilia' ? 'Pagamento automático do Bolsa Tico.' : 'Pagamento automático da política social.',
       }], { session });
 
       const estado = await RepublicaEstado.findOneAndUpdate(
@@ -272,7 +400,7 @@ async function processarBolsaGrupo(idGrupo) {
         return { id: atual.titularId, valor: 0, situacao: avaliacao.situacao };
       }
       const pago = await pagarDoFundoSocial(
-        idGrupo, 'bolsaFamilia', avaliacao.valor, 'beneficio', 'Bolsa Família do Tico',
+        idGrupo, 'bolsaFamilia', avaliacao.valor, 'beneficio', 'Bolsa Tico',
         atual.titularId, 'bolsa:' + idGrupo + ':' + atual.householdKey + ':' + hoje
       );
       if (!pago.ok) {
@@ -301,18 +429,14 @@ async function registrarLicencasNascimento(idGrupo, idPessoaQueGestou, outroResp
   ].filter(p => p.usuarioId);
   const criadas = [];
   for (const pai of pais) {
-    const carteira = await CarteiraGrupo.findOne({
-      idGrupo, idWhatsApp: pai.usuarioId,
-      empregoAtual: { $nin: [null, '', 'desempregado'] },
-    }).lean();
-    if (!carteira) continue;
+    const vinculo = await obterVinculoEmprego(idGrupo, pai.usuarioId);
+    if (!vinculo.carteiraLegada && !vinculo.contrato) continue;
     let salarioDiario = Math.max(0, Math.floor(await salarioDiarioMedio(idGrupo, pai.usuarioId, 7)));
-    if (salarioDiario <= 0) {
-      // Quem acabou de ser contratado também tem direito à licença remunerada.
-      const catalogoEmpregos = require('../diversao/emprego');
-      const cargoAtual = catalogoEmpregos.CARGO_MAP?.get(carteira.empregoAtual);
-      const faixa = cargoAtual?.tierInfo;
-      if (faixa) salarioDiario = Math.floor(((Number(faixa.salarioMin) || 0) + (Number(faixa.salarioMax) || 0)) / 2);
+    if (salarioDiario <= 0 && vinculo.contrato) {
+      salarioDiario = Math.max(0, Math.floor(Number(vinculo.contrato.salarioPorTurno) || 0));
+    } else if (salarioDiario <= 0 && vinculo.carteiraLegada) {
+      // Compatibilidade temporária para vínculos anteriores ao Tico CLT.
+      salarioDiario = obterSalarioMedioLegado(vinculo.carteiraLegada.empregoAtual);
     }
     const inicio = new Date();
     const fim = new Date(inicio.getTime() + LICENCA_MS);
@@ -336,10 +460,19 @@ async function registrarLicencasNascimento(idGrupo, idPessoaQueGestou, outroResp
     // o trabalhador regressa já fora do cooldown normal, mas ainda dentro
     // da janela de tolerância do emprego.
     if (licencaNova) {
-      await CarteiraGrupo.updateOne(
-        { _id: carteira._id },
-        { $set: { ultimoTrabalho: new Date(fim.getTime() - 40 * 60 * 1000), avisosEmprego: [] } }
-      );
+      const retornoJornada = new Date(fim.getTime() - 40 * 60 * 1000);
+      if (vinculo.contrato) {
+        await ContratoTrabalho.updateOne(
+          { _id: vinculo.contrato._id, status: 'ativo' },
+          { $set: { ultimoTrabalho: retornoJornada } },
+        );
+      }
+      if (vinculo.carteiraLegada) {
+        await CarteiraGrupo.updateOne(
+          { _id: vinculo.carteiraLegada._id },
+          { $set: { ultimoTrabalho: retornoJornada, avisosEmprego: [] } },
+        );
+      }
     }
 
     // Os pagamentos são processados pelo ciclo central, que controla as duas parcelas de 24h.
@@ -397,23 +530,14 @@ async function registrarLicencasAdocao(idGrupo, responsaveis = [], filho) {
   const criadas = [];
 
   for (const usuarioId of ids) {
-    const carteira = await CarteiraGrupo.findOne({
-      idGrupo,
-      idWhatsApp: usuarioId,
-      empregoAtual: { $nin: [null, '', 'desempregado'] },
-    }).lean();
-    if (!carteira) continue;
+    const vinculo = await obterVinculoEmprego(idGrupo, usuarioId);
+    if (!vinculo.carteiraLegada && !vinculo.contrato) continue;
 
     let salarioDiario = Math.max(0, Math.floor(await salarioDiarioMedio(idGrupo, usuarioId, 7)));
-    if (salarioDiario <= 0) {
-      const catalogoEmpregos = require('../diversao/emprego');
-      const cargoAtual = catalogoEmpregos.CARGO_MAP?.get(carteira.empregoAtual);
-      const faixa = cargoAtual?.tierInfo;
-      if (faixa) {
-        salarioDiario = Math.floor(
-          ((Number(faixa.salarioMin) || 0) + (Number(faixa.salarioMax) || 0)) / 2
-        );
-      }
+    if (salarioDiario <= 0 && vinculo.contrato) {
+      salarioDiario = Math.max(0, Math.floor(Number(vinculo.contrato.salarioPorTurno) || 0));
+    } else if (salarioDiario <= 0 && vinculo.carteiraLegada) {
+      salarioDiario = obterSalarioMedioLegado(vinculo.carteiraLegada.empregoAtual);
     }
 
     const inicio = new Date();
@@ -441,10 +565,19 @@ async function registrarLicencasAdocao(idGrupo, responsaveis = [], filho) {
     criadas.push(licenca);
 
     if (licencaNova) {
-      await CarteiraGrupo.updateOne(
-        { _id: carteira._id },
-        { $set: { ultimoTrabalho: new Date(fim.getTime() - 40 * 60 * 1000), avisosEmprego: [] } }
-      );
+      const retornoJornada = new Date(fim.getTime() - 40 * 60 * 1000);
+      if (vinculo.contrato) {
+        await ContratoTrabalho.updateOne(
+          { _id: vinculo.contrato._id, status: 'ativo' },
+          { $set: { ultimoTrabalho: retornoJornada } },
+        );
+      }
+      if (vinculo.carteiraLegada) {
+        await CarteiraGrupo.updateOne(
+          { _id: vinculo.carteiraLegada._id },
+          { $set: { ultimoTrabalho: retornoJornada, avisosEmprego: [] } },
+        );
+      }
     }
   }
   return criadas;
@@ -462,6 +595,9 @@ module.exports = {
   montarFamilia,
   solicitarBolsa,
   avaliarBolsa,
+  rendaDiariaMedia,
+  obterStatusBolsa,
+  listarGruposComBolsaAtiva,
   processarBolsaGrupo,
   registrarLicencasNascimento,
   obterLicencaAtiva,

@@ -79,7 +79,7 @@ test('não bloqueia comandos quando o banco está indisponível', async () => {
 
 test('monta o aviso com os comandos liberados e a orientação dos planos', () => {
   const notice = buildLimitedGroupAccessNotice('!');
-  assert.match(notice, /60 COMANDOS PRINCIPAIS \+ 13 AUXILIARES/u);
+  assert.match(notice, /60 COMANDOS PRINCIPAIS \+ 14 AUXILIARES/u);
   assert.match(notice, /!menu/u);
   assert.match(notice, /!planos/u);
   assert.doesNotMatch(notice, /!sa — Figurinha/u);
@@ -100,10 +100,10 @@ test('o catálogo do modo grátis contém exactamente 60 comandos públicos úni
   assert.equal(new Set(FREE_GROUP_COMMANDS).size, 60);
 });
 
-test('há 13 comandos auxiliares para completar os recursos liberados', () => {
-  assert.equal(FREE_GROUP_COMMAND_DEPENDENCIES.size, 13);
+test('há 14 comandos auxiliares para completar os recursos liberados', () => {
+  assert.equal(FREE_GROUP_COMMAND_DEPENDENCIES.size, 14);
   for (const command of [
-    'lojafood', 'lojapet', 'lojatec', 'lojacasal',
+    'lojafood', 'lojapet', 'lojafamilia', 'lojatec', 'lojacasal',
     'pescar', 'varas', 'iscas', 'buypesca', 'inventariopesca',
     'sellpesca', 'givepesca', 'rankingpesca', 'statspesca',
   ]) assert.equal(FREE_GROUP_COMMAND_DEPENDENCIES.has(command), true, command);
@@ -113,7 +113,7 @@ test('libera comandos gratuitos, aliases oficiais e navegação de menus', () =>
   for (const command of [
     '!s', '/sa', '!ping', '.piada', '#prata', '!quiz', '!quizfutebol',
     '!gold', '!rankgold', '!inv', '!codigomorse', '!charadas', '!nivel',
-    '!menu', '!menu categoria admin', '/menujogos', '!menuadm', '!menuvip',
+    '!menu', '!menu categoria admin', '/menujogos', '!menuadm', '!menuvip', '!lojafamilia',
     '!menubaixar', '!planos', '!lojafood', '!lojapet', '!lojatec', '!lojacasal',
     '!pescar', '!varas', '!lojavara', '!iscas', '!lojaisca', '!buypesca Vara de Bambu',
     '!inventariopesca', '!invpesca', '!sellpesca peixe', '!givepesca',
@@ -182,4 +182,155 @@ test('converte os botões reais da loja em callbacks internos autorizados', () =
 test('permite invalidar o cache de um grupo ou de todos', () => {
   invalidateGroupAccessCache(groupId);
   invalidateGroupAccessCache();
+});
+
+
+test('o plano comunitário não libera os grupos no número principal', async () => {
+  let communityLookups = 0;
+  const Subscription = { findOne: async () => null };
+  const status = await getGroupAccessStatus(groupId, {
+    Subscription,
+    now,
+    instanceRole: 'primary',
+    secondaryMongoUri: 'mongodb://secondary/tico_vip_comunidade',
+    getCommunitySubscription: async () => {
+      communityLookups += 1;
+      return {
+        status: 'active',
+        expiresAt: new Date('2027-01-16T12:00:00.000Z'),
+        dedicatedNumber: '+5511999999999',
+      };
+    },
+  });
+
+  assert.equal(status, 'limited');
+  assert.equal(communityLookups, 0);
+});
+
+test('libera o grupo comunitário somente no processo secundário com número cadastrado', async () => {
+  const Subscription = { findOne: async () => null };
+  const status = await getGroupAccessStatus(groupId, {
+    Subscription,
+    now,
+    instanceRole: 'secondary',
+    instanceId: 'community-001',
+    secondaryMongoUri: 'mongodb://secondary/tico_vip_comunidade',
+    getCommunitySubscription: async requestedGroup => {
+      assert.equal(requestedGroup, groupId);
+      return {
+        instanceId: 'community-001',
+        status: 'active',
+        expiresAt: new Date('2027-01-16T12:00:00.000Z'),
+        dedicatedNumber: '+5511999999999',
+      };
+    },
+  });
+
+  assert.equal(status, 'full');
+});
+
+test('não libera plano comunitário secundário sem número dedicado comprado/cadastrado', async () => {
+  const Subscription = { findOne: async () => null };
+  const status = await getGroupAccessStatus(groupId, {
+    Subscription,
+    now,
+    instanceRole: 'secondary',
+    instanceId: 'community-001',
+    secondaryMongoUri: 'mongodb://secondary/tico_vip_comunidade',
+    getCommunitySubscription: async () => ({
+      instanceId: 'community-001',
+      status: 'active',
+      expiresAt: new Date('2027-01-16T12:00:00.000Z'),
+      dedicatedNumber: null,
+    }),
+  });
+
+  assert.equal(status, 'limited');
+});
+
+test('não consulta o banco comunitário secundário quando a URI não está configurada', async () => {
+  let communityLookups = 0;
+  const Subscription = { findOne: async () => null };
+  const status = await getGroupAccessStatus(groupId, {
+    Subscription,
+    now,
+    instanceRole: 'secondary',
+    secondaryMongoUri: '',
+    getCommunitySubscription: async () => {
+      communityLookups += 1;
+      return null;
+    },
+  });
+
+  assert.equal(status, 'limited');
+  assert.equal(communityLookups, 0);
+});
+
+
+test('permite a gestão comunitária nos grupos gratuitos, preservando validação de titular e admin', () => {
+  for (const command of [
+    '!comunidade', '!comgrupos', '!comadd COM-AB12CD34',
+    '!comrem COM-AB12CD34', '!comlimites', '!compainel',
+    '!comstatus', '!comsuporte', '!comnumero COM-AB12CD34 +5511999999999', '!botconfig COM-AB12CD34', '!botnome COM-AB12CD34 Tico', '!botfoto COM-AB12CD34',
+  ]) {
+    assert.equal(isFreeGroupCommandAllowed(command), true, command);
+  }
+});
+
+
+test('os grupos VIP permanentes do número principal não liberam recursos em processos secundários', async () => {
+  const includedGroupId = '120363431499204883@g.us';
+  const Subscription = { findOne: async () => null };
+  assert.equal(
+    await getGroupAccessStatus(includedGroupId, {
+      Subscription,
+      now,
+      instanceRole: 'secondary',
+      secondaryMongoUri: '',
+    }),
+    'limited'
+  );
+});
+
+
+test('não libera grupo comunitário de outra instanceId no processo secundário', async () => {
+  const Subscription = { findOne: async () => null };
+  const status = await getGroupAccessStatus(groupId, {
+    Subscription,
+    now,
+    instanceRole: 'secondary',
+    instanceId: 'community-001',
+    secondaryMongoUri: 'mongodb://secondary/tico_vip_comunidade',
+    getCommunitySubscription: async () => ({
+      instanceId: 'community-002',
+      status: 'active',
+      expiresAt: new Date('2027-01-16T12:00:00.000Z'),
+      dedicatedNumber: '+5511999999999',
+    }),
+  });
+
+  assert.equal(status, 'limited');
+});
+
+test('não libera comunidade secundária sem instanceId configurada', async () => {
+  let communityLookups = 0;
+  const Subscription = { findOne: async () => null };
+  const status = await getGroupAccessStatus(groupId, {
+    Subscription,
+    now,
+    instanceRole: 'secondary',
+    secondaryMongoUri: 'mongodb://secondary/tico_vip_comunidade',
+    getCommunitySubscription: async () => {
+      communityLookups += 1;
+      return {
+        instanceId: 'community-001',
+        status: 'active',
+        expiresAt: new Date('2027-01-16T12:00:00.000Z'),
+        dedicatedNumber: '+5511999999999',
+      };
+    },
+  });
+
+  assert.equal(status, 'limited');
+  assert.equal(communityLookups, 0);
 });

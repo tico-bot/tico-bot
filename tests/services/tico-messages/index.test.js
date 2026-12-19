@@ -170,6 +170,30 @@ test('nascimento e comandos derivados de filhos usam cabeçalhos compactos', () 
   }
 });
 
+test('mensagem de brincadeira da família usa cabeçalho compacto e título reduzido', () => {
+  const casos = [
+    ['🧸 *lohah BRINCOU*', '┏━ 🧸 lohah BRINCOU ━┓'],
+    ['🧸 *lohah BRINCOU E SE DIVERTIU*', '┏━ 🧸 lohah BRINCOU E SE DIVERTIU ━┓'],
+  ];
+  const corpo = [
+    '🎈 Alegria: [██░░░░░░] 20%',
+    '📦 Item utilizado: *blocos*',
+    '➕ Recuperação: *+20* pontos.',
+  ].join('\n');
+
+  for (const [titulo, cabecalhoEsperado] of casos) {
+    const texto = messages.formatarSaidaTico([titulo, '', corpo].join('\n'));
+    const linhas = texto.split(/\r?\n/u);
+
+    assert.equal(linhas[0], cabecalhoEsperado);
+    assert.ok(texto.includes('Alegria:'));
+    assert.ok(texto.includes('Item utilizado: *blocos*'));
+    assert.ok(texto.includes('Recuperação: *+20* pontos.'));
+    assert.doesNotMatch(linhas[0], /𖦹|⭒|⋆/u);
+    assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+  }
+});
+
 test('aprovação do casal usa o cabeçalho sem emoji e com espaçamento extra solicitado', () => {
   const corpo = 'Agora falta apenas a confirmação da pessoa marcada, com os comandos de resposta e o prazo de validade. '.repeat(3);
   const texto = messages.formatarSaidaTico(['O CASAL APROVOU A ADOÇÃO', '', corpo].join('\n'));

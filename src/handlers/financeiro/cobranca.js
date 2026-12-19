@@ -7,6 +7,15 @@ const { TZ } = require('../../utils/config/tempo');
 const { invalidateVipSubscriptionCache } = require('./tico-vip');
 const { invalidateGroupAccessCache } = require('../../services/tico-group-access-policy');
 const { isIncludedVipGroup, getIncludedVipGroupsForOwner } = require('../../config/tico-vip-groups');
+const {
+  TICO_VIP_COMUNIDADE,
+} = require('../../config/tico-vip-comunidade');
+const {
+  parseRenewalArguments,
+  calculatePackagePrice,
+} = require('../../services/tico-billing/renovacao');
+const { addCalendarMonths } = require('../../services/tico-vip-comunidade/calendario-assinatura');
+const communityGroupManager = require('../../services/tico-vip-comunidade/gestao-grupos');
 
 const ADMIN_PHONE = '5565993354137';
 const ADMIN_JID = ADMIN_PHONE + '@s.whatsapp.net';
@@ -19,10 +28,19 @@ const REMINDER_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 const PLANS = Object.freeze({
   basic: { label: 'Básico', amountCents: 499, monthly: true },
   support: { label: 'Tico VIP', amountCents: 699, monthly: true },
+  community: {
+    label: TICO_VIP_COMUNIDADE.name,
+    amountCents: TICO_VIP_COMUNIDADE.amountCents,
+    originalAmountCents: TICO_VIP_COMUNIDADE.originalAmountCents,
+    durationMonths: TICO_VIP_COMUNIDADE.durationMonths,
+    campaign: TICO_VIP_COMUNIDADE.campaign.code,
+    monthly: true,
+    recommended: true,
+  },
   transfer: { label: 'Transferência de grupo', amountCents: 199, monthly: false },
 });
-const ADMIN_COMMANDS = new Set(['pagamentos', 'confirmarpagamento', 'recusarpagamento', 'mensalidades', 'consultarpagamento', 'vipchamados', 'vipresolver']);
-const USER_COMMANDS = new Set(['planos', 'pagamento', 'paguei', 'statuspagamento', 'minhamensalidade', 'transferirgrupo', 'cancelarpagamento', 'suportevip']);
+const ADMIN_COMMANDS = new Set(['pagamentos', 'confirmarpagamento', 'recusarpagamento', 'mensalidades', 'consultarpagamento', 'vipchamados', 'vipresolver', 'vipnovidade']);
+const USER_COMMANDS = new Set(['planos', 'pagamento', 'renovar', 'paguei', 'statuspagamento', 'minhamensalidade', 'transferirgrupo', 'cancelarpagamento', 'suportevip']);
 
 function formatMoney(cents) {
   return (Number(cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -111,15 +129,12 @@ function getConfiguredPixKey(plan) {
 }
 
 function addOneCalendarMonth(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) throw new TypeError('Data inválida para vencimento.');
-  const day = date.getDate();
-  const targetMonth = date.getMonth() + 1;
-  const lastDay = new Date(date.getFullYear(), targetMonth + 1, 0).getDate();
-  date.setDate(1);
-  date.setMonth(targetMonth);
-  date.setDate(Math.min(day, lastDay));
-  return date;
+  return addCalendarMonths(value, 1);
+}
+
+function formatMonthDuration(months) {
+  const count = Number(months) || 1;
+  return count + (count === 1 ? ' mês' : ' meses');
 }
 
 function parseCommand(caption, prefixes = ['!', '.', '/', ',', '#']) {
@@ -156,6 +171,23 @@ function getModelSet(overrides) {
   return overrides || require('../../models/billing/TicoBilling');
 }
 
+function getCommunityRuntime(overrides = null) {
+  if (overrides && typeof overrides.activateCommunitySubscription === 'function' &&
+      typeof overrides.getCommunitySubscription === 'function') return overrides;
+  return require('../../services/tico-vip-comunidade/runtime');
+}
+
+function isCommunityDatabaseConfigured(runtimeOverride = null) {
+  return Boolean(runtimeOverride || String(process.env.TICO_SECONDARY_MONGO_URI || '').trim());
+}
+
+function isCommunityOwner(subscription, identity) {
+  if (!subscription || !identity) return false;
+  const aliases = new Set(identity.aliases || []);
+  if (subscription.ownerJid && aliases.has(subscription.ownerJid)) return true;
+  return (subscription.ownerAliases || []).some(alias => aliases.has(alias));
+}
+
 function getOwnerQuery(identity) {
   return { $or: [
     { ownerJid: { $in: identity.aliases || [] } },
@@ -167,11 +199,18 @@ function planFromInput(value) {
   const normalized = String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   if (['basico', 'basic', 'normal', 'sem-suporte', 'sem_suporte'].includes(normalized)) return 'basic';
   if (['suporte', 'support', 'com-suporte', 'com_suporte', 'vip', 'tico-vip', 'tico_vip', 'tico vip'].includes(normalized)) return 'support';
+  if (['comunidade', 'community', 'vipcomunidade', 'tico vip comunidade', 'tico-vip-comunidade'].includes(normalized)) return 'community';
   if (['transferencia', 'transfer', 'transferir'].includes(normalized)) return 'transfer';
   return null;
 }
 
-function paymentStatusLabel(status, fulfillmentStatus) {
+function paymentStatusLabel(status, fulfillmentStatus, plan = null) {
+  if (plan === 'community' && status === 'approved' && fulfillmentStatus === 'completed') {
+    return 'Pagamento confirmado — comunidade ativa';
+  }
+  if (plan === 'community' && status === 'processing') {
+    return 'Pagamento em processamento — ativação comunitária';
+  }
   if (status === 'approved' && fulfillmentStatus === 'awaiting_invite') {
     return 'Pagamento confirmado — aguardando link do grupo';
   }
@@ -355,12 +394,39 @@ function plansResponse(prefix) {
     '',
     '┋⟡ CONTRATAR: *' + prefix + 'pagamento vip*',
     '',
+    '┋✦ 🎁 DESCONTOS POR PAGAMENTO ANTECIPADO',
+    '┋• 1 mês: sem desconto.',
+    '┋• 2 meses: 10% de desconto.',
+    '┋• 3 meses: 15% de desconto.',
+    '┋• 4 meses: 20% de desconto.',
+    '┋• 5 meses: 25% de desconto.',
+    '┋• 6 meses ou mais: 30% de desconto.',
+    '┋• Exemplo de contratação: *' + prefix + 'pagamento vip 2m*.',
+    '┋• A mesma tabela vale para Básico, Tico VIP, Comunidade e renovações.',
+    '',
+    '┋━━━━━━━━━━━━━━━━━━━━',
+    '┋✦ 💎 TICO VIP COMUNIDADE',
+    '┋🎄 PROMOÇÃO ESPECIAL DE NATAL',
+    '',
+    '┋• VALOR: *' + formatMoney(TICO_VIP_COMUNIDADE.amountCents) + '* (de ' + formatMoney(TICO_VIP_COMUNIDADE.originalAmountCents) + ').',
+    '',
+    '┋• Inclui todos os benefícios do Tico VIP tradicional.',
+    '┋• Uma assinatura para até 2 grupos da mesma Comunidade do WhatsApp.',
+    '┋• Uma transferência de grupo gratuita a cada 7 dias.',
+    '┋• Número de WhatsApp dedicado, com nome e foto personalizados.',
+    '┋• Mensagens automáticas programadas para os dias e horários escolhidos, com gerenciamento completo.',
+    '',
+    '┋• Consulte todos os benefícios e limites: *' + prefix + 'menuvip*.',
+    '',
+    '┋⟡ CONTRATAR: *' + prefix + 'pagamento comunidade*',
+    '',
     '┋━━━━━━━━━━━━━━━━━━━━',
     '┋✦ 🔁 TRANSFERÊNCIA DE GRUPO',
     '',
-    '┋• VALOR: *R$ 1,99 por transferência.*',
-    '┋• Cobrança única, não mensal.',
+    '┋• VALOR NORMAL: *R$ 1,99 por transferência.*',
+    '┋• Cobrança única, não mensal, para assinaturas tradicionais.',
     '┋• Transfere uma assinatura mensal ativa para outro grupo.',
+    '┋• Benefício Tico VIP Comunidade: uma substituição de grupo gratuita a cada 7 dias, dentro da mesma Comunidade do WhatsApp.',
     '┋• O vencimento original da assinatura é mantido.',
     '',
     '┋⟡ SOLICITAR:',
@@ -369,16 +435,23 @@ function plansResponse(prefix) {
     '┋━━━━━━━━━━━━━━━━━━━━',
     '┋✦ 📌 COMO CONTRATAR',
     '',
-    '┋1. Escolha o Plano Básico ou o Tico VIP.',
+    '┋1. Escolha o Plano Básico, Tico VIP ou Tico VIP Comunidade.',
     '┋2. Envie o comando de contratação no privado.',
     '┋3. O Tico gera um código e envia a chave PIX.',
     '┋4. Realize o pagamento e envie *' + prefix + 'paguei CODIGO*.',
     '┋5. O responsável confere o pagamento e informa a aprovação.',
+    '┋6. No Tico VIP Comunidade, a aprovação registra a assinatura. A instância dedicada só é iniciada depois que o número adquirido for cadastrado.',
     '',
     '┋━━━━━━━━━━━━━━━━━━━━',
     '┋✦ 📅 RENOVAÇÃO E CONSULTA',
     '',
-    '┋• Os planos são mensais.',
+    '┋• Renove qualquer plano com *' + prefix + 'renovar* — 1 mês (30 dias).',
+    '┋• Escolha 2 meses: *' + prefix + 'renovar 60d* ou *' + prefix + 'renovar 2m*.',
+    '┋• Escolha 3 meses: *' + prefix + 'renovar 90d* ou *' + prefix + 'renovar 3m*.',
+    '┋• Também é possível renovar por 5 meses (*' + prefix + 'renovar 5m*) ou 1 ano (*' + prefix + 'renovar 1a*).',
+    '┋• Desconto antecipado: 10% (2 meses), 15% (3), 20% (4), 25% (5) e 30% (6 ou mais).',
+    '┋• Se possuir mais de uma assinatura, informe o ID após a duração. Exemplo: *' + prefix + 'renovar 2m ID_DA_ASSINATURA*.',
+    '┋• Em dias, só são aceitos múltiplos de 30 (30d, 60d, 90d...).',
     '┋• Consulte seus grupos, planos e vencimentos:',
     '┋⟡ ' + prefix + 'minhamensalidade',
     '',
@@ -562,13 +635,20 @@ async function findOwnerSubscriptions(Subscription, identity) {
 async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
   if (!models.Payment || typeof models.Payment.findOne !== 'function') return false;
 
-  const pending = await models.Payment.findOne({
+  const pendingFilter = {
     ...getOwnerQuery(identity),
     status: 'approved',
     fulfillmentStatus: 'awaiting_invite',
-    kind: 'new',
     plan: { $in: ['basic', 'support'] },
-  });
+  };
+  let pending = await models.Payment.findOne({ ...pendingFilter, kind: 'new' });
+  if (!pending && invite.groupId) {
+    pending = await models.Payment.findOne({
+      ...pendingFilter,
+      kind: 'renewal',
+      groupId: invite.groupId,
+    });
+  }
   if (!pending) return false;
 
   // Só avisa sobre expiração depois que o pagamento foi aprovado manualmente.
@@ -605,6 +685,9 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
     }
 
     const now = new Date();
+    if (payment.groupId && payment.groupId !== groupId) {
+      throw new Error('O convite enviado não corresponde ao grupo da assinatura que aguarda reativação.');
+    }
     let existing = groupId ? await models.Subscription.findOne({ groupId }) : null;
     if (existing && existing.ownerJid !== payment.ownerJid) {
       throw new Error('Esse grupo já está vinculado a outra assinatura.');
@@ -645,10 +728,12 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
       ownerPhone: payment.ownerPhone,
       ownerName: payment.ownerName,
       plan: payment.plan,
-      amountCents: payment.amountCents,
+      amountCents: PLANS[payment.plan].amountCents,
       status: 'active',
       startedAt: existing?.startedAt || now,
-      expiresAt: alreadyRegisteredForPayment ? existing.expiresAt : addOneCalendarMonth(baseDate),
+      expiresAt: alreadyRegisteredForPayment
+        ? existing.expiresAt
+        : addCalendarMonths(baseDate, payment.durationMonths || 1),
       reminderForExpiry: null,
       lastPaymentRequestId: payment.requestId,
     };
@@ -693,6 +778,7 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
         '',
         '👥 Grupo: *' + (groupName || groupId) + '*',
         '📦 Plano: *' + PLANS[payment.plan].label + '*',
+        '📆 Período contratado: *' + formatMonthDuration(payment.durationMonths) + '*.',
         '📅 Vencimento: *' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }) + '*',
         '',
         'O Tico já entrou no grupo e está pronto para uso.',
@@ -728,8 +814,19 @@ async function fulfillAwaitingInvite(sock, msg, jid, identity, models, invite) {
 
 async function createPayment(sock, msg, jid, identity, models, values, prefix) {
   const config = PLANS[values.plan];
-  const pix = getConfiguredPixKey(values.plan);
-  if (!pix.key) {
+  const durationMonths = config.monthly
+    ? (values.durationMonths ?? config.durationMonths ?? 1)
+    : null;
+  const pricing = config.monthly
+    ? calculatePackagePrice(config.amountCents, durationMonths)
+    : null;
+  const amountCents = values.amountCents ?? pricing?.amountCents ?? config.amountCents;
+  const baseAmountCents = values.baseAmountCents ?? pricing?.baseAmountCents ?? null;
+  const discountPercent = values.discountPercent ?? pricing?.discountPercent ?? 0;
+  const discountAmountCents = values.discountAmountCents ?? pricing?.discountAmountCents ?? 0;
+  const isFreeTransfer = values.freeTransfer === true;
+  const pix = isFreeTransfer ? { key: null } : getConfiguredPixKey(values.plan);
+  if (!isFreeTransfer && !pix.key) {
     await sendBillingCard(sock, jid, 'PIX INDISPONÍVEL', [
       'Não foi possível identificar a chave Pix para esta solicitação.',
       'Confira o plano escolhido e fale com o responsável.',
@@ -737,7 +834,7 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
     return false;
   }
 
-  const requestId = newRequestId();
+  const requestId = values.requestId || newRequestId();
   await models.Payment.create({
     requestId,
     ownerJid: identity.ownerJid,
@@ -746,22 +843,95 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
     ownerName: msg.pushName || 'Usuário',
     kind: values.kind,
     plan: values.plan,
-    amountCents: config.amountCents,
-    status: 'awaiting_payment',
+    amountCents,
+    baseAmountCents,
+    discountPercent,
+    discountAmountCents,
+    originalAmountCents: values.originalAmountCents ?? (
+      values.plan === 'community'
+        ? config.originalAmountCents * durationMonths
+        : config.originalAmountCents ?? null
+    ),
+    durationMonths,
+    freeTransfer: isFreeTransfer,
+    freeTransferCommunityId: values.freeTransferCommunityId || null,
+    campaign: values.campaign ?? config.campaign ?? null,
+    communityId: values.communityId || null,
+    instanceId: values.instanceId || null,
+    status: isFreeTransfer ? 'pending_review' : 'awaiting_payment',
+    paymentReportedAt: isFreeTransfer ? new Date() : null,
     groupId: values.groupId || null,
     inviteCode: values.inviteCode || null,
     inviteLink: values.inviteLink || null,
     inviteExpiresAt: values.inviteExpiresAt || null,
   });
 
+  if (isFreeTransfer) {
+    const details = [
+      '🆓 *BENEFÍCIO TICO VIP COMUNIDADE*',
+      'Você ganhou uma transferência de grupo gratuita, dentro do limite de uma a cada 7 dias.',
+      'Origem: *' + values.groupId + '*.',
+      'Destino: *' + values.inviteLink + '*.',
+      '',
+      'O pedido *' + requestId + '* foi enviado para conferência administrativa.',
+      'Não faça PIX e não envie comprovante. A transferência será concluída após a aprovação.',
+    ];
+    try {
+      await sendBillingCard(sock, jid, 'TRANSFERÊNCIA GRATUITA SOLICITADA', details, msg, '🎁');
+    } catch (error) {
+      console.error('[cobranca] Não foi possível enviar a confirmação da transferência gratuita ao cliente:', error.message);
+    }
+    await sock.sendMessage(ADMIN_JID, {
+      text: billingCard('TRANSFERÊNCIA GRATUITA — AGUARDANDO APROVAÇÃO', [
+        '🧾 Solicitação: *' + requestId + '*',
+        '👤 Cliente: *' + (msg.pushName || identity.ownerJid) + '*',
+        '📱 Remetente: ' + identity.ownerJid,
+        '🆔 Comunidade: *' + values.freeTransferCommunityId + '*',
+        '👥 Origem: ' + values.groupId,
+        '🔗 Destino: ' + values.inviteLink,
+        '💰 Valor: *GRATUITO — benefício semanal*',
+        '',
+        'Aprovar: */confirmarpagamento ' + requestId + '*',
+        'Recusar: */recusarpagamento ' + requestId + '*',
+      ], '🎁', { admin: true }),
+    }).catch(error => console.error('[cobranca] Não foi possível notificar a transferência gratuita:', error.message));
+    return true;
+  }
+
+  const pricingLines = config.monthly ? [
+    'Período contratado: *' + formatMonthDuration(durationMonths) + '*.',
+    ...(values.plan === 'community' ? [
+      'Preço de referência: ' + formatMoney(
+        (values.originalAmountCents ?? config.originalAmountCents * durationMonths)
+      ) + '.',
+      'Subtotal com a promoção mensal vigente: *' + formatMoney(baseAmountCents) + '*.',
+    ] : [
+      'Subtotal sem desconto: *' + formatMoney(baseAmountCents) + '*.',
+    ]),
+    ...(discountPercent > 0 ? [
+      '🎁 *Você ganhou ' + discountPercent + '% de desconto por antecipar o pagamento!*',
+      'Economia efetiva: *' + formatMoney(discountAmountCents) + '*.',
+    ] : [
+      'Pagamento mensal sem desconto por período.',
+    ]),
+    'TOTAL A PAGAR: *' + formatMoney(amountCents) + '*.',
+  ] : [];
+
   const paymentLines = [
-    '🧾 *DADOS DO PEDIDO*',
-    'Código: *' + requestId + '*',
-    'Guarde este código para acompanhar a solicitação.',
-    '',
     '📦 *PLANO E VALOR*',
     'Plano: *' + config.label + '*',
-    'Total: *' + formatMoney(config.amountCents) + '*' + (config.monthly ? ' por mês' : ' — pagamento único'),
+    ...(values.plan === 'community' ? [
+      '⭐ *PLANO RECOMENDADO*',
+      '🎄 *PROMOÇÃO ESPECIAL DE NATAL*',
+      'Mensalidade promocional: *' + formatMoney(config.amountCents) + '* (de ' + formatMoney(config.originalAmountCents) + ').',
+      ...pricingLines,
+      'Comunidade: *' + values.communityId + '*',
+    ] : config.monthly ? [
+      ...(values.kind === 'renewal' ? ['Tipo: *Renovação de assinatura*'] : []),
+      ...pricingLines,
+    ] : [
+      'Total: *' + formatMoney(amountCents) + '* — pagamento único.',
+    ]),
     '',
     '📲 *CHAVE PIX — ALEATÓRIA*',
     'Tipo de chave: *Aleatória*',
@@ -782,7 +952,15 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
     '*' + prefix + 'cancelarpagamento ' + requestId + '*',
     'Se já realizou o PIX, não use o cancelamento. Fale com o responsável para conferência.',
   ];
-  if (values.inviteCode) {
+  if (values.plan === 'community') {
+    paymentLines.push(
+      '',
+      '📌 *PRÓXIMAS ETAPAS*',
+      'Depois da aprovação, o Tico criará a assinatura comunitária e iniciará o processo do número dedicado.',
+      'O ID da comunidade é necessário para futuras renovações.',
+      'O vínculo dos grupos será realizado pelos comandos de gestão da comunidade.'
+    );
+  } else if (values.inviteCode) {
     paymentLines.push('', '📎 *CONVITE DO GRUPO*', '✅ O convite já está vinculado a este pedido.');
   } else if (values.kind !== 'transfer') {
     paymentLines.push(
@@ -793,6 +971,8 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
   }
   // Envia a chave Pix isolada para facilitar a cópia no aplicativo do banco.
   await sendText(sock, jid, billingCard('SOLICITAÇÃO DE PAGAMENTO', paymentLines, '💳'), msg);
+  // O identificador fica isolado para facilitar a cópia e o uso nos comandos.
+  await sendText(sock, jid, requestId, msg);
   try {
     await sendText(sock, jid, pix.key, msg);
   } catch (error) {
@@ -801,8 +981,327 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
   return true;
 }
 
-async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
+async function handleRenewal(sock, msg, jid, identity, models, command, communityRuntimeOverride = null) {
+  const parsed = parseRenewalArguments(command.args);
+  if (parsed.valid && parsed.subscriptionId && isIncludedVipGroup(parsed.subscriptionId)) {
+    await sendIncludedVipGroupNotice(sock, jid, msg, command.prefix);
+    return;
+  }
+  if (!parsed.valid) {
+    await sendBillingCard(sock, jid, 'DURAÇÃO DE RENOVAÇÃO INVÁLIDA', [
+      'Use somente meses inteiros:',
+      '• *' + command.prefix + 'renovar* — 1 mês (30 dias)',
+      '• *' + command.prefix + 'renovar 60d* ou *' + command.prefix + 'renovar 2m* — 2 meses',
+      '• *' + command.prefix + 'renovar 90d* ou *' + command.prefix + 'renovar 3m* — 3 meses',
+      '• *' + command.prefix + 'renovar 5m* — 5 meses',
+      '• *' + command.prefix + 'renovar 1a* — 1 ano',
+      '',
+      'Dias precisam ser múltiplos de 30. Exemplo inválido: *36d*.',
+      'Para escolher uma assinatura específica, informe também o ID dela.',
+    ], msg, '⚠️');
+    return;
+  }
+
+  const now = new Date();
+  const groupSubscriptions = await findOwnerSubscriptions(models.Subscription, identity);
+  let communitySubscriptions = [];
+  if (isCommunityDatabaseConfigured(communityRuntimeOverride)) {
+    try {
+      communitySubscriptions = await getCommunityRuntime(communityRuntimeOverride)
+        .listCommunitySubscriptionsForOwner(identity);
+    } catch (error) {
+      console.error('[Tico VIP Comunidade] Falha ao consultar assinaturas para renovação:', error.message);
+      await sendBillingCard(sock, jid, 'RENOVAÇÃO INDISPONÍVEL', [
+        'Não consegui consultar suas assinaturas comunitárias neste momento.',
+        'Tente novamente mais tarde ou fale com o suporte do Tico.',
+      ], msg, '⚠️');
+      return;
+    }
+  }
+
+  const candidates = [
+    ...groupSubscriptions
+      .filter(item => item?.groupId && ['active', 'expired'].includes(item.status))
+      .map(item => ({ type: 'group', id: item.groupId, plan: item.plan, subscription: item })),
+    ...communitySubscriptions
+      .filter(item => item?.communityId && ['active', 'expired', 'suspended', 'cancelled'].includes(item.status))
+      .map(item => ({ type: 'community', id: item.communityId, plan: 'community', subscription: item })),
+  ];
+
+  let selected = null;
+  if (parsed.subscriptionId) {
+    selected = candidates.find(item => item.id === parsed.subscriptionId) || null;
+    if (!selected) {
+      await sendBillingCard(sock, jid, 'ASSINATURA NÃO ENCONTRADA', [
+        'Não encontrei uma assinatura vinculada à sua identidade com esse ID.',
+        'Consulte *' + command.prefix + 'minhamensalidade* e confira o identificador.',
+      ], msg, '⚠️');
+      return;
+    }
+  } else if (candidates.length === 1) {
+    selected = candidates[0];
+  } else if (candidates.length > 1) {
+    const lines = [
+      'Encontrei mais de uma assinatura vinculada a você.',
+      'Informe o ID da assinatura que deseja renovar.',
+      '',
+    ];
+    for (const item of candidates) {
+      const title = item.type === 'community' ? 'Tico VIP Comunidade' : PLANS[item.plan]?.label || item.plan;
+      lines.push('• *' + title + '*', 'ID: ' + item.id, '');
+    }
+    lines.push(
+      'Exemplo: *' + command.prefix + 'renovar 2m ID_DA_ASSINATURA*.',
+      'Também é possível informar o ID antes da duração.'
+    );
+    await sendBillingCard(sock, jid, 'ESCOLHA A ASSINATURA', lines, msg, '📌');
+    return;
+  }
+
+  if (!selected) {
+    await sendBillingCard(sock, jid, 'NENHUMA ASSINATURA ENCONTRADA', [
+      'Não encontrei planos Básico, Tico VIP ou Tico VIP Comunidade vinculados à sua identidade.',
+      'Para contratar pela primeira vez, consulte *' + command.prefix + 'planos*.',
+    ], msg, 'ℹ️');
+    return;
+  }
+
+  const durationMonths = parsed.months;
+  const plan = selected.plan;
+  const planConfig = PLANS[plan];
+  if (!planConfig?.monthly) {
+    await sendBillingCard(sock, jid, 'PLANO NÃO RENOVÁVEL', [
+      'Este serviço não possui renovação mensal.',
+    ], msg, '⚠️');
+    return;
+  }
+
+  let pricing;
+  let originalAmountCents = null;
+  try {
+    pricing = calculatePackagePrice(planConfig.amountCents, durationMonths);
+    if (plan === 'community') {
+      originalAmountCents = planConfig.originalAmountCents * durationMonths;
+      if (!Number.isSafeInteger(originalAmountCents)) throw new RangeError('O valor de referência ultrapassa o limite permitido.');
+    }
+  } catch (error) {
+    await sendBillingCard(sock, jid, 'DURAÇÃO FORA DO LIMITE', [
+      'A duração escolhida ultrapassa o limite de cálculo do sistema.',
+      'Escolha um período menor e tente novamente.',
+    ], msg, '⚠️');
+    return;
+  }
+  const pendingStatuses = ['awaiting_payment', 'pending_review', 'processing'];
+
+  if (selected.type === 'community') {
+    const community = selected.subscription;
+    if (['suspended', 'cancelled'].includes(community.status)) {
+      await sendBillingCard(sock, jid, 'RENOVAÇÃO INDISPONÍVEL', [
+        'Esta comunidade está suspensa ou cancelada.',
+        'Fale com o responsável pelo Tico antes de solicitar uma nova cobrança.',
+      ], msg, '⚠️');
+      return;
+    }
+
+    const pending = await models.Payment.findOne({
+      communityId: community.communityId,
+      kind: 'community',
+      $or: [
+        { status: { $in: pendingStatuses } },
+        { status: 'approved', fulfillmentStatus: { $in: ['processing', 'awaiting_invite'] } },
+      ],
+    });
+    if (pending) {
+      await sendBillingCard(sock, jid, 'RENOVAÇÃO JÁ SOLICITADA', [
+        'Já existe uma solicitação *' + pending.requestId + '* para esta comunidade.',
+        'Status: *' + paymentStatusLabel(pending.status, pending.fulfillmentStatus, 'community') + '*.',
+        'Acompanhe com *' + command.prefix + 'statuspagamento ' + pending.requestId + '*.',
+        'Não gere outro PIX enquanto este pedido estiver em andamento.',
+      ], msg, '⏳');
+      return;
+    }
+
+    await createPayment(sock, msg, jid, identity, models, {
+      kind: 'community',
+      plan: 'community',
+      communityId: community.communityId,
+      instanceId: community.instanceId,
+      durationMonths,
+      amountCents: pricing.amountCents,
+      baseAmountCents: pricing.baseAmountCents,
+      discountPercent: pricing.discountPercent,
+      discountAmountCents: pricing.discountAmountCents,
+      originalAmountCents,
+      campaign: TICO_VIP_COMUNIDADE.campaign.code,
+    }, command.prefix);
+    return;
+  }
+
+  const subscription = selected.subscription;
+  const isCurrent = subscription.status === 'active' && new Date(subscription.expiresAt) > now;
+  const pending = await models.Payment.findOne({
+    groupId: subscription.groupId,
+    kind: { $in: ['new', 'renewal'] },
+    $or: [
+      { status: { $in: pendingStatuses } },
+      { status: 'approved', fulfillmentStatus: { $in: ['processing', 'awaiting_invite'] } },
+    ],
+  });
+  if (pending) {
+    await sendBillingCard(sock, jid, 'RENOVAÇÃO JÁ SOLICITADA', [
+      'Já existe uma solicitação *' + pending.requestId + '* para este grupo.',
+      'Acompanhe com *' + command.prefix + 'statuspagamento ' + pending.requestId + '*.',
+      'Não gere outro PIX enquanto este pedido estiver em andamento.',
+    ], msg, '⏳');
+    return;
+  }
+
+  if (isCurrent) {
+    await createPayment(sock, msg, jid, identity, models, {
+      kind: 'renewal',
+      plan,
+      groupId: subscription.groupId,
+      durationMonths,
+      amountCents: pricing.amountCents,
+      baseAmountCents: pricing.baseAmountCents,
+      discountPercent: pricing.discountPercent,
+      discountAmountCents: pricing.discountAmountCents,
+    }, command.prefix);
+    return;
+  }
+
+  const invite = await findInviteIntent(models.InviteIntent, identity);
+  if (!invite || invite.groupId !== subscription.groupId || !invite.inviteCode) {
+    await sendBillingCard(sock, jid, 'CONVITE NECESSÁRIO PARA REATIVAR', [
+      'A assinatura deste grupo já venceu e o Tico pode ter saído dele.',
+      'Envie um convite atualizado do grupo nesta conversa privada.',
+      'Depois, solicite a renovação com *' + command.prefix + 'renovar ' + durationMonths + 'm ' + subscription.groupId + '*.',
+      'O mesmo comando também aceita durações em dias múltiplos de 30.',
+    ], msg, '📎');
+    return;
+  }
+  if (isInviteExpirationPast(invite.inviteExpiresAt, now)) {
+    await sendBillingCard(sock, jid, 'CONVITE EXPIRADO', [
+      'O convite salvo para este grupo já expirou.',
+      'Envie um novo link de convite do WhatsApp nesta conversa privada e depois solicite a renovação novamente.',
+    ], msg, '⚠️');
+    return;
+  }
+
+  const created = await createPayment(sock, msg, jid, identity, models, {
+    kind: 'new',
+    plan,
+    durationMonths,
+    amountCents: pricing.amountCents,
+    baseAmountCents: pricing.baseAmountCents,
+    discountPercent: pricing.discountPercent,
+    discountAmountCents: pricing.discountAmountCents,
+    inviteCode: invite.inviteCode,
+    inviteLink: invite.inviteLink,
+    inviteExpiresAt: invite.inviteExpiresAt || null,
+    groupId: subscription.groupId,
+  }, command.prefix);
+  if (created) {
+    await models.InviteIntent.updateOne(
+      { _id: invite._id },
+      { $set: { consumedAt: new Date() } }
+    );
+  }
+}
+
+async function handlePaymentChoice(sock, msg, jid, identity, models, command, communityRuntimeOverride = null) {
   const plan = planFromInput(command.args[0]);
+  if (plan === 'community') {
+    const requested = parseRenewalArguments(command.args.slice(1));
+    if (!requested.valid) {
+      await sendBillingCard(sock, jid, 'DURAÇÃO INVÁLIDA', [
+        'Informe uma duração válida para a nova contratação.',
+        'Exemplos: *' + command.prefix + 'pagamento comunidade 2m*, *3m*, *5m* ou *1a*.',
+        'Dias precisam ser múltiplos de 30.',
+      ], msg, '⚠️');
+      return;
+    }
+    if (requested.subscriptionId) {
+      await sendBillingCard(sock, jid, 'USE O COMANDO DE RENOVAÇÃO', [
+        'O comando de pagamento é utilizado somente para novas contratações.',
+        'Para renovar a comunidade *' + requested.subscriptionId + '*, use:',
+        '*' + command.prefix + 'renovar ' + requested.months + 'm ' + requested.subscriptionId + '*.',
+      ], msg, '🔁');
+      return;
+    }
+    const durationMonths = requested.months;
+    const pricing = calculatePackagePrice(TICO_VIP_COMUNIDADE.amountCents, durationMonths);
+    const originalAmountCents = TICO_VIP_COMUNIDADE.originalAmountCents * durationMonths;
+    if (!Number.isSafeInteger(originalAmountCents)) {
+      await sendBillingCard(sock, jid, 'DURAÇÃO FORA DO LIMITE', [
+        'Escolha um período menor para esta contratação.',
+      ], msg, '⚠️');
+      return;
+    }
+
+    const communityRuntime = getCommunityRuntime(communityRuntimeOverride);
+    let ownedCommunities = [];
+    try {
+      ownedCommunities = await communityRuntime.listCommunitySubscriptionsForOwner(identity);
+    } catch (error) {
+      console.error('[Tico VIP Comunidade] Falha ao consultar contratação existente:', error.message);
+      await sendBillingCard(sock, jid, 'CONTRATAÇÃO INDISPONÍVEL', [
+        'Não consegui consultar suas assinaturas comunitárias neste momento.',
+        'Tente novamente mais tarde para evitar a criação de uma assinatura duplicada.',
+      ], msg, '⚠️');
+      return;
+    }
+
+    if (ownedCommunities.length) {
+      const lines = [
+        'Já encontrei uma assinatura comunitária vinculada à sua identidade.',
+      ];
+      for (const community of ownedCommunities) {
+        lines.push('', '• *' + community.communityId + '*');
+        if (['active', 'expired'].includes(community.status)) {
+          lines.push('Renove com: *' + command.prefix + 'renovar ' + community.communityId + '*.');
+        } else {
+          lines.push('Situação: *' + community.status + '*. Fale com o suporte antes de contratar outra assinatura.');
+        }
+      }
+      lines.push('', 'A contratação cria uma nova comunidade; para estender uma existente, use *' + command.prefix + 'renovar*.');
+      await sendBillingCard(sock, jid, 'ASSINATURA COMUNITÁRIA ENCONTRADA', lines, msg, '💎');
+      return;
+    }
+
+    const communityId = 'COM-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+    const instanceId = 'community-' + communityId.slice(4).toLowerCase();
+    const pending = await models.Payment.findOne({
+      ...getOwnerQuery(identity),
+      kind: 'community',
+      status: { $in: ['awaiting_payment', 'pending_review', 'processing'] },
+    });
+    if (pending) {
+      await sendBillingCard(sock, jid, 'COBRANÇA COMUNITÁRIA EM ABERTO', [
+        'Já existe uma solicitação *' + pending.requestId + '* para sua conta.',
+        'Status: *' + paymentStatusLabel(pending.status, pending.fulfillmentStatus, pending.plan) + '*.',
+        'Consulte com *' + command.prefix + 'statuspagamento ' + pending.requestId + '*.',
+        'Não é necessário gerar outro PIX.',
+      ], msg, '⏳');
+      return;
+    }
+
+    await createPayment(sock, msg, jid, identity, models, {
+      kind: 'community',
+      plan: 'community',
+      communityId,
+      instanceId,
+      durationMonths,
+      amountCents: pricing.amountCents,
+      baseAmountCents: pricing.baseAmountCents,
+      discountPercent: pricing.discountPercent,
+      discountAmountCents: pricing.discountAmountCents,
+      originalAmountCents,
+      campaign: TICO_VIP_COMUNIDADE.campaign.code,
+    }, command.prefix);
+    return;
+  }
+
   if (plan !== 'basic' && plan !== 'support') {
     await sendBillingCard(sock, jid, 'ESCOLHA UM SERVIÇO', [
       '🟦 *PLANO BÁSICO* — R$ 4,99 por mês, por grupo.',
@@ -810,6 +1309,12 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
       '',
       '👑 *TICO VIP* — R$ 6,99 por mês, por grupo.',
       'Contratar: *' + command.prefix + 'pagamento vip*',
+      '',
+      '💎 *TICO VIP COMUNIDADE* — R$ 11,90 por mês, até 2 grupos.',
+      '⭐ Plano recomendado — Promoção especial de Natal (de R$ 19,90).',
+      'Contratar: *' + command.prefix + 'pagamento comunidade*',
+      '',
+      '🔁 Para renovar qualquer plano, use *' + command.prefix + 'renovar*.',
       '',
       '🔁 *TRANSFERÊNCIA DE GRUPO* — R$ 1,99, pagamento único.',
       'Solicitar: *' + command.prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*',
@@ -819,11 +1324,29 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
     return;
   }
 
-  const requestedGroupId = command.args[1] || null;
-  if (requestedGroupId && isIncludedVipGroup(requestedGroupId)) {
-    await sendIncludedVipGroupNotice(sock, jid, msg, command.prefix);
+  const requested = parseRenewalArguments(command.args.slice(1));
+  if (!requested.valid) {
+    await sendBillingCard(sock, jid, 'DURAÇÃO INVÁLIDA', [
+      'Informe uma duração válida para a nova contratação.',
+      'Exemplos: *' + command.prefix + 'pagamento ' + command.args[0] + ' 2m*, *3m*, *5m* ou *1a*.',
+      'Dias precisam ser múltiplos de 30.',
+    ], msg, '⚠️');
     return;
   }
+  if (requested.subscriptionId) {
+    if (isIncludedVipGroup(requested.subscriptionId)) {
+      await sendIncludedVipGroupNotice(sock, jid, msg, command.prefix);
+      return;
+    }
+    await sendBillingCard(sock, jid, 'USE O COMANDO DE RENOVAÇÃO', [
+      'O comando de pagamento é utilizado somente para novas contratações.',
+      'Para renovar uma assinatura existente, use *' + command.prefix + 'renovar*.',
+      'Exemplo: *' + command.prefix + 'renovar ' + requested.months + 'm ' + requested.subscriptionId + '*.',
+    ], msg, '🔁');
+    return;
+  }
+  const durationMonths = requested.months;
+  const pricing = calculatePackagePrice(PLANS[plan].amountCents, durationMonths);
 
   const intent = await findInviteIntent(models.InviteIntent, identity);
   if (intent) {
@@ -838,17 +1361,28 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
         ...getOwnerQuery(identity),
       })
       : null;
-    const subscriptionIsActive = existingSubscription?.status === 'active' &&
-      new Date(existingSubscription.expiresAt) > new Date();
-    const created = await createPayment(sock, msg, jid, identity, models, subscriptionIsActive
-      ? { kind: 'renewal', plan, groupId: intent.groupId }
-      : {
-        kind: 'new',
-        plan,
-        inviteCode: intent.inviteCode,
-        inviteLink: intent.inviteLink,
-        inviteExpiresAt: intent.inviteExpiresAt || null,
-      }, command.prefix);
+    if (existingSubscription) {
+      await sendBillingCard(sock, jid, 'ASSINATURA JÁ EXISTENTE', [
+        'Este grupo já possui um registro de assinatura.',
+        'Para renovar ou reativar, use *' + command.prefix + 'renovar*.',
+        'Exemplo: *' + command.prefix + 'renovar 2m ' + intent.groupId + '*.',
+        'Se a assinatura venceu, envie primeiro um convite atualizado deste grupo.',
+      ], msg, '🔁');
+      return;
+    }
+
+    const created = await createPayment(sock, msg, jid, identity, models, {
+      kind: 'new',
+      plan,
+      durationMonths,
+      amountCents: pricing.amountCents,
+      baseAmountCents: pricing.baseAmountCents,
+      discountPercent: pricing.discountPercent,
+      discountAmountCents: pricing.discountAmountCents,
+      inviteCode: intent.inviteCode,
+      inviteLink: intent.inviteLink,
+      inviteExpiresAt: intent.inviteExpiresAt || null,
+    }, command.prefix);
     if (created) {
       await models.InviteIntent.updateOne({ _id: intent._id }, { $set: { consumedAt: new Date() } });
     }
@@ -856,45 +1390,31 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command) {
   }
 
   const subscriptions = await findOwnerSubscriptions(models.Subscription, identity);
-  const groupArg = command.args[1] || null;
-  const now = new Date();
-  const selected = subscriptions.filter(item =>
-    item.status === 'active' &&
-    new Date(item.expiresAt) > now &&
-    (!groupArg || item.groupId === groupArg)
-  );
-  if (!selected.length) {
-    const expired = subscriptions.some(item =>
-      (!groupArg || item.groupId === groupArg) &&
-      (item.status !== 'active' || new Date(item.expiresAt) <= now)
-    );
-    if (expired) {
-      await sendBillingCard(sock, jid, 'MENSALIDADE VENCIDA', [
-        '⌛ A mensalidade deste grupo já venceu e o Tico já saiu dele.',
-        'Envie um novo link de convite do grupo nesta conversa privada.',
-        'Depois, gere um novo pedido com *' + command.prefix + 'pagamento basico* ou *' + command.prefix + 'pagamento vip* para reativar o acesso.',
-      ], msg, '⌛');
-      return;
+  if (subscriptions.length) {
+    const lines = [
+      'Você já possui uma assinatura Básica ou Tico VIP vinculada à sua identidade.',
+      'Para renovar, use o comando *' + command.prefix + 'renovar*.',
+    ];
+    for (const subscription of subscriptions) {
+      lines.push(
+        '',
+        '• ' + (PLANS[subscription.plan]?.label || subscription.plan),
+        'ID: ' + subscription.groupId
+      );
     }
-    await createPayment(sock, msg, jid, identity, models, {
-      kind: 'new',
-      plan,
-    }, command.prefix);
-    return;
-  }
-  if (selected.length > 1) {
-    await sendBillingCard(sock, jid, 'MAIS DE UMA ASSINATURA', [
-      'Encontrei mais de uma assinatura ativa vinculada a você.',
-      'Consulte *' + command.prefix + 'minhamensalidade* e copie o ID do grupo que deseja renovar.',
-      '',
-      'Exemplo:',
-      '*' + command.prefix + 'pagamento basico ID_DO_GRUPO*',
-    ], msg, '📌');
+    lines.push('', 'Exemplo: *' + command.prefix + 'renovar 2m ID_DO_GRUPO*.');
+    await sendBillingCard(sock, jid, 'ASSINATURA ENCONTRADA', lines, msg, '🔁');
     return;
   }
 
   await createPayment(sock, msg, jid, identity, models, {
-    kind: 'renewal', plan, groupId: selected[0].groupId,
+    kind: 'new',
+    plan,
+    durationMonths,
+    amountCents: pricing.amountCents,
+    baseAmountCents: pricing.baseAmountCents,
+    discountPercent: pricing.discountPercent,
+    discountAmountCents: pricing.discountAmountCents,
   }, command.prefix);
 }
 
@@ -951,7 +1471,14 @@ async function handlePaidNotice(sock, msg, jid, identity, models, command) {
     '📱 Telefone: *' + (updated.ownerPhone || 'Não disponível') + '*',
     '📦 Plano/serviço: *' + PLANS[updated.plan].label + '*',
     '💰 Valor: *' + formatMoney(updated.amountCents) + '*',
-    '🗂️ Grupo: ' + (updated.groupId || updated.inviteLink || 'Convite ainda não informado'),
+    ...(updated.durationMonths ? ['📅 Duração: ' + formatMonthDuration(updated.durationMonths)] : []),
+    ...(updated.plan === 'community' ? [
+      '🏷️ Preço original: ' + formatMoney(updated.originalAmountCents || PLANS.community.originalAmountCents),
+
+      '🆔 Comunidade: ' + updated.communityId,
+    ] : [
+      '🗂️ Grupo: ' + (updated.groupId || updated.inviteLink || 'Convite ainda não informado'),
+    ]),
     '',
     '━━━━━━━━━━━━━━━━━━━━━━━━',
     '🔎 *PRÓXIMAS AÇÕES*',
@@ -967,7 +1494,9 @@ async function handlePaidNotice(sock, msg, jid, identity, models, command) {
     '✅ O pedido *' + updated.requestId + '* foi enviado para a fila de conferência.',
     '',
     '⏳ Aguarde o responsável verificar o recebimento e confirmar manualmente.',
-    'O Tico ainda não foi liberado/adicionado ao grupo. Você receberá uma mensagem após a análise.',
+    updated.plan === 'community'
+      ? 'A assinatura comunitária e a instância dedicada só serão ativadas após a aprovação.'
+      : 'O Tico ainda não foi liberado/adicionado ao grupo. Você receberá uma mensagem após a análise.',
     '',
     '📋 Acompanhe o andamento com *' + command.prefix + 'statuspagamento ' + updated.requestId + '*.',
   ], msg, '✅');
@@ -1021,7 +1550,7 @@ async function handleCancelPayment(sock, msg, jid, identity, models, command) {
 
   await sendBillingCard(sock, jid, 'NÃO FOI POSSÍVEL CANCELAR', [
     'O pedido *' + requestId + '* já avançou e não pode mais ser cancelado por este comando.',
-    'Status atual: *' + paymentStatusLabel(existing.status, existing.fulfillmentStatus) + '*.',
+    'Status atual: *' + paymentStatusLabel(existing.status, existing.fulfillmentStatus, existing.plan) + '*.',
     'Depois que o pagamento é informado ou entra em análise, o cancelamento precisa ser tratado pelo responsável.',
   ], msg, '⚠️');
 }
@@ -1043,8 +1572,10 @@ async function handlePaymentStatus(sock, msg, jid, identity, models, command) {
   for (const payment of rows) {
     lines.push(
       '🧾 *' + payment.requestId + '*',
-      '📦 ' + PLANS[payment.plan].label + ' — ' + formatMoney(payment.amountCents),
-      '📍 Status: *' + paymentStatusLabel(payment.status, payment.fulfillmentStatus) + '*',
+      '📦 ' + PLANS[payment.plan].label + ' — ' + (payment.freeTransfer === true ? 'GRATUITA — benefício semanal' : formatMoney(payment.amountCents)),
+      '📍 Status: *' + paymentStatusLabel(payment.status, payment.fulfillmentStatus, payment.plan) + '*',
+      ...(payment.durationMonths ? ['📅 Duração: ' + formatMonthDuration(payment.durationMonths)] : []),
+      ...(payment.plan === 'community' ? ['🆔 Comunidade: ' + payment.communityId] : []),
       '📅 Solicitação: ' + new Date(payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }),
       '',
       '────────────────────────'
@@ -1055,11 +1586,22 @@ async function handlePaymentStatus(sock, msg, jid, identity, models, command) {
   await sendBillingCard(sock, jid, 'HISTÓRICO DE PAGAMENTOS', lines, msg, '📋');
 }
 
-async function handleMySubscriptions(sock, msg, jid, identity, models, command = {}) {
+async function handleMySubscriptions(sock, msg, jid, identity, models, command = {}, communityRuntimeOverride = null) {
   const prefix = command.prefix || '/';
   const subscriptions = await findOwnerSubscriptions(models.Subscription, identity);
   const includedGroups = getIncludedVipGroupsForOwner(identity.aliases || []);
-  if (!subscriptions.length && !includedGroups.length) {
+  let communitySubscriptions = [];
+  let communityLookupFailed = false;
+  if (isCommunityDatabaseConfigured(communityRuntimeOverride)) {
+    try {
+      communitySubscriptions = await getCommunityRuntime(communityRuntimeOverride)
+        .listCommunitySubscriptionsForOwner(identity);
+    } catch (error) {
+      communityLookupFailed = true;
+      console.error('[Tico VIP Comunidade] Não foi possível consultar as assinaturas do cliente:', error.message);
+    }
+  }
+  if (!subscriptions.length && !includedGroups.length && !communitySubscriptions.length) {
     await sendBillingCard(sock, jid, 'SUAS MENSALIDADES', [
       'Não encontrei mensalidades vinculadas a esta conta.',
       'Conheça os planos com *' + prefix + 'planos*.',
@@ -1077,11 +1619,32 @@ async function handleMySubscriptions(sock, msg, jid, identity, models, command =
       '💰 Mensalidade: *' + formatMoney(sub.amountCents) + '*',
       '📆 Vencimento: *' + new Date(sub.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }) + '*',
       '📍 Status: *' + (isActive ? 'Ativa' : 'Vencida') + '*',
+      '🔁 Renovar: *' + prefix + 'renovar ' + sub.groupId + '*',
       '',
       '────────────────────────'
     );
   }
   lines.pop();
+  for (const community of communitySubscriptions) {
+    lines.push(
+      '💎 *Tico VIP Comunidade*',
+      '🆔 Comunidade: ' + community.communityId,
+      '📦 Plano: *R$ ' + (Number(community.amountCents || 0) / 100).toFixed(2).replace('.', ',') + ' / mês*',
+      '👥 Grupos vinculados: *' + (community.groups || []).length + '/2*',
+      '📅 Vencimento: *' + (community.expiresAt ? new Date(community.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }) : 'Não definido') + '*',
+      '📍 Status: *' + (community.status === 'active' && new Date(community.expiresAt) > new Date() ? 'Ativa' : 'Vencida') + '*',
+      '🔁 Renovar: *' + prefix + 'renovar ' + community.communityId + '*',
+      '',
+      '────────────────────────'
+    );
+  }
+  if (communityLookupFailed) {
+    lines.push(
+      '⚠️ Não foi possível consultar as assinaturas comunitárias neste momento.',
+      'As mensalidades dos grupos tradicionais foram listadas normalmente.',
+      '',
+    );
+  }
   for (const group of includedGroups) {
     lines.push(
       '👥 *' + group.name + '*',
@@ -1093,24 +1656,28 @@ async function handleMySubscriptions(sock, msg, jid, identity, models, command =
     );
   }
   lines.pop();
-  if (subscriptions.length) {
+  if (subscriptions.length || communitySubscriptions.length) {
     lines.push(
       '',
-      '🔁 *PARA RENOVAR*',
-      'Gere o PIX de renovação com *' + prefix + 'pagamento basico* ou *' + prefix + 'pagamento vip*.',
-      'Se houver mais de um grupo, informe o ID do grupo que deseja renovar ao final do comando.'
+      '🔁 *RENOVAÇÃO DE QUALQUER PLANO*',
+      'Use *' + prefix + 'renovar* para renovar por 1 mês ou informe a duração desejada.',
+      'Exemplos: *' + prefix + 'renovar 60d*, *' + prefix + 'renovar 3m* ou *' + prefix + 'renovar 1a*.',
+      'Quando possuir mais de uma assinatura, informe também o ID após a duração.'
     );
-  } else if (includedGroups.length) {
+  }
+  if (!subscriptions.length && !communitySubscriptions.length && includedGroups.length) {
     lines.push('', '✅ Acesso permanente nos grupos incluídos, sem renovação.');
   }
   lines.push('', 'Consulte os recursos e comandos com *' + prefix + 'menuvip*.');
-  const title = includedGroups.length && !subscriptions.length
+  const hasOnlyPermanentAccess = includedGroups.length &&
+    !subscriptions.length && !communitySubscriptions.length;
+  const title = hasOnlyPermanentAccess
     ? 'SEUS ACESSOS VIP'
     : 'SEUS ACESSOS E MENSALIDADES';
   await sendBillingCard(sock, jid, title, lines, msg, '📅');
 }
 
-async function handleTransferRequest(sock, msg, jid, identity, models, command) {
+async function handleTransferRequest(sock, msg, jid, identity, models, command, communityRuntimeOverride = null) {
   const prefix = command.prefix || '/';
   let oldGroupId = null;
   let inviteLink = null;
@@ -1125,17 +1692,48 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command) 
       'Para transferir uma assinatura ativa, envie o convite do grupo de destino:',
       '*/transferirgrupo LINK_DO_NOVO_GRUPO*',
       '',
-      'Se tiver mais de uma assinatura ativa, informe também o ID do grupo de origem:',
+      'Se tiver mais de uma assinatura ou grupo comunitário, informe o ID do grupo de origem:',
       '*/transferirgrupo ID_DO_GRUPO_ATUAL LINK_DO_NOVO_GRUPO*',
       '',
-      '💰 Valor: *R$ 1,99* — cobrança única.',
+      '💰 Valor normal: *R$ 1,99* — cobrança única.',
+      '💎 No Tico VIP Comunidade, há uma transferência gratuita a cada 7 dias.',
     ], msg, '🔁');
     return;
   }
 
+  const now = new Date();
   const subscriptions = await findOwnerSubscriptions(models.Subscription, identity);
-  const active = subscriptions.filter(item => item.status === 'active' && new Date(item.expiresAt) > new Date());
-  if (!oldGroupId && active.length === 1) oldGroupId = active[0].groupId;
+  const active = subscriptions.filter(item => item.status === 'active' && new Date(item.expiresAt) > now);
+  let ownedCommunities = [];
+  let communityRuntime = null;
+  if (isCommunityDatabaseConfigured(communityRuntimeOverride)) {
+    communityRuntime = getCommunityRuntime(communityRuntimeOverride);
+    try {
+      ownedCommunities = await communityRuntime.listCommunitySubscriptionsForOwner(identity);
+    } catch (error) {
+      console.error('[Tico VIP Comunidade] Falha ao conferir transferência semanal:', error.message);
+      await sendBillingCard(sock, jid, 'TRANSFERÊNCIA INDISPONÍVEL', [
+        'Não consegui verificar sua assinatura comunitária e a disponibilidade do benefício semanal.',
+        'Nenhuma cobrança foi criada. Tente novamente mais tarde.',
+      ], msg, '⚠️');
+      return;
+    }
+  }
+  const activeCommunities = ownedCommunities.filter(item =>
+    item.status === 'active' && new Date(item.expiresAt) > now
+  );
+  const communityGroups = activeCommunities.flatMap(community =>
+    (community.groups || []).map(group => ({ community, group }))
+  );
+
+  if (!oldGroupId) {
+    const availableSources = [
+      ...active.map(item => ({ type: 'group', groupId: item.groupId })),
+      ...communityGroups.map(item => ({ type: 'community', groupId: item.group.groupId })),
+    ];
+    if (availableSources.length === 1) oldGroupId = availableSources[0].groupId;
+  }
+
   if (oldGroupId && isIncludedVipGroup(oldGroupId)) {
     await sendText(sock, jid, buildIncludedVipNotice([
       '✅ Este grupo já possui Tico VIP permanente, sem mensalidade.',
@@ -1144,6 +1742,88 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command) 
     ]), msg);
     return;
   }
+
+  const communitySource = communityGroups.find(item => item.group.groupId === oldGroupId) || null;
+  if (communitySource) {
+    const dedicatedJid = communitySource.community.dedicatedJid;
+    const connectedJid = sock.user?.id || sock.user?.jid || null;
+    const sameInstance = Boolean(dedicatedJid && connectedJid && (
+      normalizarJid(connectedJid) === normalizarJid(dedicatedJid) ||
+      await sameWhatsAppIdentity(connectedJid, dedicatedJid, sock).catch(() => false)
+    ));
+    if (!sameInstance) {
+      await sendBillingCard(sock, jid, 'USE O NÚMERO DEDICADO', [
+        'Esta transferência pertence ao Tico VIP Comunidade.',
+        'Envie o comando ao número dedicado registrado na comunidade para que a troca aconteça na instância correta.',
+      ], msg, '📱');
+      return;
+    }
+
+    const pending = await models.Payment.findOne({
+      kind: 'transfer',
+      groupId: oldGroupId,
+      status: { $in: ['awaiting_payment', 'pending_review', 'processing'] },
+    });
+    if (pending) {
+      await sendBillingCard(sock, jid, 'TRANSFERÊNCIA JÁ SOLICITADA', [
+        'Já existe uma solicitação *' + pending.requestId + '* para este grupo.',
+        'Aguarde a análise antes de abrir outra transferência.',
+      ], msg, '⏳');
+      return;
+    }
+
+    const requestId = newRequestId();
+    const reservation = await communityRuntime.reserveFreeGroupTransfer({
+      communityId: communitySource.community.communityId,
+      requestId,
+      reservedAt: now,
+    });
+    if (!reservation.reserved) {
+      const message = reservation.reason === 'TRANSFER_PENDING'
+        ? [
+          'Já existe uma transferência gratuita aguardando aprovação.',
+          'Pedido: *' + (reservation.pendingRequestId || 'em análise') + '*.',
+        ]
+        : reservation.reason === 'WEEKLY_LIMIT'
+          ? [
+            'A transferência gratuita desta comunidade já foi utilizada nos últimos 7 dias.',
+            reservation.nextAvailableAt
+              ? 'O benefício estará disponível novamente em *' + reservation.nextAvailableAt.toLocaleString('pt-BR', { timeZone: TZ }) + '*.'
+              : 'Tente novamente depois de completar o intervalo de 7 dias.',
+          ]
+          : ['A assinatura comunitária não está ativa para utilizar este benefício.'];
+      await sendBillingCard(sock, jid, 'BENEFÍCIO SEMANAL INDISPONÍVEL', message, msg, 'ℹ️');
+      return;
+    }
+
+    try {
+      const created = await createPayment(sock, msg, jid, identity, models, {
+        requestId,
+        kind: 'transfer',
+        plan: 'transfer',
+        amountCents: 0,
+        groupId: oldGroupId,
+        inviteCode,
+        inviteLink: 'https://chat.whatsapp.com/' + inviteCode,
+        freeTransfer: true,
+        freeTransferCommunityId: communitySource.community.communityId,
+      }, prefix);
+      if (!created) {
+        await communityRuntime.releaseFreeGroupTransferReservation({
+          communityId: communitySource.community.communityId,
+          requestId,
+        });
+      }
+    } catch (error) {
+      await communityRuntime.releaseFreeGroupTransferReservation({
+        communityId: communitySource.community.communityId,
+        requestId,
+      }).catch(() => {});
+      throw error;
+    }
+    return;
+  }
+
   if (!oldGroupId && active.length === 0 && getIncludedVipGroupsForOwner(identity.aliases || []).length) {
     await sendText(sock, jid, buildIncludedVipNotice([
       '✅ Seu acesso VIP permanente já está vinculado aos grupos contemplados.',
@@ -1153,15 +1833,29 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command) 
     return;
   }
   if (!oldGroupId || !active.some(item => item.groupId === oldGroupId)) {
-    await sendBillingCard(sock, jid, 'NÃO FOI POSSÍVEL TRANSFERIR', active.length > 1
+    const message = active.length + communityGroups.length > 1
       ? [
-        'Encontrei mais de uma assinatura ativa vinculada a você.',
-        'Consulte */minhamensalidade* e informe o ID do grupo atual no comando.',
+        'Encontrei mais de uma assinatura ou grupo ativo vinculado a você.',
+        'Consulte */minhamensalidade* e informe o ID do grupo de origem no comando.',
       ]
       : [
-        'Não localizei uma assinatura ativa que possa ser transferida.',
-        'A transferência só pode ser solicitada enquanto a mensalidade do grupo de origem estiver ativa.',
-      ], msg, '⚠️');
+        'Não localizei uma assinatura ativa ou grupo comunitário que possa ser transferido.',
+        'A transferência só pode ser solicitada enquanto a assinatura estiver ativa.',
+      ];
+    await sendBillingCard(sock, jid, 'NÃO FOI POSSÍVEL TRANSFERIR', message, msg, '⚠️');
+    return;
+  }
+
+  const pending = await models.Payment.findOne({
+    kind: 'transfer',
+    groupId: oldGroupId,
+    status: { $in: ['awaiting_payment', 'pending_review', 'processing'] },
+  });
+  if (pending) {
+    await sendBillingCard(sock, jid, 'TRANSFERÊNCIA JÁ SOLICITADA', [
+      'Já existe uma solicitação *' + pending.requestId + '* para este grupo.',
+      'Aguarde a análise antes de abrir outra transferência.',
+    ], msg, '⏳');
     return;
   }
 
@@ -1171,12 +1865,16 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command) 
     groupId: oldGroupId,
     inviteCode,
     inviteLink: 'https://chat.whatsapp.com/' + inviteCode,
-  }, command.prefix);
+  }, prefix);
 }
 
-async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverrides = null) {
-  if (command.name === 'vipchamados' || command.name === 'vipresolver') {
-    return require('./tico-vip').handleAdminCommand(sock, msg, jid, command, { billing: models, vip: vipModelOverrides });
+async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverrides = null, communityRuntimeOverride = null, communityGroupManagerOverride = null) {
+  if (['vipchamados', 'vipresolver', 'vipnovidade'].includes(command.name)) {
+    return require('./tico-vip').handleAdminCommand(sock, msg, jid, command, {
+      billing: models,
+      vip: vipModelOverrides,
+      communityRuntime: communityRuntimeOverride,
+    });
   }
   const Payment = models.Payment;
   const Subscription = models.Subscription;
@@ -1197,7 +1895,7 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
       lines.push(
         '*' + payment.requestId + '* — ' + (payment.ownerName || 'Usuário'),
         '📱 ' + (payment.ownerPhone || payment.ownerJid),
-        '📦 ' + PLANS[payment.plan].label + ' — ' + formatMoney(payment.amountCents),
+        '📦 ' + PLANS[payment.plan].label + ' — ' + (payment.freeTransfer === true ? 'GRATUITA — benefício semanal' : formatMoney(payment.amountCents)),
         '📅 ' + new Date(payment.paymentReportedAt || payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }),
         ''
       );
@@ -1211,10 +1909,22 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
     const result = await Subscription.find({});
     const rows = (Array.isArray(result) ? result : [])
       .sort((a, b) => new Date(a.expiresAt) - new Date(b.expiresAt)).slice(0, 60);
-    if (!rows.length) {
+    let communityRows = [];
+    let communityLookupFailed = false;
+    if (isCommunityDatabaseConfigured(communityRuntimeOverride)) {
+      try {
+        communityRows = await getCommunityRuntime(communityRuntimeOverride).listAllCommunitySubscriptions();
+      } catch (error) {
+        communityLookupFailed = true;
+        console.error('[Tico VIP Comunidade] Falha ao listar assinaturas no painel financeiro:', error.message);
+      }
+    }
+    if (!rows.length && !communityRows.length) {
       await sendAdminBillingCard(sock, jid, 'MENSALIDADES DO TICO', [
-        'Não existem mensalidades cadastradas no sistema.',
-      ], msg, '📅');
+        communityLookupFailed
+          ? 'Não existem mensalidades cadastradas no banco principal; não foi possível consultar o banco comunitário.'
+          : 'Não existem mensalidades cadastradas no sistema.',
+      ], msg, communityLookupFailed ? '⚠️' : '📅');
       return;
     }
     const lines = [];
@@ -1228,6 +1938,27 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
           ' · vence em ' + new Date(sub.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }),
         ''
       );
+    }
+    if (communityRows.length) lines.push('💎 *TICO VIP COMUNIDADE*', '');
+    for (const community of communityRows) {
+      const active = community.status === 'active' && new Date(community.expiresAt) > new Date();
+      lines.push(
+        '🆔 Comunidade: ' + community.communityId,
+        '🔧 Instância: ' + community.instanceId,
+        '👤 ' + (community.ownerName || community.ownerJid),
+        '📱 ' + (community.ownerPhone || 'Telefone não informado'),
+        '👥 Grupos: ' + (community.groups || []).length + '/2',
+        '📱 Número dedicado: ' + (community.dedicatedNumber ? 'Cadastrado' : 'Aguardando aquisição'),
+        '🔐 Sessão WhatsApp: ' + (community.dedicatedJid ? 'Identidade autenticada' : 'Aguardando QR Code'),
+        '🤖 Personalização: ' + ([community.botIdentity?.displayName ? 'nome' : null, community.botIdentity?.profileImageConfigured ? 'foto' : null].filter(Boolean).join(' e ') || 'Padrão'),
+        '📦 ' + PLANS.community.label + ' — ' + formatMoney(community.amountCents),
+        '📍 ' + (active ? 'Ativa' : 'Vencida') + ' · vence em ' +
+          (community.expiresAt ? new Date(community.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }) : 'não definido'),
+        ''
+      );
+    }
+    if (communityLookupFailed) {
+      lines.push('⚠️ Não foi possível consultar o banco de assinaturas comunitárias.');
     }
     await sendText(sock, jid, billingCard('MENSALIDADES DO TICO', lines, '📅', { admin: true }), msg);
     return;
@@ -1254,10 +1985,13 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
       '📱 Telefone: ' + (payment.ownerPhone || 'Não disponível'),
       '🆔 Remetente: ' + payment.ownerJid,
       '📦 Serviço: ' + PLANS[payment.plan].label,
-      '💰 Valor: ' + formatMoney(payment.amountCents),
-      '📍 Status: *' + paymentStatusLabel(payment.status, payment.fulfillmentStatus) + '*',
+      '💰 Valor: ' + (payment.freeTransfer === true ? 'GRATUITA — benefício semanal' : formatMoney(payment.amountCents)),
+      '📍 Status: *' + paymentStatusLabel(payment.status, payment.fulfillmentStatus, payment.plan) + '*',
       '📌 Etapa de ativação: ' + (payment.fulfillmentStatus || 'Não se aplica'),
-      '👥 Grupo atual: ' + (payment.groupId || 'Não informado'),
+      '👥 Grupo atual: ' + (payment.groupId || 'Não se aplica'),
+      '🆔 Comunidade: ' + (payment.communityId || 'Não se aplica'),
+      '🏷️ Preço original: ' + (payment.originalAmountCents ? formatMoney(payment.originalAmountCents) : 'Não se aplica'),
+      '📆 Duração: ' + (payment.durationMonths ? formatMonthDuration(payment.durationMonths) : 'Não se aplica'),
       '🔗 Convite: ' + (payment.inviteLink || 'Não informado'),
       '📅 Criado em: ' + new Date(payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }),
       '📅 Informado em: ' + (payment.paymentReportedAt ? new Date(payment.paymentReportedAt).toLocaleString('pt-BR', { timeZone: TZ }) : 'Ainda não informado'),
@@ -1285,11 +2019,23 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
       ], msg, '⚠️');
       return;
     }
+    if (payment.freeTransfer === true && payment.freeTransferCommunityId) {
+      await getCommunityRuntime(communityRuntimeOverride).releaseFreeGroupTransferReservation({
+        communityId: payment.freeTransferCommunityId,
+        requestId: payment.requestId,
+      }).catch(error => console.error('[Tico VIP Comunidade] Não foi possível liberar a reserva após recusa:', error.message));
+    }
     await sock.sendMessage(payment.ownerJid, {
-      text: billingCard('PAGAMENTO NÃO APROVADO', [
-        '❌ O pedido *' + payment.requestId + '* não foi aprovado após a conferência.',,
-        'Fale com o responsável do Tico para conferir o motivo e receber orientação. Não envie outro PIX sem verificar antes.',,
-      ], '❌'),
+      text: billingCard(
+        payment.freeTransfer === true ? 'TRANSFERÊNCIA GRATUITA NÃO APROVADA' : 'PAGAMENTO NÃO APROVADO',
+        [
+          '❌ O pedido *' + payment.requestId + '* não foi aprovado após a conferência.',
+          payment.freeTransfer === true
+            ? 'O benefício semanal não foi consumido. Você poderá fazer uma nova solicitação depois de corrigir o motivo informado pelo responsável.'
+            : 'Fale com o responsável do Tico para conferir o motivo e receber orientação. Não envie outro PIX sem verificar antes.',
+        ],
+        '❌'
+      ),
     }).catch(() => {});
     await sendAdminBillingCard(sock, jid, 'PAGAMENTO RECUSADO', [
       'O pedido *' + requestId + '* foi recusado.',,
@@ -1325,6 +2071,70 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
       const isMonthly = payment.plan === 'basic' || payment.plan === 'support';
       let subscription;
 
+      if (payment.kind === 'community' && payment.plan === 'community') {
+        const communityRuntime = getCommunityRuntime(communityRuntimeOverride);
+        const activation = await communityRuntime.activateCommunitySubscription({
+          communityId: payment.communityId,
+          instanceId: payment.instanceId,
+          ownerJid: payment.ownerJid,
+          ownerAliases: payment.ownerAliases || [],
+          ownerPhone: payment.ownerPhone || null,
+          ownerName: payment.ownerName || 'Responsável',
+          amountCents: PLANS.community.amountCents,
+          originalAmountCents: PLANS.community.originalAmountCents,
+          durationMonths: payment.durationMonths || PLANS.community.durationMonths,
+          campaign: payment.campaign || PLANS.community.campaign,
+          paymentRequestId: payment.requestId,
+        });
+
+        const communitySubscription = activation.subscription;
+        const provisioning = activation.provisioning || {};
+        const started = provisioning.started || provisioning.reason === 'ALREADY_RUNNING';
+        const waitingForDedicatedNumber = provisioning.reason === 'DEDICATED_NUMBER_NOT_CONFIGURED';
+
+        await Payment.updateOne({ _id: payment._id, status: 'processing' }, {
+          $set: {
+            status: 'approved',
+            fulfillmentStatus: started ? 'completed' : 'processing',
+            reviewedAt: now,
+            reviewedBy: ADMIN_JID,
+          },
+        });
+        const ownerLines = [
+          '✅ O pagamento da solicitação *' + payment.requestId + '* foi aprovado.',
+          '💎 Seu *Tico VIP Comunidade* está ativo.',
+          '⭐ Plano recomendado — promoção especial de Natal.',
+          '💰 Valor pago: *' + formatMoney(payment.amountCents) + '* por *' + formatMonthDuration(payment.durationMonths) + '*.',
+          '📅 Vencimento: *' + new Date(communitySubscription.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }) + '*.',
+          '🆔 ID da comunidade: *' + communitySubscription.communityId + '*.',
+          started
+            ? '📱 A instância dedicada foi iniciada ou já estava em execução.'
+            : waitingForDedicatedNumber
+              ? '🕒 A assinatura está ativa e aguarda a aquisição/configuração do número dedicado. Nenhum processo foi iniciado.'
+              : '⚠️ A assinatura foi ativada, mas a instância ainda não confirmou a inicialização. O responsável do Tico foi informado.',
+          '',
+          'Guarde o ID da comunidade para renovar: *!renovar ' + communitySubscription.communityId + '*.',
+          'O vínculo dos até dois grupos será feito pelos comandos de gestão da comunidade.',
+        ];
+        await sock.sendMessage(payment.ownerJid, {
+          text: billingCard('TICO VIP COMUNIDADE ATIVADO', ownerLines, started ? '💎' : '⚠️'),
+        }).catch(() => {});
+
+        await sendAdminBillingCard(sock, jid, 'PAGAMENTO COMUNITÁRIO APROVADO', [
+          'Pagamento *' + requestId + '* aprovado.',
+          '👤 Cliente: ' + (payment.ownerName || payment.ownerJid),
+          '🆔 Comunidade: ' + communitySubscription.communityId,
+          '🔧 Instância: ' + communitySubscription.instanceId,
+          '📅 Vencimento: ' + new Date(communitySubscription.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }),
+          started
+            ? '✅ Processo dedicado iniciado ou já ativo.'
+            : waitingForDedicatedNumber
+              ? '🕒 Aguardando compra/cadastro do número dedicado. O gerenciador não iniciou processo.'
+              : '⚠️ Assinatura salva; processo ainda não iniciou: ' + (provisioning.error || provisioning.reason || 'verifique o gerenciador.'),
+        ], msg, started ? '✅' : '⚠️');
+        return;
+      }
+
       const inviteExpired = Boolean(
         payment.inviteCode && isInviteExpirationPast(payment.inviteExpiresAt, now)
       );
@@ -1336,13 +2146,18 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
           reviewedBy: ADMIN_JID,
         };
         if (inviteExpired) {
-          // O PIX já foi confirmado. Remova apenas os dados do convite vencido
-          // para que o próximo convite enviado seja usado na ativação.
+          // O PIX já foi confirmado. Remova o convite vencido, mas preserve
+          // o grupo de destino quando ele já estiver associado ao pagamento.
           approvalUpdate.inviteCode = null;
           approvalUpdate.inviteLink = null;
           approvalUpdate.inviteExpiresAt = null;
-          approvalUpdate.groupId = null;
-          approvalUpdate.groupName = null;
+          if (payment.groupId) {
+            approvalUpdate.groupId = payment.groupId;
+            approvalUpdate.groupName = payment.groupName || null;
+          } else {
+            approvalUpdate.groupId = null;
+            approvalUpdate.groupName = null;
+          }
         }
         await Payment.updateOne(
           { _id: payment._id, status: 'processing' },
@@ -1384,14 +2199,47 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
       if (payment.kind === 'renewal') {
         const current = await Subscription.findOne({ groupId: payment.groupId });
         if (!current) throw new Error('A assinatura original não foi encontrada.');
+        const alreadyApplied = current.lastPaymentRequestId === payment.requestId;
+        const currentExpired = current.status !== 'active' || !(new Date(current.expiresAt) > now);
+        let botStillInGroup = false;
+        if (!alreadyApplied && currentExpired && typeof sock.groupFetchAllParticipating === 'function') {
+          try {
+            const participating = await sock.groupFetchAllParticipating();
+            botStillInGroup = Boolean(participating?.[payment.groupId]);
+          } catch {}
+        }
+        if (!alreadyApplied && currentExpired && !botStillInGroup) {
+          await Payment.updateOne({ _id: payment._id, status: 'processing' }, {
+            $set: {
+              status: 'approved',
+              fulfillmentStatus: 'awaiting_invite',
+              reviewedAt: now,
+              reviewedBy: ADMIN_JID,
+            },
+          });
+          await sock.sendMessage(payment.ownerJid, {
+            text: billingCard('RENOVAÇÃO CONFIRMADA — CONVITE NECESSÁRIO', [
+              '✅ O pagamento da renovação *' + payment.requestId + '* foi aprovado.',
+              '⌛ A mensalidade venceu antes da conclusão da aprovação e o Tico já pode ter saído do grupo.',
+              '📎 Envie um convite atualizado deste mesmo grupo nesta conversa privada.',
+              'Não é necessário realizar outro pagamento. Após receber o convite, o Tico concluirá a renovação pelo período já pago.',
+            ], '📎'),
+          }).catch(() => {});
+          await sendAdminBillingCard(sock, jid, 'RENOVAÇÃO APROVADA — AGUARDANDO CONVITE', [
+            'Pagamento *' + payment.requestId + '* aprovado.',
+            'O grupo *' + payment.groupId + '* venceu antes da conclusão da renovação.',
+            'O cliente foi orientado a enviar um convite atualizado; o prazo pago será aplicado quando o Tico retornar.',
+          ], msg, '📎');
+          return;
+        }
         const base = new Date(current.expiresAt) > now ? current.expiresAt : now;
-        subscription = await Subscription.findOneAndUpdate(
+        subscription = alreadyApplied ? current : await Subscription.findOneAndUpdate(
           { groupId: payment.groupId },
           { $set: {
             plan: payment.plan,
-            amountCents: payment.amountCents,
+            amountCents: PLANS[payment.plan].amountCents,
             status: 'active',
-            expiresAt: addOneCalendarMonth(base),
+            expiresAt: addCalendarMonths(base, payment.durationMonths || 1),
             reminderForExpiry: null,
             ownerJid: payment.ownerJid,
             ownerAliases: payment.ownerAliases || [],
@@ -1422,17 +2270,41 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
           if (targetGroupId === payment.groupId) {
             throw new Error('O link informado pertence ao mesmo grupo da assinatura atual. Envie o convite de outro grupo.');
           }
-          const originSubscription = await Subscription.findOne({
-            groupId: payment.groupId,
-            status: 'active',
-            expiresAt: { $gt: now },
-          });
-          if (!originSubscription) {
-            throw new Error('A assinatura do grupo de origem venceu ou não está ativa. Não é possível transferi-la pelo valor de R$ 1,99.');
-          }
-          const targetSubscription = await Subscription.findOne({ groupId: targetGroupId });
-          if (targetSubscription) {
-            throw new Error('O grupo de destino já possui uma assinatura registrada. A transferência foi interrompida.');
+          if (payment.freeTransfer === true) {
+            const communityRuntime = getCommunityRuntime(communityRuntimeOverride);
+            const community = await communityRuntime.getCommunitySubscription(payment.freeTransferCommunityId);
+            if (!community || community.status !== 'active' || !(new Date(community.expiresAt) > now)) {
+              throw new Error('A assinatura Tico VIP Comunidade não está ativa.');
+            }
+            if (community.freeGroupTransferPendingRequestId !== payment.requestId &&
+                community.lastFreeGroupTransferRequestId !== payment.requestId) {
+              throw new Error('A reserva da transferência gratuita não corresponde a esta solicitação. Solicite a revisão do responsável.');
+            }
+            const originStillLinked = (community.groups || []).some(group => group.groupId === payment.groupId);
+            const targetAlreadyLinked = (community.groups || []).some(group => group.groupId === targetGroupId);
+            if (!originStillLinked && !(community.lastFreeGroupTransferRequestId === payment.requestId && targetAlreadyLinked)) {
+              throw new Error('O grupo de origem não está mais vinculado a esta assinatura comunitária.');
+            }
+            const sameInstance = Boolean(community.dedicatedJid && sock.user?.id && (
+              normalizarJid(sock.user.id) === normalizarJid(community.dedicatedJid) ||
+              await sameWhatsAppIdentity(sock.user.id, community.dedicatedJid, sock).catch(() => false)
+            ));
+            if (!sameInstance) {
+              throw new Error('A aprovação precisa ser executada pelo número dedicado desta comunidade.');
+            }
+          } else {
+            const originSubscription = await Subscription.findOne({
+              groupId: payment.groupId,
+              status: 'active',
+              expiresAt: { $gt: now },
+            });
+            if (!originSubscription) {
+              throw new Error('A assinatura do grupo de origem venceu ou não está ativa. Não é possível transferi-la pelo valor de R$ 1,99.');
+            }
+            const targetSubscription = await Subscription.findOne({ groupId: targetGroupId });
+            if (targetSubscription) {
+              throw new Error('O grupo de destino já possui uma assinatura registrada. A transferência foi interrompida.');
+            }
           }
         } else {
           const existingSubscription = await Subscription.findOne({ groupId: targetGroupId });
@@ -1458,29 +2330,92 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
         if (!targetGroupId) throw new Error('O WhatsApp não retornou o identificador do grupo após aceitar o convite.');
 
         if (payment.kind === 'transfer') {
-          const targetSubscription = await Subscription.findOne({ groupId: targetGroupId });
-          if (targetSubscription && targetGroupId !== payment.groupId) {
-            throw new Error('O grupo de destino já possui uma assinatura registrada. A transferência foi interrompida.');
-          }
-          subscription = await Subscription.findOneAndUpdate(
-            { groupId: payment.groupId },
-            { $set: {
-              groupId: targetGroupId,
-              groupName: targetGroupName,
-              status: 'active',
-              reminderForExpiry: null,
-              lastPaymentRequestId: payment.requestId,
-            } },
-            { returnDocument: 'after' }
-          );
-          if (!subscription) throw new Error('Não encontrei a assinatura de origem para concluir a transferência.');
-          invalidateVipSubscriptionCache(payment.groupId);
-          invalidateVipSubscriptionCache(targetGroupId);
-          joinedTargetGroupId = null;
-          if (payment.groupId !== targetGroupId && typeof sock.groupLeave === 'function') {
-            await sock.groupLeave(payment.groupId).catch(error => {
-              console.error('[cobranca] Não foi possível sair do grupo antigo após transferir:', error.message);
+          if (payment.freeTransfer === true) {
+            const communityRuntime = getCommunityRuntime(communityRuntimeOverride);
+            const community = await communityRuntime.getCommunitySubscription(payment.freeTransferCommunityId);
+            let targetMetadata = null;
+            if (typeof sock.groupMetadata === 'function') {
+              targetMetadata = await sock.groupMetadata(targetGroupId);
+            }
+            const parentCommunityId = targetMetadata?.linkedParent || null;
+            if (!parentCommunityId || targetMetadata?.isCommunity === true ||
+                parentCommunityId !== community?.whatsappCommunityId) {
+              throw new Error('O grupo de destino precisa pertencer à mesma Comunidade do WhatsApp que já abriga a assinatura.');
+            }
+            let parentMetadata = null;
+            if (typeof sock.communityMetadata === 'function') {
+              parentMetadata = await sock.communityMetadata(parentCommunityId).catch(() => null);
+            }
+            if (!parentMetadata && typeof sock.groupMetadata === 'function') {
+              parentMetadata = await sock.groupMetadata(parentCommunityId).catch(() => null);
+            }
+            if (!parentMetadata || parentMetadata.isCommunity !== true) {
+              throw new Error('Não consegui confirmar a Comunidade do WhatsApp de destino. Nenhum vínculo foi alterado.');
+            }
+
+            const transfer = await (communityGroupManagerOverride || communityGroupManager).transferCommunityGroup({
+              communityId: payment.freeTransferCommunityId,
+              identity: {
+                ownerJid: payment.ownerJid,
+                aliases: payment.ownerAliases || [payment.ownerJid],
+              },
+              originGroupId: payment.groupId,
+              destinationGroupId: targetGroupId,
+              groupName: targetMetadata.subject || targetGroupName,
+              parentCommunityId,
+              parentCommunityName: parentMetadata.subject || community.whatsappCommunityName,
+              requestId: payment.requestId,
             });
+            if (!transfer.ok) {
+              throw new Error('Não foi possível substituir o grupo na assinatura comunitária: ' + transfer.reason + '.');
+            }
+
+            const completed = await communityRuntime.completeFreeGroupTransfer({
+              communityId: payment.freeTransferCommunityId,
+              requestId: payment.requestId,
+              completedAt: now,
+            });
+            if (!completed.completed) {
+              throw new Error('O grupo foi substituído, mas não consegui registrar o uso do benefício semanal. A solicitação foi mantida para reconciliação.');
+            }
+            subscription = {
+              groupId: targetGroupId,
+              groupName: targetMetadata.subject || targetGroupName,
+              expiresAt: community.expiresAt,
+            };
+            invalidateGroupAccessCache(payment.groupId);
+            invalidateGroupAccessCache(targetGroupId);
+            joinedTargetGroupId = null;
+            if (payment.groupId !== targetGroupId && typeof sock.groupLeave === 'function') {
+              await sock.groupLeave(payment.groupId).catch(error => {
+                console.error('[cobranca] Não foi possível sair do grupo antigo após transferência comunitária:', error.message);
+              });
+            }
+          } else {
+            const targetSubscription = await Subscription.findOne({ groupId: targetGroupId });
+            if (targetSubscription && targetGroupId !== payment.groupId) {
+              throw new Error('O grupo de destino já possui uma assinatura registrada. A transferência foi interrompida.');
+            }
+            subscription = await Subscription.findOneAndUpdate(
+              { groupId: payment.groupId },
+              { $set: {
+                groupId: targetGroupId,
+                groupName: targetGroupName,
+                status: 'active',
+                reminderForExpiry: null,
+                lastPaymentRequestId: payment.requestId,
+              } },
+              { returnDocument: 'after' }
+            );
+            if (!subscription) throw new Error('Não encontrei a assinatura de origem para concluir a transferência.');
+            invalidateVipSubscriptionCache(payment.groupId);
+            invalidateVipSubscriptionCache(targetGroupId);
+            joinedTargetGroupId = null;
+            if (payment.groupId !== targetGroupId && typeof sock.groupLeave === 'function') {
+              await sock.groupLeave(payment.groupId).catch(error => {
+                console.error('[cobranca] Não foi possível sair do grupo antigo após transferir:', error.message);
+              });
+            }
           }
         } else {
           const existing = await Subscription.findOne({ groupId: targetGroupId });
@@ -1496,10 +2431,12 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
               ownerPhone: payment.ownerPhone,
               ownerName: payment.ownerName,
               plan: payment.plan,
-              amountCents: payment.amountCents,
+              amountCents: PLANS[payment.plan].amountCents,
               status: 'active',
               startedAt: existing?.startedAt || now,
-              expiresAt: addOneCalendarMonth(now),
+              expiresAt: existing?.lastPaymentRequestId === payment.requestId
+                ? existing.expiresAt
+                : addCalendarMonths(now, payment.durationMonths || 1),
               reminderForExpiry: null,
               lastPaymentRequestId: payment.requestId,
             }, $setOnInsert: { startedAt: now } },
@@ -1522,7 +2459,11 @@ async function handleAdminCommand(sock, msg, jid, models, command, vipModelOverr
       await sock.sendMessage(payment.ownerJid, {
         text: billingCard('PAGAMENTO CONFIRMADO', [
           '✅ A solicitação *' + payment.requestId + '* foi aprovada.',
-          isMonthly ? 'O acesso ao Tico está liberado por um mês. Renove antes do vencimento.' : 'A transferência para o novo grupo foi concluída.',
+          payment.freeTransfer === true
+            ? 'A transferência do Tico VIP Comunidade foi concluída sem custo. O benefício poderá ser utilizado novamente após 7 dias.'
+            : isMonthly
+              ? 'O acesso ao Tico está liberado por ' + formatMonthDuration(payment.durationMonths) + '. Renove antes do vencimento.'
+              : 'A transferência para o novo grupo foi concluída.',
           subscription?.expiresAt ? '📅 Vencimento: *' + new Date(subscription.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }) + '*.' : '',
           '',
           'Obrigado por utilizar o Tico Bot! ❤️',
@@ -1668,7 +2609,7 @@ async function handleBillingMessage(sock, msg, options = {}) {
       ], msg, '🔒');
       return true;
     }
-    await handleAdminCommand(sock, msg, jid, models, command, vipModelOverrides);
+    await handleAdminCommand(sock, msg, jid, models, command, vipModelOverrides, options.communityRuntime, options.communityGroupManager);
     return true;
   }
 
@@ -1686,7 +2627,11 @@ async function handleBillingMessage(sock, msg, options = {}) {
     return true;
   }
   if (command.name === 'pagamento') {
-    await handlePaymentChoice(sock, msg, jid, identity, models, command);
+    await handlePaymentChoice(sock, msg, jid, identity, models, command, options.communityRuntime);
+    return true;
+  }
+  if (command.name === 'renovar') {
+    await handleRenewal(sock, msg, jid, identity, models, command, options.communityRuntime);
     return true;
   }
   if (command.name === 'suportevip') {
@@ -1709,14 +2654,27 @@ async function handleBillingMessage(sock, msg, options = {}) {
     return true;
   }
   if (command.name === 'minhamensalidade') {
-    await handleMySubscriptions(sock, msg, jid, identity, models, command);
+    await handleMySubscriptions(sock, msg, jid, identity, models, command, options.communityRuntime);
     return true;
   }
   if (command.name === 'transferirgrupo') {
-    await handleTransferRequest(sock, msg, jid, identity, models, command);
+    await handleTransferRequest(sock, msg, jid, identity, models, command, options.communityRuntime);
     return true;
   }
   return false;
+}
+
+async function processCommunityBillingMaintenance(sock, communityRuntimeOverride = null, now = new Date(), modelOverrides = null) {
+  const communityRuntime = getCommunityRuntime(communityRuntimeOverride);
+  const { Payment } = getModelSet(modelOverrides);
+  const hasPendingRenewal = subscription => Payment.findOne({
+    communityId: subscription.communityId,
+    kind: 'community',
+    status: { $in: ['pending_review', 'processing'] },
+  });
+  return communityRuntime.processCommunitySubscriptionMaintenance(sock, now, async subscription =>
+    Boolean(await hasPendingRenewal(subscription))
+  );
 }
 
 async function processBillingMaintenance(sock, modelOverrides, now = new Date()) {
@@ -1753,7 +2711,7 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
       await sock.sendMessage(sub.groupId, {
         text: billingCard('MENSALIDADE VENCIDA', [
           '⌛ A mensalidade deste grupo venceu e o acesso do Tico foi encerrado.',
-          'Para renovar, o responsável deve chamar o Tico no privado, enviar novamente o convite do grupo e escolher um plano com */pagamento basico* ou */pagamento vip*.',
+          'Para reativar, o responsável deve enviar um convite atualizado no privado e depois usar *!renovar ' + sub.groupId + '*.',
         ], '⌛'),
       }).catch(() => {});
       if (typeof sock.groupLeave === 'function') {
@@ -1765,7 +2723,7 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
         await sock.sendMessage(sub.ownerJid, {
           text: billingCard('MENSALIDADE VENCIDA', [
             '⌛ A mensalidade do grupo *' + (sub.groupName || sub.groupId) + '* venceu.',
-            'Envie novamente o link de convite ao Tico no privado para solicitar a renovação.',
+            'Envie um convite atualizado ao Tico no privado e depois solicite a renovação com *!renovar ' + sub.groupId + '*.',
           ], '⌛'),
         }).catch(() => {});
       }
@@ -1786,7 +2744,7 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
         text: billingCard('LEMBRETE DE RENOVAÇÃO', [
           '⏰ Atenção: a mensalidade deste grupo está próxima do vencimento.',
           '📅 Data de vencimento: *' + expiresAt.toLocaleDateString('pt-BR', { timeZone: TZ }) + '*.',
-          'Para manter o Tico no grupo, solicite a renovação no privado antes do vencimento.',
+          'Para manter o Tico no grupo, solicite a renovação no privado com *!renovar ' + sub.groupId + '*.',
         ], '⏰'),
       }).catch(() => {});
       if (sub.ownerJid) {
@@ -1794,7 +2752,7 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
           text: billingCard('LEMBRETE DE RENOVAÇÃO', [
             '⏰ A mensalidade do grupo *' + (sub.groupName || sub.groupId) + '* vence em *' +
               expiresAt.toLocaleDateString('pt-BR', { timeZone: TZ }) + '*.',
-            'Renove antes do vencimento para evitar a interrupção do acesso.',
+            'Renove antes do vencimento pelo privado com *!renovar ' + sub.groupId + '*.',
           ], '⏰'),
         }).catch(() => {});
       }
@@ -1805,8 +2763,8 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
 module.exports = {
   ADMIN_PHONE, ADMIN_JID, PIX_RANDOM_KEY, PIX_KEY_DISPLAY, PLANS, ADMIN_COMMANDS, USER_COMMANDS,
   formatMoney, extractGroupInviteCode, extractGroupInviteDetails, parseGroupInviteExpiration,
-  getConfiguredPixKey, addOneCalendarMonth, parseCommand, buildIdentity,
+  getConfiguredPixKey, addOneCalendarMonth, addCalendarMonths, formatMonthDuration, parseCommand, buildIdentity,
   isAuthorizedAdminSender, planFromInput, paymentStatusLabel,
-  handleBillingMessage, processBillingMaintenance, handlePanelAdminAction,
+  handleBillingMessage, processBillingMaintenance, processCommunityBillingMaintenance, handlePanelAdminAction,
   _helpers: { plansResponse, inviteResponse, decorarMensagemPagamento, getOwnerQuery, newRequestId, handleInviteMessage },
 };

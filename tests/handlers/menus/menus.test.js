@@ -323,9 +323,16 @@ test('/menufilho mantém os parâmetros de adoção e renomeação', async () =>
   for (const comando of [
     '.tentarfilho', '.adotarfilho [nome]', '.adotarfilho',
     '.adotarfilho aceitar', '.adotarfilho recusar', '.adotarfilho cancelar',
-    '.filho', '.cuidarfilho', '.remediofil', '.renomearfilho <nome>',
-    '.renomearfilho <número> <nome>',
+    '.filho',
+    '.alimentarfilho "nome"',
+    '.dormirfilho "nome"',
+    '.carinhofilho "nome"',
+    '.brincarfilho "nome" <brinquedo>',
+    '.remediofil <nome>',
+    '.renomearfilho "nome actual" | novo nome',
+    '.lojafamilia',
   ]) assert.ok(menu.includes(comando), 'menufilho should include ' + comando);
+  assert.ok(menu.includes('Cada tratamento custa 300 Pratas e trata uma criança por vez.'));
   assert.doesNotMatch(menu, /@|marque uma pessoa|marque duas pessoas/iu);
   assert.doesNotMatch(menu, /COMO FUNCIONA|escolha o número|ATRIBUTOS/u);
 });
@@ -384,16 +391,51 @@ test('menu de efeitos não transforma o aviso de imagens em comando', async () =
   assert.doesNotMatch(menu, /Apenas imagens suportam|!sfundo, !radiancia/u);
 });
 
-test('/menuwork mostra apenas comandos e parâmetros, sem descrições individuais', async () => {
+test('/menuwork apresenta os comandos atuais do Tico CLT no formato oficial', async () => {
   const menu = await renderMenu('empregos', () =>
     diversao.handleMenuWork(sock, msg, jid, () => '#'));
   assertFormatoOficial(menu, 'menuwork');
-  assert.ok(menu.includes('#procuraremprego'));
-  assert.ok(menu.includes('#buscaemprego'));
-  assert.ok(menu.includes('#escolheremprego'));
-  assert.ok(menu.includes('#trabalhar'));
-  assert.ok(menu.includes('#work'));
-  assert.doesNotMatch(menu, /08h às 23h|40 minutos|AVISOS DO TICO/u);
+  for (const comando of [
+    '#empresa criar <nome>',
+    'TAXA DE ABERTURA: 2.500 PRATAS',
+    '#empresa add <valor>',
+    '#empresa saque <valor>',
+    '#empresa equipe',
+    '#empresa extrato',
+    '#empresa 13',
+    '#empresa ben',
+    '#empresa ben add @pessoa | categoria | valor',
+    '#empresa ben rm @pessoa | categoria',
+    '#empresa ben pagar @pessoa',
+    '#empresa demitir @pessoa',
+    '#vaga @pessoa | cargo | salário | mensagem',
+    '#vagas',
+    '#vaga sim (respondendo à proposta)',
+    '#vaga nao (respondendo à proposta)',
+    '#cargos',
+    '#contrato',
+    '#folha',
+    '#work',
+    '#ferias pedir <dias>',
+    '#ben',
+    '#demissao',
+    '#clt',
+  ]) {
+    assert.ok(menu.includes(comando), 'menuwork should include ' + comando);
+  }
+  assert.doesNotMatch(menu, /08h às 23h|40 minutos|AVISOS DO TICO|#escolheremprego/u);
+
+  const routerSource = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
+  for (const alias of ['vaga', 'vagas', 'ben', 'clt', 'demissao']) {
+    assert.ok(routerSource.includes("matchCmd(cmdWord, '" + alias + "')"), 'alias curto ausente: ' + alias);
+  }
+  for (const alias of ['proporvaga', 'aceitarproposta', 'recusarproposta', 'demitirfuncionario']) {
+    assert.ok(routerSource.includes("matchCmd(cmdWord, '" + alias + "')"), 'alias legado ausente: ' + alias);
+  }
+  assert.ok(routerSource.includes("matchCmd(cmdWord, 'aceitar')") &&
+    routerSource.includes('grupoHandler.handleAceitar'), 'o comando /aceitar geral continua com o handler de grupos');
+  assert.ok(routerSource.includes("matchCmd(cmdWord, 'recusar')") &&
+    routerSource.includes('grupoHandler.handleRecusar'), 'o comando /recusar geral continua com o handler de grupos');
 });
 
 test('menus de economia e jogos preservam os comandos centrais e opções', async () => {
@@ -460,6 +502,25 @@ test('menus de economia e jogos preservam os comandos centrais e opções', asyn
     'menujogos must show one command per line');
   assert.equal(typeof diversao.handleBrincadeiras, 'undefined',
     'the standalone brincadeiras menu handler must be removed');
+});
+
+test('menu VIP inclui o Tico VIP Comunidade e os comandos integrados', async () => {
+  const vipMenu = await renderMenu('Tico VIP atualizado', () =>
+    menus.handleMenuVip(sock, msg, jid, getPrefix));
+  assertFormatoOficial(vipMenu, 'menuvip');
+  for (const value of [
+    'TICO VIP COMUNIDADE',
+    '!comunidade',
+    '!comgrupos',
+    '!botconfig',
+    '!msgadd 08:00',
+    'acesso antecipado',
+    'prioridade na fila de downloads',
+  ]) assert.ok(vipMenu.toLowerCase().includes(value.toLowerCase()), 'menuvip should include ' + value);
+
+  const adminMenu = await renderMenu('administração atualizada', () =>
+    grupo.handleMenuAdm(sock, msg, jid, getPrefix));
+  assert.ok(adminMenu.includes('!vipnovidade <mensagem>'));
 });
 
 test('menus de marketplace, pets e sistema medieval preservam os parâmetros', async () => {

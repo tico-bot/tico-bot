@@ -6,14 +6,19 @@ const assert = require('node:assert/strict');
 const Filho = require('../../../src/models/Filho');
 const familia = require('../../../src/services/familia');
 const formatadorFilho = require('../../../src/handlers/familia/mensagens/filho');
+const { ACOES_FAMILIA } = require('../../../src/services/familia/cuidados.service');
 
-test('o novo módulo expõe as regras que preservam o comportamento actual', () => {
+test('o novo módulo expõe as regras centrais da família', () => {
   const { REGRAS_FAMILIA } = familia.config;
 
   assert.equal(REGRAS_FAMILIA.CHANCE_NASCIMENTO, 0.4);
   assert.equal(REGRAS_FAMILIA.MAX_FILHOS_POR_CASAL, 3);
-  assert.equal(REGRAS_FAMILIA.DIAS_REAIS_POR_ANO, 7);
-  assert.equal(REGRAS_FAMILIA.COOLDOWN_CUIDADO_MS, 20 * 60 * 60 * 1000);
+  assert.equal(REGRAS_FAMILIA.DIAS_REAIS_POR_ANO, 3);
+  assert.equal(ACOES_FAMILIA.alimentar.cooldownMs, 30 * 60 * 1000);
+  assert.equal(ACOES_FAMILIA.carinho.cooldownMs, 30 * 60 * 1000);
+  assert.equal(ACOES_FAMILIA.brincar.cooldownMs, 30 * 60 * 1000);
+  assert.equal(ACOES_FAMILIA.dormir.cooldownMs, 4 * 60 * 60 * 1000);
+  assert.equal(ACOES_FAMILIA.dormir.descansoMs, 2 * 60 * 60 * 1000);
   assert.equal(REGRAS_FAMILIA.COOLDOWN_TENTATIVA_MS, 20 * 60 * 1000);
   assert.equal(REGRAS_FAMILIA.PRAZO_ADOCAO_MS, 15 * 60 * 1000);
   assert.equal(REGRAS_FAMILIA.INTERVALO_ATRIBUTOS_MS, 30 * 60 * 1000);
@@ -112,9 +117,9 @@ test('a idade é obtida do virtual do model Filho, sem cálculo paralelo no serv
     nascidoEm: nascimento,
   });
 
-  assert.equal(filho.idade, 2);
+  assert.equal(filho.idade, 5);
   assert.equal(filho.ultimaAtualizacaoAtributos, null);
-  assert.equal(formatadorFilho.formatarIdade(filho.idade), '2 anos');
+  assert.equal(formatadorFilho.formatarIdade(filho.idade), '5 anos');
 
   const futuro = new Filho({
     jidA: '5511999999999@s.whatsapp.net',

@@ -14,6 +14,7 @@ const Note = require('../models/Note');
 const NoteReply = require('../models/NoteReply');
 const NoteLike = require('../models/NoteLike');
 const CarteiraGrupo = require('../models/CarteiraGrupo');
+const ContratoTrabalho = require('../models/trabalho/ContratoTrabalho');
 const JogoRequest   = require('../models/JogoRequest');
 const { normalizarJid, normalizarJidUsuario, extrairNumero, resolveIdentityAliases, resolveIdentityMappings, gerarVariantesTelefone, gerarJidsTelefone: gerarJidsTelefoneCentral, resolvePhoneAndJid } = require('../utils/identity');
 const { resolveDisplayName, validarNomeExibicao } = require('../utils/identity');
@@ -714,6 +715,18 @@ if (!carteiras.length) {
       }
     }
 
+    const contratosClt = jidsGruposMe.length
+      ? await ContratoTrabalho.find({
+        idGrupo: { $in: jidsGruposMe },
+        funcionarioAliases: { $in: jidsBusca },
+        status: 'ativo',
+      }).select('idGrupo cargo empresaNome').lean()
+      : [];
+    const empregoCltPorGrupo = new Map(contratosClt.map(contrato => [
+      contrato.idGrupo,
+      contrato.cargo + ' — ' + contrato.empresaNome,
+    ]));
+
     const grupos = carteirasGruposValidos.map(c => ({
       jid:          c.idGrupo,
       nome:         nomesGruposMe[c.idGrupo] || nomeGrupoFallback(c.idGrupo),
@@ -721,7 +734,7 @@ if (!carteiras.length) {
       level:        calcularLevel(c.xp ?? 0),
       gold:         c.gold         ?? 0,
       mensagens:    c.mensagens    ?? 0,
-      empregoAtual: c.empregoAtual ?? null,
+      empregoAtual: empregoCltPorGrupo.get(c.idGrupo) || c.empregoAtual || null,
       varaEquipada: c.varaEquipada ?? null,
       statsPesca:   c.statsPesca   ?? null,
     }));
@@ -1842,6 +1855,18 @@ router.get('/user/grupos', auth, async (req, res) => {
       for (const d of docsNomes) nomesGruposMap[d._id] = nomeGrupo(d, d._id);
     }
 
+    const contratosClt = jidsGruposUser.length
+      ? await ContratoTrabalho.find({
+        idGrupo: { $in: jidsGruposUser },
+        funcionarioAliases: { $in: (await resolverIdentidadesUsuario(idWhatsApp)) },
+        status: 'ativo',
+      }).select('idGrupo cargo empresaNome').lean()
+      : [];
+    const empregoCltPorGrupo = new Map(contratosClt.map(contrato => [
+      contrato.idGrupo,
+      contrato.cargo + ' — ' + contrato.empresaNome,
+    ]));
+
     const grupos = carteiras.map(c => ({
       jid:          c.idGrupo,
       nome:         nomesGruposMap[c.idGrupo] || nomeGrupoFallback(c.idGrupo),
@@ -1849,7 +1874,7 @@ router.get('/user/grupos', auth, async (req, res) => {
       level:        c.level        ?? 1,
       gold:         c.gold         ?? 0,
       mensagens:    c.mensagens    ?? 0,
-      empregoAtual: c.empregoAtual ?? null,
+      empregoAtual: empregoCltPorGrupo.get(c.idGrupo) || c.empregoAtual || null,
       varaEquipada: c.varaEquipada ?? null,
       statsPesca:   c.statsPesca   ?? null,
     }));
@@ -1996,6 +2021,18 @@ router.get('/admin/usuario/:idWhatsApp', adminAuth, async (req, res) => {
       : [];
     const nomesMap = Object.fromEntries(gruposDocs.map(g => [g._id, nomeGrupo(g, g._id)]));
 
+    const contratosClt = carteiras.length
+      ? await ContratoTrabalho.find({
+        idGrupo: { $in: jidsGrupos },
+        funcionarioAliases: { $in: jidsBusca },
+        status: 'ativo',
+      }).select('idGrupo cargo empresaNome').lean()
+      : [];
+    const empregoCltPorGrupo = new Map(contratosClt.map(contrato => [
+      contrato.idGrupo,
+      contrato.cargo + ' — ' + contrato.empresaNome,
+    ]));
+
     const grupos = carteiras.map(c => ({
       idGrupo:      c.idGrupo,
       nomeGrupo:    nomesMap[c.idGrupo] || nomeGrupoFallback(c.idGrupo),
@@ -2003,7 +2040,7 @@ router.get('/admin/usuario/:idWhatsApp', adminAuth, async (req, res) => {
       level:        c.level        ?? 1,
       gold:         c.gold         ?? 0,
       mensagens:    c.mensagens    ?? 0,
-      empregoAtual: c.empregoAtual ?? null,
+      empregoAtual: empregoCltPorGrupo.get(c.idGrupo) || c.empregoAtual || null,
     }));
 
     const nomeAdmin     = nomeExibicaoSeguro(usuario || carteiras[0] || {}, usuario?.idWhatsApp || jidNorm);
@@ -4007,6 +4044,18 @@ router.get('/admin/grupo/:jid/export', adminAuth, async (req, res) => {
       .lean();
     const usuariosMap = Object.fromEntries(usuarios.map(u => [u.idWhatsApp, u]));
 
+    const contratosClt = await ContratoTrabalho.find({
+      idGrupo: jid,
+      funcionarioAliases: { $in: jids },
+      status: 'ativo',
+    }).select('funcionarioJid funcionarioAliases cargo empresaNome').lean();
+    const empregoCltPorJid = new Map();
+    for (const contrato of contratosClt) {
+      for (const identidade of contrato.funcionarioAliases || [contrato.funcionarioJid]) {
+        empregoCltPorJid.set(identidade, contrato.cargo + ' — ' + contrato.empresaNome);
+      }
+    }
+
     const dados = membros.map(m => {
       const u = usuariosMap[m.idWhatsApp] || {};
       return {
@@ -4017,7 +4066,7 @@ router.get('/admin/grupo/:jid/export', adminAuth, async (req, res) => {
         level:        m.level    ?? 1,
         gold:         m.gold     ?? 0,
         mensagens:    m.mensagens ?? 0,
-        empregoAtual: m.empregoAtual ?? null,
+        empregoAtual: empregoCltPorJid.get(m.idWhatsApp) || m.empregoAtual || null,
         banido:       !!u.banido,
       };
     });

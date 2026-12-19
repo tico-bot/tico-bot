@@ -70,12 +70,16 @@ async function handleMenuFilho(sock, msg, jid, getPrefix) {
   _Se houver vários convites, escolha o número indicado pelo Tico._
   ▸ ${P}familia — ver o casal, os responsáveis e todos os filhos
   ▸ ${P}filho — ver os detalhes e atributos dos filhos
-  ▸ ${P}cuidarfilho — cuidar dos filhos
+  ▸ ${P}alimentarfilho "nome" — alimentar um filho (alimento escolhido automaticamente)
+  ▸ ${P}dormirfilho "nome" — colocar um filho para descansar
+  ▸ ${P}carinhofilho "nome" — demonstrar carinho
+  ▸ ${P}brincarfilho "nome" <brinquedo> — brincar com um filho
 
 💊 *SAÚDE E CUIDADOS*
-  ▸ ${P}remediofil — tratar um filho doente
-  ▸ ${P}renomearfilho <nome> — renomear um filho
-  ▸ ${P}renomearfilho <número> <nome>
+  ▸ ${P}remediofil <nome> — tratar um filho doente
+  • Cada tratamento custa 300 Pratas e trata uma criança por vez.
+  ▸ ${P}renomearfilho "nome actual" | novo nome
+  ▸ ${P}lojafamilia — comprar alimentos e brinquedos infantis
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━`;

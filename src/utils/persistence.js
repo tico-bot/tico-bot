@@ -5,6 +5,7 @@ const fs   = require('fs');
 const { getGroupPrefix } = require('./prefixos');
 const { incrementGroupCounter } = require('./group-activity');
 const { criarDeduplicadorMensagens } = require('./message-dedupe');
+const { resolveInstanceScopedPath } = require('../config/tico-runtime-instance');
 
 // handlers/relacionamento expõe os Maps de estado (xpCasais, bloqueados,
 // diariosUsados, xpBonus) que este módulo restaura/persiste no data.json.
@@ -18,7 +19,8 @@ const relacionamentoHandler = require('../handlers/relacionamento');
 // contadores locais de atividade e estado efêmero de sessão) ────
 // ═══════════════════════════════════════════════════════════════
 
-const DATA_FILE = path.resolve(__dirname, '..', '..', 'data.json');
+const DATA_DIRECTORY = path.resolve(__dirname, '..', '..');
+const DATA_FILE = resolveInstanceScopedPath(DATA_DIRECTORY, 'data.json', process.env);
 const DATA_BACKUP_FILE = `${DATA_FILE}.bak`;
 
 function dadosPadrao() {
@@ -186,9 +188,11 @@ function saveData() {
   }
 }
 
-setInterval(saveData, 60 * 1000);
-process.on('SIGINT',  () => { saveData(); process.exit(); });
-process.on('SIGTERM', () => { saveData(); process.exit(); });
+const persistenceTimer = setInterval(saveData, 60 * 1000);
+
+function stopPersistence() {
+  clearInterval(persistenceTimer);
+}
 
 // ── Configuração de grupo salva (auto-sticker, prefixos) ──────────────────
 const _cfg = _savedData.groupConfig || {};
@@ -237,6 +241,7 @@ module.exports = {
   DATA_FILE,
   loadData,
   saveData,
+  stopPersistence,
 
   msgCount,
   stickerCount,

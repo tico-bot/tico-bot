@@ -162,6 +162,10 @@ test('converte apenas as respostas interativas reservadas do /play em comandos e
 
   assert.equal(extractPlayInteractiveCommand(response('tico:play:mp4')), '/playmp4');
   assert.equal(extractPlayInteractiveCommand(response('tico:play:doc')), '/playdoc');
+  assert.equal(extractPlayInteractiveCommand(response('tico:play:save:0123456789abcdef')), '/playlist-add 0123456789abcdef');
+  assert.equal(extractPlayInteractiveCommand(response('tico:playlist:clear:confirm:0123456789abcdef')), '/playlist-clear-confirm 0123456789abcdef');
+  assert.equal(extractPlayInteractiveCommand(response('tico:playlist:clear:cancel:0123456789abcdef')), '/playlist-clear-cancel 0123456789abcdef');
+  assert.equal(extractPlayInteractiveCommand(response('tico:play:save:invalid')), '');
   assert.equal(extractPlayInteractiveCommand(response('tico:play:other')), '');
   assert.equal(extractPlayInteractiveCommand(response('playmp4')), '/playmp4');
   assert.equal(extractPlayInteractiveCommand({}), '');
@@ -193,6 +197,48 @@ test('envia o cartão e os nós nativos no mesmo relayMessage, sem mensagem extr
   assert.deepEqual(relayed.options.additionalNodes, buildPlayInteractiveRelayNodes(GROUP));
   assert.equal(sendMessageCalls, 0);
   assert.equal(await sendPlayInteractiveMenu({}, GROUP), false);
+});
+
+test('inclui o terceiro botão de salvar somente quando a playlist está habilitada e há token', async () => {
+  let relayed = null;
+  const sock = {
+    user: { id: USER },
+    async relayMessage(jid, message, options) {
+      relayed = { jid, message, options };
+    },
+  };
+
+  await sendPlayInteractiveMenu(sock, GROUP, {
+    bodyText: DETAILS,
+    interactiveToken: '0123456789abcdef',
+    playlistEnabled: true,
+  });
+
+  const buttons = relayed.message.interactiveMessage.nativeFlowMessage.buttons;
+  assert.equal(buttons.length, 3);
+  assert.deepEqual(buttons.map(button => JSON.parse(button.buttonParamsJson).id), [
+    'tico:play:mp4:0123456789abcdef',
+    'tico:play:doc:0123456789abcdef',
+    'tico:play:save:0123456789abcdef',
+  ]);
+  assert.equal(JSON.parse(buttons[2].buttonParamsJson).display_text, '💾 Salvar playlist');
+});
+
+test('não oferece o botão de playlist sem token seguro', async () => {
+  let relayed = null;
+  const sock = {
+    user: { id: USER },
+    async relayMessage(jid, message) {
+      relayed = message;
+    },
+  };
+
+  await sendPlayInteractiveMenu(sock, GROUP, {
+    bodyText: DETAILS,
+    playlistEnabled: true,
+  });
+
+  assert.equal(relayed.interactiveMessage.nativeFlowMessage.buttons.length, 2);
 });
 
 test('prepara a thumbnail e inclui-a no cabeçalho do mesmo cartão interativo', async () => {

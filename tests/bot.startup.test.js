@@ -20,7 +20,12 @@ test('intervalos globais do processo são geridos pelo Tico Scheduler', () => {
   assert.match(startupSource, /'group-sync'/);
   assert.match(startupSource, /ticoScheduler\.stopAll\(\)/);
   assert.doesNotMatch(startupSource, /billingSchedulerTimer/);
-  assert.doesNotMatch(startupSource, /setInterval\(/);
+  const heartbeatIntervals = startupSource.match(/_instanceHeartbeatTimer\s*=\s*setInterval\(/gu) || [];
+  assert.equal(heartbeatIntervals.length, 1);
+  assert.doesNotMatch(
+    startupSource.replace(/_instanceHeartbeatTimer\s*=\s*setInterval\(/u, ''),
+    /setInterval\(/,
+  );
 });
 
 test('o fluxo de messages.upsert é registado pelo Tico Runtime', () => {

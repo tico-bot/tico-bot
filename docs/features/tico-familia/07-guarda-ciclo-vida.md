@@ -91,7 +91,7 @@ O novo service não adiciona um listener; a ligação ao único listener group-p
 
 ## 6. Idade
 
-A idade continua a vir do virtual existente Filho.idade: sete dias reais equivalem a um ano. O ciclo de vida não mantém outro cálculo paralelo e não altera nascidoEm.
+A idade continua a vir do virtual existente Filho.idade: três dias reais equivalem a um ano Tico. A escala é centralizada em `REGRAS_FAMILIA.DIAS_REAIS_POR_ANO`, compartilhada pelo modelo e pelos cálculos do Bolsa Tico. O ciclo de vida não mantém outro cálculo paralelo e não altera `nascidoEm`.
 
 ## 7. Testes
 

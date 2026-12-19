@@ -95,13 +95,13 @@ test('o resumo agrega fila, planos activos, vencimentos e recebimentos mensais',
   const result = await painel.getOverview(new Date('2026-12-16T12:00:00Z'));
   assert.equal(result.pendingPayments, 2);
   assert.equal(result.awaitingPayments, 3);
-  assert.equal(result.activeSubscriptions, 8);
-  assert.equal(result.activeVipSubscriptions, 5);
+  assert.equal(result.activeSubscriptions, 10);
+  assert.equal(result.activeVipSubscriptions, 7);
   assert.equal(result.activeBasicSubscriptions, 3);
   assert.equal(result.expiringSoon, 1);
   assert.equal(result.expiredSubscriptions, 2);
   assert.equal(result.monthlyRevenueCents, 1198);
-  assert.equal(result.includedVipGroups.length, 3);
+  assert.equal(result.includedVipGroups.length, 5);
 });
 
 test('a listagem de pagamentos aplica paginação e converte os registos em dados públicos', async () => {
@@ -128,7 +128,8 @@ test('a listagem separa assinaturas pagas dos grupos VIP permanentes', async () 
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].active, true);
   assert.equal(result.items[0].permanent, false);
-  assert.equal(result.includedGroups.length, 3);
+  assert.equal(result.includedGroups.length, 5);
+  assert.equal(result.communityItems.length, 0);
   assert.ok(result.includedGroups.every(group => group.permanent && group.amountCents === 0));
 });
 
@@ -173,4 +174,160 @@ test('a recusa pelo painel reutiliza o fluxo canónico de cobrança e notifica o
     models.Payment.findOne = originalFindOne;
     models.Payment.findOneAndUpdate = originalFindOneAndUpdate;
   }
+});
+
+
+test('o painel financeiro reconhece metadados de cobranças comunitárias', () => {
+  const dto = painel.paymentDto({
+    requestId: 'TK-AB12CD34',
+    ownerName: 'Cliente Comunidade',
+    plan: 'community',
+    amountCents: 1190,
+    originalAmountCents: 1990,
+    durationMonths: 1,
+    campaign: 'christmas',
+    communityId: 'COM-AB12CD34',
+    instanceId: 'community-ab12cd34',
+    kind: 'community',
+    status: 'approved',
+  });
+
+  assert.equal(dto.plan, 'community');
+  assert.equal(dto.amountCents, 1190);
+  assert.equal(dto.originalAmountCents, 1990);
+  assert.equal(dto.durationMonths, 1);
+  assert.equal(dto.campaign, 'christmas');
+  assert.equal(dto.communityId, 'COM-AB12CD34');
+  assert.equal(dto.instanceId, 'community-ab12cd34');
+});
+
+test('o painel converte assinatura comunitária com os dois grupos e identidade de instância', () => {
+  const dto = painel.communitySubscriptionDto({
+    communityId: 'COM-AB12CD34',
+    instanceId: 'community-ab12cd34',
+    ownerName: 'Cliente Comunidade',
+    ownerPhone: '5511999999999',
+    status: 'active',
+    amountCents: 1190,
+    originalAmountCents: 1990,
+    durationMonths: 1,
+    campaign: 'christmas',
+    groups: [
+      { groupId: '120363000000000001@g.us', groupName: 'Grupo A' },
+      { groupId: '120363000000000002@g.us', groupName: 'Grupo B' },
+    ],
+    expiresAt: new Date('2027-01-18T20:00:00.000Z'),
+  }, new Date('2026-12-18T20:00:00.000Z'));
+
+  assert.equal(dto.plan, 'community');
+  assert.equal(dto.active, true);
+  assert.equal(dto.communityId, 'COM-AB12CD34');
+  assert.equal(dto.groups.length, 2);
+  assert.equal(dto.dedicatedNumberConfigured, false);
+  assert.equal(dto.dedicatedIdentityAuthenticated, false);
+  assert.equal(dto.provisioningStatus, 'waiting_dedicated_number');
+  assert.equal(dto.botNameConfigured, false);
+  assert.equal(dto.botPhotoConfigured, false);
+  assert.equal(dto.amountCents, 1190);
+  assert.equal(dto.originalAmountCents, 1990);
+});
+
+test('a listagem de pagamentos aplica o filtro do novo plano', async () => {
+  let filter = null;
+  models.Payment.find = value => {
+    filter = value;
+    return queryChain([]);
+  };
+  models.Payment.countDocuments = async value => {
+    filter = value;
+    return 0;
+  };
+
+  const result = await painel.listPayments({ plan: 'community' });
+  assert.deepEqual(filter, { plan: 'community' });
+  assert.equal(result.total, 0);
+});
+
+
+test('o resumo financeiro aceita a fonte comunitária sem consultar o banco por conta própria', async () => {
+  const now = new Date('2026-12-18T20:00:00.000Z');
+  const communityRuntime = {
+    listAllCommunitySubscriptions: async () => [
+      {
+        communityId: 'COM-ACTIVE01',
+        instanceId: 'community-active01',
+        status: 'active',
+        expiresAt: new Date('2026-12-20T20:00:00.000Z'),
+      },
+      {
+        communityId: 'COM-EXPIRED1',
+        instanceId: 'community-expired1',
+        status: 'expired',
+        expiresAt: new Date('2026-12-17T20:00:00.000Z'),
+      },
+    ],
+  };
+  const result = await painel.getOverview(now, communityRuntime);
+  assert.equal(result.activeCommunitySubscriptions, 1);
+  assert.equal(result.expiringCommunitySoon, 1);
+  assert.equal(result.expiredCommunitySubscriptions, 1);
+  assert.equal(result.communityAwaitingDedicatedNumber, 1);
+  assert.equal(result.communityAwaitingAuthentication, 0);
+});
+
+test('a listagem administrativa mantém assinaturas comunitárias em uma secção própria', async () => {
+  const communityRuntime = {
+    listAllCommunitySubscriptions: async () => [{
+      communityId: 'COM-ACTIVE01',
+      instanceId: 'community-active01',
+      ownerName: 'Cliente Comunidade',
+      status: 'active',
+      amountCents: 1190,
+      originalAmountCents: 1990,
+      durationMonths: 1,
+      groups: [{ groupId: '120363000000000001@g.us', groupName: 'Grupo A' }],
+      expiresAt: new Date('2027-01-18T20:00:00.000Z'),
+    }],
+  };
+  const result = await painel.listSubscriptions(
+    { status: 'active', plan: 'community' },
+    new Date('2026-12-18T20:00:00.000Z'),
+    communityRuntime,
+  );
+
+  assert.equal(result.items.length, 1, 'o resultado legado mantém a paginação própria');
+  assert.equal(result.communityItems.length, 1);
+  assert.equal(result.communityTotal, 1);
+  assert.equal(result.communityItems[0].communityId, 'COM-ACTIVE01');
+  assert.equal(result.communityItems[0].groups.length, 1);
+});
+
+
+
+test('o painel identifica separadamente espera de autenticação e identidade comunitária validada', () => {
+  const now = new Date('2026-12-18T20:00:00.000Z');
+  const waiting = painel.communitySubscriptionDto({
+    communityId: 'COM-READY001',
+    instanceId: 'community-ready001',
+    status: 'active',
+    dedicatedNumber: '+5511999999999',
+    dedicatedJid: null,
+    botIdentity: { displayName: 'Tico VIP', profileImageConfigured: true },
+    expiresAt: new Date('2027-01-18T20:00:00.000Z'),
+  }, now);
+  assert.equal(waiting.dedicatedNumberConfigured, true);
+  assert.equal(waiting.dedicatedIdentityAuthenticated, false);
+  assert.equal(waiting.provisioningStatus, 'waiting_authentication');
+  assert.equal(waiting.botNameConfigured, true);
+  assert.equal(waiting.botPhotoConfigured, true);
+
+  const verified = painel.communitySubscriptionDto({
+    communityId: 'COM-READY002',
+    instanceId: 'community-ready002',
+    status: 'active',
+    dedicatedNumber: '+5511999999999',
+    dedicatedJid: '5511999999999@s.whatsapp.net',
+    expiresAt: new Date('2027-01-18T20:00:00.000Z'),
+  }, now);
+  assert.equal(verified.provisioningStatus, 'authenticated');
 });

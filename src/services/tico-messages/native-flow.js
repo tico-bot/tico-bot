@@ -6,17 +6,30 @@ const {
   proto,
 } = require('@whiskeysockets/baileys');
 
-function buildPlayInteractiveMessage(jid, userJid, { bodyText, imageMessage = null } = {}) {
+function buildPlayInteractiveMessage(jid, userJid, {
+  bodyText,
+  imageMessage = null,
+  interactiveToken = null,
+  playlistEnabled = false,
+} = {}) {
+  const buttons = [
+    { label: '🎬 Vídeo MP4', id: interactiveToken ? 'tico:play:mp4:' + interactiveToken : 'tico:play:mp4' },
+    { label: '📄 Áudio MP3', id: interactiveToken ? 'tico:play:doc:' + interactiveToken : 'tico:play:doc' },
+  ];
+  if (playlistEnabled && interactiveToken) {
+    buttons.push({
+      label: '💾 Salvar playlist',
+      id: 'tico:play:save:' + interactiveToken,
+    });
+  }
+
   return buildNativeFlowMessage(jid, userJid, {
     title: '🎧 /PLAY',
     subtitle: 'Escolha o formato',
     bodyText: bodyText || 'O que deseja fazer com esta música?',
     footer: 'Tico · Opções disponíveis por 10 minutos',
     imageMessage,
-    buttons: [
-      { label: '🎬 Vídeo MP4', id: 'tico:play:mp4' },
-      { label: '📄 Áudio MP3', id: 'tico:play:doc' },
-    ],
+    buttons,
   });
 }
 
@@ -240,17 +253,26 @@ async function sendPlayInteractiveMenu(sock, jid, {
   bodyText,
   imageBuffer = null,
   interactiveToken = null,
+  playlistEnabled = false,
 } = {}) {
+  const buttons = [
+    { label: '🎬 Vídeo MP4', id: interactiveToken ? 'tico:play:mp4:' + interactiveToken : 'tico:play:mp4' },
+    { label: '📄 Áudio MP3', id: interactiveToken ? 'tico:play:doc:' + interactiveToken : 'tico:play:doc' },
+  ];
+  if (playlistEnabled && interactiveToken) {
+    buttons.push({
+      label: '💾 Salvar playlist',
+      id: 'tico:play:save:' + interactiveToken,
+    });
+  }
+
   return sendNativeFlowMenu(sock, jid, {
     title: '🎧 /PLAY',
     subtitle: 'Escolha o formato',
     bodyText,
     footer: 'Tico · Opções disponíveis por 10 minutos',
     imageBuffer,
-    buttons: [
-      { label: '🎬 Vídeo MP4', id: interactiveToken ? 'tico:play:mp4:' + interactiveToken : 'tico:play:mp4' },
-      { label: '📄 Áudio MP3', id: interactiveToken ? 'tico:play:doc:' + interactiveToken : 'tico:play:doc' },
-    ],
+    buttons,
   });
 }
 

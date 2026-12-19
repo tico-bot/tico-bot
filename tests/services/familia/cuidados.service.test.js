@@ -3,22 +3,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { criarCuidadosService } = require('../../../src/services/familia').cuidados;
+const {
+  criarCuidadosService,
+  normalizarNomeFilho,
+} = require('../../../src/services/familia/cuidados.service');
+const {
+  formatarNomeFilhoParaSelecao,
+  selecionarFilhoPorNome,
+} = require('../../../src/services/familia/nome-filho');
 
 const GRUPO = '120363000000000101@g.us';
 const A = '5511999999991@s.whatsapp.net';
 const B = '5511999999992@s.whatsapp.net';
 const AGORA = new Date('2026-12-18T16:00:00.000Z');
-const COOLDOWN = 20 * 60 * 60 * 1000;
-
-function criarIdentidade(ids = [A]) {
-  return {
-    async resolverIdentidadesRemetente() { return ids; },
-    identidadesSeSobrepoem(a, b) {
-      return a.some(id => b.includes(id));
-    },
-  };
-}
 
 function criarFilho(id, overrides = {}) {
   return {
@@ -26,189 +23,349 @@ function criarFilho(id, overrides = {}) {
     idGrupo: GRUPO,
     jidA: A,
     jidB: B,
-    felicidade: 80,
-    fome: 70,
-    sono: 60,
-    alegria: 50,
-    ultimoCuidado: null,
+    nome: 'Luna',
+    sexo: 'menina',
+    felicidade: 60,
+    fome: 50,
+    sono: 40,
+    alegria: 30,
+    doente: false,
+    descansoAte: null,
     ...overrides,
   };
 }
 
 function criarFixture({
-  filhos = [],
+  filhos = [criarFilho('filho-1')],
   guardaPorId = {},
-  updatesPorId = {},
-  cicloErroPorId = {},
+  estoque = { papinha: 1, blocos: 1 },
+  falharAplicacao = false,
+  now = AGORA,
+  random = () => 0.999999,
 } = {}) {
-  const chamadas = { listar: [], atualizarAtributos: [], atualizarGuarda: [], aplicar: [], buscar: [] };
+  const chamadas = {
+    listar: [],
+    atualizarAtributos: [],
+    atualizarGuarda: [],
+    aplicar: [],
+    iniciarDescanso: [],
+    consumir: [],
+    devolver: [],
+    buscar: [],
+  };
   const repositorio = {
     async listarPorResponsavel(args) {
       chamadas.listar.push(args);
       return filhos;
     },
-    async aplicarCuidadoAtomico(args) {
+    async aplicarAcaoFamiliaAtomico(args) {
       chamadas.aplicar.push(args);
-      return updatesPorId[args.filhoId] || null;
+      if (falharAplicacao) throw new Error('Falha simulada ao actualizar o filho.');
+      const filho = filhos.find(item => item._id === args.filhoId);
+      if (!filho) return null;
+      filho[args.atributo] = Math.min(100, filho[args.atributo] + args.ganho);
+      filho[args.campoCooldown] = args.agora;
+      return { ...filho };
+    },
+    async iniciarDescansoAtomico(args) {
+      chamadas.iniciarDescanso.push(args);
+      const filho = filhos.find(item => item._id === args.filhoId);
+      if (!filho || filho.descansoAte) return null;
+      filho.descansoAte = args.descansoAte;
+      filho.ultimoSono = args.agora;
+      return { ...filho };
+    },
+    async concluirDescansoAtomico() { return null; },
+    async consumirItemFamilia(args) {
+      chamadas.consumir.push(args);
+      if (!(estoque[args.item] > 0)) return null;
+      estoque[args.item]--;
+      return { item: args.item, idWhatsApp: A, carteira: { idWhatsApp: A } };
+    },
+    async devolverItemFamilia(args) {
+      chamadas.devolver.push(args);
+      estoque[args.item] = (estoque[args.item] || 0) + 1;
     },
     async buscarPorId(args) {
       chamadas.buscar.push(args);
-      return filhos.find(filho => filho._id === args.filhoId) || null;
+      const filho = filhos.find(item => item._id === args.filhoId);
+      return filho ? { ...filho } : null;
     },
   };
-  const cicloVida = {
+  const cicloVidaService = {
     async atualizarAtributosFilho(filho) {
       chamadas.atualizarAtributos.push(filho._id);
-      if (cicloErroPorId[filho._id]) throw new Error(cicloErroPorId[filho._id]);
     },
     async atualizarGuarda(filho) {
       chamadas.atualizarGuarda.push(filho._id);
       return guardaPorId[filho._id] ?? null;
     },
   };
+  const identidade = {
+    async resolverIdentidadesRemetente() { return [A]; },
+    identidadesSeSobrepoem(a, b) { return a.some(id => b.includes(id)); },
+  };
   const service = criarCuidadosService({
     filhoRepository: repositorio,
-    cicloVidaService: cicloVida,
-    identidade: criarIdentidade(),
-    now: () => new Date(AGORA),
+    cicloVidaService,
+    identidade,
+    now: () => new Date(now),
+    random,
   });
-  return { service, chamadas, repositorio };
+  return { service, chamadas, filhos, estoque };
 }
 
-test('cuidado aplica recuperação aos filhos elegíveis e preserva o cooldown de vinte horas', async () => {
-  const primeiro = criarFilho('filho-1');
-  const segundo = criarFilho('filho-2');
-  const atualizado1 = { ...primeiro, felicidade: 100, fome: 95, sono: 80, alegria: 70 };
-  const atualizado2 = { ...segundo, felicidade: 100, fome: 95, sono: 80, alegria: 70 };
-  const fixture = criarFixture({
-    filhos: [primeiro, segundo],
-    updatesPorId: {
-      'filho-1': atualizado1,
-      'filho-2': atualizado2,
-    },
-  });
-
-  const resultado = await fixture.service.cuidarFilhos({
-    idGrupo: GRUPO,
-    msg: { key: { participant: A } },
-    relacionamentos: new Map(),
-  });
-
-  assert.equal(resultado.status, 'concluido');
-  assert.equal(resultado.aplicados, 2);
-  assert.equal(resultado.bloqueados, 0);
-  assert.equal(fixture.chamadas.aplicar.length, 2);
-  assert.deepEqual(
-    fixture.chamadas.aplicar.map(item => ({
-      idGrupo: item.idGrupo,
-      filhoId: item.filhoId,
-      identidades: item.identidades,
-      agora: item.agora,
-      cooldownMs: item.cooldownMs,
-    })),
-    [1, 2].map(n => ({
-      idGrupo: GRUPO,
-      filhoId: 'filho-' + n,
-      identidades: [A],
-      agora: AGORA,
-      cooldownMs: COOLDOWN,
-    }))
-  );
-  assert.deepEqual(fixture.chamadas.atualizarAtributos, ['filho-1', 'filho-2']);
-  assert.deepEqual(fixture.chamadas.atualizarGuarda, ['filho-1', 'filho-2']);
+test('normaliza nomes ignorando acentos, maiúsculas e espaços repetidos', () => {
+  assert.equal(normalizarNomeFilho('  Júlia   Maria '), 'julia maria');
 });
 
-test('cuidado respeita guarda do outro responsável e não tenta actualizar o filho', async () => {
-  const filho = criarFilho('filho-1');
-  const fixture = criarFixture({
-    filhos: [filho],
-    guardaPorId: { 'filho-1': B },
-  });
+test('nomes repetidos podem ser distinguidos por nome completo, origem, data e código curto', () => {
+  const filhos = [
+    criarFilho('filho-1001', {
+      nome: 'Luna',
+      nascidoEm: new Date('2026-05-01T00:00:00.000Z'),
+    }),
+    criarFilho('filho-2002', {
+      nome: 'Luna',
+      adotado: true,
+      adotadoEm: new Date('2026-06-01T00:00:00.000Z'),
+    }),
+  ];
+  const nomeDetalhado = formatarNomeFilhoParaSelecao(filhos[1]);
+  const selecao = selecionarFilhoPorNome(filhos, nomeDetalhado);
 
-  const resultado = await fixture.service.cuidarFilhos({
+  assert.match(nomeDetalhado, /adoptivo/u);
+  assert.match(nomeDetalhado, /2026-06-01/u);
+  assert.match(nomeDetalhado, /ref-/u);
+  assert.equal(selecao.status, 'encontrado');
+  assert.equal(selecao.filho._id, 'filho-2002');
+});
+
+test('alimentar pelo nome escolhe automaticamente um alimento e altera somente a fome', async () => {
+  const fixture = criarFixture({ filhos: [criarFilho('filho-1', { nome: 'Maria Clara' })] });
+
+  const resultado = await fixture.service.alimentarFilho({
     idGrupo: GRUPO,
     msg: { key: { participant: A } },
-    relacionamentos: new Map(),
+    nomeFilho: 'maria   clara',
   });
 
-  assert.equal(resultado.status, 'nenhum_cuidado_disponivel');
-  assert.equal(resultado.resultados[0].status, 'guarda_de_outro_responsavel');
+  assert.equal(resultado.status, 'acao_concluida');
+  assert.equal(resultado.item, 'papinha');
+  assert.equal(resultado.filho.fome, 80);
+  assert.equal(resultado.filho.felicidade, 60);
+  assert.equal(resultado.filho.sono, 40);
+  assert.equal(resultado.filho.alegria, 30);
+  assert.deepEqual(fixture.chamadas.consumir, [{
+    idGrupo: GRUPO,
+    identidades: [A],
+    item: 'papinha',
+  }]);
+  assert.equal(fixture.chamadas.aplicar[0].atributo, 'fome');
+  assert.equal(fixture.chamadas.aplicar[0].ganho, 30);
+  assert.equal(fixture.chamadas.aplicar[0].campoCooldown, 'ultimoAlimento');
+});
+
+test('alimentação tenta outros alimentos aleatoriamente até encontrar um disponível', async () => {
+  const fixture = criarFixture({
+    estoque: { papinha: 0, leiteinfantil: 0, frutas: 1, sopa: 0, refeicao: 0 },
+    random: () => 0.2,
+  });
+
+  const resultado = await fixture.service.alimentarFilho({
+    idGrupo: GRUPO,
+    msg: {},
+    nomeFilho: 'Luna',
+  });
+
+  assert.equal(resultado.status, 'acao_concluida');
+  assert.equal(resultado.item, 'frutas');
+  assert.deepEqual(fixture.chamadas.consumir.map(chamada => chamada.item), [
+    'refeicao',
+    'frutas',
+  ]);
+  assert.equal(fixture.chamadas.aplicar[0].ganho, 25);
+});
+
+test('brincar consome um brinquedo e altera somente a alegria', async () => {
+  const fixture = criarFixture();
+
+  const resultado = await fixture.service.brincarComFilho({
+    idGrupo: GRUPO,
+    msg: {},
+    nomeFilho: 'Luna',
+    item: 'blocos',
+  });
+
+  assert.equal(resultado.status, 'acao_concluida');
+  assert.equal(resultado.filho.alegria, 50);
+  assert.equal(resultado.filho.fome, 50);
+  assert.equal(fixture.chamadas.aplicar[0].atributo, 'alegria');
+  assert.equal(fixture.chamadas.aplicar[0].ganho, 20);
+});
+
+test('carinho altera apenas a felicidade e não consome item', async () => {
+  const fixture = criarFixture();
+
+  const resultado = await fixture.service.demonstrarCarinho({
+    idGrupo: GRUPO,
+    msg: {},
+    nomeFilho: 'Luna',
+  });
+
+  assert.equal(resultado.status, 'acao_concluida');
+  assert.equal(resultado.filho.felicidade, 80);
+  assert.equal(fixture.chamadas.consumir.length, 0);
+  assert.equal(fixture.chamadas.aplicar[0].atributo, 'felicidade');
+  assert.equal(fixture.chamadas.aplicar[0].campoCooldown, 'ultimoCarinho');
+});
+
+test('dormir inicia descanso persistido e só promete o ganho para o final', async () => {
+  const fixture = criarFixture();
+
+  const resultado = await fixture.service.dormirFilho({
+    idGrupo: GRUPO,
+    msg: {},
+    nomeFilho: 'Luna',
+  });
+
+  assert.equal(resultado.status, 'descanso_iniciado');
+  assert.equal(resultado.filho.sono, 40);
+  assert.equal(
+    new Date(resultado.terminaEm).getTime(),
+    AGORA.getTime() + 2 * 60 * 60 * 1000
+  );
+  assert.equal(resultado.ganhoPrevisto, 40);
+  assert.equal(fixture.chamadas.iniciarDescanso[0].cooldownMs, 4 * 60 * 60 * 1000);
+  assert.equal(fixture.chamadas.consumir.length, 0);
+});
+
+test('não consome comida quando não existe alimento no inventário familiar', async () => {
+  const fixture = criarFixture({
+    estoque: { papinha: 0, leiteinfantil: 0, frutas: 0, sopa: 0, refeicao: 0 },
+  });
+
+  const resultado = await fixture.service.alimentarFilho({
+    idGrupo: GRUPO,
+    msg: {},
+    nomeFilho: 'Luna',
+  });
+
+  assert.equal(resultado.status, 'item_indisponivel');
+  assert.equal(fixture.chamadas.consumir.length, 5);
   assert.equal(fixture.chamadas.aplicar.length, 0);
 });
 
-test('cuidado informa cooldown quando a actualização atómica não consegue reservar o filho', async () => {
-  const ultimoCuidado = new Date(AGORA.getTime() - 5 * 60 * 60 * 1000);
-  const filho = criarFilho('filho-1', { ultimoCuidado });
-  const fixture = criarFixture({ filhos: [filho] });
-
-  const resultado = await fixture.service.cuidarFilhos({
-    idGrupo: GRUPO,
-    msg: { key: { participant: A } },
-    relacionamentos: new Map(),
-  });
-
-  assert.equal(resultado.resultados[0].status, 'cooldown');
-  assert.equal(resultado.resultados[0].restanteMs, 15 * 60 * 60 * 1000);
-  assert.equal(fixture.chamadas.aplicar.length, 1);
-  assert.equal(fixture.chamadas.buscar.length, 1);
-});
-
-test('cuidado não executa consulta ampla sem identidade do remetente', async () => {
-  const service = criarCuidadosService({
-    filhoRepository: {
-      async listarPorResponsavel() { throw new Error('não deve consultar'); },
-      async aplicarCuidadoAtomico() { return null; },
-      async buscarPorId() { return null; },
-    },
-    cicloVidaService: {
-      async atualizarAtributosFilho() {},
-      async atualizarGuarda() { return null; },
-    },
-    identidade: criarIdentidade([]),
-  });
-
-  const resultado = await service.cuidarFilhos({
-    idGrupo: GRUPO,
-    msg: {},
-    relacionamentos: new Map(),
-  });
-
-  assert.equal(resultado.status, 'participante_nao_identificado');
-  assert.deepEqual(resultado.resultados, []);
-});
-
-test('a falha de um filho não impede o cuidado dos restantes', async () => {
-  const primeiro = criarFilho('filho-1');
-  const segundo = criarFilho('filho-2');
-  const fixture = criarFixture({
-    filhos: [primeiro, segundo],
-    cicloErroPorId: { 'filho-1': 'Mongo intermitente' },
-    updatesPorId: { 'filho-2': segundo },
-  });
-
-  const resultado = await fixture.service.cuidarFilhos({
-    idGrupo: GRUPO,
-    msg: { key: { participant: A } },
-    relacionamentos: new Map(),
-  });
-
-  assert.equal(resultado.aplicados, 1);
-  assert.equal(resultado.bloqueados, 1);
-  assert.equal(resultado.resultados[0].status, 'falha');
-  assert.equal(resultado.resultados[1].status, 'cuidado_aplicado');
-  assert.equal(fixture.chamadas.aplicar.length, 1);
-});
-
-test('grupo inválido é rejeitado antes de consultar filhos', async () => {
-  const fixture = criarFixture({ filhos: [criarFilho('filho-1')] });
+test('devolve o item se a actualização do filho falhar', async () => {
+  const fixture = criarFixture({ falharAplicacao: true });
 
   await assert.rejects(
-    fixture.service.cuidarFilhos({
-      idGrupo: A,
-      msg: { key: { participant: A } },
-      relacionamentos: new Map(),
+    fixture.service.alimentarFilho({
+      idGrupo: GRUPO,
+      msg: {},
+      nomeFilho: 'Luna',
+      item: 'papinha',
     }),
-    /idGrupo válido/u
+    /Falha simulada/u
   );
-  assert.equal(fixture.chamadas.listar.length, 0);
+
+  assert.equal(fixture.chamadas.consumir.length, 1);
+  assert.equal(fixture.chamadas.devolver.length, 1);
+  assert.equal(fixture.chamadas.devolver[0].idWhatsApp, A);
+  assert.equal(fixture.estoque.papinha, 1);
+});
+
+test('recusa acção quando a guarda pertence ao outro responsável', async () => {
+  const fixture = criarFixture({ guardaPorId: { 'filho-1': B } });
+
+  const resultado = await fixture.service.alimentarFilho({
+    idGrupo: GRUPO,
+    msg: {},
+    nomeFilho: 'Luna',
+    item: 'papinha',
+  });
+
+  assert.equal(resultado.status, 'guarda_de_outro_responsavel');
+  assert.equal(fixture.chamadas.consumir.length, 0);
+  assert.equal(fixture.chamadas.aplicar.length, 0);
+});
+
+test('não escolhe aleatoriamente quando existem dois filhos com o mesmo nome', async () => {
+  const fixture = criarFixture({
+    filhos: [
+      criarFilho('filho-1', { nome: 'Luna' }),
+      criarFilho('filho-2', { nome: 'Luna', adotado: true }),
+    ],
+  });
+
+  const resultado = await fixture.service.demonstrarCarinho({
+    idGrupo: GRUPO,
+    msg: {},
+    nomeFilho: 'Luna',
+  });
+
+  assert.equal(resultado.status, 'nome_ambiguo');
+  assert.equal(resultado.filhos.length, 2);
+  assert.equal(fixture.chamadas.aplicar.length, 0);
+});
+
+test('usa o nome detalhado para direccionar uma acção entre filhos com nomes repetidos', async () => {
+  const filhos = [
+    criarFilho('filho-1001', { nome: 'Luna' }),
+    criarFilho('filho-2002', { nome: 'Luna', adotado: true }),
+  ];
+  const fixture = criarFixture({ filhos });
+  const nomeDetalhado = formatarNomeFilhoParaSelecao(filhos[1]);
+
+  const resultado = await fixture.service.demonstrarCarinho({
+    idGrupo: GRUPO,
+    msg: {},
+    nomeFilho: nomeDetalhado,
+  });
+
+  assert.equal(resultado.status, 'acao_concluida');
+  assert.equal(resultado.filho._id, 'filho-2002');
+  assert.equal(filhos[0].felicidade, 60);
+  assert.equal(filhos[1].felicidade, 80);
+});
+
+test('exige nome para seleccionar um filho', async () => {
+  const fixture = criarFixture();
+
+  const resultado = await fixture.service.demonstrarCarinho({
+    idGrupo: GRUPO,
+    msg: {},
+  });
+
+  assert.equal(resultado.status, 'nome_obrigatorio');
+  assert.equal(fixture.chamadas.aplicar.length, 0);
+});
+
+test('não aceita item que não pertence ao catálogo da acção', async () => {
+  const fixture = criarFixture();
+
+  const resultado = await fixture.service.brincarComFilho({
+    idGrupo: GRUPO,
+    msg: {},
+    nomeFilho: 'Luna',
+    item: 'papinha',
+  });
+
+  assert.equal(resultado.status, 'item_invalido');
+  assert.equal(fixture.chamadas.consumir.length, 0);
+});
+
+test('não permite recuperar atributo que já está no máximo', async () => {
+  const fixture = criarFixture({
+    filhos: [criarFilho('filho-1', { felicidade: 100 })],
+  });
+
+  const resultado = await fixture.service.demonstrarCarinho({
+    idGrupo: GRUPO,
+    msg: {},
+    nomeFilho: 'Luna',
+  });
+
+  assert.equal(resultado.status, 'atributo_cheio');
+  assert.equal(fixture.chamadas.aplicar.length, 0);
 });

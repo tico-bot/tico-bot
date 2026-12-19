@@ -54,6 +54,14 @@ const CATEGORIAS_LOJA_INTERATIVA = Object.freeze({
       'coleira', 'coleiraouro', 'bandana', 'coroa',
     ],
   },
+  family: {
+    titulo: '👨‍👩‍👧‍👦 LOJA DA FAMÍLIA',
+    descricao: 'Alimentos e brinquedos para os filhos.',
+    itens: [
+      'papinha', 'leiteinfantil', 'frutas', 'sopa', 'refeicao',
+      'blocos', 'bolainfantil', 'boneca', 'peluciafamilia', 'livroinfantil',
+    ],
+  },
   couple: {
     titulo: '💕 LOJA DE CASAL',
     descricao: 'Presentes românticos e acessórios para o casal.',
@@ -104,6 +112,7 @@ async function handleMenuLojaInterativo(sock, msg, jid, getPrefix) {
       rows: [
         { title: '🍔 Comida', description: 'Alimentos e bebidas', id: 'tico:shop:category:food' },
         { title: '🐾 Pets', description: 'Cuidados e acessórios', id: 'tico:shop:category:pets' },
+        { title: '👨‍👩‍👧‍👦 Família', description: 'Alimentos e brinquedos infantis', id: 'tico:shop:category:family' },
         { title: '💕 Casal', description: 'Presentes e acessórios', id: 'tico:shop:category:couple' },
         { title: '💻 Tecnologia', description: 'Equipamentos e acessórios', id: 'tico:shop:category:tech' },
       ],
@@ -369,6 +378,7 @@ async function handleLoja(sock, msg, jid, getPrefix, interfaceOptions = {}) {
     `📂 *CATEGORIAS DISPONÍVEIS*\n\n` +
     `🍔 *COMIDA* → ${P}lojafood\n` +
     `🐾 *PETS* → ${P}lojapet\n` +
+    `👨‍👩‍👧‍👦 *FAMÍLIA* → ${P}lojafamilia\n` +
     `💕 *CASAL* → ${P}lojacasal\n` +
     `💻 *TECNOLOGIA* → ${P}lojatec\n` +
     `🎣 *VARAS DE PESCA* → ${P}lojavara\n` +
@@ -447,6 +457,32 @@ async function handleLojaPet(sock, msg, jid, getPrefix, interfaceOptions = {}) {
     `  ${P}vender <item>   — Vender item`;
 
   await sock.sendMessage(jid, { text: texto }, { quoted: msg });
+}
+
+// !lojafamilia
+async function handleLojaFamilia(sock, msg, jid, getPrefix, interfaceOptions = {}) {
+  if (interfaceOptions?.modoInterface === 'interativo') {
+    return handleLojaCategoria(sock, msg, jid, 'family', 1, getPrefix, interfaceOptions);
+  }
+  const formatMoney = await getMoneyFormatter(msg);
+  const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
+  const categorias = {
+    '🍼 ALIMENTOS': ['papinha', 'leiteinfantil', 'frutas', 'sopa', 'refeicao'],
+    '🧸 BRINQUEDOS': ['blocos', 'bolainfantil', 'boneca', 'peluciafamilia', 'livroinfantil'],
+  };
+
+  let texto = '👨‍👩‍👧‍👦 ═══ LOJA DA FAMÍLIA ═══ 👨‍👩‍👧‍👦\n*ITENS DISPONÍVEIS:*\n';
+  for (const [categoria, chaves] of Object.entries(categorias)) {
+    texto += '\n' + categoria + '\n';
+    for (const chave of chaves) {
+      const item = ITENS_LOJA[chave];
+      if (!item) continue;
+      texto += '  • ' + item.nome + ' — *' + formatMoney(item.preco) + '*\n';
+      texto += '    └ Comprar: *' + P + 'buy ' + chave + '*\n';
+    }
+  }
+  texto += '\n📦 Consulte o estoque com *' + P + 'inventario*.';
+  return sock.sendMessage(jid, { text: texto }, { quoted: msg });
 }
 
 // !lojatec
@@ -562,21 +598,24 @@ async function handleComprar(sock, msg, jid, caption) {
   const totalCompra = preco + impostoConsumo;
   const ehPesca = !!(VARAS_PESCA?.[itemNome] || ISCAS?.[itemNome]);
   const ehPet = String(itemInfo.categoria || '').startsWith('pet');
+  const ehFamilia = String(itemInfo.categoria || '').startsWith('familia');
 
   const resultado = await comprarComGold({
     idWhatsApp: userId,
     idGrupo,
     preco: totalCompra,
     descricaoGold: `Compra: ${itemInfo.nome}${impostoConsumo ? ` (CBS/IBS: ${impostoConsumo})` : ''}`,
-    modeloInventario: (ehPesca || ehPet) ? CarteiraGrupo : Usuario,
-    filtroInventario: (ehPesca || ehPet)
+    modeloInventario: (ehPesca || ehPet || ehFamilia) ? CarteiraGrupo : Usuario,
+    filtroInventario: (ehPesca || ehPet || ehFamilia)
       ? { idWhatsApp: userId, idGrupo }
       : { idWhatsApp: userId },
-    campoInventario: ehPet
-      ? `itensPets.${itemNome}`
-      : ehPesca
-        ? `itensPesca.${itemNome}`
-        : `inventory.${itemNome}`,
+    campoInventario: ehFamilia
+      ? `itensFamilia.${itemNome}`
+      : ehPet
+        ? `itensPets.${itemNome}`
+        : ehPesca
+          ? `itensPesca.${itemNome}`
+          : `inventory.${itemNome}`,
   });
 
   if (!resultado.ok) {
@@ -617,12 +656,12 @@ async function handleComprar(sock, msg, jid, caption) {
       `┋✧ Você comprou com sucesso! ✧\n` +
       `┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┛\n┋\n` +
       `┋✧ DETALHES: ✧\n` +
-      `  📦 Item: *${itemInfo.nome}*\n` +
-      `  💵 Preço: *${formatWalletAmount(preco, walletBalance)}*\n` +
-      (impostoConsumo > 0 ? `  🧾 CBS/IBS: *${formatWalletAmount(impostoConsumo, walletBalance)}*\n` : '') +
-      `  💳 Total: *${formatWalletAmount(totalCompra, walletBalance)}*\n\n` +
-      `━━━━━━━━━━━━━━━━\n*SALDO ATUALIZADO:*\n` +
-      `  ✅ Novo saldo: *${formatWalletAmount(saldoFinal, resultado.carteira)}*`,
+      `┋  📦 Item: *${itemInfo.nome}*\n` +
+      `┋  💵 Preço: *${formatWalletAmount(preco, walletBalance)}*\n` +
+      (impostoConsumo > 0 ? `┋  🧾 CBS/IBS: *${formatWalletAmount(impostoConsumo, walletBalance)}*\n` : '') +
+      `┋  💳 Total: *${formatWalletAmount(totalCompra, walletBalance)}*\n` +
+      `┋\n┋━━━━━━━━━━━━━━━━\n┋*SALDO ATUALIZADO:*\n` +
+      `┋  ✅ Novo saldo: *${formatWalletAmount(saldoFinal, resultado.carteira)}*`,
   }, { quoted: msg });
 }
 
@@ -669,13 +708,17 @@ async function handleVender(sock, msg, jid, caption) {
   const preco = Math.min(precoDigitado, itemInfo.preco);
 
   const ehPet = String(itemInfo.categoria || '').startsWith('pet');
-  const inventarioAtual = ehPet
-    ? await CarteiraGrupo.findOne({ idWhatsApp: userId, idGrupo: jid }).select('itensPets').lean()
+  const ehFamilia = String(itemInfo.categoria || '').startsWith('familia');
+  const inventarioAtual = (ehPet || ehFamilia)
+    ? await CarteiraGrupo.findOne({ idWhatsApp: userId, idGrupo: jid })
+      .select(ehFamilia ? 'itensFamilia' : 'itensPets').lean()
     : await Usuario.findOne({ idWhatsApp: userId }).select('inventory').lean();
-  const qtdDisponivel = ehPet
-    ? (inventarioAtual?.itensPets instanceof Map
-      ? (inventarioAtual.itensPets.get(itemKey) ?? 0)
-      : (inventarioAtual?.itensPets?.[itemKey] ?? 0))
+  const campoGrupo = ehFamilia ? 'itensFamilia' : 'itensPets';
+  const mapaGrupo = inventarioAtual?.[campoGrupo];
+  const qtdDisponivel = (ehPet || ehFamilia)
+    ? (mapaGrupo instanceof Map
+      ? (mapaGrupo.get(itemKey) ?? 0)
+      : (mapaGrupo?.[itemKey] ?? 0))
     : (inventarioAtual?.inventory?.[itemKey] ?? 0);
 
   if (qtdDisponivel < quantidade) {
@@ -694,9 +737,13 @@ async function handleVender(sock, msg, jid, caption) {
     idGrupo: jid,
     valorTotal: totalRecebido,
     descricaoGold: `Venda: ${itemInfo.nome} x${quantidade}`,
-    modeloInventario: ehPet ? CarteiraGrupo : Usuario,
-    filtroInventario: ehPet ? { idWhatsApp: userId, idGrupo: jid } : { idWhatsApp: userId },
-    campoInventario: ehPet ? `itensPets.${itemKey}` : `inventory.${itemKey}`,
+    modeloInventario: (ehPet || ehFamilia) ? CarteiraGrupo : Usuario,
+    filtroInventario: (ehPet || ehFamilia) ? { idWhatsApp: userId, idGrupo: jid } : { idWhatsApp: userId },
+    campoInventario: ehFamilia
+      ? `itensFamilia.${itemKey}`
+      : ehPet
+        ? `itensPets.${itemKey}`
+        : `inventory.${itemKey}`,
     quantidade,
   });
   if (!resultado.ok) {
@@ -753,9 +800,14 @@ async function handleInventario(sock, msg, jid) {
   const itensPetRaw = carteira?.itensPets instanceof Map
     ? Object.fromEntries(carteira.itensPets.entries())
     : (carteira?.itensPets || {});
+  const itensFamiliaRaw = carteira?.itensFamilia instanceof Map
+    ? Object.fromEntries(carteira.itensFamilia.entries())
+    : (carteira?.itensFamilia || {});
   const groupPetItems = Object.entries(itensPetRaw)
     .filter(([key, qtd]) => qtd > 0 && ITENS_LOJA[key]);
-  const itensValidos = [...globalItems, ...groupPetItems];
+  const groupFamilyItems = Object.entries(itensFamiliaRaw)
+    .filter(([key, qtd]) => qtd > 0 && ITENS_LOJA[key]);
+  const itensValidos = [...globalItems, ...groupPetItems, ...groupFamilyItems];
 
   if (!itensValidos.length) {
     await sock.sendMessage(jid, { text: MSG_INVENTARIO_VAZIO }, { quoted: msg });
@@ -774,6 +826,7 @@ async function handleInventario(sock, msg, jid) {
   const emojiCat = {
     comida: '🍔', petcomida: '🦴', petbrinquedo: '🎾', petcuidado: '💊',
     petacessorio: '🎀', especial: '⭐', casal: '💕', tec: '💻',
+    familiaalimento: '🍼', familiabrinquedo: '🧸',
     estilo: '👗', pet: '🐾', outros: '📦',
   };
   const linhas = Object.entries(porCategoria)
@@ -784,7 +837,7 @@ async function handleInventario(sock, msg, jid) {
     text:
       `📦 *SEU INVENTÁRIO* 📦\n\n${linhas}\n\n` +
       `━━━━━━━━━━━━━━━━\n*TOTAL:* ${totalItens} item(ns)\n` +
-      `_Itens de pets comprados agora ficam vinculados a este grupo._\n\n` +
+      `_Itens de pets e da família ficam vinculados ao inventário deste grupo._\n\n` +
       `💰 *SALDO ${carteira?.walletLinked ? 'DA CONTA' : 'NESTE GRUPO'}:* *${formatWalletAmount(carteira?.gold ?? 0, carteira)}*`,
   }, { quoted: msg });
 }
@@ -796,6 +849,7 @@ module.exports = {
   handleLoja,
   handleLojaFood,
   handleLojaPet,
+  handleLojaFamilia,
   handleLojaTec,
   handleLojaCasal,
   handleLojaCategoria,

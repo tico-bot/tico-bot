@@ -69,6 +69,7 @@ function criarServico({
   juntos = false,
   scheduleInterval,
   logger = { error() {} },
+  repositorioExtra = {},
 } = {}) {
   const chamadas = {
     listar: 0,
@@ -86,6 +87,7 @@ function criarServico({
       chamadas.saida = args;
       return { filhos: [], quantidadeRemovida: 0 };
     },
+    ...repositorioExtra,
   };
   const familiaService = {
     async verificarCasalAtivo(args) {
@@ -209,6 +211,108 @@ test('seis horas offline acumulam doze blocos de decaimento', async () => {
     filho.ultimaAtualizacaoAtributos.getTime(),
     BASE.getTime() + 6 * 60 * 60 * 1000
   );
+});
+
+test('o descanso suspende a perda de sono durante as duas horas de repouso', async () => {
+  const terminaEm = new Date(BASE.getTime() + 2 * 60 * 60 * 1000);
+  const filho = criarFilho({
+    felicidade: 100,
+    fome: 100,
+    sono: 50,
+    alegria: 100,
+    ultimoSono: BASE,
+    descansoAte: terminaEm,
+    ultimaAtualizacaoAtributos: BASE,
+  });
+  const fixture = criarServico();
+
+  const resultado = await fixture.service.atualizarAtributosFilho(
+    filho,
+    new Date(BASE.getTime() + 60 * 60 * 1000)
+  );
+
+  assert.equal(resultado.blocosAplicados, 2);
+  assert.deepEqual(
+    [filho.felicidade, filho.fome, filho.sono, filho.alegria],
+    [80, 70, 50, 80]
+  );
+  assert.equal(filho.descansoAte.getTime(), terminaEm.getTime());
+});
+
+test('a conclusão do descanso recupera quarenta pontos e não reaplica os quatro ciclos de sono', async () => {
+  const filho = criarFilho({
+    _id: 'filho-descanso',
+    idGrupo: GRUPO,
+    felicidade: 100,
+    fome: 100,
+    sono: 50,
+    alegria: 100,
+    ultimoSono: BASE,
+    descansoAte: new Date(BASE.getTime() + 2 * 60 * 60 * 1000),
+    ultimaAtualizacaoAtributos: BASE,
+  });
+  const chamadas = [];
+  const fixture = criarServico({
+    repositorioExtra: {
+      async concluirDescansoAtomico(args) {
+        chamadas.push(args);
+        return { sono: 90, descansoAte: null };
+      },
+    },
+  });
+
+  const resultado = await fixture.service.atualizarAtributosFilho(
+    filho,
+    new Date(BASE.getTime() + 2 * 60 * 60 * 1000)
+  );
+
+  assert.equal(resultado.blocosAplicados, 4);
+  assert.equal(resultado.alterado, true);
+  assert.deepEqual(
+    [filho.felicidade, filho.fome, filho.sono, filho.alegria],
+    [60, 40, 90, 60]
+  );
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].ganho, 40);
+  assert.equal(chamadas[0].perdaSono, 0);
+  assert.equal(filho.descansoAte, null);
+});
+
+test('o ciclo atrasado desconta apenas os períodos após o fim do descanso', async () => {
+  const filho = criarFilho({
+    _id: 'filho-descanso-atrasado',
+    idGrupo: GRUPO,
+    felicidade: 100,
+    fome: 100,
+    sono: 50,
+    alegria: 100,
+    ultimoSono: BASE,
+    descansoAte: new Date(BASE.getTime() + 2 * 60 * 60 * 1000),
+    ultimaAtualizacaoAtributos: BASE,
+  });
+  const chamadas = [];
+  const fixture = criarServico({
+    repositorioExtra: {
+      async concluirDescansoAtomico(args) {
+        chamadas.push(args);
+        return {
+          sono: Math.min(100, Math.max(0, 50 - args.perdaSono) + args.ganho),
+          descansoAte: null,
+        };
+      },
+    },
+  });
+
+  await fixture.service.atualizarAtributosFilho(
+    filho,
+    new Date(BASE.getTime() + 2.5 * 60 * 60 * 1000)
+  );
+
+  assert.deepEqual(
+    [filho.felicidade, filho.fome, filho.sono, filho.alegria],
+    [50, 25, 80, 50]
+  );
+  assert.equal(chamadas[0].perdaSono, 10);
 });
 
 test('não aplica decaimento antes de completar trinta minutos nem quando o relógio recua', async () => {

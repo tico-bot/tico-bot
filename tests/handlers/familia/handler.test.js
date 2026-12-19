@@ -121,16 +121,42 @@ function criarFixture(overrides = {}) {
       },
     },
     cuidadosService: {
-      async cuidarFilhos(args) {
-        chamadas.cuidados.push(args);
+      async alimentarFilho(args) {
+        chamadas.cuidados.push({ acao: 'alimentar', ...args });
         return {
-          status: 'concluido',
-          aplicados: 1,
-          bloqueados: 0,
-          resultados: [{
-            status: 'cuidado_aplicado',
-            filho: { ...filho, felicidade: 100, fome: 95, sono: 80, alegria: 70 },
-          }],
+          status: 'acao_concluida',
+          filho: { ...filho, fome: 100 },
+          atributo: 'fome',
+          ganhoAplicado: 30,
+          item: args.item || 'papinha',
+        };
+      },
+      async dormirFilho(args) {
+        chamadas.cuidados.push({ acao: 'dormir', ...args });
+        return {
+          status: 'descanso_iniciado',
+          filho: { ...filho, descansoAte: new Date(Date.now() + 7200000) },
+          terminaEm: new Date(Date.now() + 7200000),
+          ganhoPrevisto: 40,
+        };
+      },
+      async demonstrarCarinho(args) {
+        chamadas.cuidados.push({ acao: 'carinho', ...args });
+        return {
+          status: 'acao_concluida',
+          filho: { ...filho, felicidade: 100 },
+          atributo: 'felicidade',
+          ganhoAplicado: 20,
+        };
+      },
+      async brincarComFilho(args) {
+        chamadas.cuidados.push({ acao: 'brincar', ...args });
+        return {
+          status: 'acao_concluida',
+          filho: { ...filho, alegria: 75 },
+          atributo: 'alegria',
+          ganhoAplicado: 25,
+          item: args.item,
         };
       },
     },
@@ -185,19 +211,48 @@ function mensagem(texto = '') {
   };
 }
 
-test('a fachada exporta os sete comandos e o agendador de ciclo de vida', () => {
+test('a fachada exporta os comandos familiares e o agendador de ciclo de vida', () => {
   const fixture = criarFixture();
   for (const nome of [
     'handleTentarFilho',
     'handleAdotarFilho',
     'handleVerFilho',
     'handleFamilia',
-    'handleCuidarFilho',
+    'handleCuidarFilhosLegado',
+    'handleAlimentarFilho',
+    'handleDormirFilho',
+    'handleCarinhoFilho',
+    'handleBrincarFilho',
     'handleRemedioFilho',
     'handleRenomearFilho',
     'iniciarAgendador',
   ]) {
     assert.equal(typeof fixture.handler[nome], 'function', nome);
+  }
+});
+
+test('!cuidarfilhos avisa da substituição e lista os comandos actuais', async () => {
+  const fixture = criarFixture();
+  const msg = mensagem('!cuidarfilhos');
+
+  await fixture.handler.handleCuidarFilhosLegado({}, msg, GRUPO);
+
+  const envio = fixture.chamadas.mensagens[0];
+  assert.equal(envio.jid, GRUPO);
+  assert.equal(envio.opcoes.quoted, msg);
+  assert.match(envio.payload.text, /COMANDO SUBSTITUÍDO/u);
+  assert.match(envio.payload.text, /!cuidarfilhos.*substituído/su);
+  for (const comando of [
+    '!alimentarfilho "nome"',
+    '!dormirfilho "nome"',
+    '!carinhofilho "nome"',
+    '!brincarfilho "nome" <brinquedo>',
+    '!remediofil <nome>',
+    '!lojafamilia',
+    '!filho',
+    '!familia',
+  ]) {
+    assert.ok(envio.payload.text.includes(comando), 'comando ausente: ' + comando);
   }
 });
 
@@ -273,19 +328,89 @@ test('!filho e !familia usam visão de domínio e metadata segura de menções',
   assert.match(fixture.chamadas.mensagens[0].payload.text, /SEUS FILHOS/u);
   assert.match(fixture.chamadas.mensagens[1].payload.text, /SUA FAMÍLIA/u);
   assert.deepEqual(fixture.chamadas.mensagens[1].payload.mentions, [A, B]);
+  assert.doesNotMatch(fixture.chamadas.mensagens[1].payload.text, /remediofil/u);
 });
 
-test('!cuidarfilho e !remediofil encaminham aos serviços e apresentam Prata', async () => {
+test('!familia e !filho orientam o tratamento de cada criança doente', async () => {
+  const fixture = criarFixture();
+  fixture.filho.doente = true;
+
+  await fixture.handler.handleVerFilho({}, mensagem('!filho'), GRUPO);
+  await fixture.handler.handleFamilia({}, mensagem('!familia'), GRUPO);
+
+  const textoFilho = fixture.chamadas.mensagens[0].payload.text;
+  const textoFamilia = fixture.chamadas.mensagens[1].payload.text;
+
+  assert.match(textoFilho, /!remediofil "Luna"/u);
+  assert.match(textoFilho, /300 Pratas/u);
+  assert.match(textoFamilia, /⚠️ doente/u);
+  assert.match(textoFamilia, /💊 Tratar: \*!remediofil "Luna"\*/u);
+  assert.match(textoFamilia, /300 Pratas/u);
+  assert.match(textoFamilia, /!alimentarfilho "nome"/u);
+  assert.doesNotMatch(textoFamilia, /!alimentarfilho "nome" papinha/u);
+});
+
+test('os quatro comandos direccionam a acção pelo nome e mantêm atributos separados', async () => {
   const fixture = criarFixture();
 
-  await fixture.handler.handleCuidarFilho({}, mensagem('!cuidarfilho'), GRUPO);
-  await fixture.handler.handleRemedioFilho({}, mensagem('!remediofil'), GRUPO);
+  await fixture.handler.handleAlimentarFilho({}, mensagem('!alimentarfilho "Luna"'), GRUPO, '!alimentarfilho "Luna"');
+  await fixture.handler.handleDormirFilho({}, mensagem('!dormirfilho Luna'), GRUPO, '!dormirfilho Luna');
+  await fixture.handler.handleCarinhoFilho({}, mensagem('!carinhofilho Luna'), GRUPO, '!carinhofilho Luna');
+  await fixture.handler.handleBrincarFilho({}, mensagem('!brincarfilho Luna blocos'), GRUPO, '!brincarfilho Luna blocos');
 
-  assert.equal(fixture.chamadas.cuidados.length, 1);
-  assert.equal(fixture.chamadas.saude.length, 1);
-  assert.match(fixture.chamadas.mensagens[0].payload.text, /CUIDANDO DOS FILHOS/u);
-  assert.match(fixture.chamadas.mensagens[1].payload.text, /prata/u);
-  assert.match(fixture.chamadas.mensagens[1].payload.text, /Luna/u);
+  assert.deepEqual(fixture.chamadas.cuidados.map(item => item.acao), [
+    'alimentar', 'dormir', 'carinho', 'brincar',
+  ]);
+  assert.equal(fixture.chamadas.cuidados[0].nomeFilho, 'Luna');
+  assert.equal(fixture.chamadas.cuidados[0].item, null);
+  assert.equal(fixture.chamadas.cuidados[1].nomeFilho, 'Luna');
+  assert.equal(fixture.chamadas.cuidados[2].nomeFilho, 'Luna');
+  assert.equal(fixture.chamadas.cuidados[3].item, 'blocos');
+  assert.match(fixture.chamadas.mensagens[0].payload.text, /Fome/u);
+  assert.ok(fixture.chamadas.mensagens[0].payload.text.includes('Alimento escolhido: *Papinha Infantil*'));
+  assert.match(fixture.chamadas.mensagens[1].payload.text, /FOI DORMIR/u);
+  assert.match(fixture.chamadas.mensagens[2].payload.text, /CARINHO/u);
+  assert.match(fixture.chamadas.mensagens[3].payload.text, /Luna BRINCOU/u);
+  assert.doesNotMatch(fixture.chamadas.mensagens[3].payload.text, /BRINCOU E SE DIVERTIU/u);
+  assert.match(fixture.chamadas.mensagens[3].payload.text, /Alegria/u);
+  assert.ok(fixture.chamadas.mensagens[3].payload.text.includes('Brinquedo utilizado: *Blocos de Montar*'));
+});
+
+test('ajuda de alimentação não pede item e ajuda de brincadeira pede apenas brinquedo', async () => {
+  const fixture = criarFixture();
+
+  await fixture.handler.handleAlimentarFilho({}, mensagem('!alimentarfilho'), GRUPO, '!alimentarfilho');
+  await fixture.handler.handleBrincarFilho({}, mensagem('!brincarfilho'), GRUPO, '!brincarfilho');
+
+  const ajudaAlimentar = fixture.chamadas.mensagens[0].payload.text;
+  const ajudaBrincar = fixture.chamadas.mensagens[1].payload.text;
+
+  assert.match(ajudaAlimentar, /!alimentarfilho <nome do filho>/u);
+  assert.doesNotMatch(ajudaAlimentar, /alimento|brinquedo/iu);
+  assert.match(ajudaBrincar, /!brincarfilho <nome do filho> <brinquedo>/u);
+  assert.doesNotMatch(ajudaBrincar, /alimento\/brinquedo/iu);
+});
+
+test('!alimentarfilho orienta a comprar alimento quando o inventário está vazio', async () => {
+  const fixture = criarFixture({
+    cuidadosService: {
+      async alimentarFilho() {
+        return { status: 'item_indisponivel' };
+      },
+    },
+  });
+
+  await fixture.handler.handleAlimentarFilho(
+    {},
+    mensagem('!alimentarfilho Luna'),
+    GRUPO,
+    '!alimentarfilho Luna',
+  );
+
+  const texto = fixture.chamadas.mensagens[0].payload.text;
+  assert.match(texto, /não possui alimentos no inventário familiar/u);
+  assert.match(texto, /!lojafamilia/u);
+  assert.doesNotMatch(texto, /null|undefined/u);
 });
 
 test('!renomearfilho utiliza a operação de domínio do FilhoService', async () => {
@@ -293,9 +418,9 @@ test('!renomearfilho utiliza a operação de domínio do FilhoService', async ()
 
   await fixture.handler.handleRenomearFilho(
     {},
-    mensagem('!renomearfilho Theo'),
+    mensagem('!renomearfilho Luna | Theo'),
     GRUPO,
-    'Theo'
+    'Luna | Theo'
   );
 
   assert.equal(fixture.chamadas.renomear.length, 1);
@@ -311,10 +436,12 @@ test('o novo handler expõe a activação explícita do scheduler de ciclo de vi
   assert.equal(fixture.chamadas.agendador, 1);
 });
 
-test('!remediofil mostra o saldo real quando faltam Pratas', async () => {
+test('!remediofil identifica o filho pelo nome e mostra o saldo real', async () => {
+  const fixtureChamadasRemedio = [];
   const fixture = criarFixture({
     saudeService: {
-      async comprarRemedio() {
+      async comprarRemedio(args) {
+        fixtureChamadasRemedio.push(args);
         return {
           status: 'saldo_insuficiente',
           custo: 300,
@@ -325,9 +452,10 @@ test('!remediofil mostra o saldo real quando faltam Pratas', async () => {
     },
   });
 
-  await fixture.handler.handleRemedioFilho({}, mensagem('!remediofil'), GRUPO);
+  await fixture.handler.handleRemedioFilho({}, mensagem('!remediofil Luna'), GRUPO, '!remediofil Luna');
 
+  assert.equal(fixtureChamadasRemedio[0].nomeFilho, 'Luna');
   const texto = fixture.chamadas.mensagens[0].payload.text;
-  assert.match(texto, /300 prata/u);
-  assert.match(texto, /125 prata/u);
+  assert.match(texto, /300 pratas/i);
+  assert.match(texto, /125 pratas/i);
 });

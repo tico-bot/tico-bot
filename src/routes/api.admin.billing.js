@@ -3,6 +3,7 @@
 const express = require('express');
 const billingPanelDefault = require('../handlers/financeiro/painel-admin');
 const { handlePanelAdminAction: handlePanelAdminActionDefault } = require('../handlers/financeiro/cobranca');
+const communityRuntimeDefault = require('../services/tico-vip-comunidade/runtime');
 
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
@@ -14,6 +15,7 @@ function createAdminBillingRouter(options = {}) {
   const billingPanel = options.billingPanel || billingPanelDefault;
   const getBotSock = options.getBotSock || (() => null);
   const handlePanelAdminAction = options.handlePanelAdminAction || handlePanelAdminActionDefault;
+  const communityRuntime = options.communityRuntime || communityRuntimeDefault;
 
   if (typeof adminAuth !== 'function') {
     throw new TypeError('A autenticação administrativa é obrigatória para a cobrança.');
@@ -25,7 +27,7 @@ function createAdminBillingRouter(options = {}) {
   router.use(adminAuth);
 
   router.post('/overview', asyncRoute(async (_req, res) => {
-    return res.json(await billingPanel.getOverview());
+    return res.json(await billingPanel.getOverview(new Date(), communityRuntime));
   }));
 
   router.post('/payments', asyncRoute(async (req, res) => {
@@ -33,7 +35,7 @@ function createAdminBillingRouter(options = {}) {
   }));
 
   router.post('/subscriptions', asyncRoute(async (req, res) => {
-    return res.json(await billingPanel.listSubscriptions(req.body || {}));
+    return res.json(await billingPanel.listSubscriptions(req.body || {}, new Date(), communityRuntime));
   }));
 
   router.post('/payment-action', asyncRoute(async (req, res) => {

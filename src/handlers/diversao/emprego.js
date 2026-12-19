@@ -439,6 +439,26 @@ function formatMs(ms) {
   return `${m}min`;
 }
 
+/**
+ * Calcula o desconto proporcional ao atraso no início do próximo turno.
+ * Cada salário é referente ao ciclo normal de 40 minutos do trabalho.
+ * A janela máxima de tolerância limita o desconto a 75% do salário do turno.
+ */
+function calcularDescontoAtraso(salario, atrasoMs) {
+  const salarioBase = Math.max(0, Math.floor(Number(salario) || 0));
+  const atrasoValido = Math.min(
+    TEMPO.JANELA_MS,
+    Math.max(0, Number(atrasoMs) || 0),
+  );
+
+  if (!salarioBase || !atrasoValido) return 0;
+
+  return Math.min(
+    salarioBase,
+    Math.round(salarioBase * atrasoValido / TEMPO.COOLDOWN_MS),
+  );
+}
+
 /** Compatibilidade com os chamadores existentes; o cálculo vive em utils/tempo. */
 function getMinutosBrasilia(ts = Date.now()) {
   return obterMinutosDia(new Date(ts));
@@ -718,7 +738,7 @@ async function handleTrabalhar(sock, msg, jid, caption = '') {
       if (!dentroDoHorario()) {
         return reply(sock, jid, msg, _msgForaHorario());
       }
-      return _executarTurno(sock, msg, jid, userId, groupId, carteira, cargo, agora);
+      return _executarTurno(sock, msg, jid, userId, groupId, carteira, cargo, agora, 0);
     }
 
     const tempoFora = calcularTempoForaHorario(ultimoTrabalho, agora);
@@ -740,7 +760,10 @@ async function handleTrabalhar(sock, msg, jid, caption = '') {
       return reply(sock, jid, msg, _msgForaHorario());
     }
 
-    // Justa causa por atraso excessivo durante horário comercial (após 40min + 30min tolerância)
+    // Justa causa por atraso excessivo durante horário comercial (após 40min + 30min tolerância).
+    // O atraso remuneratório começa somente depois do cooldown normal de 40 minutos.
+    const atrasoMs = Math.max(0, decorridoEfetivo - TEMPO.COOLDOWN_MS);
+
     if (decorridoEfetivo >= TEMPO.DEMISSAO_MS) {
       await CarteiraGrupo.findOneAndUpdate(
         filtro(userId, groupId),
@@ -765,7 +788,7 @@ async function handleTrabalhar(sock, msg, jid, caption = '') {
       );
     }
 
-    return _executarTurno(sock, msg, jid, userId, groupId, carteira, cargo, agora);
+    return _executarTurno(sock, msg, jid, userId, groupId, carteira, cargo, agora, atrasoMs);
 
   } catch (e) {
     console.error('[Emprego] handleTrabalhar:', e);
@@ -775,11 +798,13 @@ async function handleTrabalhar(sock, msg, jid, caption = '') {
 
 // ─── Executar turno com funções específicas do cargo ─────────────────────────
 
-async function _executarTurno(sock, msg, jid, userId, groupId, carteira, cargo, agora) {
+async function _executarTurno(sock, msg, jid, userId, groupId, carteira, cargo, agora, atrasoMs = 0) {
   const tierInfo  = cargo.tierInfo;
   const numFuncoes = cargo.funcoes.length;
   const salarioBase = randInt(tierInfo.salarioMin, tierInfo.salarioMax);
   const salarioTotal = await republicaEconomia.aplicarMultiplicadorRecompensa(groupId, salarioBase);
+  const descontoAtraso = calcularDescontoAtraso(salarioTotal, atrasoMs);
+  const salarioAposAtraso = Math.max(0, salarioTotal - descontoAtraso);
   const sucessos     = (carteira.totalTrabalhosComSucesso ?? 0) + 1;
 
   await CarteiraGrupo.findOneAndUpdate(
@@ -790,7 +815,14 @@ async function _executarTurno(sock, msg, jid, userId, groupId, carteira, cargo, 
     }
   );
 
-  const liquidacao = await republicaEconomia.liquidarRenda(userId, groupId, salarioTotal, salarioTotal, 'Salário do emprego');
+  // O desconto por atraso reduz a base salarial antes da tributação e do crédito.
+  const liquidacao = await republicaEconomia.liquidarRenda(
+    userId,
+    groupId,
+    salarioAposAtraso,
+    salarioAposAtraso,
+    'Salário do emprego',
+  );
   const carteiraAtualizada = liquidacao.carteira;
   const salarioLiquido = liquidacao.liquido;
 
@@ -818,6 +850,10 @@ async function _executarTurno(sock, msg, jid, userId, groupId, carteira, cargo, 
     `🎖️ Categoria: *${tierInfo.nomeTier}*\n` +
     `${detalheFuncoes}\n` +
     `💰 *Salário bruto:* *${formatarSaldo(salarioTotal, carteiraAtualizada)}*\n` +
+    (descontoAtraso > 0
+      ? `⏱️ Atraso: *${formatMs(atrasoMs)}* — desconto proporcional: *-${formatarSaldo(descontoAtraso, carteiraAtualizada)}*\n` +
+        `💼 Salário após desconto: *${formatarSaldo(salarioAposAtraso, carteiraAtualizada)}*\n`
+      : '') +
     (liquidacao.imposto > 0 ? `🧾 IRPF-Tico: *-${formatarSaldo(liquidacao.imposto, carteiraAtualizada)}*\n` : '') +
     `💵 *Salário líquido recebido:* *+${formatarSaldo(salarioLiquido, carteiraAtualizada)}*\n` +
     `📊 Turnos no cargo atual: *${sucessos}*\n` +
@@ -1034,5 +1070,6 @@ module.exports = {
   CARGO_MAP,
   TEMPO,
   calcularTempoForaHorario,
+  calcularDescontoAtraso,
   dentroDoHorario,
 };

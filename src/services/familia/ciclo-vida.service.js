@@ -1,6 +1,6 @@
 'use strict';
 
-const { REGRAS_FAMILIA, UM_DIA_MS } = require('./config');
+const { REGRAS_FAMILIA, ATRIBUTOS_FILHO, UM_DIA_MS } = require('./config');
 const {
   aplicarDecaimentoBlocos,
   estaDoente,
@@ -63,6 +63,8 @@ function criarCicloVidaService(dependencias = {}) {
 
     let blocos = 0;
     let inicializado = false;
+    let descansoConcluido = false;
+    let perdaSonoForaDoDescanso = 0;
 
     if (!base) {
       // Compatibilidade: documentos legados recebem um marco inicial agora.
@@ -74,7 +76,36 @@ function criarCicloVidaService(dependencias = {}) {
         (agora.getTime() - base.getTime()) / REGRAS_FAMILIA.INTERVALO_ATRIBUTOS_MS
       );
       if (blocos > 0) {
+        const inicioDescanso = filho.ultimoSono
+          ? new Date(filho.ultimoSono).getTime()
+          : NaN;
+        const fimDescansoPersistido = filho.descansoAte
+          ? new Date(filho.descansoAte).getTime()
+          : NaN;
+        const fimDescanso = Number.isFinite(fimDescansoPersistido)
+          ? fimDescansoPersistido
+          : Number.isFinite(inicioDescanso)
+            ? inicioDescanso + REGRAS_FAMILIA.DURACAO_DESCANSO_MS
+            : NaN;
+
+        let blocosEmDescanso = 0;
+        if (Number.isFinite(inicioDescanso) && Number.isFinite(fimDescanso)) {
+          for (let indice = 1; indice <= blocos; indice++) {
+            const instanteBloco = base.getTime() +
+              indice * REGRAS_FAMILIA.INTERVALO_ATRIBUTOS_MS;
+            if (instanteBloco > inicioDescanso && instanteBloco <= fimDescanso) {
+              blocosEmDescanso++;
+            }
+          }
+        }
+
+        const blocosSonoNormais = Math.max(0, blocos - blocosEmDescanso);
+        perdaSonoForaDoDescanso = blocosSonoNormais * ATRIBUTOS_FILHO.sono.decaimento;
         const atributos = aplicarDecaimentoBlocos(filho, blocos);
+        atributos.sono = Math.max(
+          0,
+          Number(filho.sono ?? ATRIBUTOS_FILHO.sono.inicial) - perdaSonoForaDoDescanso
+        );
         Object.assign(filho, atributos);
         filho.ultimaAtualizacaoAtributos = new Date(
           base.getTime() + blocos * REGRAS_FAMILIA.INTERVALO_ATRIBUTOS_MS
@@ -82,10 +113,45 @@ function criarCicloVidaService(dependencias = {}) {
       }
     }
 
+    const fimDescanso = filho.descansoAte ? new Date(filho.descansoAte).getTime() : NaN;
+    if (Number.isFinite(fimDescanso) && fimDescanso <= agora.getTime()) {
+      if (typeof filhoRepository.concluirDescansoAtomico === 'function') {
+        const atualizado = await filhoRepository.concluirDescansoAtomico({
+          idGrupo: filho.idGrupo,
+          filhoId: filho._id,
+          agora,
+          ganho: 40,
+          perdaSono: perdaSonoForaDoDescanso,
+        });
+        if (atualizado) {
+          filho.sono = atualizado.sono;
+          filho.descansoAte = null;
+          descansoConcluido = true;
+        } else if (typeof filhoRepository.buscarPorId === 'function') {
+          const atual = await filhoRepository.buscarPorId({
+            idGrupo: filho.idGrupo,
+            filhoId: filho._id,
+            lean: true,
+          });
+          if (!atual) throw new Error('O filho deixou de existir durante a conclusão do descanso.');
+          filho.sono = atual.sono;
+          filho.descansoAte = atual.descansoAte || null;
+          descansoConcluido = !atual.descansoAte;
+        }
+      } else {
+        filho.sono = Math.min(
+          100,
+          Math.max(0, Number(filho.sono ?? 100) - perdaSonoForaDoDescanso) + 40
+        );
+        filho.descansoAte = null;
+        descansoConcluido = true;
+      }
+    }
+
     const estavaDoente = Boolean(filho.doente);
     if (estaDoente(filho)) filho.doente = true;
 
-    const alterado = inicializado || blocos > 0 || (!estavaDoente && filho.doente);
+    const alterado = inicializado || blocos > 0 || descansoConcluido || (!estavaDoente && filho.doente);
     if (alterado) await filho.save();
 
     return {

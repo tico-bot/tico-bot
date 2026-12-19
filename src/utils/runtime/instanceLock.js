@@ -16,7 +16,17 @@ const mongoose = require('mongoose');
 const os       = require('os');
 const crypto   = require('crypto');
 
-const LOCK_ID = 'bot-instance-lock';
+const LOCK_ID_PRINCIPAL = 'bot-instance-lock';
+const { getSecondaryInstanceId } = require('../../config/tico-runtime-instance');
+
+function getInstanceLockId(env = process.env) {
+  if (String(env.TICO_INSTANCE_ROLE || 'primary').trim().toLowerCase() !== 'secondary') {
+    return LOCK_ID_PRINCIPAL;
+  }
+  return LOCK_ID_PRINCIPAL + ':' + getSecondaryInstanceId(env);
+}
+
+const LOCK_ID = getInstanceLockId();
 
 const InstanceLockSchema = new mongoose.Schema({
   _id:         { type: String, default: LOCK_ID },
@@ -173,4 +183,4 @@ async function getLockInfo() {
   }
 }
 
-module.exports = { acquireLock, startHeartbeat, releaseLock, assertLockOwnership, isOwner, getLockInfo, OWNER_ID };
+module.exports = { acquireLock, startHeartbeat, releaseLock, assertLockOwnership, isOwner, getLockInfo, OWNER_ID, LOCK_ID, getInstanceLockId };

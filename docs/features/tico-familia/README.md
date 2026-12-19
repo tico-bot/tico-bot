@@ -1,9 +1,11 @@
 # Tico Família
 
-**Estado geral:** Tico Família substituiu o handler antigo; arquivo legado removido após migração dos testes e auditoria de referências.
+**Estado geral:** Tico Família usa a arquitectura modular; os cuidados individuais por nome, descanso persistido e loja familiar foram implementados e validados nesta branch.
 **Data do registo:** 18 de dezembro de 2026.
 
 O Tico Família é a reconstrução modular do subsistema de filhos, adoção, família, guarda, cuidados, saúde e ciclo de vida do Tico Bot. O plano oficial de dez fases é mantido; estes documentos detalham a sua execução e não substituem o planejamento original.
+
+**Independência do Modo República:** nascimento, adoção, guarda, cuidados e saúde do Tico Família funcionam sem activar o Modo República. A licença parental é uma integração de política social opcional: só é criada quando o Modo República já foi ligado explicitamente por um administrador com `/republica on`. Usar comandos familiares nunca liga eleições, governo ou políticas da República.
 
 ## Estado das fases
 
@@ -16,9 +18,9 @@ O Tico Família é a reconstrução modular do subsistema de filhos, adoção, f
 | 5 | Nascimento biológico | **Concluída — serviço de domínio** |
 | 6 | Sistema de adoção | **Concluída — serviços de domínio** |
 | 7 | Guarda e ciclo de vida | **Concluída — serviços de domínio** |
-| 8 | Cuidados e saúde | **Concluída — serviços de domínio** |
-| 9 | Interface e integrações | **Cutover aplicado — validação funcional aprovada** |
-| 10 | Testes, migração e validação final | **Concluída — 185/185 regressões; MongoDB standalone 5/5 e replica-set 5/5; verificações estáticas aprovadas** |
+| 8 | Cuidados e saúde | **Concluída — quatro cuidados individuais por nome, descanso persistido e inventário familiar** |
+| 9 | Interface e integrações | **Concluída — Router, loja, menus, remédio e renomeação por nome** |
+| 10 | Testes, migração e validação final | **Concluída — regressão desta branch 217/217; MongoDB standalone 6/6 e replica-set 6/6; verificação estática aprovada** |
 
 ## Documentação
 
@@ -47,8 +49,9 @@ O Tico Família é a reconstrução modular do subsistema de filhos, adoção, f
 - `src/services/familia/adocao.operacoes.js`
 - `src/services/familia/adocao.service.js`
 - `src/services/familia/ciclo-vida.service.js` (guarda, catch-up, saída adoptiva e scheduler)
-- `src/services/familia/cuidados.service.js` (cuidado múltiplo com cooldown atómico)
-- `src/services/familia/saude.service.js` (remédio com carteira central, transação e compensação)
+- `src/services/familia/cuidados.service.js` (alimentação, descanso, carinho e brincadeira independentes por filho)
+- `src/services/familia/saude.service.js` (remédio direccionado pelo nome, com carteira central, transação e compensação)
+- `src/services/familia/nome-filho.js` (normalização e selecção de criança pelo nome, com detecção de ambiguidades)
 - `src/services/familia/filho.service.js` (renomeação validada)
 - `src/handlers/familia/grupo.js` (metadata actual e menções restritas a membros confirmados no grupo)
 - `src/handlers/familia/mensagens/filho.js`
@@ -56,10 +59,10 @@ O Tico Família é a reconstrução modular do subsistema de filhos, adoção, f
 - `src/handlers/familia/nascimento.js`
 - `src/handlers/familia/adocao.js`
 - `src/handlers/familia/consultas.js`
-- `src/handlers/familia/cuidados.js`
-- `src/handlers/familia/index.js` (fachada única dos sete comandos)
+- `src/handlers/familia/cuidados.js` (quatro comandos individuais e medicamento por nome)
+- `src/handlers/familia/index.js` (fachada única dos comandos familiares)
 - `src/repositories/familia/filtros.js`
-- `src/repositories/familia/filho.repository.js` (cuidado atómico e consultas familiares)
+- `src/repositories/familia/filho.repository.js` (cuidados individuais, descanso atómico, inventário familiar e consultas)
 - `src/repositories/familia/adocao.repository.js`
 - `src/repositories/familia/usuario.repository.js` (reserva atómica do cooldown)
 - `src/repositories/familia/index.js`
@@ -80,14 +83,14 @@ O Tico Família é a reconstrução modular do subsistema de filhos, adoção, f
 - `tests/services/familia/ciclo-vida.service.test.js`
 - `tests/services/familia/ciclo-vida.saida.test.js`
 - `tests/services/familia/familia.guarda.test.js`
-- `tests/services/familia/cuidados.service.test.js`
+- `tests/services/familia/cuidados.service.test.js` (selector por nome, atributos isolados, inventário e compensação)
 - `tests/services/familia/saude.service.test.js` (transação, fallback, estorno e concorrência)
 - `tests/services/familia/filho.service.test.js`
 - `tests/repositories/familia/renomear.repository.test.js`
-- `tests/handlers/familia/handler.test.js` (fachada e sete comandos)
+- `tests/handlers/familia/handler.test.js` (fachada e comandos familiares, incluindo cuidados por nome)
 - `tests/services/tico-runtime-events.test.js` (delegação da saída adoptiva)
 - `tests/repositories/familia/usuario.repository.test.js`
-- `tests/repositories/familia/cuidado.repository.test.js`
+- `tests/repositories/familia/cuidado.repository.test.js` (acções e conclusão atómica de descanso)
 - `tests/handlers/familia/grupo.test.js` (metadata actual, LID, não-membros e aliases ambíguos)
 - `tests/handlers/familia/familia.integration.test.js` (composição familiar + menções PN/LID)
 - `docs/features/tico-familia/04-identidade-nucleo.md`
@@ -124,17 +127,15 @@ Replica set: iniciar outra instância `mongod` com diretório de dados separado,
 
 A validação é exclusivamente local e temporária. O bot em execução e o serviço MongoDB existente não devem ser interrompidos nem reutilizados.
 
-## Última validação
+## Última validação desta branch
 
-- Bateria de domínio, handlers, repositórios e Runtime após a remoção do legado: **185/185 aprovados**, sem falhas.
-- Integração MongoDB standalone: **5/5 aprovados** (índices, cuidado atómico, adoção CAS, cooldown e remédio com compensação).
-- Integração MongoDB replica-set: **5/5 aprovados**, incluindo transação real entre carteira e documento Filho.
-- `npm run check`: **874 arquivos examinados** (827 JavaScript e 8 JSON), sem falhas de sintaxe, JSON ou marcadores.
-- `node --check`: **59 arquivos** de implementação e testes aprovados.
-- `git diff --check`: aprovado; avisos somente de conversão LF/CRLF, sem erros de whitespace.
-- **57 módulos e testes** novos/reorganizados ficam abaixo de 400 linhas; o maior tem **391 linhas**.
-- Nenhuma referência de importação activa ao caminho antigo ou ao alias `initFilhosScheduler` foi encontrada.
-- Não houve teste com MongoDB de produção nem migração de documentos reais; o serviço MongoDB usual e o processo do bot ficaram intocados.
+- Regressão combinada de Tico Família, handlers, serviços, repositórios, Runtime, adopção, loja e política de acesso: **217/217 testes aprovados**, sem falhas.
+- Testes de serviços, repositórios e handlers da família, isoladamente: **176/176 aprovados**.
+- Integração MongoDB standalone: **6/6 aprovados** (índices, alimentação atómica concorrente, inventário familiar com estorno PN/LID, adoção CAS, cooldown e remédio com compensação).
+- Integração MongoDB replica-set: **6/6 aprovados**, incluindo inventário familiar e transacção real entre carteira e documento Filho.
+- `npm run check`: **875 ficheiros examinados** (828 JavaScript e 8 JSON), sem falhas de sintaxe, JSON ou marcadores.
+- O teste específico do menu `!menufilho` passou. O ficheiro amplo `tests/handlers/menus/menus.test.js` ainda apresenta três falhas antigas em menus não relacionados com a família (menucasal, aniversário e help de futebol); não foram alteradas funcionalidades alheias a esta tarefa.
+- Nenhum teste foi executado contra MongoDB de produção nem houve migração de documentos reais; as instâncias temporárias da porta 27018 foram encerradas e as pastas de teste removidas.
 
 ## Estado operacional
 

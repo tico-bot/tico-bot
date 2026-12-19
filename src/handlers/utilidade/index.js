@@ -30,6 +30,7 @@ const {
   handleSayFofoca, handleGerarNome,
 } = require('./texto-fun');
 const { handlePerfil, handleBio } = require('./perfil');
+const playlistHandler = require('./playlist');
 
 module.exports = {
   // Menus
@@ -85,4 +86,7 @@ module.exports = {
   // Perfil & Bio
   handlePerfil,
   handleBio,
+
+  // Tico Playlist
+  ...playlistHandler,
 };

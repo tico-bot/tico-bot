@@ -28,7 +28,9 @@ async function getGroupAccessStatus(groupId, options = {}) {
   const now = nowDate.getTime();
 
   if (typeof groupId !== 'string' || !groupId.endsWith('@g.us')) return 'unavailable';
-  if (isIncludedVipGroup(groupId)) return 'full';
+  const instanceRole = String(options.instanceRole || process.env.TICO_INSTANCE_ROLE || 'primary')
+    .trim().toLowerCase();
+  if (instanceRole !== 'secondary' && isIncludedVipGroup(groupId)) return 'full';
 
   if (!options.Subscription && options.skipCache !== true) {
     const cached = groupAccessCache.get(groupId);
@@ -55,10 +57,42 @@ async function getGroupAccessStatus(groupId, options = {}) {
       Number.isFinite(expiresAt) &&
       expiresAt > now
     );
-    const status = active ? 'full' : 'limited';
+    if (active) {
+      if (!options.Subscription && options.skipCache !== true) {
+        storeCache(groupId, 'full', now, expiresAt);
+      }
+      return 'full';
+    }
+
+    // O plano comunitário só concede acesso completo dentro do processo
+    // secundário. O número principal nunca herda os dados ou os direitos
+    // operacionais da instância dedicada.
+    const secondaryUri = String(options.secondaryMongoUri ?? process.env.TICO_SECONDARY_MONGO_URI ?? '').trim();
+    const instanceId = String(options.instanceId ?? process.env.TICO_INSTANCE_ID ?? '').trim();
+    let communitySubscription = null;
+    if (instanceRole === 'secondary' && secondaryUri && instanceId) {
+      const lookup = options.getCommunitySubscription ||
+        ((id, currentTime) => require('./tico-vip-comunidade/runtime')
+          .getActiveCommunitySubscriptionForGroup(id, currentTime));
+      communitySubscription = await lookup(groupId, nowDate);
+      if (communitySubscription?.instanceId !== instanceId) communitySubscription = null;
+    }
+
+    const communityExpiry = communitySubscription
+      ? new Date(communitySubscription.expiresAt).getTime()
+      : NaN;
+    const communityActive = Boolean(
+      communitySubscription &&
+      communitySubscription.status === 'active' &&
+      Number.isFinite(communityExpiry) &&
+      communityExpiry > now &&
+      typeof communitySubscription.dedicatedNumber === 'string' &&
+      /^\+?[0-9]{8,15}$/.test(communitySubscription.dedicatedNumber.trim())
+    );
+    const status = communityActive ? 'full' : 'limited';
 
     if (!options.Subscription && options.skipCache !== true) {
-      storeCache(groupId, status, now, active ? expiresAt : null);
+      storeCache(groupId, status, now, communityActive ? communityExpiry : null);
     }
     return status;
   } catch (error) {
@@ -127,9 +161,16 @@ const FREE_GROUP_COMMAND_ALIASES = Object.freeze({
   minhapesca: 'inventariopesca',
 });
 
+const COMMUNITY_MANAGEMENT_COMMANDS = new Set([
+  // Comandos de cadastro/remoção têm validação própria de titularidade e admin.
+  'comunidade', 'comgrupos', 'comadd', 'comrem', 'comlimites',
+  'compainel', 'comstatus', 'comsuporte', 'comnumero',
+  'botconfig', 'botnome', 'botfoto',
+]);
+
 const FREE_GROUP_COMMAND_DEPENDENCIES = new Set([
   // Categories opened from the text-mode store menu.
-  'lojafood', 'lojapet', 'lojatec', 'lojacasal',
+  'lojafood', 'lojapet', 'lojafamilia', 'lojatec', 'lojacasal',
 
   // Complete fishing loop exposed as a category by !loja and !menujogos.
   'pescar', 'varas', 'iscas', 'buypesca', 'inventariopesca',
@@ -201,6 +242,9 @@ function isFreeGroupCommandAllowed(commandText, options = {}) {
 
   const { nome, argumentos } = comando;
 
+  // Community commands have dedicated owner/admin validation in their handler.
+  if (COMMUNITY_MANAGEMENT_COMMANDS.has(nome)) return true;
+
   // Menus are read-only navigation. Commands displayed in them remain gated.
   if (FREE_GROUP_MENU_COMMANDS.has(nome)) return true;
   if (nome === 'planos') return argumentos.length === 0;
@@ -234,7 +278,7 @@ function buildLimitedGroupAccessNotice(prefix = '!') {
     '',
     'Este grupo utiliza o acesso gratuito do Tico.',
     '',
-    '60 COMANDOS PRINCIPAIS + 13 AUXILIARES',
+    '60 COMANDOS PRINCIPAIS + 14 AUXILIARES',
     'Use ' + commandPrefix + 'menu para consultar o cat\u00E1logo completo do Tico B\u00E1sico.',
     'Os auxiliares completam os jogos, as categorias da loja e o sistema de pesca.',
     'Os demais comandos e recursos continuam bloqueados neste plano.',
@@ -253,5 +297,6 @@ module.exports = {
   FREE_GROUP_MENU_COMMANDS,
   FREE_GROUP_COMMAND_DEPENDENCIES,
   FREE_GROUP_INTERNAL_INTERACTIVE_COMMANDS,
+  COMMUNITY_MANAGEMENT_COMMANDS,
   isFreeGroupCommandAllowed,
 };

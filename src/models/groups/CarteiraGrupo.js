@@ -206,6 +206,9 @@ const carteiraGrupoSchema = new mongoose.Schema(
     // ── Pets (isolado por grupo) ─────────────────────────────
     itensPets: { type: Map, of: { type: Number, min: 0 }, default: {} },
 
+    // ── Família (alimentos e brinquedos infantis por grupo) ───
+    itensFamilia: { type: Map, of: { type: Number, min: 0 }, default: {} },
+
     // ── Pet ativo (isolado por grupo) ────────────────────────
     pet: { type: petSchema, default: null },
     // Coleção de personagens pertencentes ao jogador neste grupo.

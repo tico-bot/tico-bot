@@ -33,6 +33,7 @@ functions/node_modules/
 /sound-sticker-memory.json.*.tmp
 /qrcode.png
 /session/
+/tico-vip-comunidade/instances/
 /.venv/
 /.yt-dlp-runtime/
 /.background-removal-runtime/

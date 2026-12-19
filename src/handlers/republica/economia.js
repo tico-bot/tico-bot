@@ -84,6 +84,11 @@ async function executarTransacao(fn) {
   }
 }
 
+function ehTransacaoIndisponivel(erro) {
+  return /replica set|standalone|Transaction numbers|does not support transactions|transactions are not supported/i
+    .test(String(erro?.message || ''));
+}
+
 function comLock(chave, fn) {
   const anterior = locks.get(chave) || Promise.resolve();
   const atual = anterior.catch(() => {}).then(fn);
@@ -129,22 +134,85 @@ function calcularArrecadacao(valor) {
   return distribuicao;
 }
 
+const CAMPOS_FUNDO_TESOURO = Object.freeze({
+  bolsa_familia: 'bolsaFamilia',
+  licenca_parental: 'licencaParental',
+  eventos: 'eventos',
+  desenvolvimento: 'desenvolvimento',
+  reserva: 'reserva',
+});
+
+function calcularPartilhaArrecadacao(montante, fundoDestino) {
+  if (!fundoDestino) return calcularArrecadacao(montante);
+  const campo = CAMPOS_FUNDO_TESOURO[fundoDestino];
+  if (!campo) throw new RangeError('Fundo de arrecadação inválido.');
+  return Object.fromEntries(
+    Object.values(CAMPOS_FUNDO_TESOURO).map(nome => [nome, nome === campo ? montante : 0]),
+  );
+}
+
+async function arrecadarSemTransacao(idGrupo, montante, categoria, origem, requestId, extra) {
+  const existente = await RepublicaLancamento.findOne({ idGrupo, requestId }).lean();
+  if (existente) return { arrecadado: 0, duplicado: true, lancamento: existente };
+
+  const partilha = calcularPartilhaArrecadacao(montante, extra.fundoDestino);
+  const incremento = {
+    'tesouro.bolsaFamilia': partilha.bolsaFamilia,
+    'tesouro.licencaParental': partilha.licencaParental,
+    'tesouro.eventos': partilha.eventos,
+    'tesouro.desenvolvimento': partilha.desenvolvimento,
+    'tesouro.reserva': partilha.reserva,
+    'tesouro.arrecadadoTotal': montante,
+  };
+  const reversao = Object.fromEntries(Object.entries(incremento).map(([chave, valor]) => [chave, -valor]));
+  await RepublicaEstado.updateOne({ idGrupo }, { $inc: incremento }, { upsert: true });
+
+  try {
+    const [lancamento] = await RepublicaLancamento.create([{
+      idGrupo, requestId, tipo: 'arrecadacao', fundo: extra.fundoDestino || 'misto',
+      categoria: String(categoria || 'Tributo').slice(0, 80),
+      valor: montante, origem: String(origem || '').slice(0, 120),
+      usuarioId: extra.usuarioId || null,
+      responsavelId: extra.responsavelId || null,
+      observacao: extra.observacao || '',
+    }]);
+    return { arrecadado: montante, duplicado: false, partilha, lancamento };
+  } catch (erro) {
+    const filtroReversao = { idGrupo };
+    for (const [chave, valor] of Object.entries(incremento)) {
+      if (valor > 0) filtroReversao[chave] = { $gte: valor };
+    }
+    await RepublicaEstado.updateOne(filtroReversao, { $inc: reversao })
+      .catch(falha => console.error('[Republica] Falha ao estornar arrecadação sem transação:', falha?.message || falha));
+    if (erro?.code === 11000) {
+      const duplicado = await RepublicaLancamento.findOne({ idGrupo, requestId }).lean();
+      return { arrecadado: 0, duplicado: true, lancamento: duplicado };
+    }
+    throw erro;
+  }
+}
+
 async function arrecadar(idGrupo, valor, categoria, origem, requestId = crypto.randomUUID(), extra = {}) {
   const montante = Math.floor(Number(valor) || 0);
   if (!idGrupo || montante <= 0) return { arrecadado: 0, duplicado: false };
   if (!extra.session) {
-    return executarTransacao(session => arrecadar(
-      idGrupo, montante, categoria, origem, requestId, { ...extra, session }
-    ));
+    try {
+      return await executarTransacao(session => arrecadar(
+        idGrupo, montante, categoria, origem, requestId, { ...extra, session }
+      ));
+    } catch (erro) {
+      if (!ehTransacaoIndisponivel(erro)) throw erro;
+      return arrecadarSemTransacao(idGrupo, montante, categoria, origem, requestId, extra);
+    }
   }
 
   const session = extra.session;
   const existente = await RepublicaLancamento.findOne({ idGrupo, requestId }).session(session).lean();
   if (existente) return { arrecadado: 0, duplicado: true };
 
-  const partilha = calcularArrecadacao(montante);
+  const partilha = calcularPartilhaArrecadacao(montante, extra.fundoDestino);
   const dados = {
-    idGrupo, requestId, tipo: 'arrecadacao', fundo: 'misto',
+    idGrupo, requestId, tipo: 'arrecadacao', fundo: extra.fundoDestino || 'misto',
     categoria: String(categoria || 'Tributo').slice(0, 80),
     valor: montante, origem: String(origem || '').slice(0, 120),
     usuarioId: extra.usuarioId || null,
@@ -250,67 +318,101 @@ async function registarImpostoConsumo(idGrupo, imposto, origem, usuarioId) {
   return arrecadar(idGrupo, imposto, 'CBS/IBS - Consumo', origem, crypto.randomUUID(), { usuarioId });
 }
 
-async function liquidarRenda(idWhatsApp, idGrupo, valorCredito, baseTributavel, origem) {
+async function liquidarRenda(idWhatsApp, idGrupo, valorCredito, baseTributavel, origem, options = {}) {
   const bruto = Math.max(0, Math.floor(Number(valorCredito) || 0));
   const base = Math.max(0, Math.floor(Number(baseTributavel) || 0));
-  if (!bruto) return { carteira: await getCarteira(idWhatsApp, idGrupo), bruto: 0, imposto: 0, liquido: 0 };
+  const descontoAdicional = Math.min(
+    bruto,
+    Math.max(0, Math.floor(Number(options?.descontoAdicional) || 0)),
+  );
+  const valorDisponivel = bruto - descontoAdicional;
+  const sessionExterna = options?.session || null;
+  if (!bruto) {
+    return {
+      carteira: await getCarteira(idWhatsApp, idGrupo),
+      bruto: 0,
+      descontoAdicional: 0,
+      imposto: 0,
+      liquido: 0,
+    };
+  }
+
   if (!(await modoAtivo(idGrupo)) || base <= 0) {
-    const carteira = await alterarGold(idWhatsApp, idGrupo, bruto, origem || 'Rendimento');
-    return { carteira, bruto, imposto: 0, liquido: bruto };
+    const carteira = valorDisponivel > 0
+      ? await alterarGold(
+        idWhatsApp, idGrupo, valorDisponivel, origem || 'Rendimento',
+        sessionExterna ? { session: sessionExterna } : {},
+      )
+      : await getCarteira(idWhatsApp, idGrupo);
+    return {
+      carteira, bruto, descontoAdicional,
+      imposto: 0, liquido: valorDisponivel,
+    };
   }
 
   const carteiraAntes = await getCarteira(idWhatsApp, idGrupo);
   if (carteiraAntes?.walletLinked || carteiraAntes?.currencyInfo) {
-    const carteira = await alterarGold(idWhatsApp, idGrupo, bruto, origem || 'Rendimento');
-    return { carteira, bruto, imposto: 0, liquido: bruto, ignorado: 'carteira externa' };
+    const carteira = valorDisponivel > 0
+      ? await alterarGold(
+        idWhatsApp, idGrupo, valorDisponivel, origem || 'Rendimento',
+        sessionExterna ? { session: sessionExterna } : {},
+      )
+      : carteiraAntes;
+    return {
+      carteira, bruto, descontoAdicional,
+      imposto: 0, liquido: valorDisponivel, ignorado: 'carteira externa',
+    };
   }
 
   const taxasEfetivas = await obterTaxasEfetivas(idGrupo);
   const chave = idGrupo + ':' + idWhatsApp + ':' + diaBrasilia();
   const requestIdImposto = 'irpf:' + crypto.randomUUID();
-  return comLock(chave, async () => {
-    await getEstado(idGrupo);
-    return executarTransacao(async session => {
-      const dia = diaBrasilia();
-      const filtro = { idGrupo, usuarioId: idWhatsApp, dia };
-      let renda = await RepublicaRenda.findOne(filtro).session(session).lean();
-      if (!renda) {
-        const [criada] = await RepublicaRenda.create([{
-          ...filtro, totalBruto: 0, totalSalario: 0, totalIrpf: 0,
-          ajusteIrpfPp: taxasEfetivas.ajusteIrpfPp || 0,
-        }], { session });
-        renda = criada.toObject();
-      }
 
-      const antes = Number(renda?.totalBruto) || 0;
-      const ajuste = Number(renda?.ajusteIrpfPp ?? taxasEfetivas.ajusteIrpfPp) || 0;
-      const irpfAntes = calcularIrpfProgressivo(antes, ajuste);
-      const irpfDepois = calcularIrpfProgressivo(antes + base, ajuste);
-      const irpf = Math.max(0, irpfDepois - irpfAntes);
-      const novosRenda = Math.min(20, (taxasEfetivas.novos || [])
-        .filter(x => x.ativo && x.base === 'renda')
-        .reduce((s, x) => s + (Number(x.aliquota) || 0), 0));
-      const adicional = Math.max(0, Math.round(base * novosRenda / 100));
-      const imposto = Math.min(bruto, irpf + adicional);
-      const liquido = bruto - imposto;
+  const processar = async session => {
+    const dia = diaBrasilia();
+    const filtro = { idGrupo, usuarioId: idWhatsApp, dia };
+    let renda = await RepublicaRenda.findOne(filtro).session(session).lean();
+    if (!renda) {
+      const [criada] = await RepublicaRenda.create([{
+        ...filtro, totalBruto: 0, totalSalario: 0, totalIrpf: 0,
+        ajusteIrpfPp: taxasEfetivas.ajusteIrpfPp || 0,
+      }], { session });
+      renda = criada.toObject();
+    }
 
-      const incrementoRenda = { totalBruto: base, totalIrpf: irpf };
-      if (origem === 'Salário do emprego') incrementoRenda.totalSalario = base;
-      await RepublicaRenda.updateOne(filtro, { $inc: incrementoRenda }, { session });
+    const antes = Number(renda?.totalBruto) || 0;
+    const ajuste = Number(renda?.ajusteIrpfPp ?? taxasEfetivas.ajusteIrpfPp) || 0;
+    const irpfAntes = calcularIrpfProgressivo(antes, ajuste);
+    const irpfDepois = calcularIrpfProgressivo(antes + base, ajuste);
+    const irpf = Math.max(0, irpfDepois - irpfAntes);
+    const novosRenda = Math.min(20, (taxasEfetivas.novos || [])
+      .filter(x => x.ativo && x.base === 'renda')
+      .reduce((s, x) => s + (Number(x.aliquota) || 0), 0));
+    const adicional = Math.max(0, Math.round(base * novosRenda / 100));
+    const imposto = Math.min(valorDisponivel, irpf + adicional);
+    const liquido = valorDisponivel - imposto;
 
-      const carteira = await alterarGold(
+    const incrementoRenda = { totalBruto: base, totalIrpf: irpf };
+    if (origem === 'Salário do emprego') incrementoRenda.totalSalario = base;
+    await RepublicaRenda.updateOne(filtro, { $inc: incrementoRenda }, { session });
+
+    const carteira = liquido > 0
+      ? await alterarGold(
         idWhatsApp, idGrupo, liquido,
         origem || 'Rendimento líquido', { session }
+      )
+      : await getCarteira(idWhatsApp, idGrupo);
+    if (imposto > 0) {
+      await arrecadar(
+        idGrupo, imposto, 'IRPF-Tico', origem || 'Rendimento tributável',
+        requestIdImposto, { usuarioId: idWhatsApp, session }
       );
-      if (imposto > 0) {
-        await arrecadar(
-          idGrupo, imposto, 'IRPF-Tico', origem || 'Rendimento tributável',
-          requestIdImposto, { usuarioId: idWhatsApp, session }
-        );
-      }
-      return { carteira, bruto, imposto, liquido, irpf, adicional };
-    });
-  });
+    }
+    return { carteira, bruto, descontoAdicional, imposto, liquido, irpf, adicional };
+  };
+
+  if (sessionExterna) return comLock(chave, () => processar(sessionExterna));
+  return comLock(chave, () => executarTransacao(processar));
 }
 
 async function aplicarMultiplicadorRecompensa(idGrupo, valor) {

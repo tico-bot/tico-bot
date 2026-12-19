@@ -6,7 +6,17 @@ const { BufferJSON } = require('@whiskeysockets/baileys');
 const {
   _parseAuthData,
   _assertAuthStateConsistency,
+  _resolveAuthNamespace,
+  _getAuthStorageId,
 } = require('../src/mongoAuthState');
+
+test('mantém as chaves antigas no número principal e separa autenticação por instância secundária', () => {
+  assert.equal(_resolveAuthNamespace({}), '');
+  assert.equal(_resolveAuthNamespace({ TICO_INSTANCE_ROLE: 'secondary', TICO_INSTANCE_ID: 'community-001' }), 'community-001:');
+  assert.equal(_getAuthStorageId('creds'), 'creds');
+  assert.equal(_getAuthStorageId('creds', 'community-001'), 'community-001:creds');
+  assert.equal(_getAuthStorageId('session-user.1', 'community-002'), 'community-002:session-user.1');
+});
 
 test('restaura buffers do formato JSON do Baileys', () => {
   const expected = Buffer.from([1, 2, 3, 255]);

@@ -405,6 +405,10 @@ test('/planos apresenta os valores e instruções com a identidade visual do Tic
   assert.ok(message.includes('/menuvip'));
   assert.match(message, /R\$ 1,99 por transferência/);
   assert.match(message, /cobrança única, não mensal/i);
+  assert.match(message, /transferência de grupo gratuita a cada 7 dias/);
+  assert.match(message, /2 meses: 10% de desconto/);
+  assert.match(message, /6 meses ou mais: 30% de desconto/);
+  assert.doesNotMatch(message, /DURAÇÃO: 1 mês/);
   assert.match(message, /paguei CODIGO/);
   assert.doesNotMatch(message, /CONVITE DO GRUPO|antes de pagar ou depois que o pagamento for confirmado/i);
   assert.doesNotMatch(message, /CONFIRMAÇÃO MANUAL|conferência manual/i);
@@ -591,7 +595,8 @@ test('gera solicitação usando a chave Pix aleatória sem depender dos antigos 
     assert.ok(sent[0][1].text.includes('CHAVE PIX — ALEATÓRIA'));
     assert.ok(sent[0][1].text.includes('0b885308-773f-4c89-aa86-e0269f6a3575'));
     assert.doesNotMatch(sent[0][1].text, /5565993354137|99335-4137/);
-    assert.equal(sent[1][1].text, '0b885308-773f-4c89-aa86-e0269f6a3575');
+    assert.match(sent[1][1].text, /^TK-[A-F0-9]{8}$/);
+    assert.equal(sent[2][1].text, '0b885308-773f-4c89-aa86-e0269f6a3575');
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_BASIC;
     else process.env.TICO_PIX_BASIC = original;
@@ -669,7 +674,7 @@ test('cria solicitação com valor correto e envia a chave Pix aleatória', asyn
     assert.equal(created.status, 'awaiting_payment');
     assert.match(created.requestId, /^TK-[A-F0-9]{8}$/);
     assert.equal(consumed, 1);
-    assert.equal(sent.length, 2);
+    assert.equal(sent.length, 3);
     assert.match(sent[0][1].text, /R\$\s*4,99/);
     assert.ok(sent[0][1].text.includes(billing.PIX_KEY_DISPLAY), 'a mensagem principal deve exibir a chave Pix aleatória');
     assert.ok(sent[0][1].text.includes('Tipo de chave: *Aleatória*'));
@@ -678,7 +683,8 @@ test('cria solicitação com valor correto e envia a chave Pix aleatória', asyn
     assert.match(sent[0][1].text, /paguei/);
     assert.ok(sent[0][1].text.includes('/cancelarpagamento ' + created.requestId));
     assert.match(sent[0][1].text, new RegExp('┋⟡ /cancelarpagamento ' + created.requestId));
-    assert.equal(sent[1][1].text, pixKey(), 'a segunda mensagem deve conter somente a chave Pix em formato copiável');
+    assert.equal(sent[1][1].text, created.requestId, 'a segunda mensagem deve conter somente o código do pedido');
+    assert.equal(sent[2][1].text, pixKey(), 'a terceira mensagem deve conter somente a chave Pix em formato copiável');
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_BASIC;
     else process.env.TICO_PIX_BASIC = original;
@@ -726,7 +732,9 @@ test('leva a data de expiração do convite nativo para a solicitação PIX', as
     assert.equal(created.inviteExpiresAt.getTime(), inviteExpiresAt.getTime());
     assert.equal(created.status, 'awaiting_payment');
     assert.equal(consumed, 1);
-    assert.equal(sent.length, 2);
+    assert.equal(sent.length, 3);
+    assert.match(sent[1][1].text, /^TK-[A-F0-9]{8}$/);
+    assert.equal(sent[2][1].text, pixKey());
     assert.doesNotMatch(sent[0][1].text, /convite.*expirado/i);
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_BASIC;
@@ -758,12 +766,13 @@ test('Tico VIP também envia a chave Pix isolada sem removê-la da mensagem prin
     });
 
     assert.equal(handled, true);
-    assert.equal(sent.length, 2);
+    assert.equal(sent.length, 3);
     assert.ok(sent[0][1].text.includes(billing.PIX_KEY_DISPLAY), 'a mensagem principal deve exibir a chave Pix aleatória');
     assert.ok(sent[0][1].text.includes('Tipo de chave: *Aleatória*'));
     assert.doesNotMatch(sent[0][1].text, /5565993354137|99335-4137/);
-    assert.ok(sent[0][1].text.includes('/cancelarpagamento ' + sent[0][1].text.match(/TK-[A-F0-9]{8}/)?.[0]));
-    assert.equal(sent[1][1].text, payload, 'a segunda mensagem deve conter somente a chave Pix copiável');
+    assert.match(sent[1][1].text, /^TK-[A-F0-9]{8}$/);
+    assert.ok(sent[0][1].text.includes('/cancelarpagamento ' + sent[1][1].text));
+    assert.equal(sent[2][1].text, payload, 'a terceira mensagem deve conter somente a chave Pix copiável');
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_SUPPORT;
     else process.env.TICO_PIX_SUPPORT = original;
@@ -838,17 +847,18 @@ test('mensalidade vencida exige novo convite antes de emitir pagamento para reat
     Subscription: {
       find: async () => [{
         groupId: '120363000000000000@g.us',
+        plan: 'basic',
         status: 'expired',
         expiresAt: new Date('2026-10-01T12:00:00.000Z'),
       }],
     },
-    Payment: { create: async () => { paymentsCreated += 1; } },
+    Payment: { findOne: async () => null, create: async () => { paymentsCreated += 1; } },
   };
   const sock = { sendMessage: async (...args) => sent.push(args) };
 
   const handled = await billing.handleBillingMessage(sock, {}, {
     jid: '5511999999999@s.whatsapp.net',
-    caption: '/pagamento basico',
+    caption: '/renovar 2m',
     senderJid: '5511999999999@s.whatsapp.net',
     isPrivate: true,
     prefixes: ['/'],
@@ -857,12 +867,12 @@ test('mensalidade vencida exige novo convite antes de emitir pagamento para reat
 
   assert.equal(handled, true);
   assert.equal(paymentsCreated, 0);
-  assert.match(sent[0][1].text, /já venceu/);
-  assert.match(sent[0][1].text, /link de convite/i);
+  assert.match(sent[0][1].text, /CONVITE NECESSÁRIO PARA REATIVAR/);
+  assert.match(sent[0][1].text, /convite atualizado/i);
 });
 
 
-test('convite para grupo já ativo do próprio responsável gera renovação, não nova admissão', async () => {
+test('pagamento de plano existente direciona a renovação para o novo comando', async () => {
   const original = process.env.TICO_PIX_BASIC;
   process.env.TICO_PIX_BASIC = pixKey();
   let paymentCreated = null;
@@ -910,11 +920,10 @@ test('convite para grupo já ativo do próprio responsável gera renovação, n�
 
     assert.equal(subscriptionQuery.groupId, groupId);
     assert.equal(subscriptionQuery.$or[0].ownerJid.$in.includes(identity), true);
-    assert.equal(paymentCreated.kind, 'renewal');
-    assert.equal(paymentCreated.groupId, groupId);
-    assert.equal(paymentCreated.inviteCode, null);
-    assert.equal(intentConsumed, 1);
-    assert.match(sent[0][1].text, /4,99/);
+    assert.equal(paymentCreated, null);
+    assert.equal(intentConsumed, 0);
+    assert.match(sent[0][1].text, /ASSINATURA JÁ EXISTENTE/);
+    assert.match(sent[0][1].text, /renovar/);
   } finally {
     if (original === undefined) delete process.env.TICO_PIX_BASIC;
     else process.env.TICO_PIX_BASIC = original;
@@ -1034,7 +1043,7 @@ test('ao confirmar pagamento com convite nativo expirado, mantém aprovação e 
   assert.equal(approvalUpdate.update.$set.inviteCode, null);
   assert.equal(approvalUpdate.update.$set.inviteLink, null);
   assert.equal(approvalUpdate.update.$set.inviteExpiresAt, null);
-  assert.equal(approvalUpdate.update.$set.groupId, null);
+  assert.equal(approvalUpdate.update.$set.groupId, payment.groupId);
   assert.equal(inviteLookupCalls, 0);
   assert.equal(joinCalls, 0);
   const ownerMessage = sent.find(call => call[0] === ownerJid)?.[1]?.text || '';
@@ -1179,7 +1188,8 @@ test('adiciona automaticamente o Tico quando o cliente envia o link após a conf
     ownerName: 'Cliente',
     kind: 'new',
     plan: 'support',
-    amountCents: 699,
+    amountCents: 2097,
+    durationMonths: 3,
     status: 'approved',
     fulfillmentStatus: 'awaiting_invite',
   };
@@ -1224,6 +1234,7 @@ test('adiciona automaticamente o Tico quando o cliente envia o link após a conf
     },
   };
 
+  const expectedExpiry = billing.addCalendarMonths(new Date(), 3);
   const handled = await billing.handleBillingMessage(sock, {}, {
     jid: ownerJid,
     caption: 'https://chat.whatsapp.com/AbCdEf_123456',
@@ -1239,6 +1250,7 @@ test('adiciona automaticamente o Tico quando o cliente envia o link após a conf
   assert.equal(subscriptionCreated[0].ownerJid, ownerJid);
   assert.equal(subscriptionCreated[0].plan, 'support');
   assert.equal(subscriptionCreated[0].amountCents, 699);
+  assert.ok(Math.abs(subscriptionCreated[0].expiresAt.getTime() - expectedExpiry.getTime()) < 2000);
   assert.equal(paymentUpdates.some(item => item.update?.$set?.fulfillmentStatus === 'processing'), true);
   assert.equal(paymentUpdates.some(item => item.update?.$set?.fulfillmentStatus === 'completed'), true);
   assert.equal(paymentUpdates.some(item => item.update?.$set?.groupId === groupId), true);

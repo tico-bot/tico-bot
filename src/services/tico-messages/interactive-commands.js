@@ -50,6 +50,10 @@ function commandFromButtonId(value) {
   if (id === 'tico:menuppp:back') return '/menuppp';
   let match = id.match(/^tico:play:(mp4|doc):([a-f0-9]{16})$/);
   if (match) return '/play' + match[1] + ' ' + match[2];
+  match = id.match(/^tico:play:save:([a-f0-9]{16})$/);
+  if (match) return '/playlist-add ' + match[1];
+  match = id.match(/^tico:playlist:clear:(confirm|cancel):([a-f0-9]{16})$/);
+  if (match) return '/playlist-clear-' + match[1] + ' ' + match[2];
   match = id.match(/^tico:menuppp:([123])$/);
   if (match) return '/menuppp ' + match[1];
 

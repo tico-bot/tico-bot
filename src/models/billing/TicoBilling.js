@@ -8,9 +8,27 @@ const paymentSchema = new mongoose.Schema({
   ownerAliases: { type: [String], default: [] },
   ownerPhone: { type: String, default: null, trim: true },
   ownerName: { type: String, default: 'Usuário', trim: true },
-  kind: { type: String, enum: ['new', 'renewal', 'transfer'], required: true },
-  plan: { type: String, enum: ['basic', 'support', 'transfer'], required: true },
-  amountCents: { type: Number, required: true, min: 1 },
+  kind: { type: String, enum: ['new', 'renewal', 'transfer', 'community'], required: true },
+  plan: { type: String, enum: ['basic', 'support', 'transfer', 'community'], required: true },
+  amountCents: {
+    type: Number,
+    required: true,
+    min: 0,
+    validate: {
+      validator(value) { return value > 0 || (this.kind === 'transfer' && this.freeTransfer === true); },
+      message: 'Somente uma transferência gratuita pode ter valor zero.',
+    },
+  },
+  baseAmountCents: { type: Number, default: null, min: 0 },
+  discountPercent: { type: Number, default: 0, min: 0, max: 100 },
+  discountAmountCents: { type: Number, default: 0, min: 0 },
+  originalAmountCents: { type: Number, default: null, min: 1 },
+  durationMonths: { type: Number, default: null, min: 1 },
+  freeTransfer: { type: Boolean, default: false },
+  freeTransferCommunityId: { type: String, default: null, trim: true },
+  campaign: { type: String, default: null, trim: true },
+  communityId: { type: String, default: null, trim: true },
+  instanceId: { type: String, default: null, trim: true },
   status: {
     type: String,
     enum: ['awaiting_payment', 'pending_review', 'processing', 'approved', 'rejected', 'cancelled'],
@@ -36,6 +54,8 @@ const paymentSchema = new mongoose.Schema({
 
 paymentSchema.index({ ownerJid: 1, status: 1, createdAt: -1 });
 paymentSchema.index({ ownerAliases: 1, status: 1, createdAt: -1 });
+paymentSchema.index({ communityId: 1, status: 1, createdAt: -1 });
+paymentSchema.index({ instanceId: 1, status: 1 });
 
 const inviteIntentSchema = new mongoose.Schema({
   ownerJid: { type: String, required: true, unique: true, trim: true },

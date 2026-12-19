@@ -10,6 +10,8 @@ const {
   isIncludedVipGroup,
   getIncludedVipGroupsForOwner,
 } = require('../../config/tico-vip-groups');
+const communityVipBenefits = require('../../services/tico-vip-comunidade/beneficios-vip');
+const { listEarlyAccessRecipients } = require('../../services/tico-vip-comunidade/acesso-antecipado');
 
 const ADMIN_JID = '5565993354137@s.whatsapp.net';
 const PREFIXES = ['!', '.', '/', ',', '#'];
@@ -36,7 +38,7 @@ function parseVipCommand(text) {
   const value = String(text || '').trim();
   for (const prefix of PREFIXES) {
     if (!value.startsWith(prefix)) continue;
-    const match = value.slice(prefix.length).match(/^(backupvip|restaurarvip|suportevip|vipchamados|vipresolver)(?:\s+([\s\S]*))?$/i);
+    const match = value.slice(prefix.length).match(/^(backupvip|restaurarvip|suportevip|vipchamados|vipresolver|vipnovidade)(?:\s+([\s\S]*))?$/i);
     if (!match) continue;
     return {
       prefix,
@@ -101,7 +103,9 @@ async function findActiveVipSubscription(Subscription, groupId, now = new Date()
 async function isVipGroupActive(groupId, options = {}) {
   const now = options.now instanceof Date ? options.now : new Date();
   if (typeof groupId !== 'string' || !groupId.endsWith('@g.us')) return false;
-  if (isIncludedVipGroup(groupId)) return true;
+  const isSecondaryInstance = String(options.instanceRole || process.env.TICO_INSTANCE_ROLE || 'primary')
+    .trim().toLowerCase() === 'secondary';
+  if (!isSecondaryInstance && isIncludedVipGroup(groupId)) return true;
 
   const useCache = !options.Subscription && options.skipCache !== true;
   const cached = useCache ? vipSubscriptionCache.get(groupId) : null;
@@ -111,8 +115,30 @@ async function isVipGroupActive(groupId, options = {}) {
   try {
     const Subscription = options.Subscription || billingModels().Subscription;
     const subscription = await findActiveVipSubscription(Subscription, groupId, now);
-    const expiresAt = subscription ? new Date(subscription.expiresAt).getTime() : null;
-    const active = Boolean(subscription && Number.isFinite(expiresAt) && expiresAt > now.getTime());
+    let activeSubscription = subscription;
+    let communitySubscription = null;
+
+    if (!activeSubscription) {
+      communitySubscription = await communityVipBenefits.getActiveCommunitySubscriptionForGroup(groupId, {
+        runtime: options.communityRuntime,
+        instanceRole: options.instanceRole,
+        secondaryMongoUri: options.secondaryMongoUri,
+        instanceId: options.instanceId,
+        now,
+      });
+    }
+
+    const communityNumberReady = communityVipBenefits.validDedicatedNumber(
+      communitySubscription?.dedicatedNumber
+    );
+    const expirySource = activeSubscription || communitySubscription;
+    const expiresAt = expirySource ? new Date(expirySource.expiresAt).getTime() : null;
+    const active = Boolean(
+      expirySource &&
+      Number.isFinite(expiresAt) &&
+      expiresAt > now.getTime() &&
+      (activeSubscription || communityNumberReady)
+    );
     if (useCache) {
       cacheVipSubscription(groupId, {
         active,
@@ -178,6 +204,7 @@ async function listBackups(Backup, groupId) {
 }
 
 async function processVipBackupMaintenance(sock, overrides = {}, now = new Date()) {
+  const isSecondaryInstance = String(process.env.TICO_INSTANCE_ROLE || 'primary').trim().toLowerCase() === 'secondary';
   const { Subscription } = billingModels(overrides);
   const { Backup } = vipModels(overrides);
   const GrupoConfig = configModel(overrides);
@@ -192,19 +219,39 @@ async function processVipBackupMaintenance(sock, overrides = {}, now = new Date(
         !(new Date(subscription.expiresAt).getTime() > now.getTime())) continue;
     eligibleGroups.set(subscription.groupId, subscription);
   }
-  for (const group of TICO_VIP_INCLUDED_GROUPS) {
-    if (!eligibleGroups.has(group.groupId)) {
-      eligibleGroups.set(group.groupId, { groupId: group.groupId, included: true });
+  if (!isSecondaryInstance) {
+    for (const group of TICO_VIP_INCLUDED_GROUPS) {
+      if (!eligibleGroups.has(group.groupId)) {
+        eligibleGroups.set(group.groupId, { groupId: group.groupId, included: true });
+      }
     }
   }
+
+  // Os backups comunitários são agregados num serviço separado e apenas
+  // no processo secundário, onde GrupoConfig e TicoVipBackup estão isolados.
+  if (isSecondaryInstance) {
+    try {
+      await communityVipBenefits.addCommunityGroupsForBackup(eligibleGroups, {
+        runtime: overrides.communityRuntime,
+        now,
+      });
+    } catch (error) {
+      console.error('[TicoVIP] Não foi possível obter os grupos comunitários para backup:', error.message);
+    }
+  }
+
   const rows = [...eligibleGroups.values()];
   let created = 0;
 
   for (const subscription of rows) {
-    if (!subscription.included && (
-      subscription.plan !== 'support' || subscription.status !== 'active' ||
-      !(new Date(subscription.expiresAt).getTime() > now.getTime())
-    )) continue;
+    const activeCommunityPlan = subscription.plan === 'community' &&
+      Boolean(subscription.communityId) &&
+      subscription.status === 'active' &&
+      new Date(subscription.expiresAt).getTime() > now.getTime();
+    const activeTraditionalVip = subscription.plan === 'support' &&
+      subscription.status === 'active' &&
+      new Date(subscription.expiresAt).getTime() > now.getTime();
+    if (!subscription.included && !activeCommunityPlan && !activeTraditionalVip) continue;
     try {
       const backups = await listBackups(Backup, subscription.groupId);
       const latest = backups[0];
@@ -308,7 +355,7 @@ async function handleGroupCommand(sock, msg, jid, caption, senderJid, alternateJ
     { $set: restoreValues },
     { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   );
-  try { require('../../router').invalidateGrupoConfigCache(jid); } catch {}
+  try { require('../../services/tico-router').invalidateGrupoConfigCache(jid); } catch {}
 
   await sock.sendMessage(jid, {
     text: billingCard('CONFIGURAÇÕES RESTAURADAS', [
@@ -364,9 +411,22 @@ async function handlePrivateSupport(sock, msg, jid, identity, rawArgs, prefix, o
       .filter(item => item.plan === 'support' && item.status === 'active' && new Date(item.expiresAt) > new Date())
       .map(item => [item.groupId, item])
   );
-  for (const group of getIncludedVipGroupsForOwner(identityAliases)) {
-    if (!activeByGroup.has(group.groupId)) {
-      activeByGroup.set(group.groupId, { groupId: group.groupId, groupName: group.name, included: true });
+  const isSecondaryInstance = String(process.env.TICO_INSTANCE_ROLE || 'primary').trim().toLowerCase() === 'secondary';
+  if (!isSecondaryInstance) {
+    for (const group of getIncludedVipGroupsForOwner(identityAliases)) {
+      if (!activeByGroup.has(group.groupId)) {
+        activeByGroup.set(group.groupId, { groupId: group.groupId, groupName: group.name, included: true });
+      }
+    }
+  }
+  if (overrides.communityRuntime || communityVipBenefits.hasSecondaryDatabase()) {
+    try {
+      await communityVipBenefits.addCommunityGroupsForOwner(activeByGroup, {
+        identityAliases,
+        runtime: overrides.communityRuntime,
+      });
+    } catch (error) {
+      console.error('[TicoVIP] Não foi possível consultar as comunidades do responsável para o suporte:', error.message);
     }
   }
   const active = [...activeByGroup.values()];
@@ -451,7 +511,83 @@ async function handlePrivateSupport(sock, msg, jid, identity, rawArgs, prefix, o
   return true;
 }
 
+async function handleEarlyAccessAnnouncement(sock, msg, jid, command, overrides = {}) {
+  const message = String(command.rawArgs || '').trim();
+  if (message.length < 10 || message.length > 2000) {
+    await sock.sendMessage(jid, {
+      text: billingCard('NOVIDADE VIP — ACESSO ANTECIPADO', [
+        'Informe uma mensagem com pelo menos 10 e no máximo 2000 caracteres.',
+        '',
+        'FORMATO',
+        '*' + (command.prefix || '!') + 'vipnovidade <mensagem>*',
+        '',
+        'A mensagem será enviada no privado aos titulares com Tico VIP ou Tico VIP Comunidade ativos.',
+      ], '🚀'),
+    }, { quoted: msg });
+    return true;
+  }
+
+  const { Subscription } = billingModels(overrides);
+  const communityRuntime = overrides.communityRuntime || require('../../services/tico-vip-comunidade/runtime');
+  const now = overrides.now instanceof Date ? overrides.now : new Date();
+  const result = await listEarlyAccessRecipients({
+    subscriptionModel: Subscription,
+    communityRuntime,
+    now,
+  });
+  if (!result.recipients.length) {
+    const lines = ['Não encontrei titulares com assinatura VIP ativa para receber esta novidade.'];
+    if (result.errors.length) lines.push('Uma ou mais fontes de assinaturas não puderam ser consultadas.');
+    await sock.sendMessage(jid, {
+      text: billingCard('NENHUM DESTINATÁRIO VIP', lines, '📭'),
+    }, { quoted: msg });
+    return true;
+  }
+
+  const releaseId = 'VIP-NEWS-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+  let delivered = 0;
+  let failed = 0;
+  for (const recipient of result.recipients) {
+    try {
+      await sock.sendMessage(recipient.jid, {
+        text: billingCard('NOVIDADE — ACESSO ANTECIPADO VIP', [
+          'Você está recebendo esta novidade antes da divulgação geral por possuir uma assinatura VIP ativa.',
+          '',
+          'NOVIDADE',
+          message,
+          '',
+          'REFERÊNCIA',
+          releaseId,
+          '',
+          'Obrigado por fazer parte do Tico VIP.',
+        ], '🚀'),
+      });
+      delivered += 1;
+    } catch (error) {
+      failed += 1;
+      console.warn('[Tico VIP] Não foi possível entregar a novidade a um titular:', error?.message || error);
+    }
+  }
+
+  const lines = [
+    'Referência: *' + releaseId + '*.',
+    'Destinatários elegíveis: *' + result.recipients.length + '*.',
+    'Entregas confirmadas pelo socket: *' + delivered + '*.',
+    'Falhas de envio: *' + failed + '*.',
+  ];
+  if (result.errors.length) {
+    lines.push('⚠️ Uma ou mais fontes de assinaturas falharam; confira os logs antes de considerar o comunicado completo.');
+  }
+  await sock.sendMessage(jid, {
+    text: billingCard('COMUNICADO VIP PROCESSADO', lines, failed || result.errors.length ? '⚠️' : '✅'),
+  }, { quoted: msg });
+  return true;
+}
+
 async function handleAdminCommand(sock, msg, jid, command, overrides = {}) {
+  if (command.name === 'vipnovidade') {
+    return handleEarlyAccessAnnouncement(sock, msg, jid, command, overrides);
+  }
   const { Ticket } = vipModels(overrides);
   const prefix = command.prefix || '/';
   if (command.name === 'vipchamados') {
@@ -551,6 +687,7 @@ module.exports = {
   handleGroupCommand,
   handlePrivateSupport,
   handleAdminCommand,
+  handleEarlyAccessAnnouncement,
   processVipBackupMaintenance,
   _helpers: { createBackup, listBackups, pruneBackups, makeTicketId },
 };

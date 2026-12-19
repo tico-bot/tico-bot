@@ -12,6 +12,7 @@ const republicaLicencaSchema = new mongoose.Schema({
   ultimoPagamentoDia: { type: String, default: null },
   pagamentosRealizados: { type: Number, default: 0, min: 0, max: 2 },
   ativa: { type: Boolean, default: true, index: true },
+  retornoRegularizado: { type: Boolean, default: false },
 }, { timestamps: true, collection: 'republicalicencas' });
 
 republicaLicencaSchema.index({ idGrupo: 1, usuarioId: 1, filhoId: 1 }, { unique: true });

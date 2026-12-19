@@ -1,6 +1,7 @@
 'use strict';
 
 const mongoose = require('mongoose');
+const { REGRAS_FAMILIA } = require('../../services/familia/config');
 
 const FilhoSchema = new mongoose.Schema({
   // Casal
@@ -14,7 +15,7 @@ const FilhoSchema = new mongoose.Schema({
   personalidade: { type: String, required: true, trim: true },
 
   // Idade
-  nascidoEm: { type: Date, default: Date.now }, // a cada 7 dias = +1 ano
+  nascidoEm: { type: Date, default: Date.now }, // escala de idade definida em REGRAS_FAMILIA
 
   // Atributos (0–100)
   felicidade: { type: Number, default: 100, min: 0, max: 100 },
@@ -38,8 +39,13 @@ const FilhoSchema = new mongoose.Schema({
   guardaAtual: { type: String, default: null, trim: true, lowercase: true }, // jid de quem está com o filho agora
   ultimaTroca: { type: Date,   default: Date.now },
 
-  // Cuidado diário
-  ultimoCuidado: { type: Date, default: null },
+  // Cuidados individuais: cada ação possui cooldown próprio por filho.
+  ultimoCuidado: { type: Date, default: null }, // legado; não usado pelo novo sistema
+  ultimoAlimento: { type: Date, default: null },
+  ultimoSono: { type: Date, default: null },
+  ultimoCarinho: { type: Date, default: null },
+  ultimaBrincadeira: { type: Date, default: null },
+  descansoAte: { type: Date, default: null },
 }, { timestamps: true });
 
 // Índice composto para buscas comuns por grupo + casal
@@ -54,14 +60,14 @@ FilhoSchema.index(
   { unique: true, partialFilterExpression: { adotadoUsuarioId: { $type: 'string' } } }
 );
 
-// ── Idade calculada em "anos" (1 ano = 7 dias reais) com fallback seguro ──
+// ── Idade calculada em anos Tico, conforme a escala central da família ──
 FilhoSchema.virtual('idade').get(function () {
   const ts = this.nascidoEm instanceof Date
     ? this.nascidoEm.getTime()
     : (this.nascidoEm ? new Date(this.nascidoEm).getTime() : Date.now());
   const validTs = isNaN(ts) ? Date.now() : ts;
   const diasVividos = (Date.now() - validTs) / (1000 * 60 * 60 * 24);
-  return Math.max(0, Math.floor(diasVividos / 7));
+  return Math.max(0, Math.floor(diasVividos / REGRAS_FAMILIA.DIAS_REAIS_POR_ANO));
 });
 
 FilhoSchema.set('toJSON',   { virtuals: true });

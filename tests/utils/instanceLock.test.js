@@ -10,6 +10,8 @@ const {
   assertLockOwnership,
   isOwner,
   OWNER_ID,
+  LOCK_ID,
+  getInstanceLockId,
 } = require('../../src/utils/instanceLock');
 
 const InstanceLock = mongoose.models.InstanceLock;
@@ -24,6 +26,16 @@ function substituirMetodos(stubs) {
     for (const [nome, fn] of Object.entries(originais)) InstanceLock[nome] = fn;
   };
 }
+
+test('mantém o lock legado principal e gera locks independentes por instância secundária', () => {
+  assert.equal(LOCK_ID, 'bot-instance-lock');
+  assert.equal(getInstanceLockId({}), 'bot-instance-lock');
+  assert.equal(getInstanceLockId({ TICO_INSTANCE_ROLE: 'secondary', TICO_INSTANCE_ID: 'community-001' }), 'bot-instance-lock:community-001');
+  assert.notEqual(
+    getInstanceLockId({ TICO_INSTANCE_ROLE: 'secondary', TICO_INSTANCE_ID: 'community-001' }),
+    getInstanceLockId({ TICO_INSTANCE_ROLE: 'secondary', TICO_INSTANCE_ID: 'community-002' })
+  );
+});
 
 test('confirma e renova o lock antes de autorizar acesso ao estado', async () => {
   const restore = substituirMetodos({

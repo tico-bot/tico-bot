@@ -187,7 +187,7 @@ test('os índices reais dos modelos preservam unicidade de adoção e vínculo a
   ));
 });
 
-test('repositório executa cuidado atómico concorrente e mantém o escopo do grupo', async () => {
+test('repositório protege alimentação atómica concorrente e mantém o escopo do grupo', async () => {
   const repository = criarFilhoRepository({ Filho });
   const filho = await Filho.create(dadosFilho({
     felicidade: 50,
@@ -195,39 +195,80 @@ test('repositório executa cuidado atómico concorrente e mantém o escopo do gr
     sono: 50,
     alegria: 50,
   }));
+  const agora = new Date('2026-12-18T20:00:00.000Z');
+  const args = {
+    idGrupo: GRUPO,
+    filhoId: filho._id,
+    identidades: [RESPONSAVEL_A],
+    agora,
+    atributo: 'fome',
+    ganho: 30,
+    campoCooldown: 'ultimoAlimento',
+    cooldownMs: 30 * 60 * 1000,
+  };
 
   const resultados = await Promise.all([
-    repository.aplicarCuidadoAtomico({
-      idGrupo: GRUPO,
-      filhoId: filho._id,
-      identidades: [RESPONSAVEL_A],
-      agora: new Date('2026-12-18T20:00:00.000Z'),
-      cooldownMs: 20 * 60 * 60 * 1000,
-    }),
-    repository.aplicarCuidadoAtomico({
-      idGrupo: GRUPO,
-      filhoId: filho._id,
-      identidades: [RESPONSAVEL_A],
-      agora: new Date('2026-12-18T20:00:00.000Z'),
-      cooldownMs: 20 * 60 * 60 * 1000,
-    }),
+    repository.aplicarAcaoFamiliaAtomico(args),
+    repository.aplicarAcaoFamiliaAtomico(args),
   ]);
 
   assert.equal(resultados.filter(Boolean).length, 1);
   const persistido = await Filho.findById(filho._id).lean();
   assert.deepEqual(
     [persistido.felicidade, persistido.fome, persistido.sono, persistido.alegria],
-    [70, 75, 70, 70]
+    [50, 80, 50, 50]
   );
+  assert.equal(persistido.ultimoAlimento.getTime(), agora.getTime());
 
-  const foraDoGrupo = await repository.aplicarCuidadoAtomico({
+  const foraDoGrupo = await repository.aplicarAcaoFamiliaAtomico({
+    ...args,
     idGrupo: 'outro-grupo@g.us',
-    filhoId: filho._id,
-    identidades: [RESPONSAVEL_A],
     agora: new Date('2026-12-19T20:00:00.000Z'),
-    cooldownMs: 20 * 60 * 60 * 1000,
   });
   assert.equal(foraDoGrupo, null);
+});
+
+test('inventário familiar consome e devolve na mesma carteira resolvida pelos aliases PN/LID', async () => {
+  const repository = criarFilhoRepository({ Filho, CarteiraGrupo });
+  await CarteiraGrupo.create({
+    idWhatsApp: RESPONSAVEL_B,
+    idGrupo: GRUPO,
+    itensFamilia: { papinha: 1 },
+  });
+  const identidades = [RESPONSAVEL_B, '123456789012345@lid'];
+
+  const consumo = await repository.consumirItemFamilia({
+    idGrupo: GRUPO,
+    identidades,
+    item: 'papinha',
+  });
+  assert.ok(consumo);
+  assert.equal(consumo.idWhatsApp, RESPONSAVEL_B);
+
+  let carteira = await CarteiraGrupo.findOne({
+    idWhatsApp: RESPONSAVEL_B,
+    idGrupo: GRUPO,
+  }).lean();
+  assert.equal(carteira.itensFamilia?.papinha ?? carteira.itensFamilia?.get?.('papinha'), 0);
+
+  await repository.devolverItemFamilia({
+    idGrupo: GRUPO,
+    identidades,
+    idWhatsApp: consumo.idWhatsApp,
+    item: 'papinha',
+  });
+  carteira = await CarteiraGrupo.findOne({
+    idWhatsApp: RESPONSAVEL_B,
+    idGrupo: GRUPO,
+  }).lean();
+  assert.equal(carteira.itensFamilia?.papinha ?? carteira.itensFamilia?.get?.('papinha'), 1);
+
+  const outroGrupo = await repository.consumirItemFamilia({
+    idGrupo: 'outro-grupo@g.us',
+    identidades,
+    item: 'papinha',
+  });
+  assert.equal(outroGrupo, null);
 });
 
 test('repositório de adoção faz transição CAS e impede dois pedidos activos do mesmo casal', async () => {
@@ -310,6 +351,7 @@ test('serviço de saúde debita a carteira central e cura no mesmo modo transaci
   const resultado = await service.comprarRemedio({
     idGrupo: GRUPO,
     msg: { key: { participant: RESPONSAVEL_A } },
+    nomeFilho: 'Filho Doente de Integração',
   });
 
   assert.equal(resultado.status, 'curado');

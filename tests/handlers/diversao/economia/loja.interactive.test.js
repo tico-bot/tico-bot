@@ -61,9 +61,22 @@ test('menu /loja interactivo apresenta apenas categorias e não realiza compras'
   assert.deepEqual(rows.map(row => row.id), [
     'tico:shop:category:food',
     'tico:shop:category:pets',
+    'tico:shop:category:family',
     'tico:shop:category:couple',
     'tico:shop:category:tech',
   ]);
+});
+
+test('catálogo familiar contém alimentos e brinquedos com inventário exclusivo', () => {
+  const itensEsperados = [
+    'papinha', 'leiteinfantil', 'frutas', 'sopa', 'refeicao',
+    'blocos', 'bolainfantil', 'boneca', 'peluciafamilia', 'livroinfantil',
+  ];
+  assert.deepEqual(CATEGORIAS_LOJA_INTERATIVA.family.itens, itensEsperados);
+  for (const key of itensEsperados) {
+    assert.ok(ITENS_LOJA[key], 'item ' + key + ' precisa existir no catálogo');
+    assert.match(ITENS_LOJA[key].categoria, /^familia/u);
+  }
 });
 
 test('menu /loja tradicional continua a enviar a lista em texto', async () => {
@@ -76,5 +89,6 @@ test('menu /loja tradicional continua a enviar a lista em texto', async () => {
   assert.equal(sock.eventos[0].tipo, 'sendMessage');
   assert.match(sock.eventos[0].payload.text, /CATEGORIAS DISPONÍVEIS/);
   assert.match(sock.eventos[0].payload.text, /lojafood/);
+  assert.match(sock.eventos[0].payload.text, /lojafamilia/);
   assert.match(sock.eventos[0].payload.text, /buy <nome_item>/);
 });

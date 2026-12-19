@@ -29,6 +29,20 @@ const ITENS_LOJA = {
   disco:   { nome: 'Disco Voador',     preco: 60,  categoria: 'petbrinquedo' },
   casabrinquedo: { nome: 'Casa de Brinquedo', preco: 150, categoria: 'petbrinquedo' },
 
+  // ALIMENTOS INFANTIS (inventário exclusivo da família)
+  papinha:      { nome: 'Papinha Infantil', preco: 35, categoria: 'familiaalimento' },
+  leiteinfantil:{ nome: 'Leite Infantil', preco: 25, categoria: 'familiaalimento' },
+  frutas:       { nome: 'Frutas Frescas', preco: 30, categoria: 'familiaalimento' },
+  sopa:         { nome: 'Sopa Caseira', preco: 45, categoria: 'familiaalimento' },
+  refeicao:     { nome: 'Refeição Completa', preco: 65, categoria: 'familiaalimento' },
+
+  // BRINQUEDOS INFANTIS (inventário exclusivo da família)
+  blocos:          { nome: 'Blocos de Montar', preco: 40, categoria: 'familiabrinquedo' },
+  bolainfantil:    { nome: 'Bola Infantil', preco: 30, categoria: 'familiabrinquedo' },
+  boneca:          { nome: 'Boneca', preco: 65, categoria: 'familiabrinquedo' },
+  peluciafamilia:  { nome: 'Pelúcia Infantil', preco: 55, categoria: 'familiabrinquedo' },
+  livroinfantil:   { nome: 'Livro Ilustrado', preco: 45, categoria: 'familiabrinquedo' },
+
   // CUIDADOS PET
   remedio:  { nome: 'Remédio Geral',    preco: 80,  categoria: 'petcuidado' },
   vacina:   { nome: 'Vacina',           preco: 120, categoria: 'petcuidado' },

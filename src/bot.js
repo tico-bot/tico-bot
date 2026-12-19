@@ -4,6 +4,13 @@
  */
 require('dotenv').config();
 
+const { resolveTicoInstanceConfig } = require('./config/tico-runtime-instance');
+const TICO_INSTANCE_CONFIG = resolveTicoInstanceConfig(process.env);
+if (TICO_INSTANCE_CONFIG.role === 'secondary') {
+  process.env.TICO_INSTANCE_ROLE = 'secondary';
+  process.env.TICO_INSTANCE_ID = TICO_INSTANCE_CONFIG.instanceId;
+}
+
 // Fuso horário padrão de todo o processo: Brasília (America/Sao_Paulo).
 // Datas persistidas como Date continuam sendo instantes UTC no MongoDB.
 const { TZ } = require('./utils/tempo');
@@ -25,11 +32,17 @@ const {
 } = require('@whiskeysockets/baileys');
 
 const { resolveWhatsAppVersion } = require('./utils/whatsappVersion');
-const { useMongoAuthState, clearMongoAuthState, removeSessionsForUser } = require('./mongoAuthState');
 const { Boom }  = require('@hapi/boom');
 const pino      = require('pino');
 const QRCode    = require('qrcode');
 const mongoose  = require('mongoose');
+const { aplicarIsolamentoColecoes } = require('./services/tico-vip-comunidade/isolamento-colecoes');
+aplicarIsolamentoColecoes({
+  mongoose,
+  role: TICO_INSTANCE_CONFIG.role,
+  instanceId: TICO_INSTANCE_CONFIG.instanceId,
+});
+const { useMongoAuthState, clearMongoAuthState, removeSessionsForUser } = require('./mongoAuthState');
 const PetSpawn  = require('./models/PetSpawn');
 const GrupoConfig = require('./models/GrupoConfig');
 const CarteiraGrupo = require('./models/CarteiraGrupo');
@@ -39,6 +52,7 @@ const Filho = require('./models/Filho');
 const { rodarAtualizacao } = require('./scripts/atualizarGrupos.js');
 const { envolverSocketTico } = require('./services/tico-messages/socket');
 const ticoScheduler = require('./services/tico-scheduler');
+const empresasSistemaCLT = require('./services/trabalho/empresas-sistema.service');
 const {
   registerProcessGuards,
   createFatalShutdown,
@@ -51,7 +65,7 @@ const { acquireLockWithRetry } = require('./utils/acquireLockWithRetry');
 const { installTicoStickerMetadata } = require('./services/tico-media/sticker-metadata');
 const { installGroupQueryCache, invalidateGroupQueryCache } = require('./utils/group-query-cache');
 const { getGroupMetadataCached, invalidateGroupMetadataCached, clearGroupMetadataCache } = require('./handlers/grupo/helpers');
-const { saveData, relacionamentos } = require('./utils/persistence');
+const { saveData, stopPersistence, relacionamentos } = require('./utils/persistence');
 const Usuario = require('./models/Usuario');
 const Relacionamento = require('./models/Relacionamento');
 const { hidratarRelacionamentos } = require('./utils/relacionamentos');
@@ -75,7 +89,7 @@ const {
 } = require('./handlers/diversao');
 const { initQuizRankingScheduler }                                   = require('./handlers/quizRanking');
 const downloadsHandler                                               = require('./handlers/utilidade/downloads');
-const { iniciarAgendadorAvisosEmprego, pararAgendadorAvisosEmprego } = require('./handlers/diversao/empregoAvisos');
+
 
 // ─── Tico Logger ─────────────────────────────────────────────────────────────
 const BotLog = require('./models/BotLog');
@@ -86,16 +100,85 @@ ticoLogger.install();
 // Mantém os métodos originais para logs internos do runtime e do Baileys.
 const { log: _log, warn: _warn, error: _err } = ticoLogger.raw;
 // ─── Diretórios ───────────────────────────────────────────────────────────────
-const SESSION_DIR = path.resolve(__dirname, '../session');
+const SESSION_DIR = path.resolve(__dirname, '..', TICO_INSTANCE_CONFIG.sessionDirectory);
 if (!fs.existsSync(SESSION_DIR)) fs.mkdirSync(SESSION_DIR, { recursive: true });
+const QR_CODE_FILE = path.resolve(__dirname, '..', TICO_INSTANCE_CONFIG.qrCodeFile);
 
 let _botSock = null;
 let _instanceLockLost = false;
+let _gracefulShutdownRequested = false;
+let _instanceHeartbeatTimer = null;
+
+function reportInstanceHealth(connectionStatus) {
+  if (TICO_INSTANCE_CONFIG.role !== 'secondary' ||
+      typeof process.send !== 'function' ||
+      !process.connected) return;
+
+  try {
+    process.send({
+      type: 'tico:health',
+      instanceId: TICO_INSTANCE_CONFIG.instanceId,
+      connectionStatus: connectionStatus ||
+        (_botSock?.user ? 'connected' : 'connecting'),
+      pid: process.pid,
+      timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.floor(process.uptime()),
+    });
+  } catch (error) {
+    console.error('[Runtime] Não foi possível enviar heartbeat:', error?.message || error);
+  }
+}
+
+if (TICO_INSTANCE_CONFIG.role === 'secondary') {
+  process.on('message', async message => {
+    if (message?.type !== 'tico:community-identity-refresh' ||
+        message.instanceId !== TICO_INSTANCE_CONFIG.instanceId || !_botSock?.user) return;
+    try {
+      const result = await require('./services/tico-vip-comunidade/gestao-identidade')
+        .applyCommunityBotIdentity(_botSock, { instanceId: TICO_INSTANCE_CONFIG.instanceId });
+      if (!result.ok) {
+        console.error('[Tico VIP Comunidade] Atualização de identidade recusada:', result.reason);
+      }
+    } catch (error) {
+      console.error('[Tico VIP Comunidade] Falha ao aplicar identidade:', error?.message || error);
+    }
+  });
+}
+
+function startInstanceHealthReporting() {
+  if (TICO_INSTANCE_CONFIG.role !== 'secondary' ||
+      typeof process.send !== 'function' ||
+      _instanceHeartbeatTimer) return;
+
+  reportInstanceHealth('starting');
+  _instanceHeartbeatTimer = setInterval(() => reportInstanceHealth(), 10_000);
+  _instanceHeartbeatTimer.unref?.();
+}
+
+async function cleanupManagedCommunityRuntime() {
+  if (TICO_INSTANCE_CONFIG.role !== 'primary') return;
+
+  try {
+    const { shutdownSecondaryInstances } = require('./services/tico-vip-comunidade/gerenciador-instancias');
+    await shutdownSecondaryInstances({ signal: 'SIGTERM', timeoutMs: 15_000 });
+  } catch (error) {
+    console.error('[Runtime] Falha ao encerrar as instâncias secundárias:', error?.message || error);
+  }
+
+  try {
+    const { closeSecondaryDatabase } = require('./services/tico-vip-comunidade/conexao-secundaria');
+    await closeSecondaryDatabase();
+  } catch (error) {
+    console.error('[Runtime] Falha ao fechar a conexão de comunidades:', error?.message || error);
+  }
+}
+
 const runtimeShutdown = createFatalShutdown({
   getSocket: () => _botSock,
   setSocket: socket => { _botSock = socket; },
   releaseLock,
   processRef: process,
+  beforeExit: cleanupManagedCommunityRuntime,
   logger: console,
 });
 const encerrarPorFalhaDeEstado = runtimeShutdown.shutdown;
@@ -111,7 +194,42 @@ const {
 } = require('./utils/identity');
 
 // ─── Tico Runtime: protecções do processo ─────────────────────────────────────
-registerProcessGuards({ processRef: process, saveData, releaseLock });
+registerProcessGuards({
+  processRef: process,
+  saveData,
+  releaseLock,
+  gracefulShutdown: async signal => {
+    _gracefulShutdownRequested = true;
+    _instanceLockLost = true;
+    console.log(`[Runtime] Encerrando instância ${TICO_INSTANCE_CONFIG.instanceId} (${signal})...`);
+    reportInstanceHealth('stopping');
+    if (_instanceHeartbeatTimer) {
+      clearInterval(_instanceHeartbeatTimer);
+      _instanceHeartbeatTimer = null;
+    }
+
+    try { ticoScheduler.stopAll(); } catch (error) {
+      console.error('[Runtime] Falha ao parar o Tico Scheduler:', error?.message || error);
+    }
+    try { republicaScheduler.pararCiclo(); } catch (error) {
+      console.error('[Runtime] Falha ao parar o ciclo da República:', error?.message || error);
+    }
+
+    const activeSocket = _botSock;
+    _botSock = null;
+    try { activeSocket?.end?.(new Error('Encerramento solicitado pelo gerenciador de instâncias.')); } catch (error) {
+      console.error('[Runtime] Falha ao fechar o socket WhatsApp:', error?.message || error);
+    }
+
+    saveData();
+    stopPersistence();
+
+    await cleanupManagedCommunityRuntime();
+
+    await releaseLock();
+    await mongoose.disconnect();
+  },
+});
 
 // ─── Logger global ───────────────────────────────────────────────────────────
 // Silencioso, exceto por um "ouvido" para falhas de decrypt Signal. Quando a
@@ -196,6 +314,7 @@ const logger = pino(
 // O encerramento fatal e a protecção contra duplicação pertencem ao Tico Runtime.
 
 async function iniciarBotProtegido() {
+  if (_instanceLockLost || _gracefulShutdownRequested) return;
   try {
     await startBot();
   } catch (error) {
@@ -205,6 +324,7 @@ async function iniciarBotProtegido() {
 
 // ─── Iniciar bot ───────────────────────────────────────────────────────────────
 async function startBot() {
+  if (_instanceLockLost || _gracefulShutdownRequested) return;
   if (_botSock) {
     console.warn('⚠️ startBot() chamado, mas já existe um socket ativo.');
     return;
@@ -317,7 +437,7 @@ async function startBot() {
       console.log('\n📱 Escaneie o QR Code:\n');
       try {
         console.log(await QRCode.toString(qr, { type: 'terminal', small: true }));
-        await QRCode.toFile(path.resolve(__dirname, '../qrcode.png'), qr, { width: 400 });
+        await QRCode.toFile(QR_CODE_FILE, qr, { width: 400 });
       } catch (err) {
         console.error('[QRCode] Erro ao gerar QR:', err.message);
       }
@@ -327,11 +447,11 @@ async function startBot() {
       invalidateGroupQueryCache(sock);
       clearGroupMetadataCache();
       if (_instanceLockLost || runtimeShutdown.isShuttingDown()) return;
-      pararAgendadorAvisosEmprego();
       republicaScheduler.pararCiclo();
       ticoScheduler.stopAll();
       schedulersIniciados = false;
       _botSock = null;
+      reportInstanceHealth('connecting');
 
       const code   = new Boom(lastDisconnect?.error)?.output?.statusCode;
       const motivo = lastDisconnect?.error?.message ?? 'desconhecido';
@@ -379,6 +499,24 @@ async function startBot() {
       const bJid = botIdentidades[0] || null;
       _rejectedWaVersions.clear();
       setBotJid(botIdentidades);
+
+      if (TICO_INSTANCE_CONFIG.role === 'secondary') {
+        try {
+          const identityResult = await require('./services/tico-vip-comunidade/gestao-identidade')
+            .applyCommunityBotIdentity(sock, { instanceId: TICO_INSTANCE_CONFIG.instanceId });
+          if (!identityResult.ok) {
+            console.error('[Tico VIP Comunidade] Sessão secundária recusada:', identityResult.reason);
+            reportInstanceHealth('number_mismatch');
+            return;
+          }
+        } catch (error) {
+          console.error('[Tico VIP Comunidade] Não foi possível validar a identidade da sessão:', error?.message || error);
+          reportInstanceHealth('number_mismatch');
+          return;
+        }
+      }
+
+      reportInstanceHealth('connected');
       console.log(`✅ Bot conectado! JID: ${bJid || 'indisponível'}\n`);
 
       // Actualiza o socket em cada reconexão sem criar intervalos duplicados.
@@ -395,9 +533,34 @@ async function startBot() {
 
         initPetScheduler(sock);
         atividadeSemanalHandler.iniciarAgendadorAtividade(sock);
+
+        if (TICO_INSTANCE_CONFIG.role === 'secondary') {
+          const communityScheduledMessages = require('./services/tico-vip-comunidade/mensagens-programadas-runtime');
+          ticoScheduler.scheduleInterval(
+            'community-scheduled-messages:' + TICO_INSTANCE_CONFIG.instanceId,
+            () => communityScheduledMessages.processDueMessages(sock).catch(error => {
+              console.error('[Tico VIP Comunidade] Erro nas mensagens programadas:', error?.message || error);
+            }),
+            communityScheduledMessages.SCHEDULE_INTERVAL_MS,
+            { initialDelayMs: 0, runImmediately: true },
+          );
+        } else {
+          const communityScheduledMessages = require('./services/tico-vip-comunidade/mensagens-programadas-runtime');
+          const lifetimeGrants = require('./config/tico-vip-comunidade-vitalicio')
+            .TICO_VIP_COMUNIDADE_LIFETIME_GRANTS;
+          if (lifetimeGrants.length) {
+            ticoScheduler.scheduleInterval(
+              'community-lifetime-grant-scheduled-messages',
+              () => communityScheduledMessages.processDueLifetimeGrantMessages(sock).catch(error => {
+                console.error('[Tico VIP Comunidade] Erro nos agendamentos vitalícios:', error?.message || error);
+              }),
+              communityScheduledMessages.SCHEDULE_INTERVAL_MS,
+              { initialDelayMs: 0, runImmediately: true },
+            );
+          }
+        }
         initQuizRankingScheduler(sock, new Set());
         iniciarAgendador();
-        iniciarAgendadorAvisosEmprego(sock);
         republicaScheduler.iniciarCiclo(sock);
 
         const cobrancaHandler = require('./handlers/cobranca');
@@ -417,12 +580,27 @@ async function startBot() {
           }),
         ]), 15 * 60 * 1000);
 
+        if (TICO_INSTANCE_CONFIG.role === 'primary') {
+          cobrancaHandler.processCommunityBillingMaintenance(sock).catch(error => {
+            console.error('[Tico VIP Comunidade] Erro na manutenção das assinaturas:', error.message);
+          });
+          ticoScheduler.scheduleInterval(
+            'community-billing-maintenance',
+            () => cobrancaHandler.processCommunityBillingMaintenance(sock).catch(error => {
+              console.error('[Tico VIP Comunidade] Erro na manutenção das assinaturas:', error.message);
+            }),
+            15 * 60 * 1000,
+            { initialDelayMs: 30_000 },
+          );
+        }
+
         ticoScheduler.scheduleInterval(
           'download-temp-cleanup',
           () => downloadsHandler.limparTmpAntigos(10 * 60 * 1000),
           5 * 60 * 1000,
         );
         downloadsHandler.limparTmpAntigos(10 * 60 * 1000);
+        empresasSistemaCLT.iniciarAgendador(sock);
 
         schedulersIniciados = true;
         console.log('[Schedulers] Iniciados.');
@@ -495,13 +673,17 @@ app.use((err, req, res, next) => {
   return res.status(500).json({ error: 'Erro interno do servidor.' });
 });
 
-app.listen(port, () => console.log(`🌐 Servidor web do bot rodando na porta ${port}`));
+if (TICO_INSTANCE_CONFIG.role === 'primary' || process.env.TICO_INSTANCE_WEB_SERVER === '1') {
+  app.listen(port, () => console.log(`🌐 Servidor web do bot rodando na porta ${port}`));
+} else {
+  console.log('🌐 Servidor web desativado nesta instância secundária para evitar conflito de portas.');
+}
 
 // ── Iniciar ───────────────────────────────────────────────────────────────────
 async function main() {
-  const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/piroquinhas';
+  const mongoUri = TICO_INSTANCE_CONFIG.mongoUri;
   try {
-    console.log('⏳ Conectando ao MongoDB...');
+    console.log('⏳ Conectando ao MongoDB (' + TICO_INSTANCE_CONFIG.role + (TICO_INSTANCE_CONFIG.role === 'secondary' ? ':' + TICO_INSTANCE_CONFIG.instanceId : '') + ')...');
     await mongoose.connect(mongoUri);
     console.log('✅ MongoDB conectado com sucesso!');
     await require('./utils/prefixos').hydratePrefixCache();
@@ -517,6 +699,26 @@ async function main() {
     _instanceLockLost = true;
     encerrarPorFalhaDeEstado(`lock exclusivo do WhatsApp perdido: ${motivo}`);
   });
+  startInstanceHealthReporting();
+
+  // O processo principal recupera as instâncias comunitárias ativas do único
+  // banco secundário compartilhado. Falhas nessa infraestrutura não derrubam
+  // o número principal nem impedem sua conexão ao WhatsApp.
+  if (TICO_INSTANCE_CONFIG.role === 'primary') {
+    try {
+      const { synchronizeActiveCommunities } = require('./services/tico-vip-comunidade/runtime');
+      const resultadoComunidades = await synchronizeActiveCommunities();
+      console.log(
+        '[Tico VIP Comunidade] Sincronização concluída: ' +
+        resultadoComunidades.activeSubscriptions + ' assinatura(s) ativa(s).'
+      );
+    } catch (error) {
+      console.error(
+        '[Tico VIP Comunidade] Não foi possível sincronizar as instâncias secundárias:',
+        error?.message || error
+      );
+    }
+  }
 
   // O MongoDB é a fonte de verdade dos relacionamentos. Recuperá-los antes de
   // abrir o socket evita que mensagens cheguem enquanto o Map ainda está vazio.

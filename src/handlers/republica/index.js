@@ -59,9 +59,9 @@ function textoAjuda(prefixo) {
     p + 'republica emenda limite-imposto <0-5> — referendo constitucional especial',
     p + 'republica consultas — consultas abertas',
     '',
-    '*POLÍTICAS SOCIAIS*',
-    p + 'republica bolsa solicitar — solicitar Bolsa Família do Tico',
-    p + 'republica bolsa status — consultar benefício',
+    '*POLÍTICA SOCIAL*',
+    p + 'bolsa solicitar - solicitar Bolsa Tico (independente do Modo República)',
+    p + 'bolsa status - consultar Bolsa Tico',
     p + 'republica licenca — consultar licença parental',
     '',
     '*RECOMPENSAS*',
@@ -245,7 +245,7 @@ async function mostrarTesouro(sock, msg, idGrupo) {
   return sock.sendMessage(idGrupo, {
     text:
       '🏦 *TESOURO NACIONAL — CONTAS DO GRUPO*\n\n' +
-      '👨‍👩‍👧 Bolsa Família (40%): *' + formatar(t.bolsaFamilia) + '*\n' +
+      '👨‍👩‍👧 Bolsa Tico (40%): *' + formatar(t.bolsaFamilia) + '*\n' +
       '👶 Licença parental (20%): *' + formatar(t.licencaParental) + '*\n' +
       '🎉 Eventos (15%): *' + formatar(t.eventos) + '*\n' +
       '🏗️ Desenvolvimento (10%): *' + formatar(t.desenvolvimento) + '*\n' +
@@ -512,6 +512,27 @@ async function publicarDecreto(sock, msg, idGrupo, usuarioRaw, args) {
 }
 
 async function processarCiclo(sock) {
+  // O Bolsa Tico tem ciclo social próprio e continua activo com a República desligada.
+  let gruposComBolsa = [];
+  try {
+    gruposComBolsa = await social.listarGruposComBolsaAtiva();
+  } catch (error) {
+    console.error('[Bolsa Tico] Falha ao consultar cadastros activos:', error?.stack || error?.message || error);
+  }
+  for (const idGrupoBolsa of gruposComBolsa) {
+    try {
+      const pagamentos = await social.processarBolsaGrupo(idGrupoBolsa);
+      for (const pagamento of pagamentos) {
+        if (pagamento.valor > 0) await enviarMensagemTico(sock, pagamento.id, {
+          text: '🎒 *BOLSA TICO - PAGAMENTO DIÁRIO*' + String.fromCharCode(10) + String.fromCharCode(10) +
+            'Você recebeu *' + formatar(pagamento.valor) + '* do Fundo Bolsa Tico.' + String.fromCharCode(10) +
+            'O pagamento foi registado no histórico social do grupo.',
+        }).catch(() => {});
+      }
+    } catch (error) {
+      console.error('[Bolsa Tico] Falha no ciclo do grupo:', idGrupoBolsa, error?.stack || error?.message || error);
+    }
+  }
   const ativos = await GrupoConfig.find({ republicaAtivo: true }, { idGrupo: 1 }).lean();
   for (const grupo of ativos) {
     const idGrupo = grupo.idGrupo;
@@ -592,12 +613,6 @@ async function processarCiclo(sock) {
       }
 
       await processarConsultas(sock, idGrupo);
-      const pagamentosBolsa = await social.processarBolsaGrupo(idGrupo);
-      for (const pagamento of pagamentosBolsa) {
-        if (pagamento.valor > 0) await enviarMensagemTico(sock, pagamento.id, {
-          text: '👨‍👩‍👧 *BOLSA FAMÍLIA DO TICO — PAGAMENTO DIÁRIO*\n\nVocê recebeu *' + formatar(pagamento.valor) + '* do Fundo Bolsa Família.\n\nO pagamento foi registado nas contas públicas do seu grupo.',
-        }).catch(() => {});
-      }
       const pagamentosLicenca = await social.processarLicencasGrupo(idGrupo);
       for (const pagamento of pagamentosLicenca) {
         if (pagamento.valor > 0) await enviarMensagemTico(sock, pagamento.id, {
@@ -705,7 +720,7 @@ async function handleRepublica(sock, msg, idGrupo, caption, senderJid, senderAlt
       text: '🇧🇷 *MODO REPÚBLICA DESACTIVADO.*\n\nOs ciclos políticos e pagamentos automáticos foram pausados. Tesouro, leis, impostos e histórico foram preservados.',
     }, { quoted: msg });
   }
-  if (!(await modoAtivo(idGrupo))) return sock.sendMessage(idGrupo, {
+  if (!(await modoAtivo(idGrupo)) && acao !== 'bolsa') return sock.sendMessage(idGrupo, {
     text: '🇧🇷 O Modo República está desligado. Um administrador pode activá-lo com /republica on.',
   }, { quoted: msg });
 
@@ -968,31 +983,30 @@ async function handleRepublica(sock, msg, idGrupo, caption, senderJid, senderAlt
     if (sub === 'solicitar') {
       const resultado = await social.solicitarBolsa(idGrupo, senderJid);
       const mensagens = {
-        MODO_DESLIGADO: 'O Modo República está desligado.',
-        MEMBRO_JA_VINCULADO: 'Um integrante desta família já está associado a outro benefício activo.',
-        CARTEIRA_EXTERNA: 'O Bolsa Família do Tico só pode ser pago em Pratas da carteira interna do Tico; contas vinculadas ficam fora do programa.',
+        MEMBRO_JA_VINCULADO: 'Um integrante desta família já está associada a outro benefício activo.',
+        CARTEIRA_EXTERNA: 'O Bolsa Tico só pode ser pago em Pratas da carteira interna do Tico; contas vinculadas ficam fora do programa.',
       };
       if (!resultado.ok) return sock.sendMessage(idGrupo, { text: '❌ ' + (mensagens[resultado.motivo] || 'Não foi possível solicitar o benefício.') }, { quoted: msg });
       return sock.sendMessage(idGrupo, {
-        text: '👨‍👩‍👧 *SOLICITAÇÃO DO BOLSA FAMÍLIA DO TICO REGISTADA*\n\nO pedido será avaliado pela média de rendimentos dos últimos 7 dias. O pagamento, quando elegível, será diário e sairá exclusivamente do Fundo Social.',
+        text: '👨‍👩‍👧 *SOLICITAÇÃO DO BOLSA TICO REGISTADA*\n\nO pedido será avaliado pela média de rendimentos dos últimos 7 dias. O pagamento, quando elegível, será diário e sairá exclusivamente do Fundo Social.',
       }, { quoted: msg });
     }
     if (sub === 'status') {
       const familia = await social.montarFamilia(idGrupo, senderJid);
       const beneficio = await require('../../models/RepublicaBeneficio').findOne({ idGrupo, householdKey: familia.householdKey }).lean();
-      if (!beneficio) return sock.sendMessage(idGrupo, { text: 'Você ainda não tem pedido registado. Use /republica bolsa solicitar.' }, { quoted: msg });
+      if (!beneficio) return sock.sendMessage(idGrupo, { text: 'Você ainda não tem pedido registado. Use /bolsa solicitar.' }, { quoted: msg });
       const valorDiarioPrevisto = social.calcularBolsa(beneficio.dependentes || []);
       const situacoes = {
         renda_acima_do_limite: 'suspenso por renda acima do limite',
         CARTEIRA_EXTERNA: 'não elegível: carteira externa',
-        FUNDO_INSUFICIENTE: 'aguardando recursos do Fundo Bolsa Família',
+        FUNDO_INSUFICIENTE: 'aguardando recursos do Fundo Bolsa Tico',
         null: 'aguardando primeira avaliação',
       };
       const situacaoBeneficio = beneficio.motivoSuspensao
         ? (situacoes[beneficio.motivoSuspensao] || beneficio.motivoSuspensao)
         : (beneficio.ativo ? 'activo' : 'suspenso');
       return sock.sendMessage(idGrupo, {
-        text: '👨‍👩‍👧 *BOLSA FAMÍLIA DO TICO*\n\nSituação: *' + situacaoBeneficio +
+        text: '👨‍👩‍👧 *BOLSA TICO*\n\nSituação: *' + situacaoBeneficio +
           '*\nValor diário previsto: *' + formatar(valorDiarioPrevisto) +
           '*\nÚltimo pagamento: *' + (beneficio.ultimoPagamentoDia || 'nenhum') +
           '*\nRegra de protecção até: *' + (beneficio.protecaoAte || 'não activa') + '*',

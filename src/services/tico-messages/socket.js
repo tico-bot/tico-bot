@@ -229,14 +229,18 @@ function formatarSaidaTico(texto) {
       .test(tituloNormalizado);
   const compactarAvisoAcesso = /^⚠\uFE0F?\s*MODO GRATIS$/u.test(tituloNormalizado);
   const compactarQuiz = /\bHOJE TEM PREMIACAO DE QUIZ\b/u.test(tituloNormalizado);
+  const tituloSemDecoracao = tituloNormalizado.replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/gu, ' ').trim();
+  const compactarEmpregos = tituloSemDecoracao === 'EMPREGOS';
+  const compactarCLT = /^💼\s*\*CLT\s*[·•]/u.test(primeiraLinha);
+  const compactarResultadoSelecao = /\bRESULTADO DA SELECAO\b/u.test(tituloNormalizado);
   const compactarFamilia =
-    /\b(?:FILHOS?|FAMILIA|BEBE NASCEU|NASCIMENTO|RELACIONAMENTO NECESSARIO|AGUARDE UM POUCO|DESSA VEZ NAO DEU CERTO|QUASE LA|NAO FOI DESTA VEZ|TUDO CERTO|SALDO INSUFICIENTE|NOME INVALIDO|NOME MUITO LONGO|NOME ATUALIZADO|COMO RENOMEAR|ESCOLHA QUAL FILHO RENOMEAR|NUMERO INVALIDO|NAO FOI POSSIVEL COMPRAR O REMEDIO|NAO FOI POSSIVEL RENOMEAR|NENHUM CUIDADO DISPONIVEL)\b/u
+    /\b(?:FILHOS?|FAMILIA|BRINCOU|BEBE NASCEU|NASCIMENTO|RELACIONAMENTO NECESSARIO|AGUARDE UM POUCO|DESSA VEZ NAO DEU CERTO|QUASE LA|NAO FOI DESTA VEZ|TUDO CERTO|SALDO INSUFICIENTE|NOME INVALIDO|NOME MUITO LONGO|NOME ATUALIZADO|COMO RENOMEAR|ESCOLHA QUAL FILHO RENOMEAR|NUMERO INVALIDO|NAO FOI POSSIVEL COMPRAR O REMEDIO|NAO FOI POSSIVEL RENOMEAR|NENHUM CUIDADO DISPONIVEL)\b/u
       .test(tituloNormalizado);
   const normalizado = montarCartaoTico(texto);
   // Cabeçalhos de categoria são exclusivos dos menus; respostas de comandos
   // mantêm apenas o cartão com o título específico da mensagem.
   const formatado = formatarMensagemGeral(normalizado, { incluirCabecalhoCategoria: false });
-  if (compactarFiltrosConteudo) {
+  if (compactarFiltrosConteudo || compactarEmpregos || compactarCLT || compactarResultadoSelecao) {
     return compactarMolduraCabecalhoOrnamentadaCartaoTico(formatado);
   }
   if (compactarQuiz) {

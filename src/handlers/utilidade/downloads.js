@@ -11,6 +11,7 @@ const { sendPlayInteractiveMenu } = require('./play-interactive');
 const { escolherAvisoInterativo } = require('./avisos-interativos');
 const { createYoutubeRequestQueue } = require('../../services/tico-queue');
 const { localMediaCache } = require('../../services/tico-media/local-cache');
+const { ticoPlaylistService } = require('../../services/tico-vip-comunidade/playlist');
 const { getSenderJid, getAlternateSenderJids, normalizarJid } = require('../../utils/identity');
 const { isVipGroupActive } = require('../tico-vip');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
@@ -2961,6 +2962,7 @@ async function enviarApresentacaoPlay(sock, jid, msg, {
   cardBuffer = null,
   getPrefix,
   modoInterativo = true,
+  interactiveToken = null,
 } = {}) {
   const P = typeof getPrefix === 'function' ? getPrefix(jid) : '/';
   const textoResumo = formatarResultadoPlay(
@@ -2979,9 +2981,14 @@ async function enviarApresentacaoPlay(sock, jid, msg, {
 
   let menuEnviado = false;
   try {
+    const playlistAccess = interactiveToken
+      ? await ticoPlaylistService.checkAvailability(jid).catch(() => ({ available: false }))
+      : { available: false };
     menuEnviado = await sendPlayInteractiveMenu(sock, jid, {
       bodyText: '🎛️ Escolha como deseja receber esta música.',
       imageBuffer: cardBuffer,
+      interactiveToken,
+      playlistEnabled: playlistAccess.available,
     });
   } catch (err) {
     log.warn('[play] Não foi possível enviar os botões interativos; a ficha e os comandos alternativos já foram enviados:', err.message);
@@ -3086,6 +3093,7 @@ async function handleSomInternal(sock, msg, jid, caption, getPrefix, pendingMusi
     cardBuffer,
     getPrefix,
     modoInterativo,
+    interactiveToken: pendenciaMusica.interactiveToken,
   });
   await sock.sendMessage(jid, { audio: audioBuffer, mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });
   await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
@@ -3099,6 +3107,59 @@ async function handleSom(sock, msg, jid, caption, getPrefix, pendingMusic, inter
   );
 }
 // ──────────────────────────────────────────────────────────────────────────────
+
+async function handlePlaylistSave(sock, msg, jid, pendingMusic, interactiveToken) {
+  const token = String(interactiveToken || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{16}$/.test(token)) {
+    return sock.sendMessage(jid, {
+      text: '⚠️ Não consegui identificar a música deste botão. Faça uma nova pesquisa com /play.',
+    }, { quoted: msg });
+  }
+
+  const pending = [...new Set(pendingMusic.values())]
+    .find(item => item?.interactiveToken === token);
+  if (!pending) {
+    return sock.sendMessage(jid, {
+      text: '⌛ Esta opção expirou. Pesquise novamente com /play para salvar a música.',
+    }, { quoted: msg });
+  }
+
+  const senderKeys = getPendingMusicKeys(msg);
+  if (!senderKeys.some(key => pending.interactiveOwnerKeys?.has(key))) {
+    return sock.sendMessage(jid, {
+      text: '🔒 Este botão pertence a quem fez a pesquisa. Use /play para escolher sua própria música.',
+    }, { quoted: msg });
+  }
+
+  const result = await ticoPlaylistService.saveTrack(getSenderJid(msg), pending, jid);
+  if (result.ok && result.status === 'ALREADY_SAVED') {
+    return sock.sendMessage(jid, {
+      text: 'ℹ️ *JÁ ESTÁ NA PLAYLIST*\n' + result.track.title + '\n📚 ' + result.count + '/' + result.limit + ' músicas.',
+    }, { quoted: msg });
+  }
+  if (result.ok && result.status === 'SAVED') {
+    return sock.sendMessage(jid, {
+      text: '✅ *ADICIONADA À PLAYLIST*\n' + result.track.title + '\n📚 ' + result.count + '/' + result.limit + ' músicas.',
+    }, { quoted: msg });
+  }
+
+  const messages = {
+    COMMUNITY_ONLY: '🎧 O Tico Playlist é um benefício exclusivo do Tico VIP Comunidade.',
+    GROUP_NOT_LINKED: '🔒 Este grupo não está vinculado à assinatura do Tico VIP Comunidade.',
+    LOCAL_ONLY: '⚠️ O Tico Playlist não está disponível no momento.',
+    SUBSCRIPTION_UNAVAILABLE: '⚠️ Não consegui confirmar a assinatura do Tico VIP Comunidade agora. Tente novamente.',
+    INACTIVE_SUBSCRIPTION: '🔒 O Tico Playlist exige uma assinatura ativa do Tico VIP Comunidade.',
+    DEDICATED_NUMBER_NOT_CONFIGURED: '⏳ O Tico Playlist será liberado após configurar o número dedicado desta assinatura.',
+    INVALID_USER: '⚠️ Não consegui identificar sua conta do WhatsApp para salvar esta música.',
+    MUSIC_UNAVAILABLE: '⚠️ Não foi possível recuperar o áudio desta pesquisa. Faça uma nova busca.',
+    LOCAL_STORAGE_UNAVAILABLE: '⚠️ O Tico Playlist não está disponível no momento.',
+    PLAYLIST_FULL: '🎵 Sua playlist atingiu o limite de ' + result.limit + ' músicas. Remova uma faixa antes de adicionar outra.',
+    SAVE_CONFLICT: '⚠️ A playlist foi alterada ao mesmo tempo. Tente salvar novamente.',
+  };
+  return sock.sendMessage(jid, {
+    text: messages[result.reason] || '⚠️ Não foi possível adicionar esta música à playlist.',
+  }, { quoted: msg });
+}
 
 // !playmp4
 async function handlePlayMp4(sock, msg, jid, getPrefix, pendingMusic, interactiveToken = null) {
@@ -3364,6 +3425,7 @@ module.exports = {
   handleTiktok:        safeHandler(handleTiktok),
   handleAudioDownload: safeHandler(handleAudioDownload),
   handleSom:           safeHandler(handleSom),
+  handlePlaylistSave:  safeHandler(handlePlaylistSave),
   handlePlayMp4:       safeHandler(handlePlayMp4),
   handlePlayDoc:       safeHandler(handlePlayDoc),
   handlePinterest:     safeHandler(handlePinterest),

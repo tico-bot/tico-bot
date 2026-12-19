@@ -5,15 +5,25 @@
 
 // ─── Importar módulos específicos (mesma pasta) ───────────────────────────
 
-// Emprego
+// Tico CLT — fachada de compatibilidade para o roteador existente.
 const {
   handleProcurarEmprego,
+  handleCargos,
   handleTrabalhar,
   handlePromocao,
   handleEmprego,
   handleDemitir,
   handleMenuWork,
-} = require('./emprego');
+  handleEmpresa,
+  handleProporVaga,
+  handlePropostas,
+  handleAceitarProposta,
+  handleRecusarProposta,
+  handleMeuContrato,
+  handleFolha,
+  handleDemitirFuncionario,
+  handlePedirDemissao,
+} = require('../trabalho');
 
 // brincadeiras
 const {
@@ -35,7 +45,11 @@ const {
   handleAdotarFilho,
   handleVerFilho,
   handleFamilia,
-  handleCuidarFilho,
+  handleCuidarFilhosLegado,
+  handleAlimentarFilho,
+  handleDormirFilho,
+  handleCarinhoFilho,
+  handleBrincarFilho,
   handleRemedioFilho,
   handleRenomearFilho,
   iniciarAgendador,
@@ -44,7 +58,7 @@ const {
 
 // Economia
 const {
-  handleGold, handleLoja, handleLojaFood, handleLojaPet, handleLojaTec, handleLojaCasal,
+  handleGold, handleLoja, handleLojaFood, handleLojaPet, handleLojaFamilia, handleLojaTec, handleLojaCasal,
   handleComprar, handleVender, handleInventario, handleLojaCategoria, handleSelecionarItemLoja,
   handleConfirmarCompraInterativa, handleCancelarCompraInterativa, handlePix, handlePixMulti, handlePixDoar,
   handleApostar, handleExtrato, handleGarimpar, handleMinerios, handleSlots, handleCorrida,
@@ -190,6 +204,7 @@ module.exports = {
   handleLoja,
   handleLojaFood,
   handleLojaPet,
+  handleLojaFamilia,
   handleLojaTec,
   handleLojaCasal,
   handleLojaCategoria,
@@ -290,7 +305,11 @@ handleTentarFilho,
 handleAdotarFilho,
 handleVerFilho,
 handleFamilia,
-handleCuidarFilho,
+handleCuidarFilhosLegado,
+handleAlimentarFilho,
+handleDormirFilho,
+handleCarinhoFilho,
+handleBrincarFilho,
 handleRemedioFilho,
 handleRenomearFilho,
 iniciarAgendador,
@@ -366,13 +385,23 @@ tratarSaidaPessoaAdotada,
   handleRoubarBanco,
   handlePolicia,
 
-// Emprego
+// Tico CLT
   handleProcurarEmprego,
+  handleCargos,
   handleTrabalhar,
   handlePromocao,
   handleEmprego,
   handleDemitir,
   handleMenuWork,
+  handleEmpresa,
+  handleProporVaga,
+  handlePropostas,
+  handleAceitarProposta,
+  handleRecusarProposta,
+  handleMeuContrato,
+  handleFolha,
+  handleDemitirFuncionario,
+  handlePedirDemissao,
 
   // ── Utilitários (2 funções) ───────────────────────────────────────────────
   getUserId,
