@@ -387,6 +387,14 @@ test('/planos apresenta os valores e instruções com a identidade visual do Tic
   const messageLines = message.split(String.fromCharCode(10));
   const basicPriceLine = messageLines.findIndex(line => line.includes('R$ 4,99/mês por grupo'));
   assert.ok(basicPriceLine > 0);
+  const communitySectionLine = messageLines.findIndex(line => line.includes('TICO VIP COMUNIDADE'));
+  const discountSectionLine = messageLines.findIndex(line => line.includes('DESCONTOS POR PAGAMENTO ANTECIPADO'));
+  const renewalSectionLine = messageLines.findIndex(line => line.includes('RENOVAÇÃO E CONSULTA'));
+  const sectionDivider = '┋━━━━━━━━━━━━━━━━━━━━';
+  assert.ok(discountSectionLine > communitySectionLine, 'descontos devem ficar depois dos planos');
+  assert.ok(discountSectionLine < renewalSectionLine, 'descontos devem ficar imediatamente antes da renovação');
+  assert.equal(messageLines[discountSectionLine - 1], sectionDivider);
+  assert.equal(messageLines[renewalSectionLine - 1], sectionDivider);
   assert.equal(messageLines.at(-1), '┗━━ ⋆｡𖦹°⭒✦⭒°𖦹｡⋆ ━━┛');
   assert.match(message, /MAIS DE 600 COMANDOS/);
   assert.match(message, /Jogos, figurinhas, downloads, relacionamentos, ferramentas administrativas/i);
