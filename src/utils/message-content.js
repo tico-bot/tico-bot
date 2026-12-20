@@ -12,6 +12,7 @@ const MESSAGE_WRAPPERS = [
   'groupStatusMessage',
   'groupStatusMessageV2',
   'deviceSentMessage',
+  'audioStickerMessage',
   'lottieStickerMessage',
   'spoilerMessage',
   'botInvokeMessage',
@@ -20,6 +21,9 @@ const MESSAGE_WRAPPERS = [
   'eventCoverImage',
   'statusMentionMessage',
   'groupStatusMentionMessage',
+  'questionMessage',
+  'questionReplyMessage',
+  'newsletterAdminProfileMessage',
 ];
 
 function obterMensagemRaiz(message) {
@@ -64,13 +68,18 @@ function unwrapMessageContent(message) {
 
 const MESSAGE_TYPE_CATEGORIES = Object.freeze({
   imageMessage: 'image',
+  instantImageMessage: 'image',
   videoMessage: 'video',
+  instantVideoMessage: 'video',
   ptvMessage: 'video',
   audioMessage: 'audio',
+  musicMessage: 'audio',
   documentMessage: 'document',
   stickerMessage: 'sticker',
+  audioStickerMessage: 'sticker',
   lottieStickerMessage: 'sticker',
   stickerPackMessage: 'sticker',
+  audioStickerPackMessage: 'sticker',
   contactMessage: 'contact',
   contactsArrayMessage: 'contact',
   locationMessage: 'location',
@@ -165,6 +174,9 @@ function classifyMessageTypes(message) {
     if (layer.interactiveMessage) {
       addInteractiveMediaCategories(layer.interactiveMessage, categories);
     }
+
+    // Eventos podem carregar uma localização além dos dados do evento.
+    if (layer.eventMessage?.location) categories.add('location');
   }
 
   return categories;
@@ -183,6 +195,9 @@ const NON_USER_MESSAGE_TYPES = new Set([
   'encReactionMessage',
   'statusMentionMessage',
   'groupStatusMentionMessage',
+  'questionMessage',
+  'questionReplyMessage',
+  'newsletterAdminProfileMessage',
   'statusNotificationMessage',
 ]);
 

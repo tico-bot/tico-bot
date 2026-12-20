@@ -161,3 +161,138 @@ test('reconhece convite nativo mesmo dentro de mensagem temporária ou pagamento
   assert.equal(hasNativeGroupInviteMessage({ groupInviteMessage: { inviteCode: 'curto' } }), false);
   assert.equal(hasNativeGroupInviteMessage({ conversation: 'texto comum' }), false);
 });
+
+
+test('normaliza links disfarçados sem alterar a mensagem original', () => {
+  const cases = [
+    ['hxxps://site[.]malicioso[.]com/oferta', 'https://site.malicioso.com/oferta'],
+    ['http://site(dot)malicioso(dot)com', 'http://site.malicioso.com'],
+    ['site dot malicioso dot com/oferta', 'site.malicioso.com/oferta'],
+    ['ｅｘａｍｐｌｅ．ｃｏｍ', 'example.com'],
+  ];
+
+  for (const [input, expected] of cases) {
+    assert.equal(normalizarTextoParaDeteccaoLinks(input), expected, input);
+  }
+});
+
+test('extrai URLs de parâmetros de botões interativos, mas ignora thumbnail e mensagem citada', () => {
+  const content = {
+    interactiveMessage: {
+      nativeFlowMessage: {
+        buttons: [{
+          name: 'cta_url',
+          buttonParamsJson: JSON.stringify({ url: 'https://site-malicioso.example/rota' }),
+        }],
+      },
+      header: { jpegThumbnail: Buffer.from('https://nao-deve-ser-analisado') },
+    },
+    extendedTextMessage: {
+      text: 'Resposta normal.',
+      contextInfo: {
+        quotedMessage: { conversation: 'https://link-citado.example' },
+      },
+    },
+  };
+
+  const extracted = extractMessageTextForLinkDetection(content);
+  assert.match(extracted, /site-malicioso\.example/);
+  assert.match(extracted, /Resposta normal/);
+  assert.doesNotMatch(extracted, /nao-deve-ser-analisado/);
+  assert.doesNotMatch(extracted, /link-citado\.example/);
+});
+
+test('ignora convite nativo do próprio grupo quando o grupo de destino está identificado', () => {
+  const invite = {
+    groupInviteMessage: {
+      inviteCode: 'AbCdEf123456',
+      groupJid: CURRENT,
+    },
+  };
+  const externalInvite = {
+    groupInviteMessage: {
+      inviteCode: 'AbCdEf123456',
+      groupJid: OTHER,
+    },
+  };
+
+  assert.equal(hasNativeGroupInviteMessage(invite, CURRENT), false);
+  assert.equal(hasNativeGroupInviteMessage(externalInvite, CURRENT), true);
+  assert.equal(hasNativeGroupInviteMessage(invite), true,
+    'sem o contexto do grupo atual, mantém o comportamento seguro anterior');
+});
+
+
+test('normaliza mais de um separador dot/ponto na mesma URL', () => {
+  assert.equal(
+    normalizarTextoParaDeteccaoLinks('site dot subdominio dot com/oferta'),
+    'site.subdominio.com/oferta',
+  );
+  assert.equal(
+    normalizarTextoParaDeteccaoLinks('site ponto malicioso ponto com/oferta'),
+    'site.malicioso.com/oferta',
+  );
+});
+
+test('não transforma expressões comuns com "ponto de" em domínios', () => {
+  const mensagens = [
+    'um momento, deixe-me chegar em casa. estou no ponto de ônibus',
+    'estou num ponto de ônibus',
+    'te encontro no ponto da avenida',
+    'aguarde no ponto do ônibus',
+    'estou naquele ponto de referência',
+  ];
+
+  for (const mensagem of mensagens) {
+    assert.equal(normalizarTextoParaDeteccaoLinks(mensagem), mensagem, mensagem);
+  }
+});
+
+
+test('extrai notas e URLs visíveis dos formatos adicionais de pagamento', () => {
+  const content = {
+    invoiceMessage: {
+      note: 'NOVO GRUPO: https://chat.whatsapp.com/Fatura123456',
+      token: 'https://token-opaco.nao-analisar.example',
+    },
+    paymentReminderMessage: {
+      description: 'Pagar por aqui: https://pagamento-nao-autorizado.example/cobrar',
+    },
+    splitPaymentMessage: {
+      description: 'Divisão disponível em https://divisao-nao-autorizada.example/pagar',
+    },
+    opaqueData: {
+      paymentNoteMsgBody: 'Veja o aviso https://nota-pagamento.example/aviso',
+      clientUrl: 'https://cliente-pagamento.example/continuar',
+      qrUrl: 'https://qr-pagamento.example/pix',
+    },
+    sendPaymentMessage: {
+      transactionData: 'https://transacao-opaca.nao-analisar.example',
+      requestMessageKey: { id: 'https://id-opaco.nao-analisar.example' },
+    },
+  };
+
+  const extracted = extractMessageTextForLinkDetection(content);
+  assert.match(extracted, /chat\.whatsapp\.com\/Fatura123456/);
+  assert.match(extracted, /pagamento-nao-autorizado\.example/);
+  assert.match(extracted, /divisao-nao-autorizada\.example/);
+  assert.match(extracted, /nota-pagamento\.example/);
+  assert.match(extracted, /cliente-pagamento\.example/);
+  assert.match(extracted, /qr-pagamento\.example/);
+  assert.doesNotMatch(extracted, /token-opaco|transacao-opaca|id-opaco/);
+});
+
+test('extrai nota direta em string nos payloads RequestPayment e SendPayment', () => {
+  const content = {
+    requestPaymentMessage: {
+      noteMessage: 'Link da cobrança: https://cobranca-request.example/pix',
+    },
+    sendPaymentMessage: {
+      noteMessage: 'Confirmação em https://confirmacao-send.example/recibo',
+    },
+  };
+
+  const extracted = extractMessageTextForLinkDetection(content);
+  assert.match(extracted, /cobranca-request\.example/);
+  assert.match(extracted, /confirmacao-send\.example/);
+});

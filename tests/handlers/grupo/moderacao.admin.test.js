@@ -103,8 +103,6 @@ test('ADM comum pode usar /ban', async () => {
   await handleBan(h.sock, h.msg, h.content, group, bot, {});
 
   assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
-  const aviso = h.replies.find(reply => typeof reply.text === 'string');
-  assertCartaoCompacto(aviso.text, '🔨 PARTICIPANTE BANIDO');
 });
 
 test('/mute @all e /desmute @all usam cartões compactos', async () => {
@@ -235,7 +233,67 @@ test('/ban não espera o envio do vídeo e do áudio para confirmar a remoção'
     await Promise.resolve();
     assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
     assert.equal(tentativaDeMidia, true);
-    assert.match(h.replies.at(-1).text, /foi banido/);
+    assert.equal(h.replies.some(reply => /foi banido/.test(reply.text || '')), false);
+    assert.equal(h.replies.length, 0, 'não deve enviar um aviso textual além da legenda da mídia');
+  } finally {
+    fs.promises.readFile = leituraOriginal;
+  }
+});
+
+test('/ban usa a mensagem e a mídia personalizadas do grupo', async () => {
+  const fs = require('fs');
+  const leituraOriginal = fs.promises.readFile;
+  const h = makeHarness();
+  const enviados = [];
+  h.content.extendedTextMessage.text = '/ban @5511999999999';
+  h.sock.sendMessage = async (_jid, payload) => enviados.push(payload);
+  fs.promises.readFile = async () => Buffer.from('audio personalizado');
+
+  const configBanLoader = async () => ({
+    banMensagem: '{nome} foi removido de #nomedogp#! #numerodele#',
+    banMidia: Buffer.from('imagem personalizada').toString('base64'),
+    banMidiaTipo: 'image',
+    banMidiaMime: 'image/jpeg',
+    banMidiaGif: false,
+  });
+
+  try {
+    await handleBan(h.sock, h.msg, h.content, group, bot, {}, configBanLoader);
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
+    const imagem = enviados.find(payload => payload.image);
+    assert.ok(imagem, 'deve enviar a mídia visual personalizada');
+    assert.match(imagem.caption, /Membro teste foi removido/);
+    assert.match(imagem.caption, /@5511999999999/);
+    assert.deepEqual(imagem.mentions, [target]);
+    assert.ok(enviados.some(payload => payload.audio), 'deve manter o áudio complementar');
+    assert.equal(enviados.some(payload => payload.video), false);
+  } finally {
+    fs.promises.readFile = leituraOriginal;
+  }
+});
+
+test('/ban envia aviso textual apenas quando o vídeo e a imagem não podem ser enviados', async () => {
+  const fs = require('fs');
+  const leituraOriginal = fs.promises.readFile;
+  const h = makeHarness();
+  h.content.extendedTextMessage.text = '/ban @5511999999999';
+  h.sock.sendMessage = async (_jid, payload) => h.replies.push(payload);
+  fs.promises.readFile = async () => {
+    const erro = new Error('arquivo de mídia indisponível');
+    erro.code = 'ENOENT';
+    throw erro;
+  };
+
+  try {
+    await handleBan(h.sock, h.msg, h.content, group, bot, {});
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
+    const avisos = h.replies.filter(reply => typeof reply.text === 'string' && /foi banido/.test(reply.text));
+    assert.equal(avisos.length, 1);
+    assertCartaoCompacto(avisos[0].text, '🔨 PARTICIPANTE BANIDO');
   } finally {
     fs.promises.readFile = leituraOriginal;
   }
@@ -286,7 +344,6 @@ test('/ban remove o autor da mensagem respondida sem exigir menção', async () 
   await handleBan(h.sock, h.msg, h.content, group, bot, {});
 
   assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
-  assert.match(h.replies.at(-1).text, /foi banido/);
 });
 
 test('/ban em resposta resolve o PN quando a mensagem citada usa LID', async () => {

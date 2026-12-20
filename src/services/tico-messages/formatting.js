@@ -218,11 +218,16 @@ function jaEstaFormatada(texto) {
   const possuiMoldura = primeiraLinha.startsWith('┏') && primeiraLinha.includes(MOLDURA_SUPERIOR.slice(2, -1));
   // Cartões compactos já têm cabeçalho e separador próprios. Reconhecê-los
   // evita que o decorador global os envolva novamente com outra moldura.
+  const possuiMolduraOrnamentada =
+    /^\u250F\u2509{3,}.*\u2513$/u.test(primeiraLinha.trim()) &&
+    /^\u250B\s*\S.*$/u.test((linhas[1] || '').trim()) &&
+    /^\u2517\u2509{3,}.*\u251B$/u.test((linhas[2] || '').trim());
   const possuiCabecalhoCompacto = /^┏━ .+ ━┓$/u.test(primeiraLinha.trim());
   const possuiCabecalhoDeMenu = /^╭─{6,} ⋆｡°✧°｡⋆ ─{6,}╮$/u.test(primeiraLinha) &&
     /^┋✦﹝.+﹞$/u.test((linhas[1] || '').trim()) &&
     /^╰─{6,} ⋆｡°✧°｡⋆ ─{6,}╯$/u.test((linhas[2] || '').trim());
   return possuiMoldura ||
+    possuiMolduraOrnamentada ||
     possuiCabecalhoCompacto ||
     possuiCabecalhoDeMenu ||
     /^┋(?:✓|✕|!|✦)\s/u.test(valor) ||
@@ -239,6 +244,23 @@ function devePreservarConteudoOriginal(texto) {
   if (/^\+?\d[\d\s().-]{8,}\d$/u.test(valor)) return true;
   if (/^[A-Za-z0-9_-]{24,}$/u.test(valor)) return true;
   return false;
+}
+
+const MOLDURA_PREFIXO = '┉┉┉┉┉⋆｡𖦹°✦°𖦹｡⋆┉┉┉┉';
+
+function formatarMensagemPrefixo(titulo, linhas = []) {
+  const corpo = (Array.isArray(linhas) ? linhas : [linhas])
+    .flatMap(linha => String(linha ?? '').split(/\r?\n/u))
+    .map(linha => linha.trimEnd())
+    .map(linha => linha ? `┋ ${linha}` : '┋');
+
+  return [
+    `┏${MOLDURA_PREFIXO}┓`,
+    `┋ ${String(titulo || '').trim()}`,
+    `┗${MOLDURA_PREFIXO}┛`,
+    ...corpo,
+    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join('\n');
 }
 
 function formatarMensagemGeral(texto, { incluirCabecalhoCategoria = false } = {}) {
@@ -282,5 +304,6 @@ module.exports = {
   compactarMolduraCabecalhoOrnamentadaCartaoTico,
   formatarFeedbackTico,
   formatarMensagemGeral,
+  formatarMensagemPrefixo,
   jaEstaFormatada,
 };

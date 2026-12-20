@@ -12,6 +12,8 @@ const { avaliarResultadoRemocaoGrupo } = require('./utils/group-rate-limits');
 const antiFloodPolicy = require('./services/tico-security/anti-flood-policy');
 const { processContentModerationMessage } = require('./services/tico-security').messageFilters;
 const { processAntiLinkMessage } = require('./services/tico-security/anti-link-moderation');
+const { applyCombinedModerationConsequences } = require('./services/tico-security/group-message-moderation');
+const { processGroupRateLimitPipeline } = require('./services/tico-security/group-rate-limit-pipeline');
 
 // ─── Estado persistido (data.json — cache local; Mongo é a fonte de verdade) ─
 const {
@@ -23,7 +25,7 @@ const {
   groupCmdCount,
   pinnedMessages,
   autoStickerGroups,
-  getPrefix,
+  getPrefix: getLegacyPrefix,
   contarMensagem,
   registrarEventoMensagemUnico,
   contarCmd,
@@ -37,14 +39,20 @@ const {
   DEFAULT_PREFIXES,
   getGroupPrefix,
   setGroupPrefix,
+  isValidGroupPrefix,
   matchCmd: matchPrefixCmd,
   extractArgs: extractPrefixArgs,
 } = require('./utils/prefixos');
 
+function getPrefix(jid) {
+  const prefixoGrupo = getGroupPrefix(jid);
+  return prefixoGrupo !== '!' ? prefixoGrupo : (getLegacyPrefix(jid) || '!');
+}
+
 // ─── Identidade / JID ─────────────────────────────────────────────────────
 const { getSenderJid, normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero, registrarLidEMapping, getAlternateSenderJids, getParticipantJids, resolveDisplayName, resolvePhoneAndJid, resolveMessageIdentity } = require('./utils/identity');
 const { logError } = require('./utils/logging');
-const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('./services/tico-messages/formatting');
+const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico, formatarMensagemPrefixo } = require('./services/tico-messages/formatting');
 
 // ─── Models ───────────────────────────────────────────────────────────────
 const CarteiraGrupo = require(path.join(__dirname, 'models', 'CarteiraGrupo'));
@@ -281,7 +289,7 @@ function isTikTokShopOrInviteLink(texto) {
 
 // A proteção Anti-Link é uma exceção ao estado /bot off: ela deve continuar
 // moderando mensagens mesmo quando os demais comandos e recursos estão desligados.
-async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo = null) {
+async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo = null, options = {}) {
   return processAntiLinkMessage({
     sock,
     msg,
@@ -299,12 +307,62 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
     isTikTokShopOrInviteLink,
     isInstagramShopOrInviteLink,
     avisarFalha: avisarAdminsFalhaAntiLink,
+    deferConsequences: options.deferConsequences === true,
   });
 }
 
 // ═══════════════════════════════════════════════════════════════
 // ─── HANDLER PRINCIPAL (ROTEADOR DE COMANDOS) ──────────────────
 // ═══════════════════════════════════════════════════════════════
+
+async function processGroupMessageModeration(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo, isCommand) {
+  const requests = [];
+  const antiLinkRequest = await handleAntiLinkMessage(
+    sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo,
+    { deferConsequences: true },
+  );
+  if (Array.isArray(antiLinkRequest)) {
+    requests.push(...antiLinkRequest.filter(request => request?.handled === true));
+  } else if (antiLinkRequest && typeof antiLinkRequest === 'object') {
+    requests.push(antiLinkRequest);
+  }
+
+  const contentRequest = await processContentModerationMessage({
+    sock, msg, content, jid, senderJid, senderAlternateJids, cfgGrupo,
+    isCommand,
+    isAdmin: (...args) => grupoHandler.isAdmin(...args),
+    getVerifiedGroupParticipant,
+    resolveDisplayName,
+    contactNames,
+    deferConsequences: true,
+  });
+  if (contentRequest && typeof contentRequest === 'object') requests.push(contentRequest);
+
+  return applyCombinedModerationConsequences({
+    sock, msg, jid, requests, resolveDisplayName, contactNames, senderAlternateJids,
+  });
+}
+
+async function processGroupRateLimits(
+  sock, msg, content, jid, senderJid, senderAlternateJids,
+  botJid, author, raw, mensagemContavel, cfgGrupo,
+) {
+  return processGroupRateLimitPipeline({
+    sock, msg, content, jid, senderJid, senderAlternateJids, botJid, author,
+    isCommand: isAnyCmd(raw),
+    messageCountable: mensagemContavel,
+    cfgGrupo,
+    antiFloodPolicy,
+    verificarSlowMode: (...args) => grupoHandler.verificarSlowMode(...args),
+    verificarAntiFlood: (...args) => grupoHandler.verificarAntiFlood(...args),
+    reivindicarAcaoAntiFlood: (...args) => grupoHandler.reivindicarAcaoAntiFlood(...args),
+    processarMensagemAtividade: (...args) => atividadeSemanalHandler.processarMensagemAtividade(...args),
+    isAdmin: (...args) => grupoHandler.isAdmin(...args),
+    normalizarJid,
+    avaliarResultadoRemocaoGrupo,
+    logError,
+  });
+}
 
 async function handleMessage(sock, msg) {
   const jid = msg?.key?.remoteJid;
@@ -336,7 +394,7 @@ async function handleMessage(sock, msg) {
     textMsg ||
     ''
   ).trim();
-  const caption = normalizeCommandCaption(captionOriginal);
+  const caption = normalizeCommandCaption(captionOriginal, getGroupPrefix(jid));
 
   // Prefixo sem nome de comando não deve activar handlers nem gerar respostas.
   if (isPrefixOnly(caption)) return;
@@ -474,6 +532,76 @@ async function handleMessage(sock, msg) {
   // ── Guard bot ativo no grupo ──────────────────────────────────
   let cfgGrupo = null;
   if (isGroup) cfgGrupo = await getCachedGrupoConfig(jid);
+
+  // ── Prefixo personalizado por grupo ──────────────────────────
+  if (matchPrefixCmd(caption, 'prefixo', jid)) {
+    if (!isGroup) {
+      await sock.sendMessage(jid, {
+        text: formatarMensagemPrefixo('⚠️ *USO EM GRUPO*', [
+          'O prefixo só pode ser configurado dentro de um grupo.',
+        ]),
+      }, { quoted: msg });
+      return;
+    }
+
+    const ehAdmin = await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false);
+    if (!ehAdmin) {
+      await sock.sendMessage(jid, {
+        text: formatarMensagemPrefixo('⛔ *ACESSO RESTRITO*', [
+          'Apenas administradores do grupo podem alterar o prefixo.',
+        ]),
+      }, { quoted: msg });
+      return;
+    }
+
+    if (senderJid) contarCmd(senderJid, jid);
+    const argumento = extractPrefixArgs(caption, 'prefixo', jid).trim();
+    const prefixoAtual = getPrefix(jid);
+
+    if (!argumento) {
+      await sock.sendMessage(jid, {
+        text: formatarMensagemPrefixo('🔤 *PREFIXO DO GRUPO*', [
+          `Prefixo atual: *${prefixoAtual}*`,
+          '',
+          `Para alterar: *${prefixoAtual}prefixo <número ou símbolo>*`,
+          'Use exatamente um número ou símbolo, sem letras, espaços ou caracteres repetidos.',
+        ]),
+      }, { quoted: msg });
+      return;
+    }
+
+    if (!isValidGroupPrefix(argumento)) {
+      await sock.sendMessage(jid, {
+        text: formatarMensagemPrefixo('⚠️ *PREFIXO INVÁLIDO*', [
+          'Informe exatamente um único número ou símbolo.',
+          'Letras, espaços e mais de um caractere não são permitidos.',
+        ]),
+      }, { quoted: msg });
+      return;
+    }
+
+    try {
+      await setGroupPrefix(jid, argumento);
+      invalidateGrupoConfigCache(jid);
+      await sock.sendMessage(jid, {
+        text: formatarMensagemPrefixo('✅ *PREFIXO ATUALIZADO!*', [
+          `Novo prefixo: *${argumento}*`,
+          `Exemplo: *${argumento}menu*`,
+          'Os prefixos padrão continuam disponíveis como alternativa.',
+        ]),
+      }, { quoted: msg });
+    } catch (error) {
+      logError('router', error, 'Não foi possível atualizar o prefixo do grupo');
+      await sock.sendMessage(jid, {
+        text: formatarMensagemPrefixo('❌ *FALHA AO ATUALIZAR*', [
+          'Não consegui salvar o novo prefixo agora.',
+          'Tenta novamente em instantes.',
+        ]),
+      }, { quoted: msg });
+    }
+    return;
+  }
+
   const modoInterfaceAtual = obterModoInterfaceConversa(cfgGrupo, isPrivate);
 
   if (matchCmd(cmdWord, 'modomenu')) {
@@ -562,29 +690,15 @@ async function handleMessage(sock, msg) {
   }
 
   if (cfgGrupo?.botAtivo === false) {
-    // O Anti-Link continua prioritário mesmo com os comandos do Tico desligados.
-    const bloqueadaPeloAntiLink = await handleAntiLinkMessage(
-      sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo,
+    // A ordem é a mesma do fluxo normal: Slow Mode/Anti-Flood antes dos filtros
+    // de conteúdo, para que uma violação de Anti-Link não os interrompa.
+    if (await processGroupRateLimits(
+      sock, msg, content, jid, senderJid, senderAlternateJids,
+      botJid, author, raw, mensagemContavel, cfgGrupo,
+    )) return;
+    await processGroupMessageModeration(
+      sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo, isAnyCmd(raw),
     );
-    const moderadaPorConteudo = !bloqueadaPeloAntiLink && await processContentModerationMessage({
-      sock, msg, content, jid, senderJid, senderAlternateJids, cfgGrupo,
-      isCommand: isAnyCmd(raw),
-      isAdmin: (...args) => grupoHandler.isAdmin(...args),
-      getVerifiedGroupParticipant,
-      resolveDisplayName,
-      contactNames,
-    });
-    if (!bloqueadaPeloAntiLink && !moderadaPorConteudo && isGroup && senderJid && mensagemContavel && cfgGrupo?.atividadeSemanalAtiva === true) {
-      try {
-        const resultadoAtividade = await atividadeSemanalHandler.processarMensagemAtividade({
-          sock, jid, senderJid, alternateJids: senderAlternateJids,
-          content, author, enabled: true,
-        });
-        if (resultadoAtividade?.violacao) return;
-      } catch (error) {
-        logError('AtividadeAntiFlood', error, 'Falha na fiscalização com /bot off');
-      }
-    }
     return;
   }
 
@@ -628,191 +742,12 @@ async function handleMessage(sock, msg) {
 
   // ── Restrição temporária do Anti-Flood ───────────────────────
   // Mensagens posteriores à reincidência são apagadas por 60 segundos.
-  // Só removemos a pessoa se ela continuar a enviar conteúdo durante a restrição.
-  if (isGroup && cfgGrupo?.antiFloodAtivo === true &&
-      cfgGrupo?.atividadeSemanalAtiva !== true &&
-      senderJid && mensagemContavel && !isAnyCmd(raw)) {
-    try {
-      const temRestricao = antiFloodPolicy.temRestricao(jid, senderJid, senderAlternateJids);
-      const ehAdmin = temRestricao
-        ? await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => true)
-        : true;
-      if (temRestricao && !ehAdmin) {
-        const restricao = antiFloodPolicy.verificarRestricao(
-          jid, senderJid, senderAlternateJids
-        );
-        if (restricao.ativo) {
-          if (restricao.remover) {
-            try {
-              const resposta = await sock.groupParticipantsUpdate(jid, [senderJid], 'remove');
-              const resultadoRemocao = avaliarResultadoRemocaoGrupo(
-                resposta, senderJid, normalizarJid
-              );
-              if (resultadoRemocao.confirmado) {
-                antiFloodPolicy.limpar(jid, senderJid, senderAlternateJids);
-                await sock.sendMessage(jid, {
-                  text:
-                    '╔══════════════════════╗\n' +
-                    '       🔥 Tico 🔥\n' +
-                    '╚══════════════════════╝\n\n' +
-                    '🚫 *PARTICIPANTE REMOVIDO*\n' +
-                    '━━━━━━━━━━━━━━━━━━━━━━━━\n\n' +
-                    `*${author}* continuou a enviar mensagens durante a restrição temporária do Anti-Flood.`,
-                }).catch(() => {});
-              } else {
-                await sock.sendMessage(jid, {
-                  text: `⚠️ O Anti-Flood detectou reincidência de *${author}*, mas o WhatsApp não confirmou a remoção. Verifique as permissões do Tico.`,
-                }).catch(() => {});
-              }
-            } catch (error) {
-              console.error('[AntiFlood] Falha ao remover participante após reincidência:', error?.message || error);
-              await sock.sendMessage(jid, {
-                text: `⚠️ O Anti-Flood detectou reincidência de *${author}*, mas não conseguiu concluir a remoção. Verifique se o Tico é administrador.`,
-              }).catch(() => {});
-            }
-            return;
-          }
+  // Protecoes de frequencia: Slow Mode, Anti-Flood e Atividade Semanal.
+  if (await processGroupRateLimits(
+    sock, msg, content, jid, senderJid, senderAlternateJids,
+    botJid, author, raw, mensagemContavel, cfgGrupo,
+  )) return;
 
-          try {
-            await sock.sendMessage(jid, { delete: msg.key });
-          } catch (error) {
-            console.warn('[AntiFlood] Não consegui apagar mensagem durante a restrição:', error?.message || error);
-            if (restricao.tentativas === 1) {
-              await sock.sendMessage(jid, {
-                text: '⚠️ O Anti-Flood está a restringir temporariamente este participante, mas o Tico precisa ser administrador para apagar as mensagens.',
-              }).catch(() => {});
-            }
-          }
-          return;
-        }
-      }
-    } catch (error) {
-      logError('AntiFlood', error, 'Falha ao aplicar restrição temporária');
-    }
-  }
-
-  // ── Slow Mode ────────────────────────────────────────────────
-  if (isGroup && !isAnyCmd(raw)) {
-    try {
-      const permitido = await grupoHandler.verificarSlowMode(
-        sock, jid, senderJid, botJid, senderAlternateJids
-      );
-      if (!permitido) return;
-    } catch (error) {
-      // Indisponibilidade temporária do banco não deve paralisar o grupo.
-      logError('SlowMode', error, 'Falha ao consultar o intervalo; mensagem liberada em modo seguro');
-    }
-  }
-
-  // ── Anti-Flood integrado à actividade semanal ─────────────────
-  // Quando activo, substitui o Anti-Flood genérico para evitar duas punições.
-  if (isGroup && senderJid && mensagemContavel && cfgGrupo?.atividadeSemanalAtiva === true) {
-    try {
-      const resultadoAtividade = await atividadeSemanalHandler.processarMensagemAtividade({
-        sock, jid, senderJid, alternateJids: senderAlternateJids,
-        content, author, enabled: true,
-      });
-      if (resultadoAtividade?.violacao) return;
-    } catch (error) {
-      logError('AtividadeAntiFlood', error, 'Falha ao fiscalizar actividade semanal');
-    }
-  } else if (isGroup && senderJid && mensagemContavel && !isAnyCmd(raw)) {
-    try {
-      const tipoMensagemAntiFlood = antiFloodPolicy.classificarTipoMensagem(content);
-      const flood = await grupoHandler.verificarAntiFlood(
-        sock, jid, senderJid, botJid, senderAlternateJids, tipoMensagemAntiFlood
-      );
-      if (flood) {
-        // Só uma instância tenta remover o mesmo participante durante o cooldown.
-        // Eventos adicionais continuam bloqueados, mas não repetem a ação no WhatsApp.
-        const podeRemover = await grupoHandler.reivindicarAcaoAntiFlood(
-          jid, senderJid, senderAlternateJids
-        );
-        if (!podeRemover) {
-          // Durante a mesma rajada, apaga novas mensagens sem repetir avisos.
-          await sock.sendMessage(jid, { delete: msg.key }).catch(() => {});
-          return;
-        }
-
-        const sancao = antiFloodPolicy.registrarViolacao(jid, senderJid, senderAlternateJids);
-        if (sancao.acao === 'aviso') {
-          await sock.sendMessage(jid, {
-            text:
-              '╔══════════════════════╗\n' +
-              '       🔥 Tico 🔥\n' +
-              '╚══════════════════════╝\n\n' +
-              '⚠️ *AVISO DE ANTI-FLOOD*\n' +
-              '━━━━━━━━━━━━━━━━━━━━━━━━\n\n' +
-              `*${author}*, estás a enviar mensagens demasiado depressa. Reduz o ritmo para evitar uma restrição temporária.`,
-            mentions: [senderJid],
-          }).catch(() => {});
-          return;
-        }
-        if (sancao.acao === 'restricao') {
-          await sock.sendMessage(jid, {
-            text:
-              '╔══════════════════════╗\n' +
-              '       🔥 Tico 🔥\n' +
-              '╚══════════════════════╝\n\n' +
-              '🔇 *RESTRIÇÃO TEMPORÁRIA*\n' +
-              '━━━━━━━━━━━━━━━━━━━━━━━━\n\n' +
-              `*${author}* voltou a exceder o limite. As próximas mensagens serão apagadas durante 60 segundos. Se insistir, poderá ser removido do grupo.`,
-            mentions: [senderJid],
-          }).catch(() => {});
-          return;
-        }
-        if (sancao.acao !== 'remocao') return;
-
-        try {
-          const resposta = await sock.groupParticipantsUpdate(jid, [senderJid], 'remove');
-          const resultadoRemocao = avaliarResultadoRemocaoGrupo(resposta, senderJid, normalizarJid);
-          const confirmado = resultadoRemocao.confirmado;
-
-          if (!confirmado) {
-            const status = resultadoRemocao.status == null
-              ? 'sem confirmação do WhatsApp'
-              : `status ${resultadoRemocao.status}`;
-            await sock.sendMessage(jid, {
-              text:
-                '╔══════════════════════╗\n' +
-                '       🔥 Tico 🔥\n' +
-                '╚══════════════════════╝\n\n' +
-                '⚠️ *ANTI-FLOOD: REMOÇÃO NÃO CONFIRMADA*\n' +
-                '━━━━━━━━━━━━━━━━━━━━━━━━\n\n' +
-                `Detectei excesso de mensagens de *${author}*, mas o WhatsApp não confirmou a remoção (${status}).\n\n` +
-                '🔧 Confira se o Tico é administrador e possui permissão para remover participantes.',
-            }).catch(() => {});
-            return;
-          }
-
-          await sock.sendMessage(jid, {
-            text:
-              '╔══════════════════════╗\n' +
-              '       🔥 Tico 🔥\n' +
-              '╚══════════════════════╝\n\n' +
-              '🚫 *PARTICIPANTE REMOVIDO*\n' +
-              '━━━━━━━━━━━━━━━━━━━━━━━━\n\n' +
-              `*${author}* ultrapassou o limite de mensagens do Anti-Flood.`,
-          }).catch(() => {});
-          return;
-        } catch (err) {
-          console.error('[AntiFlood] Não consegui remover participante:', err.message);
-          await sock.sendMessage(jid, {
-            text:
-              '⚠️ *Anti-Flood detectou excesso de mensagens*, mas não conseguiu concluir a remoção.\n' +
-              'Verifique se o Tico é administrador e possui permissão para remover participantes.',
-          }).catch(() => {});
-          return;
-        }
-      }
-    } catch (err) {
-      // Falha na consulta de configuração/permissões não deve derrubar o roteador.
-      console.error('[AntiFlood] Erro ao verificar:', err.message);
-    }
-  }
-
-  // ── Estatísticas e XP: somente após Slow Mode e Anti-Flood ──
-  // Mensagens barradas por essas proteções não geram contagem, XP ou missão.
   if (senderJid && mensagemContavel) {
     const identidadeTelefone = senderAlternateJids.find(id => id.endsWith('@s.whatsapp.net') || id.endsWith('@c.us'));
     const identidadeContador = normalizarJidUsuario(identidadeTelefone || senderJid) || senderJid;
@@ -911,17 +846,9 @@ async function handleMessage(sock, msg) {
   if (isPrivate && textMsg && !isAnyCmd(raw)) lastTexts.set(jid, textMsg);
 
   // ── Anti-Link com lista branca e bloqueio de mensagens de pagamento ──
-  if (await handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo)) return;
-
-  // ── Filtros de conteúdo configurados independentemente por grupo ──
-  if (await processContentModerationMessage({
-    sock, msg, content, jid, senderJid, senderAlternateJids, cfgGrupo,
-    isCommand: isAnyCmd(raw),
-    isAdmin: (...args) => grupoHandler.isAdmin(...args),
-    getVerifiedGroupParticipant,
-    resolveDisplayName,
-    contactNames,
-  })) return;
+  if (await processGroupMessageModeration(
+    sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo, isAnyCmd(raw),
+  )) return;
 
   // ── Gestão do Tico VIP Comunidade ──
   const communityHandled = await require('./handlers/tico-vip-comunidade')
@@ -971,17 +898,20 @@ async function handleMessage(sock, msg) {
     }
   }
 
-  // ── Pedido de casamento (sim/não) ────────────────────────────
-  // pedidosPendentes é indexado por JID normalizado pela camada central de identidade,
-  // mas senderJid aqui vem cru (com sufixo de dispositivo em multi-device),
-  // então precisa normalizar antes de consultar o Map.
-  if (senderJid && pedidosPendentes.has(normalizarJidUsuario(senderJid))) {
-    const resp = raw.trim();
-    if (resp === 'sim') {
+  // ── Respostas por texto a pedidos de relacionamento ─────────
+  // A chave pendente pode ser PN enquanto a resposta chega como LID (ou vice-versa).
+  // Reutiliza a resolução central de identidades antes de decidir se "sim/não"
+  // pertence a um pedido, em vez de exigir igualdade literal entre as chaves.
+  const respostaPedidoTexto = raw.trim().toLocaleLowerCase('pt-BR');
+  if (senderJid && ['sim', 'nao', 'não'].includes(respostaPedidoTexto)) {
+    const temPedidoPendente = await relacionamentoHandler.hasPendingRequestForMessage(
+      senderJid, msg, pedidosPendentes,
+    );
+    if (temPedidoPendente && respostaPedidoTexto === 'sim') {
       await relacionamentoHandler.handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedidosPendentes, contactNames);
       return;
     }
-    if (resp === 'nao' || resp === 'não') {
+    if (temPedidoPendente) {
       await relacionamentoHandler.handleEuRecuso(sock, msg, jid, senderJid, pedidosPendentes, contactNames);
       return;
     }
@@ -1287,8 +1217,22 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleAceitar(sock, msg, content, jid); return; }
   if (matchCmd(cmdWord, 'recusar') || matchCmdStart(cmd, 'recusar '))
     { await grupoHandler.handleRecusar(sock, msg, content, jid); return; }
-  if (matchCmd(cmdWord, 'ban') || matchCmdStart(cmd, 'ban '))
-    { await grupoHandler.handleBan(sock, msg, content, jid, botJid); return; }
+  if (matchCmd(cmdWord, 'legendaban') || matchCmdStart(cmd, 'legendaban '))
+    { await grupoHandler.handleLegendaBan(sock, msg, content, jid, caption); return; }
+  if (matchCmd(cmdWord, 'fundoban') || matchCmdStart(cmd, 'fundoban '))
+    { await grupoHandler.handleFundoBan(sock, msg, content, jid, caption); return; }
+  if (matchCmd(cmdWord, 'banconfig'))
+    { await grupoHandler.handleBanConfig(sock, msg, jid, caption); return; }
+  if (matchCmd(cmdWord, 'banpadrao'))
+    { await grupoHandler.handleBanPadrao(sock, msg, jid); return; }
+  if (matchCmd(cmdWord, 'ban') || matchCmdStart(cmd, 'ban ')) {
+    const configBanLoader = () => grupoHandler.obterConfigBan(jid).catch(error => {
+      console.warn('[router] Não consegui carregar a personalização do /ban:', error?.message || error);
+      return null;
+    });
+    await grupoHandler.handleBan(sock, msg, content, jid, botJid, contactNames, configBanLoader);
+    return;
+  }
   if (matchCmd(cmdWord, 'idgrupo'))
     { await grupoHandler.handleIdGrupo(sock, msg, jid); return; }
   if (matchCmd(cmdWord, 'mutados'))
@@ -1347,7 +1291,7 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'rmpermlink') || matchCmdStart(cmd, 'rmpermlink '))
     { await grupoHandler.handleRemovePermLink(sock, msg, content, jid); return; }
   if (matchCmd(cmdWord, 'listlinkbranco'))
-    { await grupoHandler.handleListLinkBranco(sock, msg, jid); return; }
+    { await grupoHandler.handleListLinkBranco(sock, msg, jid, getPrefix(jid)); return; }
   if (matchCmd(cmdWord, 'autosticker') || matchCmdStart(cmd, 'autosticker '))
     { await grupoHandler.handleAutoSticker(sock, msg, content, jid, autoStickerGroups, saveData); return; }
   if (matchCmd(cmdWord, 'slowmode') || matchCmdStart(cmd, 'slowmode '))
@@ -1406,6 +1350,8 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleSetRegras(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'adms') || matchCmd(cmdWord, 'marcaradms') || matchCmd(cmdWord, 'chamaradms') || matchCmdStart(cmd, 'adms '))
     { await grupoHandler.handleAdms(sock, msg, jid, caption, contactNames); return; }
+  if (matchCmd(cmdWord, 'msg'))
+    { await grupoHandler.handleMinhaContagem(sock, msg, jid, groupMsgCount, senderJid, senderAlternateJids, contactNames); return; }
   if (matchCmd(cmdWord, 'rankmsg'))
     { await grupoHandler.handleRanking(sock, msg, jid, groupMsgCount, contactNames); return; }
   if (matchCmd(cmdWord, 'filtros'))

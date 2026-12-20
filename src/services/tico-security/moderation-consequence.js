@@ -30,6 +30,30 @@ function normalizeModerationMode(value, fallback = 'adv_del') {
   return mode || (MODES.includes(fallback) ? fallback : 'adv_del');
 }
 
+
+/**
+ * Une os modos de v?rios filtros numa ?nica consequ?ncia para a mesma mensagem.
+ * Banimento prevalece; advert?ncia e exclus?o s?o combinadas sem duplica??o.
+ */
+function combineModerationModes(modes = []) {
+  const actions = { delete: false, warn: false, ban: false };
+  for (const rawMode of modes) {
+    const mode = normalizeModerationMode(rawMode);
+    if (mode === 'ban') actions.ban = true;
+    else if (mode === 'del') actions.delete = true;
+    else if (mode === 'adv') actions.warn = true;
+    else if (mode === 'adv_del') {
+      actions.delete = true;
+      actions.warn = true;
+    }
+  }
+
+  if (actions.ban) return 'ban';
+  if (actions.delete && actions.warn) return 'adv_del';
+  if (actions.warn) return 'adv';
+  return actions.delete ? 'del' : null;
+}
+
 function parseModerationModeArgument(value) {
   return MODE_ALIASES.get(normalizarArgumentoModo(value)) || null;
 }
@@ -68,6 +92,7 @@ async function applyModerationConsequence({
   warningText = '⚠️ Esta mensagem violou uma regra de moderação do grupo.',
   mentions = [],
   failureLabel = 'moderação',
+  groupStatus = false,
 }) {
   if (!sock || typeof sock.sendMessage !== 'function') {
     throw new TypeError('Socket inválido para executar a consequência de moderação.');
@@ -101,7 +126,14 @@ async function applyModerationConsequence({
 
   if (selectedMode === 'del' || selectedMode === 'ban' || selectedMode === 'adv_del') {
     try {
-      await sock.sendMessage(jid, { delete: msg.key });
+      if (groupStatus === true) {
+        if (!jid.endsWith('@g.us') || msg.key.remoteJid !== jid) {
+          throw new TypeError('O Status de grupo não corresponde ao grupo de destino.');
+        }
+        await sock.sendMessage(jid, { delete: msg.key }, { groupStatus: true });
+      } else {
+        await sock.sendMessage(jid, { delete: msg.key });
+      }
       result.deleted = true;
     } catch (error) {
       result.failures.push(error?.message || 'Falha ao apagar a mensagem.');
@@ -133,6 +165,7 @@ async function applyModerationConsequence({
 module.exports = {
   MODES,
   normalizeModerationMode,
+  combineModerationModes,
   parseModerationModeArgument,
   describeModerationMode,
   responseConfirmsRemoval,

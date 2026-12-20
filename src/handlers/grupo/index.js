@@ -13,6 +13,14 @@ const {
 } = require('./moderacao');
 
 const {
+  handleLegendaBan,
+  handleFundoBan,
+  handleBanConfig,
+  handleBanPadrao,
+  obterConfigBan,
+} = require('./ban-personalizacao');
+
+const {
   handleAntiLink,
   handleContentFilter,
   CONTENT_FILTER_COMMANDS,
@@ -36,6 +44,8 @@ const {
   handleHorariosAutoFechar,
   handleLimparHorariosAutoFechar,
 } = require('./configuracao');
+
+const { handleMinhaContagem } = require('./info.minhas-mensagens');
 
 const {
   handleIdGrupo,
@@ -90,6 +100,11 @@ async function handleMenuAdm(sock, msg, jid, getPrefix) {
 
 module.exports = {
   // Moderação de membros
+  handleLegendaBan,
+  handleFundoBan,
+  handleBanConfig,
+  handleBanPadrao,
+  obterConfigBan,
   ...figurinhaBanidasHandler,
   ...figurinhaConsequenciaHandler,
   handleBan,
@@ -101,6 +116,7 @@ module.exports = {
   handleLimparWarns,
 
   // Informação, estatísticas e listas
+  handleMinhaContagem,
   handleRanking,
   handleIdGrupo,
   handleGrupInfo,

@@ -26,6 +26,7 @@ const { getAlternateSenderJids } = require('../../utils/identity');
 const antiFloodPolicy = require('../../services/tico-security').antiFlood;
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+const { substituirMarcadoresBan } = require('./ban-personalizacao');
 const {
   formatarCartaoTicoOrnamentado,
   compactarCabecalhoCartaoTico,
@@ -103,24 +104,49 @@ function descreverFalhaCargo(resultado, acao) {
   return 'O WhatsApp retornou status ' + resultado.status + ' ao tentar realizar a ' + nomeAcao + '.';
 }
 
-async function enviarMidiasBan(sock, jid, targetJid, legenda) {
-  let videoEnviado = false;
-  try {
-    const video = await fs.promises.readFile(BAN_VIDEO_PATH);
-    await enviarMensagemSemCartao(sock, jid, {
-      video,
-      gifPlayback: true,
-      caption: legenda,
-      mentions: [targetJid],
-    });
-    videoEnviado = true;
-  } catch (erroVideo) {
-    if (erroVideo?.code !== 'ENOENT') {
-      console.warn('[handleBan] Não consegui enviar o vídeo de ban:', erroVideo?.message || erroVideo);
+async function enviarMidiasBan(sock, jid, targetJid, legenda, mensagemOriginal, configBan = null) {
+  let midiaVisualEnviada = false;
+
+  if (configBan?.banMidia && ['image', 'video'].includes(configBan.banMidiaTipo)) {
+    try {
+      const buffer = Buffer.from(configBan.banMidia, 'base64');
+      if (!buffer.length) throw new Error('A mídia personalizada está vazia.');
+      const payload = configBan.banMidiaTipo === 'image'
+        ? { image: buffer, mimetype: configBan.banMidiaMime || 'image/jpeg' }
+        : {
+            video: buffer,
+            mimetype: configBan.banMidiaMime || 'video/mp4',
+            gifPlayback: configBan.banMidiaGif === true,
+          };
+      await enviarMensagemSemCartao(sock, jid, {
+        ...payload,
+        caption: legenda,
+        mentions: [targetJid],
+      });
+      midiaVisualEnviada = true;
+    } catch (erroPersonalizado) {
+      console.warn('[handleBan] Mídia personalizada falhou; usando a mídia padrão:', erroPersonalizado?.message || erroPersonalizado);
     }
   }
 
-  if (!videoEnviado) {
+  if (!midiaVisualEnviada) {
+    try {
+      const video = await fs.promises.readFile(BAN_VIDEO_PATH);
+      await enviarMensagemSemCartao(sock, jid, {
+        video,
+        gifPlayback: true,
+        caption: legenda,
+        mentions: [targetJid],
+      });
+      midiaVisualEnviada = true;
+    } catch (erroVideo) {
+      if (erroVideo?.code !== 'ENOENT') {
+        console.warn('[handleBan] Não consegui enviar o vídeo de ban:', erroVideo?.message || erroVideo);
+      }
+    }
+  }
+
+  if (!midiaVisualEnviada) {
     try {
       const imagem = await fs.promises.readFile(BAN_IMAGE_PATH);
       await enviarMensagemSemCartao(sock, jid, {
@@ -128,11 +154,22 @@ async function enviarMidiasBan(sock, jid, targetJid, legenda) {
         caption: legenda,
         mentions: [targetJid],
       });
+      midiaVisualEnviada = true;
     } catch (erroImagem) {
       if (erroImagem?.code !== 'ENOENT') {
         console.warn('[handleBan] Não consegui enviar a imagem de ban:', erroImagem?.message || erroImagem);
       }
     }
+  }
+
+  // O texto só é enviado quando nenhum conteúdo visual pôde ser entregue.
+  if (!midiaVisualEnviada) {
+    await enviarMensagemSemCartao(sock, jid, {
+      text: legenda,
+      mentions: [targetJid],
+    }, { quoted: mensagemOriginal }).catch(err => {
+      console.warn('[handleBan] Remoção confirmada, mas não consegui enviar o aviso:', err?.message || err);
+    });
   }
 
   try {
@@ -162,7 +199,7 @@ function getSenderIdentity(msg) {
 // ─── !ban ──────────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleBan(sock, msg, content, jid, botJid, contactNames) {
+async function handleBan(sock, msg, content, jid, botJid, contactNames, configBanLoader = null) {
   if (!somenteGrupo(jid)) {
     await enviarCartaoModeracao(sock, jid, msg, '⚠️ COMANDO APENAS EM GRUPOS', [
       'O comando de banimento só pode ser usado em grupos.',
@@ -313,6 +350,12 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
       formato: '@pessoa',
       exemplos: ['@fulano', '@all'],
       observacoes: ['Você também pode responder à mensagem da pessoa e usar o comando sem marcar ninguém.', 'O Tico preserva os administradores e a própria conta do bot.'],
+      relacionados: [
+        prefixoDoComando(textoComando, 'ban') + 'legendaban <mensagem>',
+        prefixoDoComando(textoComando, 'ban') + 'fundoban',
+        prefixoDoComando(textoComando, 'ban') + 'banconfig',
+        prefixoDoComando(textoComando, 'ban') + 'banpadrao',
+      ],
       cabecalhoCompacto: true,
     }, '🔨 REMOVER UM PARTICIPANTE');
     return;
@@ -363,18 +406,43 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames) {
 
   // O servidor confirmou a remoção. Limpeza e resposta não dependem do envio de mídia.
   unmuteUser(jid, targetJid, getContextTargetJids(content));
-  const banCaption = formatarCartaoModeracaoCompacto('🔨 PARTICIPANTE BANIDO', [
-    `@${normalizeJidBase(targetJid)} foi banido(a) do grupo. Tchau! 👋`,
-  ]);
-  await enviarMensagemSemCartao(sock, jid, {
-    text: banCaption,
-    mentions: [targetJid],
-  }, { quoted: msg }).catch(err => {
-    console.warn('[handleBan] Remoção confirmada, mas não consegui enviar o aviso:', err?.message || err);
-  });
+  // A personalização é consultada depois da remoção, para nunca atrasar a ação de moderação.
+  void (async () => {
+    let configBan = null;
+    if (typeof configBanLoader === 'function') {
+      try {
+        configBan = await configBanLoader();
+      } catch (erroConfig) {
+        console.warn('[handleBan] Não consegui carregar a personalização; usando o padrão:', erroConfig?.message || erroConfig);
+      }
+    }
 
-  // Vídeo/áudio são complementos: nunca atrasam nem bloqueiam a remoção.
-  void enviarMidiasBan(sock, jid, targetJid, banCaption).catch(err => {
+    let banCaption;
+    if (configBan?.banMensagem) {
+      const meta = await getGroupMetadataCached(sock, jid).catch(() => null);
+      const numero = normalizeJidBase(targetJid);
+      let nome = '@' + numero;
+      try {
+        nome = await resolveDisplayName(targetJid, sock, contactNames, {
+          candidateJids: getContextTargetJids(content),
+          fallback: nome,
+        });
+      } catch {}
+      const mensagem = substituirMarcadoresBan(configBan.banMensagem, {
+        numero,
+        nome,
+        nomeGrupo: meta?.subject,
+        descricao: meta?.desc,
+      });
+      banCaption = formatarCartaoModeracaoCompacto('🔨 PARTICIPANTE BANIDO', [mensagem]);
+    } else {
+      banCaption = formatarCartaoModeracaoCompacto('🔨 PARTICIPANTE BANIDO', [
+        `@${normalizeJidBase(targetJid)} foi banido(a) do grupo. Tchau! 👋`,
+      ]);
+    }
+
+    await enviarMidiasBan(sock, jid, targetJid, banCaption, msg, configBan);
+  })().catch(err => {
     console.warn('[handleBan] Remoção confirmada, mas a mídia falhou:', err?.message || err);
   });
 }

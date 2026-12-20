@@ -504,6 +504,20 @@ router.get('/grupos', async (req, res) => {
           antiLink:    cfg.antiLink    ?? false,
           boasVindas:  cfg.boasVindas  ?? true,
           xpAtivo:     cfg.xpAtivo     ?? false,
+          antiLinkGp: cfg.antiLinkGp ?? cfg.antiLink ?? false,
+          antiPalavraAtivo: cfg.antiPalavraAtivo ?? false,
+          antiVideoAtivo: cfg.antiVideoAtivo ?? false,
+          antiImgAtivo: cfg.antiImgAtivo ?? false,
+          antiAudioAtivo: cfg.antiAudioAtivo ?? false,
+          antiDocAtivo: cfg.antiDocAtivo ?? false,
+          antiContatoAtivo: cfg.antiContatoAtivo ?? false,
+          antiStickerAtivo: cfg.antiStickerAtivo ?? false,
+          antiLocAtivo: cfg.antiLocAtivo ?? false,
+          antiCatalogoAtivo: cfg.antiCatalogoAtivo ?? false,
+          antiStatusGrupoAtivo: cfg.antiStatusGrupoAtivo ?? false,
+          slowModeAtivo: cfg.slowModeAtivo ?? false,
+          antiFloodAtivo: cfg.antiFloodAtivo ?? false,
+          planoAcessoManual: cfg.planoAcessoManual === 'vip' ? 'vip' : 'automatico',
           modoInterface: 'interativo',
         },
       };
@@ -2279,9 +2293,16 @@ router.post('/admin/gold/transferir', adminAuth, async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // PATCH /api/admin/grupo/:jid/config
 // ─────────────────────────────────────────────────────────────────────────────
-const CAMPOS_CONFIG_BOOL    = ['xpAtivo', 'antiLink', 'boasVindas', 'botAtivo'];
+const CAMPOS_CONFIG_BOOL = ['xpAtivo', 'antiLink', 'boasVindas', 'botAtivo'];
+const CAMPOS_CONFIG_DIRETOS_BOOL = [
+  'antiLinkGp', 'antiPalavraAtivo', 'antiVideoAtivo', 'antiImgAtivo',
+  'antiAudioAtivo', 'antiDocAtivo', 'antiContatoAtivo', 'antiStickerAtivo',
+  'antiLocAtivo', 'antiCatalogoAtivo', 'antiStatusGrupoAtivo',
+  'slowModeAtivo', 'antiFloodAtivo',
+];
+const PLANOS_ACESSO_MANUAL = ['automatico', 'vip'];
 const MODOS_INTERFACE_VALIDOS = ['interativo'];
-const PREFIXOS_VALIDOS      = ['!', '.', '/', ','];
+const PREFIXOS_VALIDOS = ['!', '.', '/', ','];
 
 router.patch('/admin/grupo/:jid/config', adminAuth, async (req, res) => {
   try {
@@ -2307,6 +2328,14 @@ router.patch('/admin/grupo/:jid/config', adminAuth, async (req, res) => {
         if (typeof campos[campo] !== 'boolean')
           return res.status(400).json({ error: `"${campo}" deve ser true ou false.` });
         update[`config.${campo}`] = campos[campo];
+      } else if (CAMPOS_CONFIG_DIRETOS_BOOL.includes(campo)) {
+        if (typeof campos[campo] !== 'boolean')
+          return res.status(400).json({ error: `"${campo}" deve ser true ou false.` });
+        syncCampos[campo] = campos[campo];
+      } else if (campo === 'planoAcessoManual') {
+        if (!PLANOS_ACESSO_MANUAL.includes(campos[campo]))
+          return res.status(400).json({ error: 'Plano de acesso inválido.' });
+        syncCampos.planoAcessoManual = campos[campo];
       } else {
         return res.status(400).json({ error: `Campo desconhecido: ${campo}` });
       }
@@ -2330,6 +2359,11 @@ router.patch('/admin/grupo/:jid/config', adminAuth, async (req, res) => {
         { upsert: true, setDefaultsOnInsert: true, runValidators: true }
       );
       try { require('../router').invalidateGrupoConfigCache(jid); } catch {}
+      if (Object.prototype.hasOwnProperty.call(syncCampos, 'planoAcessoManual')) {
+        try { require('../services/tico-group-access-policy').invalidateGroupAccessCache(jid); } catch (cacheError) {
+          console.warn('[API] Cache de acesso do grupo não pôde ser invalidado:', cacheError?.message || cacheError);
+        }
+      }
     }
 
     return res.json({ ok: true });

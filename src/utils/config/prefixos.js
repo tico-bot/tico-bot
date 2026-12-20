@@ -3,6 +3,11 @@
 const GrupoConfig = require('../../models/groups/GrupoConfig');
 
 const DEFAULT_PREFIXES = ['!', '.', '/', ',', '#'];
+const PREFIX_PATTERN = /^[\p{N}\p{P}\p{S}]$/u;
+
+function isValidGroupPrefix(value) {
+  return typeof value === 'string' && [...value].length === 1 && PREFIX_PATTERN.test(value);
+}
 
 // ─── Cache local de prefixos customizados por grupo ─────────────────────────
 // Dono exclusivo deste módulo — não depende mais de utils/persistence.js.
@@ -33,13 +38,13 @@ function getGroupPrefix(jid) {
  * @param {string} novoPrefixo
  */
 async function setGroupPrefix(jid, novoPrefixo) {
-  if (!DEFAULT_PREFIXES.includes(novoPrefixo)) {
-    throw new Error(`Prefixo inválido. Escolha um dos permitidos: ${DEFAULT_PREFIXES.join(' ')}`);
+  if (!isValidGroupPrefix(novoPrefixo)) {
+    throw new Error('Prefixo inválido. Use exatamente um número ou símbolo, sem letras ou espaços.');
   }
   await GrupoConfig.findOneAndUpdate(
     { idGrupo: jid },
     { $set: { prefixo: novoPrefixo } },
-    { upsert: true }
+    { upsert: true, runValidators: true }
   );
   customPrefixCache.set(jid, novoPrefixo);
 }
@@ -58,7 +63,9 @@ async function hydratePrefixCache() {
       { idGrupo: 1, prefixo: 1 }
     ).lean();
     for (const doc of docs) {
-      if (doc?.idGrupo && doc?.prefixo) customPrefixCache.set(doc.idGrupo, doc.prefixo);
+      if (doc?.idGrupo && isValidGroupPrefix(doc?.prefixo)) {
+        customPrefixCache.set(doc.idGrupo, doc.prefixo);
+      }
     }
     console.log(`🔤 Prefixos customizados carregados: ${customPrefixCache.size} grupo(s).`);
   } catch (err) {
@@ -88,48 +95,56 @@ function isAnyCmd(text, jid) {
  * @param {string} [jid]
  * @returns {boolean}
  */
-function matchCmd(rawText, cmdName, jid) {
-  if (!rawText || typeof rawText !== 'string') return false;
-  const cleanCmd = cmdName.toLowerCase().trim();
-  const lowerText = rawText.toLowerCase().trim();
-  const firstWord = lowerText.split(/\s+/)[0];
-
-  const pGroup = jid ? getGroupPrefix(jid) : null;
-  const allPrefixes = pGroup ? Array.from(new Set([...DEFAULT_PREFIXES, pGroup])) : DEFAULT_PREFIXES;
-
-  return allPrefixes.some(p => firstWord === p + cleanCmd || lowerText.startsWith(p + cleanCmd + ' '));
+function obterPrefixosDoGrupo(jid) {
+  const prefixoGrupo = jid ? getGroupPrefix(jid) : null;
+  return prefixoGrupo
+    ? Array.from(new Set([prefixoGrupo, ...DEFAULT_PREFIXES]))
+    : DEFAULT_PREFIXES;
 }
 
 /**
- * Extrai os argumentos limpos de um comando.
- * Ex: extractArgs('!bot off', 'bot', jid) -> 'off'
- * Ex: extractArgs('.bot on', 'bot', jid) -> 'on'
- * @param {string} rawText
- * @param {string} cmdName
- * @param {string} [jid]
- * @returns {string}
+ * Devolve o prefixo efetivamente usado num comando, incluindo o prefixo
+ * personalizado do grupo. Retorna null quando o texto não é esse comando.
  */
-function extractArgs(rawText, cmdName, jid) {
-  if (!rawText || typeof rawText !== 'string') return '';
-  const cleanCmd = cmdName.toLowerCase().trim();
-  const pGroup = jid ? getGroupPrefix(jid) : null;
-  const allPrefixes = pGroup ? Array.from(new Set([...DEFAULT_PREFIXES, pGroup])) : DEFAULT_PREFIXES;
+function getCommandPrefix(rawText, cmdName, jid) {
+  if (typeof rawText !== 'string' || !rawText.trim()) return null;
+  const cleanCmd = String(cmdName || '').toLowerCase().trim();
+  if (!cleanCmd) return null;
 
-  for (const p of allPrefixes) {
-    const target = p + cleanCmd;
-    if (rawText.toLowerCase().startsWith(target)) {
-      return rawText.slice(target.length).trim();
+  const normalizedText = rawText.trimStart().toLowerCase();
+  for (const prefix of obterPrefixosDoGrupo(jid)) {
+    const target = prefix + cleanCmd;
+    if (normalizedText.startsWith(target) &&
+        (normalizedText.length === target.length || /\s/u.test(normalizedText[target.length]))) {
+      return prefix;
     }
   }
-  return rawText.trim();
+  return null;
 }
 
+/** Verifica se o texto corresponde ao comando com prefixo conhecido ou personalizado. */
+function matchCmd(rawText, cmdName, jid) {
+  return getCommandPrefix(rawText, cmdName, jid) !== null;
+}
+
+/** Extrai argumentos usando exatamente o prefixo e o comando encontrados. */
+function extractArgs(rawText, cmdName, jid) {
+  if (typeof rawText !== 'string' || !rawText.trim()) return '';
+  const leadingWhitespace = rawText.length - rawText.trimStart().length;
+  const prefix = getCommandPrefix(rawText, cmdName, jid);
+  if (!prefix) return rawText.trim();
+
+  const commandLength = prefix.length + String(cmdName || '').trim().length;
+  return rawText.slice(leadingWhitespace + commandLength).trim();
+}
 module.exports = {
   DEFAULT_PREFIXES,
+  isValidGroupPrefix,
   getGroupPrefix,
   setGroupPrefix,
   hydratePrefixCache,
   isAnyCmd,
+  getCommandPrefix,
   matchCmd,
   extractArgs,
 };

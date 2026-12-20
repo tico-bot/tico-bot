@@ -1613,7 +1613,38 @@ test('transferirgrupo explica que os grupos incluídos já têm VIP sem taxa de 
   assert.match(sent[0][1].text, /!planos/);
 });
 
-test('minhamensalidade apresenta os cinco grupos incluídos como VIP permanente e sem vencimento', async () => {
+test('minhamensalidade orienta a obter o ID do grupo com o comando idgrupo', async () => {
+  const sent = [];
+  const ownerJid = '5511999999999@s.whatsapp.net';
+  const groupId = '120363000000000088@g.us';
+  const subscription = {
+    groupId,
+    groupName: 'Grupo de teste',
+    ownerJid,
+    plan: 'basic',
+    amountCents: 499,
+    status: 'active',
+    expiresAt: new Date('2027-01-18T20:00:00.000Z'),
+  };
+  const sock = { sendMessage: async (...args) => sent.push(args) };
+
+  await billing.handleBillingMessage(sock, { key: { remoteJid: ownerJid } }, {
+    jid: ownerJid,
+    caption: '!minhamensalidade',
+    senderJid: ownerJid,
+    alternateJids: [],
+    isPrivate: true,
+    prefixes: ['!'],
+    models: { Subscription: { find: async () => [subscription] } },
+  });
+
+  const message = sent[0][1].text;
+  assert.match(message, /ID: 120363000000000088@g\.us/);
+  assert.match(message, /Para obter o ID do grupo, use \*!idgrupo\* dentro dele/);
+  assert.match(message, /!renovar 120363000000000088@g\.us/);
+});
+
+test('minhamensalidade apresenta os seis grupos incluídos como VIP permanente e sem vencimento', async () => {
   const sent = [];
   const ownerJid = '5565993354137@s.whatsapp.net';
   const sock = { sendMessage: async (...args) => sent.push(args) };
@@ -1635,8 +1666,9 @@ test('minhamensalidade apresenta os cinco grupos incluídos como VIP permanente 
   assert.match(message, /Eitcha/);
   assert.match(message, /𝐋𝐈𝐕𝐈𝐄𝐒/);
   assert.match(message, /Chat'da resenha/);
-  assert.equal((message.match(/Sem mensalidade, renovação ou vencimento/g) || []).length, 5);
-  assert.equal((message.match(/Tico VIP permanente/g) || []).length, 5);
+  assert.match(message, /𝐔𝐍𝐈𝐀̃𝐎 𝐃𝐎𝐒 𝟕/);
+  assert.equal((message.match(/Sem mensalidade, renovação ou vencimento/g) || []).length, 6);
+  assert.equal((message.match(/Tico VIP permanente/g) || []).length, 6);
   assert.match(message, /Acesso permanente/);
   assert.match(message, /!menuvip/);
 });

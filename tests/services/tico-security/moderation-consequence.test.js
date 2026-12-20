@@ -16,10 +16,13 @@ const msg = { key: { remoteJid: group, id: 'message-1', participant } };
 
 function criarSocket({ removalResponse } = {}) {
   const calls = [];
+  const deleteCalls = [];
   return {
     calls,
-    async sendMessage(_jid, payload) {
+    deleteCalls,
+    async sendMessage(jid, payload, options) {
       calls.push(payload?.delete ? 'delete' : 'message');
+      if (payload?.delete) deleteCalls.push({ jid, options });
       return {};
     },
     async groupParticipantsUpdate(_jid, participants, action) {
@@ -46,9 +49,66 @@ test('del apaga somente a mensagem', async () => {
   const result = await applyModerationConsequence({ sock, msg, jid: group, mode: 'del' });
 
   assert.deepEqual(sock.calls, ['delete']);
+  assert.deepEqual(sock.deleteCalls, [{ jid: group, options: undefined }]);
   assert.equal(result.deleted, true);
   assert.equal(result.warned, false);
   assert.equal(result.removed, false);
+});
+
+test('Status de grupo usa a opção especial do Baileys ao apagar', async () => {
+  const sock = criarSocket();
+  const statusMsg = {
+    key: { remoteJid: group, id: 'group-status-1', participant },
+  };
+  const result = await applyModerationConsequence({
+    sock, msg: statusMsg, jid: group, mode: 'del', groupStatus: true,
+  });
+
+  assert.deepEqual(sock.calls, ['delete']);
+  assert.deepEqual(sock.deleteCalls, [{ jid: group, options: { groupStatus: true } }]);
+  assert.equal(result.deleted, true);
+});
+
+test('adv del apaga Status de grupo com o contexto especial e também adverte', async () => {
+  const sock = criarSocket();
+  const statusMsg = { key: { remoteJid: group, id: 'group-status-adv', participant } };
+  const result = await applyModerationConsequence({
+    sock, msg: statusMsg, jid: group, mode: 'adv_del', groupStatus: true,
+    warningText: 'Advertência de Status',
+  });
+
+  assert.deepEqual(sock.calls, ['delete', 'message']);
+  assert.deepEqual(sock.deleteCalls, [{ jid: group, options: { groupStatus: true } }]);
+  assert.equal(result.deleted, true);
+  assert.equal(result.warned, true);
+});
+
+test('ban apaga Status de grupo com o contexto especial depois da remoção', async () => {
+  const sock = criarSocket();
+  const statusMsg = { key: { remoteJid: group, id: 'group-status-ban', participant } };
+  const result = await applyModerationConsequence({
+    sock, msg: statusMsg, jid: group, mode: 'ban', groupStatus: true,
+    participantJid: participant,
+  });
+
+  assert.deepEqual(sock.calls, ['remove', 'delete']);
+  assert.deepEqual(sock.deleteCalls, [{ jid: group, options: { groupStatus: true } }]);
+  assert.equal(result.removed, true);
+  assert.equal(result.deleted, true);
+});
+
+test('Status de grupo não é apagado quando a chave pertence a outro grupo', async () => {
+  const sock = criarSocket();
+  const statusMsg = {
+    key: { remoteJid: '120363000000000099@g.us', id: 'wrong-group-status', participant },
+  };
+  const result = await applyModerationConsequence({
+    sock, msg: statusMsg, jid: group, mode: 'del', groupStatus: true,
+  });
+
+  assert.deepEqual(sock.calls, []);
+  assert.equal(result.deleted, false);
+  assert.equal(result.failures.length, 1);
 });
 
 test('adv envia apenas a advertência', async () => {

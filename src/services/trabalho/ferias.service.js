@@ -6,7 +6,9 @@ const RepublicaLicenca = require('../../models/RepublicaLicenca');
 const empresaService = require('./empresa.service');
 const republicaEconomia = require('../../handlers/republica/economia');
 const { executarComTransacaoOuFallback } = require('./transacao.service');
+const { CONFIG_TICO_CLT } = require('../../config/trabalho');
 
+const TURNOS_POR_DIA_FERIAS = CONFIG_TICO_CLT.beneficios.turnosPorDiaDeFerias;
 const DIA_MS = 24 * 60 * 60 * 1000;
 const SOLICITACAO_VALIDADE_MS = 7 * DIA_MS;
 const DIAS_MAXIMOS = 30;
@@ -64,7 +66,8 @@ async function solicitar({ idGrupo, funcionarioJid, funcionarioAliases = [], dia
   if ((Number(contrato.feriasDiasDisponiveis) || 0) < quantidade) {
     throw erro(
       'Você possui ' + (Number(contrato.feriasDiasDisponiveis) || 0) +
-        ' dia(s) de férias disponível(is). O Tico CLT concede 1 dia a cada 30 turnos concluídos.',
+        ' dia(s) de férias disponível(is). O Tico CLT concede 1 dia a cada ' +
+        TURNOS_POR_DIA_FERIAS + ' turnos concluídos.',
       'FERIAS_SALDO_INSUFICIENTE',
     );
   }

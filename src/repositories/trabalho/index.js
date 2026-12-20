@@ -6,6 +6,9 @@ const {
   ContratoTrabalho,
   LancamentoEmpresa,
 } = require('../../models/trabalho');
+const { CONFIG_TICO_CLT } = require('../../config/trabalho');
+
+const INTERVALO_FERIAS_TURNOS = CONFIG_TICO_CLT.beneficios.turnosPorDiaDeFerias;
 
 function normalizarAliases(aliases = []) {
   return [...new Set((Array.isArray(aliases) ? aliases : [aliases])
@@ -303,7 +306,9 @@ async function registrarTurnoContrato(idGrupo, contratoId, turnosAnteriores, dad
     totalAtrasoMs: Math.max(0, Number(dados.atrasoMs) || 0),
     totalDescontos: Math.max(0, Number(dados.desconto) || 0),
   };
-  if ((turnosAnteriores + 1) % 30 === 0) incrementos.feriasDiasDisponiveis = 1;
+  if ((turnosAnteriores + 1) % INTERVALO_FERIAS_TURNOS === 0) {
+    incrementos.feriasDiasDisponiveis = 1;
+  }
   if (dados.acumularDecimoTerceiro) {
     incrementos.decimoTerceiroBaseAcumulada = Math.max(0, Number(dados.baseDecimoTerceiro) || 0);
     incrementos.decimoTerceiroTurnosAcumulados = 1;

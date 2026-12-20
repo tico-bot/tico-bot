@@ -18,12 +18,18 @@ function createCommandTextTools(prefixes) {
   }
 
   // Lowercase only the command token; preserve the arguments exactly.
-  function normalizeCommandCaption(text) {
+  function normalizeCommandCaption(text, customPrefix = null) {
     const value = String(text || '').trim();
-    const prefix = validPrefixes.find(candidate => value.startsWith(candidate));
+    const custom = typeof customPrefix === 'string' ? customPrefix : '';
+    const prefix = custom && !validPrefixes.includes(custom) && value.startsWith(custom)
+      ? '!'
+      : validPrefixes.find(candidate => value.startsWith(candidate));
     if (!prefix) return value;
 
-    const remainder = value.slice(prefix.length);
+    const originalPrefix = custom && !validPrefixes.includes(custom) && value.startsWith(custom)
+      ? custom
+      : prefix;
+    const remainder = value.slice(originalPrefix.length);
     const whitespaceAt = remainder.search(/\s/);
     const commandLength = whitespaceAt === -1 ? remainder.length : whitespaceAt;
     if (!commandLength) return value;

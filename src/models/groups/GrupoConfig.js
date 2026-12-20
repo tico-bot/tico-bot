@@ -7,12 +7,15 @@ const grupoConfigSchema = new mongoose.Schema(
     nomeGrupo: { type: String, default: null, trim: true },
     nomeCustom: { type: String, default: null, trim: true },
     modoInterface: { type: String, enum: ['interativo'], default: 'interativo' },
+    // VIP manual é uma sobreposição administrativa; automático respeita a assinatura normal.
+    planoAcessoManual: { type: String, enum: ['automatico', 'vip'], default: 'automatico' },
 
     // ── Prefixo ──────────────────────────────────────────────────
     prefixo: {
       type:      String,
       default:   '!',
-      enum:      ['!', '.', '/', ',', '#'],
+      required:  true,
+      match:     /^[\p{N}\p{P}\p{S}]$/u,
       trim:      true,
     },
 
@@ -49,6 +52,12 @@ const grupoConfigSchema = new mongoose.Schema(
     autoSticker:       { type: Boolean, default: false },
     figurinhaBanidaAtiva: { type: Boolean, default: true },
     figurinhaBanidaConsequencia: { type: String, enum: ['advertencia', 'banimento'], default: 'advertencia' },
+    // Personalização do aviso de banimento, isolada por grupo.
+    banMensagem: { type: String, default: null, trim: true, maxlength: 5000 },
+    banMidia: { type: String, default: null, select: false },
+    banMidiaTipo: { type: String, enum: ['image', 'video'], default: null },
+    banMidiaMime: { type: String, default: null },
+    banMidiaGif: { type: Boolean, default: false },
     slowModeAtivo:     { type: Boolean, default: false },
     slowModeSegundos:  { type: Number,  default: 30,  min: 1, max: 3600 },
     antiFloodAtivo:    { type: Boolean, default: false },

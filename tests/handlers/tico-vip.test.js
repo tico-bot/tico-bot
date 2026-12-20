@@ -331,21 +331,21 @@ test('backup automático cria cópia diária para assinaturas VIP e não duplica
   };
 
   const first = await vip.processVipBackupMaintenance({}, models, base);
-  assert.deepEqual(first, { scanned: 6, created: 6 });
+  assert.deepEqual(first, { scanned: 7, created: 7 });
   assert.equal(backups[0].source, 'automatic');
   assert.equal(backups[0].snapshot.antiLink, true);
 
   const second = await vip.processVipBackupMaintenance(
     {}, models, new Date(base.getTime() + 12 * 60 * 60 * 1000)
   );
-  assert.deepEqual(second, { scanned: 6, created: 0 });
-  assert.equal(backups.length, 6);
+  assert.deepEqual(second, { scanned: 7, created: 0 });
+  assert.equal(backups.length, 7);
 
   const third = await vip.processVipBackupMaintenance(
     {}, models, new Date(base.getTime() + 24 * 60 * 60 * 1000 + 1000)
   );
-  assert.deepEqual(third, { scanned: 6, created: 6 });
-  assert.equal(backups.length, 12);
+  assert.deepEqual(third, { scanned: 7, created: 7 });
+  assert.equal(backups.length, 14);
 });
 
 test('somente uma assinatura VIP ativa e não vencida libera a fila prioritária', async () => {
@@ -401,7 +401,7 @@ test('a verificação de VIP falha de forma segura quando o banco de assinaturas
 });
 
 
-test('inclui permanentemente os cinco grupos no Tico VIP sem consultar cobrança', async () => {
+test('inclui permanentemente os seis grupos no Tico VIP sem consultar cobrança', async () => {
   const now = new Date('2026-12-01T12:00:00.000Z');
   let databaseReads = 0;
   const Subscription = {
@@ -413,6 +413,7 @@ test('inclui permanentemente os cinco grupos no Tico VIP sem consultar cobrança
     '120363431499204883@g.us',
     '120363428035975980@g.us',
     '120363412598798040@g.us',
+    '120363412361310676@g.us',
   ];
 
   for (const id of includedGroups) {
@@ -438,7 +439,7 @@ test('Eitcha pode criar backup manual mesmo sem assinatura cadastrada', async ()
   assert.match(sent[0][1].text, /BACKUP CRIADO/);
 });
 
-test('backup automático diário também inclui os cinco grupos com VIP permanente', async () => {
+test('backup automático diário também inclui os seis grupos com VIP permanente', async () => {
   const now = new Date('2026-12-01T12:00:00.000Z');
   const backups = [];
   const models = {
@@ -460,9 +461,10 @@ test('backup automático diário também inclui os cinco grupos com VIP permanen
   };
 
   const result = await vip.processVipBackupMaintenance({}, models, now);
-  assert.deepEqual(result, { scanned: 5, created: 5 });
+  assert.deepEqual(result, { scanned: 6, created: 6 });
   assert.deepEqual(backups.map(item => item.groupId).sort(), [
     '120363409568918044@g.us',
+    '120363412361310676@g.us',
     '120363412598798040@g.us',
     '120363428035975980@g.us',
     '120363431499204883@g.us',
@@ -470,7 +472,7 @@ test('backup automático diário também inclui os cinco grupos com VIP permanen
   ]);
 });
 
-test('o suporte VIP reconhece o responsável e associa os cinco grupos incluídos ao chamado', async () => {
+test('o suporte VIP reconhece o responsável e associa os seis grupos incluídos ao chamado', async () => {
   const ownerJid = '5565993354137@s.whatsapp.net';
   const sent = [];
   let saved = null;
@@ -494,6 +496,7 @@ test('o suporte VIP reconhece o responsável e associa os cinco grupos incluído
   assert.equal(handled, true);
   assert.deepEqual(saved.groupIds.sort(), [
     '120363409568918044@g.us',
+    '120363412361310676@g.us',
     '120363412598798040@g.us',
     '120363428035975980@g.us',
     '120363431499204883@g.us',

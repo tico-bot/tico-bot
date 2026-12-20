@@ -341,7 +341,7 @@ function criarTextoAviso(tipo, horario) {
   const hora = formatarHorario(horario.hora, horario.minuto);
   const textos = {
     '60min': '*HOJE TEM PREMIAÇÃO DE QUIZ!*\n\nÀs *' + hora + '*, os três primeiros do ranking diário recebem:\n' + formatarPremiosPrata() + '\n\n🎁 E qualquer jogador que acertar *3 perguntas* no dia ganha mais *+500 Pratas*!\n\n_Jogue */quiz* para participar!_',
-    '10min': '🔔 *FALTAM 10 MINUTOS!*\n\nÀs *' + hora + '* sai a premiação diária do Quiz. O Top 3 ganha até *10.000 Pratas* e quem acertar 3 perguntas recebe *+500 Pratas* de bônus.\n\n_Use */quiz* e */rankjogos*!_',
+    '10min': '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┓\n┋✦ 🔔 *FALTAM 10 MINUTOS!* ✦\n┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┛\n\nÀs *' + hora + '* sai a premiação diária do Quiz. O Top 3 ganha até *10.000 Pratas* e quem acertar 3 perguntas recebe *+500 Pratas* de bônus.\n\n_Use */quiz* e */rankjogos*!_',
     '5min': '🚨 *ÚLTIMOS 5 MINUTOS!*\n\nA premiação diária começa às *' + hora + '*! Ainda dá tempo de jogar */quiz*, subir no ranking e completar a meta de 3 acertos para ganhar *+500 Pratas*!',
   };
   return textos[tipo] || null;

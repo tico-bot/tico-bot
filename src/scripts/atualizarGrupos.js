@@ -7,6 +7,7 @@ require('dotenv').config();
 const CarteiraGrupoModel = require(path.join(__dirname, '..', 'models', 'CarteiraGrupo'));
 const GrupoConfigModel   = require(path.join(__dirname, '..', 'models', 'GrupoConfig'));
 const { normalizarJid, getParticipantJids, resolveIdentityAliases } = require(path.join(__dirname, '..', 'utils', 'identity'));
+const { invalidateGroupQueryCache } = require(path.join(__dirname, '..', 'utils', 'group-query-cache'));
 
 // ─── Utilitário ───────────────────────────────────────────────────────────────
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -18,7 +19,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  *
  * @param {Object} sock - Instância ativa do Baileys
  */
-async function rodarAtualizacao(sock) {
+async function rodarAtualizacao(sock, options = {}) {
   if (!sock) {
     console.error('❌ [rodarAtualizacao] Instância do sock não fornecida.');
     return;
@@ -39,6 +40,12 @@ async function rodarAtualizacao(sock) {
   }
 
   // ── 2. Busca a lista REAL de grupos em que o bot participa ativamente ──────
+  // A ação manual do Painel Admin invalida a lista em cache sem liberar o cooldown
+  // de rate-limit; assim a próxima chamada consulta o WhatsApp de verdade.
+  if (options.forceFresh === true && invalidateGroupQueryCache(sock, { preserveCooldown: true })) {
+    console.log('🔄 Verificação manual: cache da lista de grupos invalidado.');
+  }
+
   let activeGroupJids = [];
   try {
     for (let tentativa = 1; tentativa <= 3; tentativa++) {
@@ -50,7 +57,7 @@ async function rodarAtualizacao(sock) {
           break;
         }
       } catch (e) {
-        if (tentativa === 3) throw e;
+        if (tentativa === 3 || e?.code === 'WHATSAPP_RATE_LIMIT_COOLDOWN') throw e;
         await sleep(2500);
       }
     }
@@ -74,6 +81,7 @@ async function rodarAtualizacao(sock) {
     }
   } catch (err) {
     console.error('⚠️ Erro ao obter lista de grupos ativos do WhatsApp:', err.message);
+    if (options.forceFresh === true) throw err;
   }
 
   // ── 3. Itera sobre a lista de grupos ativos do bot para atualizar nomes e remover fantasmas ──

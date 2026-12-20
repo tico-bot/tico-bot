@@ -4,8 +4,10 @@ const repository = require('../../repositories/trabalho');
 const republicaEconomia = require('../../handlers/republica/economia');
 const empresaService = require('./empresa.service');
 const { executarComTransacaoOuFallback } = require('./transacao.service');
+const { CONFIG_TICO_CLT } = require('../../config/trabalho');
 
-const TURNOS_POR_ANO = 360;
+// Mantém o nome exportado por compatibilidade; o limite representa cada ciclo de pagamento.
+const TURNOS_POR_ANO = CONFIG_TICO_CLT.beneficios.turnosParaDecimoTerceiro;
 const DIVISOR_DECIMO_TERCEIRO = 12;
 
 function obterValorPendente(contrato) {

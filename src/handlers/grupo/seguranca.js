@@ -14,18 +14,17 @@ const {
 const { normalizarDominio } = require('../../utils/links');
 const { getAlternateSenderJids, getParticipantJids, resolveDisplayName } = require('../../utils/identity');
 const { isOwnerIdentity } = require('../extras/_shared');
-const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
+const { enviarAjudaTico } = require('../../utils/tico-help');
+const { getCommandPrefix, extractArgs, getGroupPrefix } = require('../../utils/prefixos');
 
 function obterTexto(msg, content) {
   return content?.conversation || content?.extendedTextMessage?.text ||
     content?.imageMessage?.caption || content?.videoMessage?.caption || '';
 }
 
-function argumentosDoComando(texto, comando) {
-  const prefixo = new RegExp(`^[!.,/#]${comando}\\s*`, 'i');
-  return texto.replace(prefixo, '').trim();
+function argumentosDoComando(texto, comando, jid) {
+  return extractArgs(texto, comando, jid);
 }
-
 function normalizarBaseJid(jid) {
   return normalizeJidBase(jid || '');
 }
@@ -94,8 +93,8 @@ async function handlePermLink(sock, msg, content, jid) {
   if (!await checkAdmin(sock, msg, jid, 'permlink')) return;
 
   const texto = obterTexto(msg, content);
-  const argumento = argumentosDoComando(texto, 'permlink');
-  const prefixoInformado = texto.match(/^([!.,/#])permlink\s*/i)?.[1] || '!';
+  const argumento = argumentosDoComando(texto, 'permlink', jid);
+  const prefixoInformado = getCommandPrefix(texto, 'permlink', jid) || getGroupPrefix(jid) || '!';
   if (!argumento) {
     const ajuda = [
       '╔══════════════════════╗',
@@ -175,8 +174,8 @@ async function handleRemovePermLink(sock, msg, content, jid) {
   if (!await checkAdmin(sock, msg, jid, 'rmpermlink')) return;
 
   const texto = obterTexto(msg, content);
-  const argumento = argumentosDoComando(texto, 'rmpermlink');
-  const prefixo = prefixoDoComando(texto, 'rmpermlink');
+  const argumento = argumentosDoComando(texto, 'rmpermlink', jid);
+  const prefixo = getCommandPrefix(texto, 'rmpermlink', jid) || getGroupPrefix(jid) || '!';
   const dominio = normalizarDominio(argumento);
   if (!dominio) {
     await enviarAjudaTico(sock, msg, jid, {
@@ -209,7 +208,7 @@ async function handleRemovePermLink(sock, msg, content, jid) {
   await sock.sendMessage(jid, { text: `✅ *${dominio}* foi removido da lista branca.` }, { quoted: msg });
 }
 
-async function handleListLinkBranco(sock, msg, jid) {
+async function handleListLinkBranco(sock, msg, jid, prefixo = getGroupPrefix(jid)) {
   if (!somenteGrupo(jid)) {
     await sock.sendMessage(jid, { text: '⚠️ Este comando só funciona em grupos.' }, { quoted: msg });
     return;
@@ -220,7 +219,7 @@ async function handleListLinkBranco(sock, msg, jid) {
   const lista = [...new Set((cfg?.linksPermitidos || []).map(normalizarDominio).filter(Boolean))].sort();
   const texto = lista.length
     ? `⚪ *LISTA BRANCA DE LINKS* ⚪\n\n${lista.map((item, i) => `${i + 1}. ${item}`).join('\n')}\n\n_Total: ${lista.length} domínio(s)_`
-    : '⚪ A lista branca está vazia.\n\nUse *!permlink youtube.com* para adicionar um domínio.';
+    : '⚪ A lista branca está vazia.\n\nUse *' + prefixo + 'permlink youtube.com* para adicionar um domínio.';
   await sock.sendMessage(jid, { text: texto }, { quoted: msg });
 }
 

@@ -26,6 +26,10 @@ const CONFIG_TICO_CLT = Object.freeze({
   folha: Object.freeze({
     aliquotaContribuicaoBolsaTico: 5,
   }),
+  beneficios: Object.freeze({
+    turnosPorDiaDeFerias: 15,
+    turnosParaDecimoTerceiro: 90,
+  }),
   jornada: Object.freeze({
     inicioMinutos: 8 * 60,
     fimMinutos: 23 * 60,

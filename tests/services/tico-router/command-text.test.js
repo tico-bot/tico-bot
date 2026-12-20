@@ -28,6 +28,13 @@ test('normaliza apenas o nome do comando e preserva argumentos e capitalização
   assert.equal(tools.normalizeCommandCaption('!STICKER Texto Original'), '!sticker Texto Original');
 });
 
+test('normaliza prefixos personalizados para o prefixo interno sem alterar os prefixos padrão', () => {
+  assert.equal(tools.normalizeCommandCaption('?PLAY Taylor Swift', '?'), '!play Taylor Swift');
+  assert.equal(tools.normalizeCommandCaption('7MENU', '7'), '!menu');
+  assert.equal(tools.normalizeCommandCaption('#MENU', '#'), '#menu');
+  assert.equal(tools.normalizeCommandCaption('!MENU', '?'), '!menu');
+});
+
 test('reconhece comandos completos e prefixos de comando sem diferenciar caixa', () => {
   assert.equal(tools.matchCmd('/MENU', 'menu'), true);
   assert.equal(tools.matchCmd('/menu extra', 'menu'), false);

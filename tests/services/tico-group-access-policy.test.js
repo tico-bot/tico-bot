@@ -44,6 +44,48 @@ test('libera grupos com Tico VIP ativo', async () => {
   assert.equal(await getGroupAccessStatus(groupId, { Subscription, now }), 'full');
 });
 
+test('VIP manual concede acesso completo no número principal sem alterar cobrança', async () => {
+  const Subscription = { findOne: async () => null };
+  const GroupConfig = {
+    findOne: query => {
+      assert.equal(query.idGrupo, groupId);
+      const result = {
+        select: field => {
+          assert.equal(field, 'planoAcessoManual');
+          return result;
+        },
+        lean: async () => ({ planoAcessoManual: 'vip' }),
+      };
+      return result;
+    },
+  };
+
+  assert.equal(await getGroupAccessStatus(groupId, {
+    GroupConfig, Subscription, instanceRole: 'primary', now, skipCache: true,
+  }), 'full');
+});
+
+test('plano manual automático respeita assinatura e VIP manual não se aplica à instância secundária', async () => {
+  const Subscription = { findOne: async () => null };
+  const GroupConfig = {
+    findOne: () => ({
+      select() { return this; },
+      lean: async () => ({ planoAcessoManual: 'vip' }),
+    }),
+  };
+
+  const automatic = await getGroupAccessStatus(groupId, {
+    GroupConfig: { findOne: () => ({ select() { return this; }, lean: async () => ({ planoAcessoManual: 'automatico' }) }) },
+    Subscription, instanceRole: 'primary', now, skipCache: true,
+  });
+  const secondary = await getGroupAccessStatus(groupId, {
+    GroupConfig, Subscription, instanceRole: 'secondary', now, skipCache: true,
+  });
+
+  assert.equal(automatic, 'limited');
+  assert.equal(secondary, 'limited');
+});
+
 test('restringe grupos sem assinatura ativa ou com assinatura vencida', async () => {
   const noSubscription = { findOne: async () => null };
   const expiredSubscription = {
@@ -79,7 +121,7 @@ test('não bloqueia comandos quando o banco está indisponível', async () => {
 
 test('monta o aviso com os comandos liberados e a orientação dos planos', () => {
   const notice = buildLimitedGroupAccessNotice('!');
-  assert.match(notice, /60 COMANDOS PRINCIPAIS \+ 14 AUXILIARES/u);
+  assert.match(notice, /61 COMANDOS PRINCIPAIS \+ 14 AUXILIARES/u);
   assert.match(notice, /!menu/u);
   assert.match(notice, /!planos/u);
   assert.doesNotMatch(notice, /!sa — Figurinha/u);
@@ -95,9 +137,10 @@ test('monta o aviso com os comandos liberados e a orientação dos planos', () =
   assert.doesNotMatch(formatted, /⋆｡𖦹°✦/u, 'não deve preservar a moldura manual antiga');
 });
 
-test('o catálogo do modo grátis contém exactamente 60 comandos públicos únicos', () => {
-  assert.equal(FREE_GROUP_COMMANDS.length, 60);
-  assert.equal(new Set(FREE_GROUP_COMMANDS).size, 60);
+test('o catálogo do modo grátis contém exactamente 61 comandos públicos únicos', () => {
+  assert.equal(FREE_GROUP_COMMANDS.length, 61);
+  assert.equal(new Set(FREE_GROUP_COMMANDS).size, 61);
+  assert.equal(isFreeGroupCommandAllowed('/msg'), true);
 });
 
 test('há 14 comandos auxiliares para completar os recursos liberados', () => {

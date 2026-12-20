@@ -29,7 +29,7 @@ test('desembrulha envelopes temporários e de visualização única aninhados', 
 test('desembrulha envelopes adicionais usados pelo Baileys', () => {
   const nativeInvite = { groupInviteMessage: { inviteCode: 'NativeInvite_123456' } };
 
-  for (const field of ['documentWithCaptionMessage', 'editedMessage', 'associatedChildMessage', 'pollCreationOptionImageMessage', 'groupStatusMessage', 'groupStatusMessageV2', 'deviceSentMessage', 'lottieStickerMessage', 'spoilerMessage', 'botInvokeMessage', 'groupMentionedMessage', 'botForwardedMessage', 'eventCoverImage', 'statusMentionMessage', 'groupStatusMentionMessage']) {
+  for (const field of ['documentWithCaptionMessage', 'editedMessage', 'associatedChildMessage', 'audioStickerMessage', 'pollCreationOptionImageMessage', 'groupStatusMessage', 'groupStatusMessageV2', 'deviceSentMessage', 'lottieStickerMessage', 'spoilerMessage', 'botInvokeMessage', 'groupMentionedMessage', 'botForwardedMessage', 'eventCoverImage', 'statusMentionMessage', 'groupStatusMentionMessage']) {
     assert.equal(
       unwrapMessageContent({ [field]: { message: nativeInvite } }),
       nativeInvite,
@@ -99,4 +99,76 @@ test('conta conteúdo quando metadados acompanham a mensagem', () => {
     messageContextInfo: {},
     extendedTextMessage: { text: 'mensagem real' },
   }), true);
+});
+
+
+test('classifica imagem e vídeo instantâneos e preserva a figurinha com áudio', () => {
+  const {
+    classifyMessageTypes,
+    unwrapMessageContent,
+  } = require('../../src/utils/message-content');
+
+  const instantMedia = classifyMessageTypes({
+    instantImageMessage: { caption: 'imagem instantânea' },
+    instantVideoMessage: { caption: 'vídeo instantâneo' },
+  });
+  assert.equal(instantMedia.has('image'), true);
+  assert.equal(instantMedia.has('video'), true);
+
+  const soundSticker = {
+    audioStickerMessage: {
+      message: {
+        stickerMessage: {
+          mimetype: 'image/webp',
+          audioMessage: { mimetype: 'audio/ogg; codecs=opus' },
+        },
+      },
+    },
+  };
+  assert.equal(unwrapMessageContent(soundSticker), soundSticker.audioStickerMessage.message);
+  const stickerCategories = classifyMessageTypes(soundSticker);
+  assert.equal(stickerCategories.has('sticker'), true);
+  assert.equal(stickerCategories.has('audio'), false,
+    'o áudio incorporado não deve transformar a figurinha em áudio avulso');
+});
+
+test('o caminho de compatibilidade messaging usa exatamente o classificador central', () => {
+  const central = require('../../src/utils/message-content');
+  const compatibility = require('../../src/utils/messaging/message-content');
+
+  assert.equal(compatibility, central);
+  assert.equal(compatibility.classifyMessageTypes, central.classifyMessageTypes);
+  assert.equal(compatibility.unwrapMessageContent, central.unwrapMessageContent);
+});
+
+test('classifica figurinha com áudio aninhada em um WAMessage', () => {
+  const { classifyMessageTypes } = require('../../src/utils/message-content');
+  const wamessage = {
+    key: { remoteJid: '120363000000000088@g.us', id: 'instant-media' },
+    message: {
+      ephemeralMessage: {
+        message: {
+          audioStickerMessage: {
+            message: { stickerMessage: { audioMessage: { mimetype: 'audio/ogg' } } },
+          },
+        },
+      },
+    },
+  };
+
+  const categories = classifyMessageTypes(wamessage);
+  assert.equal(categories.has('sticker'), true);
+  assert.equal(categories.has('audio'), false);
+});
+
+
+test('desembrulha os containers adicionais reconhecidos pelo classificador de mídia do Baileys', () => {
+  const { getMessageContentLayers } = require('../../src/utils/message-content');
+  const video = { videoMessage: { mimetype: 'video/mp4' } };
+
+  for (const field of ['questionMessage', 'questionReplyMessage', 'newsletterAdminProfileMessage']) {
+    const wrapped = { [field]: { message: video } };
+    assert.equal(unwrapMessageContent(wrapped), video, field);
+    assert.equal(getMessageContentLayers(wrapped).length, 2, field);
+  }
 });

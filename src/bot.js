@@ -64,6 +64,7 @@ const { acquireLock, startHeartbeat, releaseLock, getLockInfo } = require('./uti
 const { acquireLockWithRetry } = require('./utils/acquireLockWithRetry');
 const { installTicoStickerMetadata } = require('./services/tico-media/sticker-metadata');
 const { installGroupQueryCache, invalidateGroupQueryCache } = require('./utils/group-query-cache');
+const { invalidateGroupAccessCache } = require('./services/tico-group-access-policy');
 const { getGroupMetadataCached, invalidateGroupMetadataCached, clearGroupMetadataCache } = require('./handlers/grupo/helpers');
 const { saveData, stopPersistence, relacionamentos } = require('./utils/persistence');
 const Usuario = require('./models/Usuario');
@@ -645,9 +646,12 @@ app.use('/internal/bot', createInternalBotRouter({
   getBotSock,
   synchronizeGroups: async sock => {
     const { rodarAtualizacao } = require('./scripts/atualizarGrupos');
-    await rodarAtualizacao(sock);
+    await rodarAtualizacao(sock, { forceFresh: true });
   },
-  invalidateGroupConfigCache: jid => require('./router').invalidateGrupoConfigCache(jid),
+  invalidateGroupConfigCache: jid => {
+    require('./router').invalidateGrupoConfigCache(jid);
+    invalidateGroupAccessCache(jid);
+  },
   setWelcome: (jid, text) => require('./handlers/grupo').setBemVindo(jid, text),
 }));
 

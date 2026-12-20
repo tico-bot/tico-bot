@@ -5,6 +5,11 @@ const { unwrapMessageContent } = require('../../utils/message-content');
 // Formatação invisível pode ser inserida no meio de uma URL para escapar
 // de filtros textuais. A remoção ocorre somente na cópia usada pela análise.
 const INVISIBLE_FORMATTING_CHARS = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
+const PORTUGUESE_CONNECTORS_AFTER_PONTO = new Set([
+  'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
+  'num', 'numa', 'nuns', 'numas', 'ao', 'aos', 'a', 'o', 'os', 'as',
+  'um', 'uma', 'uns', 'umas',
+]);
 
 const LINK_TEXT_FIELDS = new Set([
   'conversation',
@@ -30,6 +35,17 @@ const LINK_TEXT_FIELDS = new Set([
   'groupName',
   'groupSubject',
   'orderTitle',
+  'paymentNoteMsgBody',
+  'clientUrl',
+  'qrUrl',
+]);
+
+// Alguns formatos de pagamento usam uma nota como string direta, em vez de
+// encapsul?-la num objeto Message do protocolo. Limitamos a leitura aos campos
+// pr?prios dos payloads de pagamento para n?o varrer metadados arbitr?rios.
+const PAYMENT_NOTE_MESSAGE_FIELDS = new Set([
+  'requestPaymentMessage',
+  'sendPaymentMessage',
 ]);
 
 const SKIP_FIELDS = new Set([
@@ -55,9 +71,36 @@ const MEDIA_MESSAGE_FIELDS = new Set([
 ]);
 
 function normalizarTextoParaDeteccaoLinks(value) {
-  return typeof value === 'string' ? value.replace(INVISIBLE_FORMATTING_CHARS, '') : '';
-}
+  if (typeof value !== 'string') return '';
 
+  let normalized = value
+    .normalize('NFKC')
+    .replace(INVISIBLE_FORMATTING_CHARS, '')
+    .replace(/\bhxxps?:\/\//gi, esquema => esquema.toLowerCase().startsWith('hxxps') ? 'https://' : 'http://')
+    .replace(/[\[(]\s*(?:\.|dot|ponto)\s*[\])]/gi, '.')
+    .replace(/\{\s*(?:\.|dot|ponto)\s*\}/gi, '.');
+
+  // "site dot subdomínio dot com" pode exigir mais de uma passagem.
+  // Em português, "ponto de ônibus", "ponto da rua" e expressões semelhantes
+  // são texto comum. Não interprete "ponto" como separador de domínio quando
+  // a palavra seguinte é uma preposição/artigo seguida de outra palavra.
+  for (let tentativa = 0; tentativa < 4; tentativa += 1) {
+    const next = normalized.replace(
+      /([a-z0-9-])\s+(dot|ponto)\s+([a-z]{2,})(?=[\s/:?#]|$)/gi,
+      (match, leftChar, separator, rightLabel, offset, source) => {
+        if (separator.toLowerCase() === 'ponto' && PORTUGUESE_CONNECTORS_AFTER_PONTO.has(rightLabel.toLowerCase())) {
+          const tail = source.slice(offset + match.length);
+          if (/^\s+[\p{L}][\p{L}\p{M}-]*/u.test(tail)) return match;
+        }
+        return leftChar + '.' + rightLabel;
+      },
+    );
+    if (next === normalized) break;
+    normalized = next;
+  }
+
+  return normalized;
+}
 function isGroupJid(value) {
   return typeof value === 'string' && /^[^@\s]+@g\.us$/i.test(value.trim());
 }
@@ -86,7 +129,10 @@ function extractMessageTextForLinkDetection(messageContent, maxLength = 12000) {
 
     if (typeof value === 'string') {
       const isMediaUrl = key === 'url' && MEDIA_MESSAGE_FIELDS.has(parentKey);
-      const isTextField = LINK_TEXT_FIELDS.has(key);
+      const isPaymentNoteText =
+        (key === 'noteMessage' && PAYMENT_NOTE_MESSAGE_FIELDS.has(parentKey)) ||
+        ((key === 'note' || key === 'invoiceNote') && parentKey === 'invoiceMessage');
+      const isTextField = LINK_TEXT_FIELDS.has(key) || isPaymentNoteText;
       if (!isMediaUrl && isTextField && value.trim()) {
         const remaining = maxLength - totalLength;
         const text = value.trim().slice(0, remaining);
@@ -159,7 +205,7 @@ function extrairGruposMencionadosExternos(messageContent, currentGroupJid) {
 }
 
 /** Cartão nativo de convite é um link mesmo quando não há URL no texto. */
-function hasNativeGroupInviteMessage(messageContent) {
+function hasNativeGroupInviteMessage(messageContent, currentGroupJid = null) {
   const root = unwrapMessageContent(messageContent);
   const visited = new WeakSet();
 
@@ -171,8 +217,15 @@ function hasNativeGroupInviteMessage(messageContent) {
 
     const invite = value.groupInviteMessage;
     const code = String(invite?.inviteCode || '').trim();
-    if (/^[A-Za-z0-9_-]{8,}$/.test(code)) return true;
-
+    const targetGroupJid = typeof invite?.groupJid === 'string'
+      ? invite.groupJid.trim().toLowerCase()
+      : '';
+    const currentGroup = typeof currentGroupJid === 'string'
+      ? currentGroupJid.trim().toLowerCase()
+      : '';
+    if (/^[A-Za-z0-9_-]{8,}$/.test(code) && (!targetGroupJid || targetGroupJid !== currentGroup)) {
+      return true;
+    }
     return Object.entries(value).some(([key, child]) =>
       !SKIP_FIELDS.has(key) && child && typeof child === 'object' && visit(child, depth + 1)
     );

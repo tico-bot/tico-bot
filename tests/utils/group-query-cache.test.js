@@ -123,6 +123,52 @@ test('invalidating the cache forces the next call to refresh', async () => {
   assert.equal(calls, 2);
 });
 
+test('forced refresh invalidates cached groups while preserving the rate-limit cooldown', async () => {
+  let now = 100;
+  let calls = 0;
+  const groups = { group: true };
+  const sock = {
+    async groupFetchAllParticipating() {
+      calls += 1;
+      return groups;
+    },
+  };
+
+  installGroupQueryCache(sock, { now: () => now, cacheTtlMs: 60_000 });
+  await sock.groupFetchAllParticipating();
+  assert.equal(invalidateGroupQueryCache(sock, { preserveCooldown: true }), true);
+  await sock.groupFetchAllParticipating();
+  assert.equal(calls, 2);
+});
+
+test('forced refresh does not bypass an active WhatsApp rate-limit cooldown', async () => {
+  let now = 100;
+  let calls = 0;
+  const sock = {
+    async groupFetchAllParticipating() {
+      calls += 1;
+      throw new Error('rate-overlimit');
+    },
+  };
+
+  installGroupQueryCache(sock, {
+    now: () => now,
+    baseCooldownMs: 1_000,
+    maxCooldownMs: 1_000,
+    onRateLimit() {},
+  });
+
+  await assert.rejects(sock.groupFetchAllParticipating(), /rate-overlimit/);
+  const cooldownBefore = getGroupQueryCacheState(sock).blockedUntil;
+  invalidateGroupQueryCache(sock, { preserveCooldown: true });
+  assert.equal(getGroupQueryCacheState(sock).blockedUntil, cooldownBefore);
+  await assert.rejects(sock.groupFetchAllParticipating(), error => {
+    assert.equal(error.code, 'WHATSAPP_RATE_LIMIT_COOLDOWN');
+    return true;
+  });
+  assert.equal(calls, 1);
+});
+
 test('installs the shared cache on the socket decorator used by Tico', async () => {
   let calls = 0;
   const target = {

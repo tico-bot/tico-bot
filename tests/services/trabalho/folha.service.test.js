@@ -225,9 +225,9 @@ test('paga salário de empresa do sistema sem debitar ou reservar caixa particul
   assert.equal(chamadas.lancamento[0].saldoPosterior, 0);
 });
 
-test('liquida 13.º salário e benefícios após concluir o turno anual', async t => {
+test('liquida 13.º salário e benefícios após concluir o ciclo de 90 turnos', async t => {
   const cenario = criarCenario(40 * minuto);
-  cenario.contrato.turnosConcluidos = 359;
+  cenario.contrato.turnosConcluidos = 89;
   const decimoTerceiro = {
     pago: true,
     valorBruto: 2400,
@@ -247,15 +247,15 @@ test('liquida 13.º salário e benefícios após concluir o turno anual', async 
     agora: cenario.agora,
   });
 
-  assert.equal(resultado.contrato.turnosConcluidos, 360);
+  assert.equal(resultado.contrato.turnosConcluidos, 90);
   assert.equal(resultado.decimoTerceiro.pago, true);
   assert.equal(resultado.beneficios.pagos.length, 1);
   assert.equal(resultado.empresa.saldo, 5900);
   assert.equal(chamadas.atualizacaoTurno[0][3].acumularDecimoTerceiro, true);
   assert.equal(chamadas.atualizacaoTurno[0][3].baseDecimoTerceiro, 800);
-  assert.equal(chamadas.decimoTerceiro[0][0].contrato.turnosConcluidos, 360);
+  assert.equal(chamadas.decimoTerceiro[0][0].contrato.turnosConcluidos, 90);
   assert.equal(chamadas.decimoTerceiro[0][0].session, cenario.session);
-  assert.equal(chamadas.beneficios[0][0].turnoNumero, 360);
+  assert.equal(chamadas.beneficios[0][0].turnoNumero, 90);
   assert.equal(chamadas.beneficios[0][0].session, cenario.session);
 });
 

@@ -96,7 +96,7 @@ test('retiradas usam somente saldo livre, enquanto pagamentos consomem a reserva
 });
 
 
-test('o trigésimo turno acumula um dia de férias, sem acumular nos demais', async t => {
+test('a cada 15 turnos acumula um dia de férias, sem acumular nos demais', async t => {
   const chamadas = [];
   t.mock.method(ContratoTrabalho, 'findOneAndUpdate', async (...args) => {
     chamadas.push(args);
@@ -104,21 +104,22 @@ test('o trigésimo turno acumula um dia de férias, sem acumular nos demais', as
   });
 
   await repository.registrarTurnoContrato(
-    'grupo@g.us', 'contrato', 29,
+    'grupo@g.us', 'contrato', 14,
     { agora: new Date(), atrasoMs: 0, desconto: 0 },
   );
   await repository.registrarTurnoContrato(
-    'grupo@g.us', 'contrato', 30,
+    'grupo@g.us', 'contrato', 15,
     { agora: new Date(), atrasoMs: 0, desconto: 0 },
   );
   await repository.registrarTurnoContrato(
-    'grupo@g.us', 'contrato', 31,
+    'grupo@g.us', 'contrato', 16,
     { agora: new Date(), atrasoMs: 0, desconto: 0, acumularDecimoTerceiro: true, baseDecimoTerceiro: 700 },
   );
 
   assert.equal(chamadas[0][1].$inc.feriasDiasDisponiveis, 1);
   assert.equal(chamadas[0][1].$inc.turnosConcluidos, 1);
   assert.equal(chamadas[1][1].$inc.feriasDiasDisponiveis, undefined);
+  assert.equal(chamadas[2][1].$inc.feriasDiasDisponiveis, undefined);
   assert.equal(chamadas[2][1].$inc.decimoTerceiroBaseAcumulada, 700);
   assert.equal(chamadas[2][1].$inc.decimoTerceiroTurnosAcumulados, 1);
 });

@@ -119,6 +119,10 @@ async function findPendingRequest(jid, msg, pedidosPendentes) {
   return null;
 }
 
+async function hasPendingRequestForMessage(jid, msg, pedidosPendentes) {
+  return Boolean(await findPendingRequest(normalizarJidUsuario(jid), msg, pedidosPendentes));
+}
+
 function removePendingRequest(pedidosPendentes, pedido, key) {
   for (const [pendingKey, current] of pedidosPendentes) {
     if (current === pedido) pedidosPendentes.delete(pendingKey);
@@ -981,10 +985,33 @@ async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedido
   const { jidPedinte, nomePedinte, jid: jidOrigem, tipo } = pedido;
   const pedinteNorm = normalizarJidUsuario(jidPedinte);
   const grupoOrigem = jidOrigem || jid;
-  const key = relKey(grupoOrigem, senderNorm, pedinteNorm);
-  const relacionamentoAnterior = relacionamentos.get(key) || null;
   const relSender = await findRelByJid(grupoOrigem, senderNorm, relacionamentos, getAlternateSenderJids(msg));
-  const relPedinte = await findRelByJid(grupoOrigem, pedinteNorm, relacionamentos);
+  const relPedinte = await findRelByJid(
+    grupoOrigem,
+    pedinteNorm,
+    relacionamentos,
+    pedido.jidPedinteAliases || [],
+  );
+
+  // Se ambos os participantes apontam para o mesmo registo, reutiliza a sua
+  // chave canónica PN/LID. A chave montada a partir do remetente pode diferir
+  // quando o WhatsApp entrega a resposta pelo alias LID.
+  const chaveRelacionamentoCompartilhada = relSender?.key && relSender.key === relPedinte?.key
+    ? relSender.key
+    : null;
+  const key = chaveRelacionamentoCompartilhada || relKey(grupoOrigem, senderNorm, pedinteNorm);
+  const relacionamentoAnterior = chaveRelacionamentoCompartilhada
+    ? relSender.rel
+    : (relacionamentos.get(key) || null);
+
+  const identidadesSender = await resolverIdentidadesRel(senderNorm, getAlternateSenderJids(msg));
+  const identidadesPedinte = await resolverIdentidadesRel(pedinteNorm, pedido.jidPedinteAliases || []);
+  const idsRelacionamentoAnterior = [
+    relacionamentoAnterior?.jidA,
+    relacionamentoAnterior?.jidB,
+  ].map(normalizarJidUsuario).filter(Boolean);
+  const senderPersistido = idsRelacionamentoAnterior.find(id => identidadesSender.has(id)) || senderNorm;
+  const pedintePersistido = idsRelacionamentoAnterior.find(id => identidadesPedinte.has(id)) || pedinteNorm;
 
   const atualizandoNamoro = podeConverterNamoroEmCasamento({
     tipoPedido: tipo,
@@ -1020,15 +1047,15 @@ async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedido
   const datasRelacionamento = obterDatasRelacionamento({
     tipo: tipoFinal,
     agora,
-    relacionamentoAtual: atualizandoNamoro ? relacionamentoAtual : null,
+    relacionamentoAtual: atualizandoNamoro ? relacionamentoAnterior : null,
   });
   const { desde: inicioRelacionamento, namoroDesde: inicioNamoro, casamentoDesde: inicioCasamento } = datasRelacionamento;
   try {
     // Persistir primeiro: se o MongoDB falhar, não anuncia nem ativa um estado
     // que desapareceria no próximo reinício.
     await syncCasamentoToDb(
-      pedinteNorm,
-      senderNorm,
+      pedintePersistido,
+      senderPersistido,
       tipoFinal,
       inicioRelacionamento,
       grupoOrigem,
@@ -1052,8 +1079,8 @@ async function handleEuAceito(sock, msg, jid, senderJid, relacionamentos, pedido
     tipo: tipoFinal,
     nomeA: nomePedinte,
     nomeB: nomeAlvo,
-    jidA: pedinteNorm,
-    jidB: senderNorm,
+    jidA: pedintePersistido,
+    jidB: senderPersistido,
     desde: inicioRelacionamento,
     namoroDesde: inicioNamoro,
     casamentoDesde: inicioCasamento,
@@ -1229,6 +1256,7 @@ module.exports = Object.assign(
     handleEuAceito,
     handleEuRecuso,
     handleRespostaPedidoInterativa,
+    hasPendingRequestForMessage,
     handleCancelarCasamento,
     IMAGENS_NAMORO,
     IMAGENS_CASAMENTO_CONFIRMADO,

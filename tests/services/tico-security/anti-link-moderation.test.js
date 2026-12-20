@@ -45,6 +45,21 @@ function createContext(config, text) {
   };
 }
 
+test('Anti-Link não pune frases comuns sobre ponto de ônibus', async () => {
+  const mensagens = [
+    'um momento, deixe-me chegar em casa. estou no ponto de ônibus',
+    'estou num ponto de ônibus',
+    'te encontro no ponto da avenida',
+    'aguarde no ponto do ônibus',
+  ];
+
+  for (const texto of mensagens) {
+    const context = createContext({ antiLink: true, antiLinkMode: 'adv_del' }, texto);
+    assert.equal(await processAntiLinkMessage(context.args), false, texto);
+    assert.deepEqual(context.actions, [], texto);
+  }
+});
+
 test('Anti-Link aplica del sem advertência nem remoção', async () => {
   const context = createContext({ antiLink: true, antiLinkMode: 'del' }, 'https://site.example/oferta');
   assert.equal(await processAntiLinkMessage(context.args), true);
@@ -110,4 +125,117 @@ test('domínios na lista branca continuam liberados', async () => {
   );
   assert.equal(await processAntiLinkMessage(context.args), false);
   assert.deepEqual(context.actions, []);
+});
+
+
+test('ignora comandos de gestão com qualquer prefixo padrão ou personalizado do grupo', async () => {
+  const GrupoConfig = require('../../../src/models/GrupoConfig');
+  const { setGroupPrefix } = require('../../../src/utils/prefixos');
+  const originalUpdate = GrupoConfig.findOneAndUpdate;
+  GrupoConfig.findOneAndUpdate = async () => ({});
+
+  try {
+    await setGroupPrefix(group, '$');
+    for (const prefix of ['!', '.', '/', ',', '#', '$']) {
+      const context = createContext(
+        { antiLink: true, antiLinkMode: 'del', antiLinkGp: false },
+        prefix + 'permlink site.example',
+      );
+      assert.equal(await processAntiLinkMessage(context.args), false, prefix);
+      assert.deepEqual(context.actions, [], prefix);
+    }
+  } finally {
+    await setGroupPrefix(group, '!');
+    GrupoConfig.findOneAndUpdate = originalUpdate;
+  }
+});
+
+test('Anti-Link analisa URL em botão interativo mesmo sem legenda textual', async () => {
+  const context = createContext({ antiLink: true, antiLinkMode: 'del' }, '');
+  context.args.content = {
+    interactiveMessage: {
+      nativeFlowMessage: {
+        buttons: [{
+          name: 'cta_url',
+          buttonParamsJson: JSON.stringify({ display_text: 'Abrir', url: 'https://site-malicioso.example/oferta' }),
+        }],
+      },
+    },
+  };
+  context.args.msg.message = context.args.content;
+  context.args.caption = '';
+
+  assert.equal(await processAntiLinkMessage(context.args), true);
+  assert.deepEqual(context.actions, ['delete']);
+});
+
+
+test('Anti-Link bloqueia domínios disfarçados com hxxps e [.]', async () => {
+  const context = createContext(
+    { antiLink: true, antiLinkMode: 'del', antiLinkGp: false },
+    'Acesse hxxps://site[.]malicioso[.]com/oferta',
+  );
+  assert.equal(await processAntiLinkMessage(context.args), true);
+  assert.deepEqual(context.actions, ['delete']);
+});
+
+test('Anti-Link de Grupos não pune o compartilhamento do convite do próprio grupo', async () => {
+  const context = createContext(
+    { antiLink: false, antiLinkGp: true, antiLinkGpMode: 'ban' },
+    '',
+  );
+  context.args.content = {
+    groupInviteMessage: {
+      inviteCode: 'MeuConvite123456',
+      groupJid: group,
+    },
+  };
+  context.args.msg.message = context.args.content;
+
+  assert.equal(await processAntiLinkMessage(context.args), false);
+  assert.deepEqual(context.actions, []);
+});
+
+
+test('Anti-Link bloqueia URLs com IPv4 válido não autorizado', async () => {
+  const context = createContext(
+    { antiLink: true, antiLinkMode: 'del', antiLinkGp: false },
+    'Painel: http://192.168.1.10:8080/admin',
+  );
+  assert.equal(await processAntiLinkMessage(context.args), true);
+  assert.deepEqual(context.actions, ['delete']);
+});
+
+
+test('Anti-Link analisa notas de fatura, lembretes e divisões de pagamento', async () => {
+  const paymentPayloads = [
+    {
+      invoiceMessage: {
+        note: 'Confira a fatura: https://fatura.example/pagar',
+      },
+    },
+    {
+      paymentReminderMessage: {
+        description: 'Acesse https://cobranca.example/pagar',
+      },
+    },
+    {
+      splitPaymentMessage: {
+        description: 'Confira https://divisao.example/conta',
+      },
+    },
+  ];
+
+  for (const content of paymentPayloads) {
+    const context = createContext(
+      { antiLink: true, antiLinkMode: 'del', antiLinkGp: false },
+      '',
+    );
+    context.args.content = content;
+    context.args.msg.message = content;
+    context.args.caption = '';
+
+    assert.equal(await processAntiLinkMessage(context.args), true);
+    assert.deepEqual(context.actions, ['delete']);
+  }
 });

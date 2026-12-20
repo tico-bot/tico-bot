@@ -38,6 +38,28 @@ async function getGroupAccessStatus(groupId, options = {}) {
   }
 
   try {
+    // O VIP manual concede acesso completo sem alterar a assinatura de cobrança.
+    // Só é consultado no número principal, seguindo a mesma separação dos VIP incluídos.
+    const GroupConfig = options.GroupConfig || (!options.Subscription ? require('../models/GrupoConfig') : null);
+    if (instanceRole !== 'secondary' && GroupConfig?.findOne) {
+      try {
+        let configQuery = GroupConfig.findOne({ idGrupo: groupId });
+        if (configQuery && typeof configQuery.select === 'function') {
+          configQuery = configQuery.select('planoAcessoManual');
+        }
+        if (configQuery && typeof configQuery.lean === 'function') configQuery = configQuery.lean();
+        const config = await configQuery;
+        if (config?.planoAcessoManual === 'vip') {
+          if (!options.Subscription && options.skipCache !== true) {
+            storeCache(groupId, 'full', now);
+          }
+          return 'full';
+        }
+      } catch (error) {
+        console.warn('[TicoAccess] Não foi possível consultar o plano manual do grupo:', error?.message || error);
+      }
+    }
+
     const Subscription = options.Subscription || require('../models/billing/TicoBilling').Subscription;
     if (!Subscription || typeof Subscription.findOne !== 'function') return 'unavailable';
 
@@ -113,9 +135,9 @@ const FREE_GROUP_COMMANDS = Object.freeze([
   // Figurinhas: 2
   's', 'sa',
 
-  // Utilidades e perfil: 17
+  // Utilidades e perfil: 18
   'ping', 'cep', 'clima', 'calcular', 'moedas', 'traduzir', 'inverter',
-  'gerarnome', 'morse', 'demorse', 'perfil', 'bio', 'level', 'ranklevel',
+  'gerarnome', 'morse', 'demorse', 'perfil', 'bio', 'msg', 'level', 'ranklevel',
   'qrcode', 'piada', 'fato',
 
   // Economia: 12
@@ -166,6 +188,7 @@ const COMMUNITY_MANAGEMENT_COMMANDS = new Set([
   'comunidade', 'comgrupos', 'comadd', 'comrem', 'comlimites',
   'compainel', 'comstatus', 'comsuporte', 'comnumero',
   'botconfig', 'botnome', 'botfoto',
+  'legendaban', 'fundoban', 'banconfig', 'banpadrao',
 ]);
 
 const FREE_GROUP_COMMAND_DEPENDENCIES = new Set([
@@ -242,8 +265,8 @@ function isFreeGroupCommandAllowed(commandText, options = {}) {
 
   const { nome, argumentos } = comando;
 
-  // Community commands have dedicated owner/admin validation in their handler.
-  if (COMMUNITY_MANAGEMENT_COMMANDS.has(nome)) return true;
+  // Community management and the group prefix have dedicated admin validation.
+  if (COMMUNITY_MANAGEMENT_COMMANDS.has(nome) || nome === 'prefixo') return true;
 
   // Menus are read-only navigation. Commands displayed in them remain gated.
   if (FREE_GROUP_MENU_COMMANDS.has(nome)) return true;
@@ -278,7 +301,7 @@ function buildLimitedGroupAccessNotice(prefix = '!') {
     '',
     'Este grupo utiliza o acesso gratuito do Tico.',
     '',
-    '60 COMANDOS PRINCIPAIS + 14 AUXILIARES',
+    '61 COMANDOS PRINCIPAIS + 14 AUXILIARES',
     'Use ' + commandPrefix + 'menu para consultar o cat\u00E1logo completo do Tico B\u00E1sico.',
     'Os auxiliares completam os jogos, as categorias da loja e o sistema de pesca.',
     'Os demais comandos e recursos continuam bloqueados neste plano.',

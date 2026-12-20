@@ -10,7 +10,7 @@ const {
 } = require('./anti-link-message');
 const { isGroupStatusMessage, isGroupStatusAddon } = require('@whiskeysockets/baileys');
 const {
-  normalizeModerationMode,
+  combineModerationModes,
   applyModerationConsequence,
 } = require('./moderation-consequence');
 
@@ -65,6 +65,12 @@ const STATUS_ADDON_TYPES = new Set([
   'senderKeyDistributionMessage',
 ]);
 
+const STATUS_NON_POST_TYPES = new Set([
+  'groupStatusMentionMessage',
+  'statusMentionMessage',
+  'statusNotificationMessage',
+]);
+
 function normalizarTextoPalavra(value) {
   return String(value ?? '')
     .normalize('NFKC')
@@ -76,7 +82,6 @@ function normalizarTextoPalavra(value) {
     .replace(/(?<=[a-z0-9])!(?=[a-z0-9])/g, 'i')
     .replace(/[@43105$72689]/g, char => LEET_MAP[char] || char)
     .replace(/[^a-z0-9]+/g, ' ')
-    .replace(/([a-z0-9])\1+/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -86,7 +91,54 @@ function normalizarPalavraProibida(value) {
   return normalized.length >= 2 ? normalized : '';
 }
 
-/** Detecta palavras inteiras mesmo quando há espaços, pontuação, leetspeak ou homoglifos. */
+/**
+ * Gera apenas plurais portugueses previsiveis. A correspondencia continua
+ * limitada a palavras inteiras, sem aplicar stemming ou aproximacao fonetica.
+ */
+function gerarVariantesPalavraProibida(word) {
+  const compactWord = word.replace(/\s+/g, '');
+  if (!compactWord) return [];
+
+  const variants = new Set([compactWord]);
+  let plurals = [];
+
+  if (compactWord.endsWith('ao')) {
+    const stem = compactWord.slice(0, -2);
+    plurals = [stem + 'oes', stem + 'aos', stem + 'aes'];
+  } else if (compactWord.endsWith('m')) {
+    plurals = [compactWord.slice(0, -1) + 'ns'];
+  } else if (/[rz]$/.test(compactWord)) {
+    plurals = [compactWord + 'es'];
+  } else if (!/[sx]$/.test(compactWord)) {
+    plurals = [compactWord + 's'];
+  }
+
+  for (const plural of plurals) {
+    if (plural.length >= 2) variants.add(plural);
+  }
+
+  return [...variants];
+}
+
+/**
+ * Aceita letras repetidas como disfarce sem eliminar letras obrigatorias
+ * da palavra configurada (ex.: "carrrro" pode ser "carro", mas "caro" nao).
+ */
+function criarPadraoPalavraProibida(word) {
+  const runs = word.match(/(.)\1*/g) || [];
+  const expression = runs.map(run => {
+    const char = run[0].replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
+    if (run.length > 1) return char + '{' + run.length + ',}';
+    if ('aeiou'.includes(char)) return char + '+';
+
+    // Uma consoante duplicada pode mudar a palavra ("caro" vs "carro").
+    // Só aceitamos alongamento excepcional de consoantes em 3+ ocorrências.
+    return char + '(?:' + char + '{2,})?';
+  }).join('\\s*');
+
+  return new RegExp('(?:^|\\s)' + expression + '(?=$|\\s)', 'u');
+}
+/** Detecta palavras inteiras com acentos, leetspeak, homoglifos e fragmentacao. */
 function correspondePalavraProibida(texto, palavras = []) {
   const normalizedText = normalizarTextoPalavra(texto);
   if (!normalizedText) return null;
@@ -95,21 +147,15 @@ function correspondePalavraProibida(texto, palavras = []) {
     const word = normalizarPalavraProibida(rawWord);
     if (!word) continue;
 
-    const compactWord = word.replace(/\s+/g, '');
-    if (!compactWord) continue;
-
-    const expression = compactWord
-      .split('')
-      .map(char => char.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&'))
-      .join('\\s*');
-    const pattern = new RegExp('(?:^|\\s)' + expression + '(?=$|\\s)', 'u');
-
-    if (pattern.test(normalizedText)) return rawWord;
+    for (const variant of gerarVariantesPalavraProibida(word)) {
+      if (criarPadraoPalavraProibida(variant).test(normalizedText)) {
+        return rawWord;
+      }
+    }
   }
 
   return null;
 }
-
 function isGroupStatusPost(message) {
   if (!message || typeof message !== 'object') return false;
 
@@ -117,19 +163,24 @@ function isGroupStatusPost(message) {
     ? message.message
     : message;
   const layers = getMessageContentLayers(payload);
+  const hasNonPostEvent = layers.some(layer =>
+    Object.keys(layer).some(type => STATUS_NON_POST_TYPES.has(type) || STATUS_ADDON_TYPES.has(type))
+  );
+  if (hasNonPostEvent) return false;
+
+  const effectiveContent = unwrapMessageContent(payload);
+  const isAddon = Object.keys(effectiveContent || {}).some(type => STATUS_ADDON_TYPES.has(type)) ||
+    (typeof isGroupStatusAddon === 'function' && isGroupStatusAddon(effectiveContent));
+  if (isAddon) return false;
+
   const hasStatusWrapper = layers.some(layer =>
     Object.prototype.hasOwnProperty.call(layer, 'groupStatusMessageV2') ||
     Object.prototype.hasOwnProperty.call(layer, 'groupStatusMessage')
   );
   if (hasStatusWrapper) return true;
 
-  const markedAsGroupStatus = message.statusKind === 'group' ||
+  return message.statusKind === 'group' ||
     (typeof isGroupStatusMessage === 'function' && isGroupStatusMessage(message));
-  if (!markedAsGroupStatus) return false;
-
-  const effectiveContent = unwrapMessageContent(payload);
-  const isAddon = Object.keys(effectiveContent || {}).some(type => STATUS_ADDON_TYPES.has(type));
-  return !isAddon && !(typeof isGroupStatusAddon === 'function' && isGroupStatusAddon(effectiveContent));
 }
 
 function obterViolacoesConteudo(cfgGrupo, content, originalMessage = null, options = {}) {
@@ -138,8 +189,15 @@ function obterViolacoesConteudo(cfgGrupo, content, originalMessage = null, optio
     ? sourceMessage.message
     : sourceMessage || content;
   const categories = classifyMessageTypes(sourceMessage || sourceContent);
+  // Anti-Status só reconhece uma publicação cujo JID de origem corresponde ao grupo configurado.
+  const sourceGroupJid = sourceMessage?.key?.remoteJid;
+  const belongsToExpectedGroup = typeof sourceGroupJid === 'string' &&
+    sourceGroupJid.endsWith('@g.us') &&
+    (!options?.groupJid || options.groupJid === sourceGroupJid);
+  const isStatusFromThisGroup = belongsToExpectedGroup && isGroupStatusPost(sourceMessage);
 
-  if (isGroupStatusPost(sourceMessage)) categories.add('status');
+  if (isStatusFromThisGroup) categories.add('status');
+  else categories.delete('status');
 
   const violations = [];
   const isCommand = options?.isCommand === true;
@@ -166,22 +224,7 @@ function obterViolacoesConteudo(cfgGrupo, content, originalMessage = null, optio
 }
 
 function combinarConsequencias(violations = []) {
-  const actions = { delete: false, warn: false, ban: false };
-  for (const violation of violations) {
-    const mode = normalizeModerationMode(violation?.mode, 'adv_del');
-    if (mode === 'ban') actions.ban = true;
-    else if (mode === 'del') actions.delete = true;
-    else if (mode === 'adv') actions.warn = true;
-    else if (mode === 'adv_del') {
-      actions.delete = true;
-      actions.warn = true;
-    }
-  }
-
-  if (actions.ban) return 'ban';
-  if (actions.delete && actions.warn) return 'adv_del';
-  if (actions.warn) return 'adv';
-  return actions.delete ? 'del' : null;
+  return combineModerationModes(violations.map(violation => violation?.mode));
 }
 
 async function processContentModerationMessage({
@@ -197,10 +240,11 @@ async function processContentModerationMessage({
   getVerifiedGroupParticipant,
   resolveDisplayName,
   contactNames = {},
+  deferConsequences = false,
 }) {
-  if (!jid?.endsWith('@g.us') || !senderJid) return false;
+  if (!jid?.endsWith('@g.us') || !senderJid || msg?.key?.remoteJid !== jid) return false;
 
-  const violations = obterViolacoesConteudo(cfgGrupo, content, msg, { isCommand });
+  const violations = obterViolacoesConteudo(cfgGrupo, content, msg, { isCommand, groupJid: jid });
   if (!violations.length) return false;
 
   let ehAdmin = true;
@@ -227,10 +271,22 @@ async function processContentModerationMessage({
   if (!mode) return false;
 
   const participantJid = participant.id;
-  const participantTag = '@' + participantJid.split('@')[0].split(':')[0];
   const titles = [...new Set(violations.map(item => item.title))];
   const reason = titles.join(', ');
-
+  if (deferConsequences) {
+    return {
+      handled: true,
+      source: 'content-filters',
+      mode,
+      filterTitle: reason,
+      titles,
+      reason,
+      participant,
+      participantJid,
+      groupStatus: isGroupStatusPost(msg) && msg?.key?.remoteJid === jid,
+    };
+  }
+  const participantTag = '@' + participantJid.split('@')[0].split(':')[0];
   let nome = participantTag;
   if (typeof resolveDisplayName === 'function') {
     try {
@@ -257,6 +313,7 @@ async function processContentModerationMessage({
     warningText,
     mentions: [participantJid],
     failureLabel: reason,
+    groupStatus: isGroupStatusPost(msg) && msg?.key?.remoteJid === jid,
   });
 
   if (mode === 'ban') {

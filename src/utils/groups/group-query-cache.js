@@ -130,7 +130,7 @@ function installGroupQueryCache(sock, options = {}) {
   return state;
 }
 
-function invalidateGroupQueryCache(sock) {
+function invalidateGroupQueryCache(sock, options = {}) {
   const state = sock && sockets.get(sock);
   if (!state) return false;
 
@@ -138,8 +138,10 @@ function invalidateGroupQueryCache(sock) {
   state.value = undefined;
   state.fetchedAt = 0;
   state.expiresAt = 0;
-  state.blockedUntil = 0;
-  state.failures = 0;
+  if (options.preserveCooldown !== true) {
+    state.blockedUntil = 0;
+    state.failures = 0;
+  }
   return true;
 }
 

@@ -30,6 +30,7 @@ const contratoTrabalhoSchema = new mongoose.Schema({
   totalDescontos: { type: Number, default: 0, min: 0 },
   feriasDiasDisponiveis: { type: Number, default: 0, min: 0 },
   decimoTerceiroBaseAcumulada: { type: Number, default: 0, min: 0 },
+  // O teto histórico aceita saldos antigos; os novos ciclos são limitados a 90 turnos pela configuração CLT.
   decimoTerceiroTurnosAcumulados: { type: Number, default: 0, min: 0, max: 360 },
   decimoTerceiroCiclosPagos: { type: Number, default: 0, min: 0 },
 }, { timestamps: true, collection: 'ticocontratostrabalho' });

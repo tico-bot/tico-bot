@@ -3,6 +3,7 @@
 const { unwrapMessageContent } = require('./message-content');
 
 const URL_LIKE_REGEX = /(?<![@\w.-])(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>()]*)?/gi;
+const IPV4_URL_LIKE_REGEX = /(?<![@\w.-])(?:https?:\/\/)?(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/[^\s<>()]*)?/gi;
 const VALID_DOMAIN_REGEX = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 
 /** Normaliza um domínio para armazenamento, removendo esquema, www e caminhos. */
@@ -15,6 +16,11 @@ function normalizarDominio(valor) {
   host = host.split(/[/?#\s]/, 1)[0];
   host = host.replace(/^www\./i, '').replace(/:\d+$/, '').replace(/\.$/, '');
 
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)) {
+    const octets = host.split('.').map(Number);
+    return octets.every(octet => octet >= 0 && octet <= 255) ? host : null;
+  }
+
   if (!VALID_DOMAIN_REGEX.test(host)) return null;
   return host;
 }
@@ -23,9 +29,11 @@ function normalizarDominio(valor) {
 function extrairDominiosDeLinks(texto) {
   if (typeof texto !== 'string' || !texto) return [];
   const encontrados = new Set();
-  for (const match of texto.matchAll(URL_LIKE_REGEX)) {
-    const dominio = normalizarDominio(match[0].replace(/[.,!?;:]+$/, ''));
-    if (dominio) encontrados.add(dominio);
+  for (const regex of [URL_LIKE_REGEX, IPV4_URL_LIKE_REGEX]) {
+    for (const match of texto.matchAll(regex)) {
+      const dominio = normalizarDominio(match[0].replace(/[.,!?;:]+$/, ''));
+      if (dominio) encontrados.add(dominio);
+    }
   }
   return [...encontrados];
 }
@@ -67,25 +75,29 @@ function isGroupMigrationSpam(texto) {
 }
 
 
+const PAYMENT_MESSAGE_FIELDS = Object.freeze([
+  'sendPaymentMessage',
+  'requestPaymentMessage',
+  'declinePaymentRequestMessage',
+  'cancelPaymentRequestMessage',
+  'invoiceMessage',
+  'paymentInviteMessage',
+  'paymentReminderMessage',
+  'splitPaymentMessage',
+  'splitPaymentUpdateMessage',
+  'paymentDetailsMessage',
+]);
+
 /**
- * Detecta mensagens nativas de pagamento do WhatsApp, inclusive quando
- * chegam encapsuladas em mensagens temporárias ou de visualização única.
+ * Detecta os formatos nativos de pagamento do schema atual do Baileys,
+ * inclusive em envelopes tempor?rios ou de visualiza??o ?nica.
  */
 function isPaymentMessageContent(content) {
   const root = unwrapMessageContent(content);
   if (!root || typeof root !== 'object') return false;
 
-  return [
-    'sendPaymentMessage',
-    'requestPaymentMessage',
-    'declinePaymentRequestMessage',
-    'cancelPaymentRequestMessage',
-    'paymentInviteMessage',
-    'invoiceMessage',
-    'paymentMessage',
-  ].some(field => root[field] != null);
+  return PAYMENT_MESSAGE_FIELDS.some(field => root[field] != null);
 }
-
 /** Permite o domínio exato e seus subdomínios (youtube.com inclui m.youtube.com). */
 function dominioEstaPermitido(dominio, listaPermitida = []) {
   const host = normalizarDominio(dominio);

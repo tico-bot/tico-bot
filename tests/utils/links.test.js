@@ -78,3 +78,31 @@ test('reconhece mensagens nativas de pagamento do WhatsApp', () => {
     extendedTextMessage: { text: 'Mensagem comum com um link https://example.com' },
   }), false);
 });
+
+
+test('reconhece endereços IPv4 com protocolo, porta e caminho', () => {
+  assert.equal(normalizarDominio('http://192.168.1.10:8080/admin'), '192.168.1.10');
+  assert.deepEqual(extrairDominiosDeLinks('Acesse http://192.168.1.10:8080/admin'), ['192.168.1.10']);
+  assert.deepEqual(extrairDominiosDeLinks('Endereço inválido: http://999.999.999.999/login'), []);
+});
+
+
+test('reconhece todos os tipos nativos adicionais de mensagens de pagamento do Baileys', () => {
+  const fields = [
+    'paymentReminderMessage',
+    'splitPaymentMessage',
+    'splitPaymentUpdateMessage',
+    'paymentDetailsMessage',
+  ];
+
+  for (const field of fields) {
+    assert.equal(isPaymentMessageContent({ [field]: {} }), true, field);
+    assert.equal(isPaymentMessageContent({
+      ephemeralMessage: { message: { [field]: {} } },
+    }), true, field + ' dentro de envelope temporário');
+  }
+
+  assert.equal(isPaymentMessageContent({
+    extendedTextMessage: { text: 'Texto comum: https://example.com' },
+  }), false);
+});

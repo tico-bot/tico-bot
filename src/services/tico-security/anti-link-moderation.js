@@ -7,6 +7,7 @@ const {
   hasNativeGroupInviteMessage,
 } = require('./anti-link-message');
 const { extrairDominiosDeLinks, todosLinksPermitidos, isGroupMigrationSpam, isPaymentMessageContent } = require('../../utils/links');
+const { matchCmd } = require('../../utils/prefixos');
 const {
   normalizeModerationMode,
   applyModerationConsequence,
@@ -124,23 +125,25 @@ async function processAntiLinkMessage({
   isTikTokShopOrInviteLink = () => false,
   isInstagramShopOrInviteLink = () => false,
   avisarFalha,
+  deferConsequences = false,
 }) {
   if (!jid?.endsWith('@g.us')) return false;
 
-  const comandosGestaoLinks = new Set([
+  const comandosGestaoLinks = [
     'permlink', 'rmpermlink', 'listlinkbranco', 'antilink', 'antilinkgp', 'gimage',
-  ]);
-  const comandoGestao = /^[!.,/#]/.test(caption) &&
-    comandosGestaoLinks.has(caption.slice(1).trim().split(/\s+/)[0]?.toLowerCase());
-  if (comandoGestao) return false;
+  ];
+  // O parser central reconhece os prefixos padrão e o prefixo personalizado do grupo.
+  if (comandosGestaoLinks.some(comando => matchCmd(caption, comando, jid))) return false;
 
   const mensagemPagamento = isPaymentMessageContent(content);
-  const textoInterno = mensagemPagamento ? extractMessageTextForLinkDetection(content) : '';
+  // Analisa campos textuais estruturados de qualquer tipo de mensagem, não apenas
+  // pagamentos. O extrator ignora mídia binária, thumbnails e mensagens citadas.
+  const textoInterno = extractMessageTextForLinkDetection(content);
   const textoDetectavel = normalizarTextoParaDeteccaoLinks(
     [caption, textoInterno].filter(Boolean).join(' '),
   );
   const dominios = extrairDominiosDeLinks(textoDetectavel);
-  const conviteGrupoNativo = hasNativeGroupInviteMessage(content);
+  const conviteGrupoNativo = hasNativeGroupInviteMessage(content, jid);
   const gruposMencionadosExternos = extrairGruposMencionadosExternos(content, jid);
   const linkConviteWhatsApp = contemLinkConviteWhatsApp(textoDetectavel);
   const spamMigracaoGrupo = dominios.length > 0 && isGroupMigrationSpam(textoDetectavel);
@@ -188,30 +191,49 @@ async function processAntiLinkMessage({
     cargo === 'superadmin'
   ) return false;
 
+  const deferredRequests = [];
+
   if (violacaoAntiLinkGp && antiLinkGpAtivo) {
     const mode = normalizeModerationMode(cfg?.antiLinkGpMode, 'ban');
-    await aplicarConsequencia({
-      sock,
-      msg,
-      jid,
-      senderJid,
-      alternateJids: senderAlternateJids,
-      mode,
-      filterTitle: 'Anti-Link de Grupos',
-      reason: conviteGrupoNativo
-        ? 'convite nativo de outro grupo'
+    if (deferConsequences) {
+      deferredRequests.push({
+        handled: true,
+        source: 'anti-link',
+        mode,
+        filterTitle: 'Anti-Link de Grupos',
+        reason: conviteGrupoNativo
+          ? 'convite nativo de outro grupo'
+          : gruposMencionadosExternos.length
+            ? 'refer?ncia clic?vel a outro grupo'
+            : 'divulga??o de convite ou migra??o de grupo',
+        participant: participanteVerificado,
+        participantJid: participanteVerificado.id,
+        avisarFalha,
+      });
+    } else {
+      await aplicarConsequencia({
+        sock,
+        msg,
+        jid,
+        senderJid,
+        alternateJids: senderAlternateJids,
+        mode,
+        filterTitle: 'Anti-Link de Grupos',
+        reason: conviteGrupoNativo
+          ? 'convite nativo de outro grupo'
         : gruposMencionadosExternos.length
           ? 'referência clicável a outro grupo'
           : 'divulgação de convite ou migração de grupo',
-      participant: participanteVerificado,
-      resolveDisplayName,
-      contactNames,
-      avisarFalha,
-    });
-    return true;
+        participant: participanteVerificado,
+        resolveDisplayName,
+        contactNames,
+        avisarFalha,
+      });
+      return true;
+    }
   }
 
-  if (!antiLinkAtivo || !dominios.length) return false;
+  if (!antiLinkAtivo || !dominios.length) return deferredRequests.length ? deferredRequests : false;
 
   // Convites de grupos pertencem ao !antilinkgp. Se esse filtro estiver desligado,
   // esses endereços não são reclassificados como links comuns pelo Anti-Link.
@@ -220,7 +242,7 @@ async function processAntiLinkMessage({
     spamMigracaoGrupo,
   );
   const dominiosComuns = extrairDominiosDeLinks(textoSemConvites);
-  if (!dominiosComuns.length) return false;
+  if (!dominiosComuns.length) return deferredRequests.length ? deferredRequests : false;
 
   const linksPermitidos = [
     ...(Array.isArray(cfg?.linksPermitidos) ? cfg.linksPermitidos : []),
@@ -232,7 +254,25 @@ async function processAntiLinkMessage({
     isInstagramShopOrInviteLink(textoSemConvites) ||
     !todosLinksPermitidos(textoSemConvites, linksPermitidos);
 
-  if (!linkBloqueado) return false;
+  if (!linkBloqueado) return deferredRequests.length ? deferredRequests : false;
+
+  const reason = mensagemPagamento
+    ? 'link n?o autorizado em mensagem de pagamento'
+    : 'link fora da lista branca';
+  const mode = normalizeModerationMode(cfg?.antiLinkMode);
+  if (deferConsequences) {
+    deferredRequests.push({
+      handled: true,
+      source: 'anti-link',
+      mode,
+      filterTitle: 'Anti-Link',
+      reason,
+      participant: participanteVerificado,
+      participantJid: participanteVerificado.id,
+      avisarFalha,
+    });
+    return deferredRequests;
+  }
 
   await aplicarConsequencia({
     sock,

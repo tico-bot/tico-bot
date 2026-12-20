@@ -66,3 +66,55 @@ test('/permlink com domínio inválido explica o formato esperado', async () => 
   assert.match(resposta, /DOMÍNIO INVÁLIDO/);
   assert.match(resposta, /!permlink exemplo\.com/);
 });
+
+
+test('/permlink reconhece o prefixo personalizado ao extrair o domínio', async () => {
+  const GrupoConfig = require('../../../src/models/GrupoConfig');
+  const { setGroupPrefix } = require('../../../src/utils/prefixos');
+  const grupo = '120363000000099994@g.us';
+  const admin = '5565999000094@s.whatsapp.net';
+  const sock = criarSocketAdmin(grupo, admin);
+  const originalFindOne = GrupoConfig.findOne;
+  const originalUpdate = GrupoConfig.findOneAndUpdate;
+  const updates = [];
+  const msg = {
+    key: { remoteJid: grupo, participant: admin, id: 'permlink-custom-prefix' },
+  };
+
+  GrupoConfig.findOne = () => ({ lean: async () => ({ linksPermitidos: [] }) });
+  GrupoConfig.findOneAndUpdate = async (...args) => { updates.push(args); return {}; };
+
+  try {
+    await setGroupPrefix(grupo, '$');
+    await handlePermLink(sock, msg, { conversation: '$permlink example.com' }, grupo);
+
+    const whitelistUpdate = updates.find(([, update]) => update.$addToSet?.linksPermitidos);
+    assert.ok(whitelistUpdate, 'o domínio deve ser persistido, não tratado como parte do comando');
+    assert.equal(whitelistUpdate[1].$addToSet.linksPermitidos, 'example.com');
+    assert.match(sock.enviados.at(-1)[1].text, /example\.com.*lista branca/s);
+  } finally {
+    await setGroupPrefix(grupo, '!');
+    GrupoConfig.findOne = originalFindOne;
+    GrupoConfig.findOneAndUpdate = originalUpdate;
+  }
+});
+
+
+test('listlinkbranco mostra o prefixo ativo nos exemplos da lista vazia', async () => {
+  const GrupoConfig = require('../../../src/models/GrupoConfig');
+  const { handleListLinkBranco } = require('../../../src/handlers/grupo/seguranca');
+  const grupo = '120363000000099995@g.us';
+  const admin = '5565999000095@s.whatsapp.net';
+  const sock = criarSocketAdmin(grupo, admin);
+  const originalFindOne = GrupoConfig.findOne;
+  GrupoConfig.findOne = () => ({ lean: async () => ({ linksPermitidos: [] }) });
+
+  try {
+    await handleListLinkBranco(sock, {
+      key: { remoteJid: grupo, participant: admin },
+    }, grupo, '$');
+    assert.match(sock.enviados[0][1].text, /\$permlink youtube\.com/);
+  } finally {
+    GrupoConfig.findOne = originalFindOne;
+  }
+});

@@ -37,7 +37,14 @@ let configUpdates;
 let gruposAgregados;
 
 test.before(async () => {
-  configDoc = { idGrupo: groupId, modoInterface: 'tradicional' };
+  configDoc = {
+    idGrupo: groupId,
+    modoInterface: 'interativo',
+    planoAcessoManual: 'automatico',
+    antiPalavraAtivo: false,
+    antiFloodAtivo: false,
+    antiLinkGp: null,
+  };
   Usuario.findOne = () => ({
     select() { return this; },
     lean: async () => ({ ...adminAccount }),
@@ -55,9 +62,7 @@ test.before(async () => {
     return { acknowledged: true, modifiedCount: 1 };
   };
   GrupoConfig.find = () => ({
-    lean: async () => [
-      { idGrupo: groupId, modoInterface: configDoc.modoInterface },
-    ],
+    lean: async () => [{ ...configDoc }],
   });
   GrupoConfig.findOneAndUpdate = async (filter, update, options) => {
     configUpdates.push({ filter, update, options });
@@ -105,6 +110,23 @@ test('GET /grupos reports interactive mode for saved and unconfigured groups', a
   assert.equal(grupos[1].config.modoInterface, 'interativo');
 });
 
+test('GET /grupos returns persisted moderation filters and the manual access plan', async () => {
+  configDoc.antiPalavraAtivo = true;
+  configDoc.antiFloodAtivo = true;
+  configDoc.antiLinkGp = true;
+  configDoc.planoAcessoManual = 'vip';
+
+  const response = await fetch(`${baseUrl}/grupos`);
+  assert.equal(response.status, 200);
+  const { grupos } = await response.json();
+  assert.equal(grupos[0].config.antiPalavraAtivo, true);
+  assert.equal(grupos[0].config.antiFloodAtivo, true);
+  assert.equal(grupos[0].config.antiLinkGp, true);
+  assert.equal(grupos[0].config.planoAcessoManual, 'vip');
+  assert.equal(grupos[1].config.antiPalavraAtivo, false);
+  assert.equal(grupos[1].config.planoAcessoManual, 'automatico');
+});
+
 test('admin can activate interactive mode directly in GrupoConfig', async () => {
   const response = await patchConfig({ modoInterface: 'interativo' });
   assert.equal(response.status, 200);
@@ -114,6 +136,65 @@ test('admin can activate interactive mode directly in GrupoConfig', async () => 
   assert.deepEqual(configUpdates.at(-1).update, { $set: { modoInterface: 'interativo' } });
   assert.equal(configUpdates.at(-1).options.runValidators, true);
   assert.equal(carteiraUpdates.length, 0, 'modoInterface não deve ser gravado nas carteiras individuais');
+});
+
+test('admin can enable and disable all dashboard moderation filters in GrupoConfig', async () => {
+  const enabled = {
+    antiLinkGp: true,
+    antiPalavraAtivo: true,
+    antiVideoAtivo: true,
+    antiImgAtivo: true,
+    antiAudioAtivo: true,
+    antiDocAtivo: true,
+    antiContatoAtivo: true,
+    antiStickerAtivo: true,
+    antiLocAtivo: true,
+    antiCatalogoAtivo: true,
+    antiStatusGrupoAtivo: true,
+    slowModeAtivo: true,
+    antiFloodAtivo: true,
+  };
+  const response = await patchConfig(enabled);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true });
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(enabled).map(field => [field, configDoc[field]])),
+    enabled,
+  );
+  assert.deepEqual(configUpdates.at(-1).update, { $set: enabled });
+  assert.equal(carteiraUpdates.length, 0, 'os filtros devem ser salvos no GrupoConfig, não nas carteiras');
+
+  const disabled = Object.fromEntries(Object.keys(enabled).map(field => [field, false]));
+  const disableResponse = await patchConfig(disabled);
+  assert.equal(disableResponse.status, 200);
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(disabled).map(field => [field, configDoc[field]])),
+    disabled,
+  );
+});
+
+test('admin can grant and revoke manual VIP without changing billing', async () => {
+  const vipResponse = await patchConfig({ planoAcessoManual: 'vip' });
+  assert.equal(vipResponse.status, 200);
+  assert.equal(configDoc.planoAcessoManual, 'vip');
+  assert.deepEqual(configUpdates.at(-1).update, { $set: { planoAcessoManual: 'vip' } });
+
+  const automaticResponse = await patchConfig({ planoAcessoManual: 'automatico' });
+  assert.equal(automaticResponse.status, 200);
+  assert.equal(configDoc.planoAcessoManual, 'automatico');
+});
+
+test('API rejects invalid filter values and manual plans', async () => {
+  const before = { ...configDoc };
+  const countBefore = configUpdates.length;
+
+  const invalidFilter = await patchConfig({ antiFloodAtivo: 'true' });
+  assert.equal(invalidFilter.status, 400);
+  assert.equal(configUpdates.length, countBefore);
+
+  const invalidPlan = await patchConfig({ planoAcessoManual: 'premium-inventado' });
+  assert.equal(invalidPlan.status, 400);
+  assert.deepEqual(configDoc, before);
 });
 
 test('admin cannot restore the removed traditional interface', async () => {

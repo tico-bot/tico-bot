@@ -16,9 +16,9 @@ const contrato = {
   funcionarioJid: '5511999999999@s.whatsapp.net',
   cargo: 'Atendente',
   salarioPorTurno: 100,
-  turnosConcluidos: 360,
+  turnosConcluidos: 90,
   decimoTerceiroBaseAcumulada: 36000,
-  decimoTerceiroTurnosAcumulados: 360,
+  decimoTerceiroTurnosAcumulados: 90,
   decimoTerceiroCiclosPagos: 0,
 };
 const empresa = {
@@ -28,22 +28,32 @@ const empresa = {
   status: 'ativa',
 };
 
-test('calcula o 13.º proporcional ao salário-base acumulado', () => {
+test('o décimo terceiro fica elegível aos 90 turnos e mantém o cálculo proporcional', () => {
+  assert.equal(service.TURNOS_POR_ANO, 90);
+  assert.equal(service.obterResumo({
+    ...contrato,
+    decimoTerceiroTurnosAcumulados: 89,
+  }).pronto, false);
+  assert.equal(service.obterResumo({
+    ...contrato,
+    decimoTerceiroTurnosAcumulados: 89,
+  }).turnosRestantes, 1);
+  assert.equal(service.obterResumo(contrato).pronto, true);
   assert.equal(service.obterValorPendente(contrato), 3000);
   assert.deepEqual(service.obterResumo({
     ...contrato,
-    decimoTerceiroTurnosAcumulados: 180,
+    decimoTerceiroTurnosAcumulados: 45,
     decimoTerceiroBaseAcumulada: 18000,
   }), {
-    turnosAcumulados: 180,
-    turnosRestantes: 180,
+    turnosAcumulados: 45,
+    turnosRestantes: 45,
     valorEstimado: 1500,
     pronto: false,
     ciclosPagos: 0,
   });
 });
 
-test('paga o 13.º após 360 turnos, tributa e zera o acumulado', async t => {
+test('paga o 13.º após 90 turnos, tributa e zera o acumulado', async t => {
   const chamadas = { reservas: [], pagamentos: [], liquidacoes: [], atualizacoes: [], lancamentos: [] };
   t.mock.method(repository, 'reservarFolhaEmpresa', async (...args) => {
     chamadas.reservas.push(args);
@@ -80,7 +90,7 @@ test('paga o 13.º após 360 turnos, tributa e zera o acumulado', async t => {
   assert.equal(chamadas.reservas[0][2], 3000);
   assert.equal(chamadas.pagamentos[0][2], 3000);
   assert.equal(chamadas.liquidacoes[0][2], 3000);
-  assert.equal(chamadas.atualizacoes[0].turnosEsperados, 360);
+  assert.equal(chamadas.atualizacoes[0].turnosEsperados, 90);
   assert.equal(chamadas.lancamentos[0].tipo, 'decimo_terceiro');
   assert.equal(chamadas.lancamentos[0].requestId, 'decimo-terceiro:' + contrato._id + ':1');
 });

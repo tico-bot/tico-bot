@@ -35,6 +35,7 @@ async function handleMenuUtil(sock, msg, jid, getPrefix) {
     '',
     '👤 *PERFIL & PROGRESSO*',
     '  ▸ ' + P + 'perfil — ver seu perfil',
+    '  ▸ ' + P + 'msg — consultar suas mensagens neste grupo',
     '  ▸ ' + P + 'bio <texto> — definir sua bio',
     '  ▸ ' + P + 'level — consultar nível e XP',
     '  ▸ ' + P + 'level on — ativar XP e níveis (admins)',

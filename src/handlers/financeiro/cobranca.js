@@ -1616,6 +1616,7 @@ async function handleMySubscriptions(sock, msg, jid, identity, models, command =
     lines.push(
       '👥 *' + (sub.groupName || sub.groupId) + '*',
       '🆔 ID: ' + sub.groupId,
+      '🔎 Para obter o ID do grupo, use *' + prefix + 'idgrupo* dentro dele.',
       '📦 Plano contratado: *' + PLANS[sub.plan].label + '*',
       '💰 Mensalidade: *' + formatMoney(sub.amountCents) + '*',
       '📆 Vencimento: *' + new Date(sub.expiresAt).toLocaleDateString('pt-BR', { timeZone: TZ }) + '*',
