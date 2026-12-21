@@ -66,6 +66,13 @@ function unwrapMessageContent(message) {
   return layers.length ? layers[layers.length - 1] : obterMensagemRaiz(message);
 }
 
+/** Identifica reacções, inclusive quando chegam dentro de envelopes/wrappers. */
+function isReactionMessageContent(message) {
+  return getMessageContentLayers(message).some(layer =>
+    layer?.reactionMessage != null || layer?.encReactionMessage != null
+  );
+}
+
 const MESSAGE_TYPE_CATEGORIES = Object.freeze({
   imageMessage: 'image',
   instantImageMessage: 'image',
@@ -90,6 +97,15 @@ const MESSAGE_TYPE_CATEGORIES = Object.freeze({
   orderMessage: 'catalog',
   groupStatusMessage: 'status',
   groupStatusMessageV2: 'status',
+  interactiveMessage: 'interaction',
+  buttonsResponseMessage: 'interaction',
+  listResponseMessage: 'interaction',
+  templateButtonReplyMessage: 'interaction',
+  interactiveResponseMessage: 'interaction',
+  pollCreationMessage: 'interaction',
+  pollUpdateMessage: 'interaction',
+  reactionMessage: 'interaction',
+  eventMessage: 'interaction',
 });
 
 const EXTENSION_CATEGORIES = Object.freeze({
@@ -201,6 +217,38 @@ const NON_USER_MESSAGE_TYPES = new Set([
   'statusNotificationMessage',
 ]);
 
+/**
+ * Reduz o conteúdo recebido a uma categoria exclusiva de atividade.
+ * Comandos são tratados pelo roteador antes desta classificação.
+ */
+function classificarCategoriaAtividade(message) {
+  const categorias = classifyMessageTypes(message);
+  const prioridades = [
+    ['sticker', 'stickers'],
+    ['image', 'images'],
+    ['video', 'videos'],
+    ['audio', 'audios'],
+    ['document', 'documents'],
+    ['interaction', 'interactions'],
+  ];
+
+  for (const [origem, destino] of prioridades) {
+    if (categorias.has(origem)) return destino;
+  }
+
+  if (categorias.has('contact') || categorias.has('location') ||
+      categorias.has('catalog') || categorias.has('status')) {
+    return 'other';
+  }
+
+  const camadas = getMessageContentLayers(message);
+  const possuiTexto = camadas.some(layer =>
+    (typeof layer.conversation === 'string' && layer.conversation.trim()) ||
+    (typeof layer.extendedTextMessage?.text === 'string' && layer.extendedTextMessage.text.trim())
+  );
+  return possuiTexto ? 'messages' : 'other';
+}
+
 /** Identifica conteúdo enviado pelo usuário, excluindo eventos internos do protocolo. */
 function isCountableMessageContent(content) {
   if (!content || typeof content !== 'object') return false;
@@ -216,7 +264,9 @@ module.exports = {
   MESSAGE_WRAPPERS,
   getMessageContentLayers,
   unwrapMessageContent,
+  isReactionMessageContent,
   classifyMessageTypes,
+  classificarCategoriaAtividade,
   addDocumentMediaCategories,
   addInteractiveMediaCategories,
   isCountableMessageContent,

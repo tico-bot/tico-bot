@@ -58,3 +58,49 @@ test('does not merge PN/LID pairs when the mapping is ambiguous', () => {
   const mapeamentosConflitantes = [{ lid, pn }, { lid, pn: outroPn }];
   assert.deepEqual(agruparContadoresPorIdentidade(entradas, mapeamentosConflitantes), entradas);
 });
+
+test('registra categorias exclusivas de atividade e mantém os grupos separados', () => {
+  const {
+    incrementarAtividadeGrupo,
+    countGroupActivityCounter,
+    listGroupActivityCounters,
+    totalizarAtividades,
+  } = require('../../src/utils/group-activity');
+  const counts = new Map();
+
+  incrementarAtividadeGrupo(counts, groupA, pn, 'messages');
+  incrementarAtividadeGrupo(counts, groupA, pn, 'images');
+  incrementarAtividadeGrupo(counts, groupA, pn, 'commands');
+  incrementarAtividadeGrupo(counts, groupB, pn, 'stickers');
+
+  assert.equal(countGroupActivityCounter(counts, groupA, new Set([pn]), normalize), 3);
+  assert.equal(countGroupActivityCounter(counts, groupA, new Set([pn]), normalize, 'images'), 1);
+  assert.equal(countGroupActivityCounter(counts, groupB, new Set([pn]), normalize), 1);
+  assert.equal(totalizarAtividades(counts.get(groupA + '|' + pn)), 3);
+  assert.deepEqual(listGroupActivityCounters(counts, groupA, normalize), [[
+    pn,
+    { messages: 1, commands: 1, stickers: 0, images: 1, videos: 0, audios: 0, documents: 0, interactions: 0, other: 0, total: 3 },
+  ]]);
+});
+
+test('combina categorias PN/LID apenas com vínculo oficial não ambíguo', () => {
+  const {
+    incrementarAtividadeGrupo,
+    listGroupActivityCounters,
+    agruparAtividadesPorIdentidade,
+  } = require('../../src/utils/group-activity');
+  const counts = new Map();
+
+  incrementarAtividadeGrupo(counts, groupA, pn, 'messages');
+  incrementarAtividadeGrupo(counts, groupA, lid, 'stickers');
+  const entradas = listGroupActivityCounters(counts, groupA, normalize);
+
+  assert.deepEqual(agruparAtividadesPorIdentidade(entradas, [{ lid, pn }]), [[
+    pn,
+    { messages: 1, commands: 0, stickers: 1, images: 0, videos: 0, audios: 0, documents: 0, interactions: 0, other: 0, total: 2 },
+  ]]);
+  assert.equal(
+    agruparAtividadesPorIdentidade(entradas, [{ lid, pn }, { lid, pn: '5511888888888@s.whatsapp.net' }]).length,
+    2,
+  );
+});

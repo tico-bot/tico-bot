@@ -45,7 +45,7 @@ const {
   handleLimparHorariosAutoFechar,
 } = require('./configuracao');
 
-const { handleMinhaContagem } = require('./info.minhas-mensagens');
+const { handleMinhaAtividade } = require('./info.minha-atividade');
 
 const {
   handleIdGrupo,
@@ -53,8 +53,7 @@ const {
   handleListaAdm,
   handleListaMembros,
   handleTempo,
-  handleAdvertencia,
-  handleRanking,
+  handleAdvertencia,  handleRankingAtividade,
   handleLinkGrupo,
   handleRegras,
   handleSetRegras,
@@ -115,9 +114,7 @@ module.exports = {
   handlePromoverRebaixar,
   handleLimparWarns,
 
-  // Informação, estatísticas e listas
-  handleMinhaContagem,
-  handleRanking,
+  // Informação, estatísticas e listas  handleMinhaAtividade,  handleRankingAtividade,
   handleIdGrupo,
   handleGrupInfo,
   handleListaAdm,

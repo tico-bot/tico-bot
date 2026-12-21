@@ -8,7 +8,7 @@ const {
 const {
   extractMessageTextForLinkDetection,
 } = require('./anti-link-message');
-const { isGroupStatusMessage, isGroupStatusAddon } = require('@whiskeysockets/baileys');
+const { isGroupStatusMessage, isGroupStatusAddon, getStatusMention } = require('@whiskeysockets/baileys');
 const {
   combineModerationModes,
   applyModerationConsequence,
@@ -183,6 +183,21 @@ function isGroupStatusPost(message) {
     (typeof isGroupStatusMessage === 'function' && isGroupStatusMessage(message));
 }
 
+function getGroupStatusMention(message) {
+  if (typeof getStatusMention !== 'function') return null;
+
+  for (const layer of getMessageContentLayers(message)) {
+    const mention = getStatusMention(layer);
+    if (mention?.isGroupMention === true) return mention;
+  }
+
+  return null;
+}
+
+function isGroupStatusMention(message) {
+  return getGroupStatusMention(message) !== null;
+}
+
 function obterViolacoesConteudo(cfgGrupo, content, originalMessage = null, options = {}) {
   const sourceMessage = originalMessage || content;
   const sourceContent = sourceMessage?.message && typeof sourceMessage.message === 'object'
@@ -195,8 +210,9 @@ function obterViolacoesConteudo(cfgGrupo, content, originalMessage = null, optio
     sourceGroupJid.endsWith('@g.us') &&
     (!options?.groupJid || options.groupJid === sourceGroupJid);
   const isStatusFromThisGroup = belongsToExpectedGroup && isGroupStatusPost(sourceMessage);
+  const isStatusMentionFromThisGroup = belongsToExpectedGroup && isGroupStatusMention(sourceMessage);
 
-  if (isStatusFromThisGroup) categories.add('status');
+  if (isStatusFromThisGroup || isStatusMentionFromThisGroup) categories.add('status');
   else categories.delete('status');
 
   const violations = [];
@@ -242,13 +258,15 @@ async function processContentModerationMessage({
   contactNames = {},
   deferConsequences = false,
 }) {
-  if (!jid?.endsWith('@g.us') || !senderJid || msg?.key?.remoteJid !== jid) return false;
+  const statusMentionEvent = isGroupStatusMention(msg);
+  if (!jid?.endsWith('@g.us') || (!senderJid && !statusMentionEvent) || msg?.key?.remoteJid !== jid) return false;
 
   const violations = obterViolacoesConteudo(cfgGrupo, content, msg, { isCommand, groupJid: jid });
   if (!violations.length) return false;
 
-  let ehAdmin = true;
-  if (typeof isAdmin === 'function') {
+  let ehAdmin = false;
+  if (senderJid) {
+    if (typeof isAdmin !== 'function') return false;
     try {
       ehAdmin = await isAdmin(sock, jid, senderJid, senderAlternateJids);
     } catch {
@@ -258,17 +276,32 @@ async function processContentModerationMessage({
   if (ehAdmin) return false;
 
   let participant = null;
-  if (typeof getVerifiedGroupParticipant === 'function') {
+  if (senderJid && typeof getVerifiedGroupParticipant === 'function') {
     try {
       participant = await getVerifiedGroupParticipant(sock, jid, senderJid);
     } catch {
       return false;
     }
   }
-  if (!participant?.id) return false;
 
   const mode = combinarConsequencias(violations);
   if (!mode) return false;
+
+  // A notificação de menção pode chegar sem um participante local verificável
+  // (o autor do status pode nem fazer parte do grupo). Nesse caso, apagamos
+  // somente a notificação quando o modo configurado inclui exclusão; nunca
+  // tentamos advertir ou remover uma identidade não confirmada.
+  if (!participant?.id) {
+    if (!statusMentionEvent || !['del', 'adv_del', 'ban'].includes(mode)) return false;
+    const result = await applyModerationConsequence({
+      sock,
+      msg,
+      jid,
+      mode: 'del',
+      failureLabel: 'Anti-Status — menção de status',
+    });
+    return result.deleted;
+  }
 
   const participantJid = participant.id;
   const titles = [...new Set(violations.map(item => item.title))];
@@ -336,6 +369,7 @@ async function processContentModerationMessage({
 
 module.exports = {
   CONTENT_FILTERS,
+  isGroupStatusMention,
   normalizarTextoPalavra,
   normalizarPalavraProibida,
   correspondePalavraProibida,

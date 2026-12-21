@@ -2,7 +2,6 @@
 
 const path = require('path');
 const fs   = require('fs');
-const { fetchBuffer } = require(path.join(__dirname, '..', '..', 'fetchurl'));
 const Usuario = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
 const { ACESSORIOS_CASAL } = require('../diversao/acessoriosCasal');
@@ -12,7 +11,7 @@ const { calcularMensagensPerfil, calcularMensagensGrupoPerfil, somarContagensIde
 const { countGroupCounter, listGroupCounters } = require(path.join(__dirname, '..', '..', 'utils', 'group-activity'));
 const { formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { logError } = require(path.join(__dirname, '..', '..', 'utils', 'logging'));
-const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require(path.join(__dirname, '..', '..', 'utils', 'mensagens'));
+const { formatarCartaoTicoOrnamentado } = require(path.join(__dirname, '..', '..', 'utils', 'mensagens'));
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 
 const PET_EMOJIS = {
@@ -36,10 +35,134 @@ function numeroSeguro(value, fallback = 0) {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
-function formatarCabecalhoPerfil() {
-  return compactarCabecalhoCartaoTico(
-    formatarCartaoTicoOrnamentado('👤 PERFIL DO USUÁRIO', [])
-  ).split('\n')[0];
+function formatarCabecalhoPerfil(linhas = []) {
+  return formatarCartaoTicoOrnamentado('👤 PERFIL DO USUÁRIO', linhas);
+}
+
+function adicionarSecaoPerfil(destino, titulo, linhas) {
+  const conteudo = linhas.filter(linha => linha !== null && linha !== undefined && String(linha).trim() !== '');
+  if (!conteudo.length) return;
+  if (destino.length) destino.push('┋━━━━━━━━━━━━━━━━━━━━━━━━');
+  destino.push(titulo, ...conteudo.map(String));
+}
+
+function escaparHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/gu, caractere => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[caractere]);
+}
+
+function detectarMimeImagem(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (['GIF87a', 'GIF89a'].includes(buffer.subarray(0, 6).toString('ascii'))) return 'image/gif';
+  if (
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) return 'image/webp';
+  return null;
+}
+
+function gerarCartaoPerfilHtml(dados = {}) {
+  const h = escaparHtml;
+  const nome = h(dados.nome || 'Usuário');
+  const foto = typeof dados.fotoDataUrl === 'string' && dados.fotoDataUrl.startsWith('data:image/')
+    ? '<img class="avatar" src="' + h(dados.fotoDataUrl) + '" alt="Foto de ' + nome + '">'
+    : '<div class="avatar placeholder">👤</div>';
+  const percentagem = Math.max(0, Math.min(100, Number(dados.xpPct) || 0));
+  const detalhes = [
+    ['Número', dados.telefone],
+    ['Grupo', dados.grupo],
+    ['Administrador', dados.admin],
+    ['Bio', dados.bio],
+  ].filter(([, valor]) => valor !== null && valor !== undefined && String(valor).trim() !== '');
+  const detalheHtml = detalhes.map(([titulo, valor]) =>
+    '<div class="detail"><span>' + h(titulo) + '</span><strong>' + h(valor) + '</strong></div>'
+  ).join('');
+  const missao = dados.missoes
+    ? '<div class="detail"><span>Missões</span><strong>' + h(dados.missoes) + '</strong></div>'
+    : '';
+  const aniversario = dados.aniversario
+    ? '<section class="section"><h2>🎂 ANIVERSÁRIO</h2><div class="highlight">' + h(dados.aniversario) + '</div></section>'
+    : '';
+  const pet = dados.pet
+    ? '<div class="detail"><span>Pet ativo</span><strong>' + h(dados.pet) + '</strong></div>'
+    : '';
+  const relacionamento = dados.relacionamento
+    ? '<section class="section"><h2>💗 RELACIONAMENTO</h2><div class="highlight">' +
+      h(dados.relacionamento) +
+      (dados.acessorios ? '<div class="muted">' + h(dados.acessorios) + '</div>' : '') +
+      '</div></section>'
+    : '';
+  const grupoLinha = dados.grupo
+    ? '<span class="eyebrow">🏠 ' + h(dados.grupo) + '</span>'
+    : '<span class="eyebrow">🔥 TICO BOT</span>';
+
+  return [
+    '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    '<style>',
+    '*{box-sizing:border-box}',
+    'html,body{margin:0;padding:0;width:1080px;background:#0b1020;color:#eef2ff;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",Arial,Helvetica,sans-serif}',
+    '.canvas{width:1080px;padding:42px;background:radial-gradient(ellipse at 12% 0%,#24345c 0%,#111a30 42%,#0b1020 100%)}',
+    '.card{overflow:hidden;border:1px solid #344362;border-radius:34px;background:linear-gradient(155deg,#192641 0%,#111a2d 58%,#101827 100%);box-shadow:0 24px 65px rgba(0,0,0,.38)}',
+    '.header{display:flex;align-items:center;gap:28px;padding:42px 44px 34px;border-bottom:1px solid #34415c;background:linear-gradient(110deg,rgba(66,95,151,.32),rgba(18,29,51,.05))}',
+    '.avatar{width:154px;height:154px;flex:0 0 154px;border-radius:50%;object-fit:cover;border:5px solid #8298c4;background:#263754}',
+    '.placeholder{display:flex;align-items:center;justify-content:center;font-size:76px;color:#b8c8e8}',
+    '.eyebrow{display:block;margin-bottom:10px;color:#9fb3d8;font-size:21px;font-weight:700;letter-spacing:2px;text-transform:uppercase}',
+    'h1{margin:0;color:#fff;font-size:48px;line-height:1.12;overflow-wrap:anywhere}',
+    '.subtitle{margin-top:12px;color:#aebbd2;font-size:20px}',
+    '.body{padding:34px 40px 42px}',
+    '.section{margin:0 0 28px;padding:25px 27px;border:1px solid #2f3d58;border-radius:23px;background:rgba(8,15,29,.42)}',
+    '.section:last-child{margin-bottom:0}',
+    'h2{margin:0 0 20px;color:#b9cafa;font-size:21px;letter-spacing:1.6px}',
+    '.details{display:grid;grid-template-columns:1fr 1fr;gap:14px}',
+    '.detail{min-width:0;padding:17px 19px;border-radius:15px;background:#1b2942;border:1px solid #31415e}',
+    '.detail span{display:block;margin-bottom:8px;color:#96a9ca;font-size:16px;font-weight:700;text-transform:uppercase;letter-spacing:.8px}',
+    '.detail strong{display:block;color:#f5f7ff;font-size:21px;line-height:1.35;overflow-wrap:anywhere;font-weight:600}',
+    '.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:13px}',
+    '.stat{padding:19px 14px;border-radius:17px;background:linear-gradient(145deg,#263958,#1b2941);border:1px solid #3b4d6c;text-align:center}',
+    '.stat strong{display:block;color:#fff;font-size:31px;line-height:1.2}',
+    '.stat span{display:block;margin-top:8px;color:#a6b7d5;font-size:15px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}',
+    '.status{margin-top:18px;color:#c5d2e8;font-size:18px}',
+    '.progress-meta{display:flex;justify-content:space-between;gap:18px;margin-bottom:14px;color:#dbe5f7;font-size:20px}',
+    '.bar{height:20px;overflow:hidden;border-radius:20px;background:#091321;border:1px solid #394b69}',
+    '.bar-fill{height:100%;border-radius:20px;background:linear-gradient(90deg,#58b6dc,#8d9cf0)}',
+    '.muted{margin-top:12px;color:#9eafcb;font-size:18px;line-height:1.4}',
+    '.highlight{padding:18px 20px;border-radius:15px;background:#1b2942;color:#eef3ff;font-size:20px;line-height:1.45}',
+    '.footer{padding:22px 40px;border-top:1px solid #34415c;color:#7f91b0;font-size:15px;letter-spacing:2px;text-align:right}',
+    '</style></head><body><main class="canvas"><article class="card">',
+    '<header class="header">' + foto,
+    '<div class="identity">' + grupoLinha +
+    '<h1>' + nome + '</h1><div class="subtitle">👤 PERFIL DO USUÁRIO</div></div></header>',
+    '<div class="body">',
+    '<section class="section"><h2>🪪 IDENTIFICAÇÃO</h2><div class="details">' + detalheHtml + '</div></section>',
+    '<section class="section"><h2>📊 ATIVIDADE</h2><div class="stats">',
+    '<div class="stat"><strong>' + h(Number(dados.mensagens || 0).toLocaleString('pt-BR')) + '</strong><span>Mensagens</span></div>',
+    '<div class="stat"><strong>' + h(Number(dados.comandos || 0).toLocaleString('pt-BR')) + '</strong><span>Comandos</span></div>',
+    '<div class="stat"><strong>' + h(Number(dados.figurinhas || 0).toLocaleString('pt-BR')) + '</strong><span>Figurinhas</span></div>',
+    '<div class="stat"><strong>' + h(Number(dados.total || 0).toLocaleString('pt-BR')) + '</strong><span>Total</span></div>',
+    '</div><div class="status">' + h(dados.atividade || '') + h(dados.rank || '') + '</div></section>',
+    '<section class="section"><h2>⚡ PROGRESSO</h2>',
+    '<div class="progress-meta"><strong>🏅 Nível ' + h(dados.level || 1) + '</strong><span>' +
+      h(Number(dados.xp || 0).toLocaleString('pt-BR')) + ' / ' +
+      h(Number(dados.xpNext || 100).toLocaleString('pt-BR')) + ' XP (' + percentagem + '%)</span></div>',
+    '<div class="bar"><div class="bar-fill" style="width:' + percentagem + '%"></div></div>' +
+    (missao ? '<div class="muted">' + missao + '</div>' : '') + '</section>',
+    '<section class="section"><h2>💰 ECONOMIA</h2><div class="details">',
+    '<div class="detail"><span>Carteira</span><strong>' + h(dados.saldo || '0') + '</strong></div>',
+    '<div class="detail"><span>Banco</span><strong>' + h(dados.banco || 'Sem investimento ativo') + '</strong></div>',
+    '</div></section>',
+    (pet ? '<section class="section"><h2>🐾 PET ATIVO</h2>' + pet + '</section>' : ''),
+    aniversario,
+    relacionamento,
+    '</div><footer class="footer">TICO BOT · PERFIL</footer></article></main></body></html>',
+  ].join('');
 }
 
 function textoPerfilSeguro(value, maxLength = 120) {
@@ -411,20 +534,6 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   const bio = typeof userData?.bio === 'string' ? textoPerfilSeguro(userData.bio, 150) : '';
 
 
-  let picBuffer = null;
-  try {
-    const photoJid = (resolvedJid && resolvedJid.endsWith('@s.whatsapp.net')) ? resolvedJid : alvoJid;
-    const url = await sock.profilePictureUrl(photoJid, 'image');
-    if (url) {
-      if (new URL(url).protocol !== 'https:') throw new Error('URL da fotografia não é HTTPS.');
-      const imagem = await fetchBuffer(url, { timeout: 10_000, maxBytes: 6 * 1024 * 1024 });
-      if (Buffer.isBuffer(imagem) && imagem.length > 0) picBuffer = imagem;
-    }
-  } catch (error) {
-    // A fotografia é opcional; o perfil continua disponível em texto.
-    console.warn('⚠️ Não foi possível carregar a fotografia do perfil:', error.message);
-  }
-
   const podeExibirTelefone = deveExibirTelefone({
     userData,
     usuariosEquivalentes: userData ? [...usuariosEquivalentes, userData] : usuariosEquivalentes,
@@ -441,15 +550,9 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     mentionsList.push(resolvedJid);
   }
 
-  const L = [formatarCabecalhoPerfil()];
+  const L = [];
 
-  const adicionarSecao = (titulo, linhas) => {
-    const conteudo = linhas.filter(linha => linha !== null && linha !== undefined && String(linha).trim() !== '');
-    if (!conteudo.length) return;
-    L.push('', '┏━━〔 ' + titulo + ' 〕━━┓');
-    for (const linha of conteudo) L.push('┃ ' + String(linha));
-    L.push('┗━━━━━━━━━━━━━━━━━━━━━━━┛');
-  };
+  const adicionarSecao = (titulo, linhas) => adicionarSecaoPerfil(L, titulo, linhas);
 
   adicionarSecao('🪪 IDENTIFICAÇÃO', [
     `👤 *Nome:* ${nome}`,
@@ -487,23 +590,13 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   adicionarSecao('💗 RELACIONAMENTO', relacionamento);
 
 
-  const texto = L.join('\n');
+  const texto = formatarCabecalhoPerfil(L);
 
   try {
-    // O perfil já constrói o próprio cabeçalho compacto e as secções.
-    // Envia fora do decorador global para não acrescentar uma segunda moldura.
-    if (picBuffer) {
-      await enviarMensagemSemCartao(sock, jid, { image: picBuffer, caption: texto, mentions: mentionsList }, { quoted: msg });
-    } else {
-      await enviarMensagemSemCartao(sock, jid, { text: texto, mentions: mentionsList }, { quoted: msg });
-    }
-  } catch (e) {
-    console.error('⚠️ Erro ao enviar perfil:', e.message);
-    try {
-      await enviarMensagemSemCartao(sock, jid, { text: texto, mentions: mentionsList }, { quoted: msg });
-    } catch (fallbackError) {
-      logError('handlePerfil', fallbackError, 'Falha também ao enviar perfil como texto');
-    }
+    // O /perfil volta ao formato tradicional: somente texto, sem foto ou cartão PNG.
+    await enviarMensagemSemCartao(sock, jid, { text: texto, mentions: mentionsList }, { quoted: msg });
+  } catch (error) {
+    logError('handlePerfil', error, 'Falha ao enviar perfil como texto');
   }
 }
 
@@ -567,4 +660,8 @@ module.exports = {
   obterAniversarioIdentidades,
   deveExibirTelefone,
   formatarCabecalhoPerfil,
+  adicionarSecaoPerfil,
+  escaparHtml,
+  detectarMimeImagem,
+  gerarCartaoPerfilHtml,
 };

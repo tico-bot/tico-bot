@@ -273,7 +273,7 @@ test('/menuadm contém categorias e comandos sem cabeçalho ou explicações ant
     '!ban', '!mute', '!desmute',
     '!aceitar [qtd]', '!recusar [qtd]', '!limparwarns', '!grupoinfo',
     '!bvpadrao', '!backupvip', '!fixargrupo', '!enquete', '!rankprata',
-    '!atividade', '!rankmsg', '!atvverificar',
+    '!atividade', '!atividade semanal', '!rankativo', '!atvverificar',
     '!atividade on', '!atividade off', '!atvmeta 100',
     '!atvpendente', '!remover', '!manter',
   ]) assert.ok(menu.includes(comando), 'menuadm should include ' + comando);

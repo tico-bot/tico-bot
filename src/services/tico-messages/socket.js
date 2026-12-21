@@ -229,6 +229,7 @@ function formatarSaidaTico(texto) {
       .test(tituloNormalizado);
   const compactarAvisoAcesso = /^⚠\uFE0F?\s*MODO GRATIS$/u.test(tituloNormalizado);
   const compactarQuiz = /\bHOJE TEM PREMIACAO DE QUIZ\b/u.test(tituloNormalizado);
+  const compactarPremiacaoDiariaQuiz = /\bPREMIACAO DIARIA DE QUIZ\b/u.test(tituloNormalizado);
   const tituloSemDecoracao = tituloNormalizado.replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/gu, ' ').trim();
   const compactarEmpregos = tituloSemDecoracao === 'EMPREGOS';
   const compactarCLT = /^💼\s*\*CLT\s*[·•]/u.test(primeiraLinha);
@@ -242,6 +243,12 @@ function formatarSaidaTico(texto) {
   const formatado = formatarMensagemGeral(normalizado, { incluirCabecalhoCategoria: false });
   if (compactarFiltrosConteudo || compactarEmpregos || compactarCLT || compactarResultadoSelecao) {
     return compactarMolduraCabecalhoOrnamentadaCartaoTico(formatado);
+  }
+  if (compactarPremiacaoDiariaQuiz) {
+    const linhas = formatado.split(/\r?\n/u);
+    linhas[0] = '┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓';
+    linhas[2] = '┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛';
+    return linhas.join('\n');
   }
   if (compactarQuiz) {
     const compacto = compactarCabecalhoCartaoTico(formatado);

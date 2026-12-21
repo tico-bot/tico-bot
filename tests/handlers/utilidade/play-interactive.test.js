@@ -10,6 +10,7 @@ const {
   extractPlayInteractiveCommand,
   shouldProcessPlayInteractiveUpsert,
   shouldProcessMessageUpsert,
+  sendNativeFlowList,
   sendPlayInteractiveMenu,
 } = require('../../../src/handlers/utilidade/play-interactive');
 
@@ -135,22 +136,11 @@ test('monta os nós binários biz/interactive/native_flow necessários para o Wh
   }]);
 });
 
-test('acrescenta o nó bot para Native Flow em conversas privadas', () => {
-  assert.deepEqual(buildPlayInteractiveRelayNodes(CHAT), [
-    {
-      tag: 'biz',
-      attrs: {},
-      content: [{
-        tag: 'interactive',
-        attrs: { type: 'native_flow', v: '1' },
-        content: [{
-          tag: 'native_flow',
-          attrs: { v: '9', name: 'mixed' },
-        }],
-      }],
-    },
-    { tag: 'bot', attrs: { biz_bot: '1' } },
-  ]);
+test('acrescenta bot/biz_bot às mensagens interativas privadas, sem mudar grupos', () => {
+  const nodes = buildPlayInteractiveRelayNodes(CHAT);
+  assert.equal(nodes[0].tag, 'biz');
+  assert.deepEqual(nodes[1], { tag: 'bot', attrs: { biz_bot: '1' } });
+  assert.equal(buildPlayInteractiveRelayNodes('123456789@g.us').length, 1);
 });
 
 test('converte apenas as respostas interativas reservadas do /play em comandos existentes', () => {
@@ -176,36 +166,87 @@ test('converte apenas as respostas interativas reservadas do /play em comandos e
   }), '');
 });
 
-test('envia o cartão e os nós nativos no mesmo relayMessage, sem mensagem extra', async () => {
-  let relayed = null;
-  let sendMessageCalls = 0;
+test('envia o cartão pela API interactive do Baileys sem relayMessage manual', async () => {
+  let sent = null;
+  let relayCalls = 0;
   const sock = {
     user: { id: USER },
-    async sendMessage() { sendMessageCalls += 1; },
-    async relayMessage(jid, message, options) {
-      relayed = { jid, message, options };
-    },
+    async sendMessage(jid, content) { sent = { jid, content }; },
+    async relayMessage() { relayCalls += 1; },
   };
 
   assert.equal(await sendPlayInteractiveMenu(sock, GROUP, { bodyText: DETAILS }), true);
-  assert.equal(relayed.jid, GROUP);
-  assert.equal(relayed.message.interactiveMessage.header.title, '🎧 /PLAY');
-  assert.equal(relayed.message.interactiveMessage.header.subtitle, 'Escolha o formato');
-  assert.equal(relayed.message.interactiveMessage.body.text, DETAILS);
-  assert.equal(relayed.message.interactiveMessage.nativeFlowMessage.buttons.length, 2);
-  assert.ok(relayed.options.messageId);
-  assert.deepEqual(relayed.options.additionalNodes, buildPlayInteractiveRelayNodes(GROUP));
-  assert.equal(sendMessageCalls, 0);
+  assert.equal(sent.jid, GROUP);
+  const interactive = sent.content.interactive;
+  assert.equal(interactive.header.title, '🎧 /PLAY');
+  assert.equal(interactive.header.subtitle, 'Escolha o formato');
+  assert.equal(interactive.body, DETAILS);
+  assert.deepEqual(interactive.nativeFlow.buttons, [
+    { type: 'quick_reply', id: 'tico:play:mp4', text: '🎬 Vídeo MP4' },
+    { type: 'quick_reply', id: 'tico:play:doc', text: '📄 Áudio MP3' },
+  ]);
+  assert.equal(relayCalls, 0);
   assert.equal(await sendPlayInteractiveMenu({}, GROUP), false);
 });
 
-test('inclui o terceiro botão de salvar somente quando a playlist está habilitada e há token', async () => {
+test('envia respostas rápidas no privado com relayMessage e o nó bot/biz_bot', async () => {
   let relayed = null;
   const sock = {
     user: { id: USER },
-    async relayMessage(jid, message, options) {
-      relayed = { jid, message, options };
+    async sendMessage() { assert.fail('O privado não deve usar o envio sem nó bot.'); },
+    async relayMessage(jid, message, relayOptions) {
+      relayed = { jid, message, relayOptions };
     },
+  };
+
+  assert.equal(await sendPlayInteractiveMenu(sock, CHAT, { bodyText: DETAILS }), true);
+  assert.equal(relayed.jid, CHAT);
+  assert.deepEqual(
+    relayed.message.interactiveMessage.nativeFlowMessage.buttons.map(button => button.name),
+    ['quick_reply', 'quick_reply'],
+  );
+  assert.deepEqual(relayed.relayOptions.additionalNodes, [
+    { tag: 'bot', attrs: { biz_bot: '1' } },
+  ]);
+});
+
+test('envia listas single_select no privado com o nó bot/biz_bot', async () => {
+  let relayed = null;
+  const sock = {
+    user: { id: USER },
+    async sendMessage() { assert.fail('O privado não deve usar o envio sem nó bot.'); },
+    async relayMessage(jid, message, relayOptions) {
+      relayed = { jid, message, relayOptions };
+    },
+  };
+
+  assert.equal(await sendNativeFlowList(sock, CHAT, {
+    title: '📋 CATEGORIAS DO TICO',
+    bodyText: 'Escolha uma categoria.',
+    buttonTitle: 'Ver categorias',
+    sections: [{
+      title: 'Categorias',
+      rows: [
+        { title: 'Figurinhas', id: 'tico:menu:category:stickers' },
+        { title: 'Administração', id: 'tico:menu:category:admin' },
+      ],
+    }],
+  }), true);
+
+  assert.equal(relayed.jid, CHAT);
+  const nativeButton = relayed.message.interactiveMessage.nativeFlowMessage.buttons[0];
+  assert.equal(nativeButton.name, 'single_select');
+  const params = JSON.parse(nativeButton.buttonParamsJson);
+  assert.equal(params.title, 'Ver categorias');
+  assert.deepEqual(relayed.relayOptions.additionalNodes, [
+    { tag: 'bot', attrs: { biz_bot: '1' } },
+  ]);
+});
+
+test('inclui o terceiro botão de salvar somente quando a playlist está habilitada e há token', async () => {
+  let sent = null;
+  const sock = {
+    async sendMessage(jid, content) { sent = { jid, content }; },
   };
 
   await sendPlayInteractiveMenu(sock, GROUP, {
@@ -214,23 +255,20 @@ test('inclui o terceiro botão de salvar somente quando a playlist está habilit
     playlistEnabled: true,
   });
 
-  const buttons = relayed.message.interactiveMessage.nativeFlowMessage.buttons;
+  const buttons = sent.content.interactive.nativeFlow.buttons;
   assert.equal(buttons.length, 3);
-  assert.deepEqual(buttons.map(button => JSON.parse(button.buttonParamsJson).id), [
+  assert.deepEqual(buttons.map(button => button.id), [
     'tico:play:mp4:0123456789abcdef',
     'tico:play:doc:0123456789abcdef',
     'tico:play:save:0123456789abcdef',
   ]);
-  assert.equal(JSON.parse(buttons[2].buttonParamsJson).display_text, '💾 Salvar playlist');
+  assert.equal(buttons[2].text, '💾 Salvar playlist');
 });
 
 test('não oferece o botão de playlist sem token seguro', async () => {
-  let relayed = null;
+  let sent = null;
   const sock = {
-    user: { id: USER },
-    async relayMessage(jid, message) {
-      relayed = message;
-    },
+    async sendMessage(jid, content) { sent = content; },
   };
 
   await sendPlayInteractiveMenu(sock, GROUP, {
@@ -238,64 +276,38 @@ test('não oferece o botão de playlist sem token seguro', async () => {
     playlistEnabled: true,
   });
 
-  assert.equal(relayed.interactiveMessage.nativeFlowMessage.buttons.length, 2);
+  assert.equal(sent.interactive.nativeFlow.buttons.length, 2);
 });
 
-test('prepara a thumbnail e inclui-a no cabeçalho do mesmo cartão interativo', async () => {
-  let uploadCalls = 0;
-  let relayed = null;
+test('entrega a thumbnail ao envio interactive para o Baileys preparar a mídia', async () => {
+  let sent = null;
+  const imageBuffer = Buffer.from('img');
   const sock = {
-    user: { id: USER },
-    async waUploadToServer() {
-      uploadCalls += 1;
-      return {
-        mediaUrl: 'https://mmg.whatsapp.net/example.jpg',
-        directPath: '/mms/image/example',
-        mediaKey: Buffer.alloc(32, 1),
-        fileEncSha256: Buffer.alloc(32, 2),
-        fileSha256: Buffer.alloc(32, 3),
-        fileLength: 3,
-      };
-    },
-    async relayMessage(jid, message, options) {
-      relayed = { jid, message, options };
-    },
+    async sendMessage(jid, content) { sent = { jid, content }; },
   };
 
   await sendPlayInteractiveMenu(sock, GROUP, {
     bodyText: DETAILS,
-    imageBuffer: Buffer.from('img'),
+    imageBuffer,
   });
 
-  assert.equal(uploadCalls, 1);
-  const interactive = relayed.message.interactiveMessage;
-  assert.equal(interactive.header.hasMediaAttachment, true);
-  assert.ok(interactive.header.imageMessage);
-  assert.deepEqual(relayed.options.additionalNodes, buildPlayInteractiveRelayNodes(GROUP));
+  assert.equal(sent.jid, GROUP);
+  assert.equal(sent.content.interactive.header.image, imageBuffer);
+  assert.equal(sent.content.interactive.nativeFlow.buttons.length, 2);
 });
 
-test('mantém o menu e os botões mesmo quando a miniatura não pode ser enviada', async () => {
-  let relayed = null;
+test('propaga falha real do envio interactive para o handler tratar', async () => {
   const sock = {
-    user: { id: USER },
-    async waUploadToServer() {
-      throw new Error('falha simulada no upload da miniatura');
-    },
-    async relayMessage(jid, message, options) {
-      relayed = { jid, message, options };
-    },
+    async sendMessage() { throw new Error('falha simulada no envio interactive'); },
   };
 
-  assert.equal(await sendPlayInteractiveMenu(sock, GROUP, {
-    bodyText: DETAILS,
-    imageBuffer: Buffer.from('img'),
-  }), true);
-
-  const interactive = relayed.message.interactiveMessage;
-  assert.equal(interactive.header.hasMediaAttachment, false);
-  assert.equal(interactive.body.text, DETAILS);
-  assert.equal(interactive.nativeFlowMessage.buttons.length, 2);
-  assert.deepEqual(relayed.options.additionalNodes, buildPlayInteractiveRelayNodes(GROUP));
+  await assert.rejects(
+    () => sendPlayInteractiveMenu(sock, GROUP, {
+      bodyText: DETAILS,
+      imageBuffer: Buffer.from('img'),
+    }),
+    /falha simulada no envio interactive/u,
+  );
 });
 
 test('reconhece Native Flow, botão legado e resposta de lista dos clientes WhatsApp', () => {
@@ -328,6 +340,24 @@ test('reconhece Native Flow, botão legado e resposta de lista dos clientes What
       singleSelectReply: { selectedRowId: 'tico:play:doc' },
     },
   }), '/playdoc');
+});
+
+test('aceita cliques quick_reply do Baileys 7.2.4 como templateButtonReplyMessage', () => {
+  const response = {
+    key: { remoteJid: CHAT, participant: USER, fromMe: false },
+    messageTimestamp: Math.floor(Date.now() / 1000),
+    message: {
+      templateButtonReplyMessage: {
+        selectedId: 'tico:menu:categories',
+        selectedDisplayText: '📋 Categorias',
+      },
+    },
+  };
+
+  assert.equal(extractPlayInteractiveCommand(response.message), '/menu categorias');
+  assert.equal(extractPlayInteractiveCommand(response), '/menu categorias');
+  assert.equal(shouldProcessMessageUpsert('notify', response), true);
+  assert.equal(shouldProcessMessageUpsert('append', response), true);
 });
 
 test('aceita resposta conhecida do menu /play mesmo se o upsert vier como append', () => {

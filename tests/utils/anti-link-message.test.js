@@ -234,13 +234,21 @@ test('normaliza mais de um separador dot/ponto na mesma URL', () => {
   );
 });
 
-test('não transforma expressões comuns com "ponto de" em domínios', () => {
+test('não transforma expressões comuns com "ponto" em domínios', () => {
   const mensagens = [
     'um momento, deixe-me chegar em casa. estou no ponto de ônibus',
     'estou num ponto de ônibus',
     'te encontro no ponto da avenida',
     'aguarde no ponto do ônibus',
     'estou naquele ponto de referência',
+    'me encontra no ponto com calma',
+    'a palavra ponto com calma aparece aqui',
+    'o assunto ponto final desta conversa',
+    'hoje fiquei no ponto com um amigo',
+    'ele estava no ponto com os amigos',
+    'coloque um ponto final no texto',
+    'cheguei ao ponto final da linha',
+    'foi um ponto alto da conversa',
   ];
 
   for (const mensagem of mensagens) {

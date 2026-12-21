@@ -15,7 +15,8 @@ const audioStickerHandler = require('../src/handlers/audio-sticker');
 const atividadeSemanalHandler = require('../src/handlers/grupo/atividade-semanal');
 const grupoHandler = require('../src/handlers/grupo');
 const GrupoConfig = require('../src/models/GrupoConfig');
-const { msgCount, groupMsgCount } = require('../src/utils/persistence');
+const Usuario = require('../src/models/Usuario');
+const { msgCount, groupActivityCount, groupCmdCount, cmdCount } = require('../src/utils/persistence');
 const diversaoHandler = require('../src/handlers/diversao');
 const {
   montarMensagemAtividadeAtivada,
@@ -31,6 +32,8 @@ test('painéis e comandos derivados da actividade usam a moldura compacta', () =
   ]);
   assert.equal(painelComandos.split('\n')[0], topo);
   assert.equal(painelPendencias.split('\n')[0], topo);
+  assert.ok(painelComandos.includes('!atividade\n'));
+  assert.match(painelComandos, /!atividade semanal/u);
   assert.match(painelComandos, /!atvverificar/u);
   assert.match(painelPendencias, /!remover NÚMERO/u);
 });
@@ -502,43 +505,4 @@ test('/splay encaminha a pesquisa e a figurinha citada ao handler de figurinhas 
   assert.equal(calls.length, 1);
   assert.equal(calls[0][2].extendedTextMessage.contextInfo.stanzaId, 'sticker-to-sound');
   assert.equal(calls[0][6], '/splay áudio de gemidão');
-});
-
-
-test('/rankmsg encaminha para o ranking de mensagens', async () => {
-  const originalRanking = grupoHandler.handleRanking;
-  const originalFindOne = GrupoConfig.findOne;
-  const calls = [];
-  const sock = { sendMessage: async () => ({}) };
-  const jid = '120363000000000001@g.us';
-  const sender = '5511990000001@s.whatsapp.net';
-  const groupCounterKey = jid + '|' + sender;
-  const previousGlobalCount = msgCount.get(sender);
-  const previousGroupCount = groupMsgCount.get(groupCounterKey);
-  let countAfterRankmsg = null;
-
-  GrupoConfig.findOne = () => ({ select() { return this; }, lean: async () => null });
-  grupoHandler.handleRanking = async (...args) => { calls.push(args); };
-
-  try {
-    await router.handleMessage(sock, {
-      key: { remoteJid: jid, participant: sender, fromMe: false, id: idEventoTeste('rankmsg-route-test') },
-      message: { conversation: '/rankmsg' },
-      pushName: 'Teste',
-    });
-    countAfterRankmsg = groupMsgCount.get(groupCounterKey);
-  } finally {
-    grupoHandler.handleRanking = originalRanking;
-    GrupoConfig.findOne = originalFindOne;
-    if (previousGlobalCount === undefined) msgCount.delete(sender);
-    else msgCount.set(sender, previousGlobalCount);
-    if (previousGroupCount === undefined) groupMsgCount.delete(groupCounterKey);
-    else groupMsgCount.set(groupCounterKey, previousGroupCount);
-  }
-
-  assert.equal(calls.length, 1, '/rankmsg não chegou ao handler de ranking');
-  assert.equal(calls[0][2], jid);
-  assert.equal(calls[0][3], groupMsgCount, '/rankmsg precisa receber o contador separado por grupo');
-  assert.equal(countAfterRankmsg, (previousGroupCount || 0) + 1, 'a mensagem deve ser contabilizada somente no grupo de origem');
-  assert.equal(calls[0][4], router.contactNames);
 });

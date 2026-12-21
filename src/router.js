@@ -1,7 +1,7 @@
 'use strict';
 
 const path = require('path');
-const { unwrapMessageContent, isCountableMessageContent } = require('./utils/message-content');
+const { unwrapMessageContent, isCountableMessageContent, isReactionMessageContent, classificarCategoriaAtividade } = require('./utils/message-content');
 const {
   normalizarTextoParaDeteccaoLinks,
   extractMessageTextForLinkDetection,
@@ -10,7 +10,7 @@ const {
 } = require('./services/tico-security/anti-link-message');
 const { avaliarResultadoRemocaoGrupo } = require('./utils/group-rate-limits');
 const antiFloodPolicy = require('./services/tico-security/anti-flood-policy');
-const { processContentModerationMessage } = require('./services/tico-security').messageFilters;
+const { processContentModerationMessage, isGroupStatusMention } = require('./services/tico-security').messageFilters;
 const { processAntiLinkMessage } = require('./services/tico-security/anti-link-moderation');
 const { applyCombinedModerationConsequences } = require('./services/tico-security/group-message-moderation');
 const { processGroupRateLimitPipeline } = require('./services/tico-security/group-rate-limit-pipeline');
@@ -23,10 +23,12 @@ const {
   groupMsgCount,
   groupStickerCount,
   groupCmdCount,
+  groupActivityCount,
   pinnedMessages,
   autoStickerGroups,
   getPrefix: getLegacyPrefix,
   contarMensagem,
+  registrarAtividadeGrupo,
   registrarEventoMensagemUnico,
   contarCmd,
   contarSticker,
@@ -373,7 +375,15 @@ async function handleMessage(sock, msg) {
   const botJid = getBotJid();
 
   const content = unwrapMessageContent(msg.message);
-  if (!isCountableMessageContent(content)) return;
+  const isGroupStatusMentionEvent = jid.endsWith('@g.us') && isGroupStatusMention(msg);
+  // Notificações de menção de status não são mensagens contabilizáveis, mas
+  // precisam atravessar o roteador para que o Anti-Status possa moderá-las.
+  if (!isCountableMessageContent(content) && !isGroupStatusMentionEvent) {
+    console.log(
+      `[Router] Mensagem privada/grupo ignorada antes da classificação — jidType=${jid.split('@')[1] || 'unknown'} tipos=${Object.keys(content || {}).join(',') || 'none'}`
+    );
+    return;
+  }
 
   const documentContent = content.documentWithCaptionMessage?.message;
   const imageMsg  = content.imageMessage || documentContent?.imageMessage;
@@ -416,15 +426,23 @@ async function handleMessage(sock, msg) {
     // O ID é único no contexto do chat; não incluir o PN/LID evita
     // duplicação caso a identificação do remetente seja apresentada em outro formato.
     const chaveEvento = JSON.stringify([jid, msg.key.id]);
-    if (!registrarEventoMensagemUnico(chaveEvento)) return;
+    if (!registrarEventoMensagemUnico(chaveEvento)) {
+      console.log(`[Router] Mensagem duplicada ignorada — jidType=${jid.split('@')[1] || 'unknown'}`);
+      return;
+    }
   }
 
   const author = await getSenderName(msg, sock, contactNames);
   const senderAlternateJids = getAlternateSenderJids(msg);
+  const identidadeTelefone = senderAlternateJids.find(id => id.endsWith('@s.whatsapp.net') || id.endsWith('@c.us'));
+  const identidadeContador = normalizarJidUsuario(identidadeTelefone || senderJid) || senderJid;
 
   const raw     = caption.toLowerCase();
   const cmdWord = raw.split(/\s+/)[0];
   const cmd     = raw;
+  console.log(
+    `[Router] Mensagem interpretada — jidType=${jid.split('@')[1] || 'unknown'} privado=${isPrivate} comando=${isAnyCmd(raw) ? cmdWord : 'none'} interativo=${Boolean(interactivePlayCommand)} tipos=${Object.keys(content || {}).join(',') || 'none'}`
+  );
 
   // Respostas de comandos usam o cartão visual do Tico. A camada apenas intercepta
   // sendMessage e mantém os demais métodos do socket intactos.
@@ -468,7 +486,10 @@ async function handleMessage(sock, msg) {
       .map(id => normalizarJidUsuario(id) || id.trim().toLowerCase())
       .filter(id => id.includes('@')))];
     try {
-      if (await isBotNumberBlocked(Usuario, identidadesRemetente)) return;
+      if (await isBotNumberBlocked(Usuario, identidadesRemetente)) {
+        console.log(`[Router] Remetente bloqueado — jidType=${jid.split('@')[1] || 'unknown'}`);
+        return;
+      }
     } catch (error) {
       // A indisponibilidade da consulta não deve interromper o roteador inteiro.
       logError('router', error, 'Não foi possível consultar o bloqueio global do número');
@@ -522,7 +543,7 @@ async function handleMessage(sock, msg) {
   if (isGroup && matchPrefixCmd(caption, 'bot', jid)) {
     const args = extractPrefixArgs(caption, 'bot', jid);
     if (args.trim()) {
-      if (senderJid) contarCmd(senderJid, jid);
+      if (senderJid) contarCmd(senderJid, jid, identidadeContador);
       const isAdm = await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false);
       await grupoHandler.handleBotToggle(sock, msg, jid, args, isAdm);
       return;
@@ -532,6 +553,15 @@ async function handleMessage(sock, msg) {
   // ── Guard bot ativo no grupo ──────────────────────────────────
   let cfgGrupo = null;
   if (isGroup) cfgGrupo = await getCachedGrupoConfig(jid);
+
+  // Notificações de menção de status seguem apenas pelo pipeline de moderação;
+  // não entram em comandos, XP, atividade ou contadores comuns do grupo.
+  if (isGroupStatusMentionEvent) {
+    await processGroupMessageModeration(
+      sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo, false,
+    );
+    return;
+  }
 
   // ── Prefixo personalizado por grupo ──────────────────────────
   if (matchPrefixCmd(caption, 'prefixo', jid)) {
@@ -554,7 +584,7 @@ async function handleMessage(sock, msg) {
       return;
     }
 
-    if (senderJid) contarCmd(senderJid, jid);
+    if (senderJid) contarCmd(senderJid, jid, identidadeContador);
     const argumento = extractPrefixArgs(caption, 'prefixo', jid).trim();
     const prefixoAtual = getPrefix(jid);
 
@@ -702,8 +732,9 @@ async function handleMessage(sock, msg) {
     return;
   }
 
-  // ── Mute check (agora funciona perfeitamente com unmuteUser exportado!) ──
-  if (isGroup && senderJid) {
+  // Reacções não contam como reincidência de mute: apenas mensagens enviadas
+  // pelo participante podem iniciar o temporizador de remoção.
+  if (isGroup && senderJid && !isReactionMessageContent(msg)) {
     const senderNorm = normalizarJid(senderJid);
     if (senderNorm && isMuted(jid, senderNorm, senderAlternateJids)) {
       const chaveTimer = `mute:${jid}:${senderNorm}`;
@@ -749,9 +780,10 @@ async function handleMessage(sock, msg) {
   )) return;
 
   if (senderJid && mensagemContavel) {
-    const identidadeTelefone = senderAlternateJids.find(id => id.endsWith('@s.whatsapp.net') || id.endsWith('@c.us'));
-    const identidadeContador = normalizarJidUsuario(identidadeTelefone || senderJid) || senderJid;
     contarMensagem(identidadeContador, author, isGroup ? jid : null);
+    if (isGroup && !isAnyCmd(raw)) {
+      registrarAtividadeGrupo(identidadeContador, jid, classificarCategoriaAtividade(content));
+    }
 
     // XP/níveis dos grupos só avançam se um administrador ativar a opção.
     // A contagem de mensagens permanece ativa mesmo quando o XP está desligado.
@@ -820,7 +852,7 @@ async function handleMessage(sock, msg) {
   // ── Substituição estilo vim (s/antigo/novo/) ─────────────────
   const subMatch = caption.match(/^[!.]s\/([^\/]+)\/([^\/]+)\/?/i);
   if (subMatch && (isPrivate || content.extendedTextMessage?.contextInfo?.quotedMessage)) {
-    if (senderJid) contarCmd(senderJid, isGroup ? jid : null);
+    if (senderJid) contarCmd(senderJid, isGroup ? jid : null, identidadeContador);
     const pattern     = subMatch[1];
     const replacement = subMatch[2];
     const targetText  =
@@ -944,8 +976,11 @@ async function handleMessage(sock, msg) {
     return;
   }
 
-  if (!isAnyCmd(raw)) return;
-  if (senderJid) contarCmd(senderJid, isGroup ? jid : null);
+  if (!isAnyCmd(raw)) {
+    if (isPrivate) console.log('[Router] Mensagem privada chegou ao fim sem ser reconhecida como comando.');
+    return;
+  }
+  if (senderJid) contarCmd(senderJid, isGroup ? jid : null, identidadeContador);
 
   // ── PING E DIAGNÓSTICO DO BOT ─────────────────────────────────
   if (matchPrefixCmd(caption, 'ping', jid) && !extractPrefixArgs(caption, 'ping', jid)) {
@@ -1004,7 +1039,15 @@ async function handleMessage(sock, msg) {
   const comandoPendenciaAtividade = matchCmd(cmdWord, 'atvpendente');
   const comandoVerificarAtividade = matchCmd(cmdWord, 'atvverificar') || matchCmd(cmdWord, 'atverificar');
   const comandoMetaAtividade = matchCmd(cmdWord, 'atvmeta');
-  if (matchCmd(cmdWord, 'atividade') || matchCmd(cmdWord, 'actividade') || comandoDecisaoAtividade || comandoPendenciaAtividade || comandoVerificarAtividade || comandoMetaAtividade) {
+  const comandoConsultaAtividade = matchCmd(cmdWord, 'atividade') || matchCmd(cmdWord, 'actividade');
+  const argumentosComandoAtividade = caption.trim().split(/\s+/u).slice(1).join(' ').trim();
+  if (comandoConsultaAtividade && !argumentosComandoAtividade) {
+    await grupoHandler.handleMinhaAtividade(
+      sock, msg, jid, groupActivityCount, senderJid, senderAlternateJids, contactNames,
+    );
+    return;
+  }
+  if (comandoConsultaAtividade || comandoDecisaoAtividade || comandoPendenciaAtividade || comandoVerificarAtividade || comandoMetaAtividade) {
     const argumentos = caption.trim().split(/\s+/u).slice(1).join(' ');
     const argumentosAtividade = comandoPendenciaAtividade
       ? 'pendente' + (argumentos ? ' ' + argumentos : '')
@@ -1143,8 +1186,12 @@ async function handleMessage(sock, msg) {
   }
 
   // ── MENUS ─────────────────────────────────────────────────────
-  if (matchCmd(cmdWord, 'menu') || matchCmdStart(cmd, 'menu '))
-    { await utilidadeHandler.handleMenu(sock, msg, jid, caption, getPrefix, author, { modoInterface: modoInterfaceAtual }); return; }
+  if (matchCmd(cmdWord, 'menu') || matchCmdStart(cmd, 'menu ')) {
+    console.log(`[Router] A executar /menu — jidType=${jid.split('@')[1] || 'unknown'} privado=${isPrivate}`);
+    await utilidadeHandler.handleMenu(sock, msg, jid, caption, getPrefix, author, { modoInterface: modoInterfaceAtual });
+    console.log(`[Router] /menu concluído — jidType=${jid.split('@')[1] || 'unknown'}`);
+    return;
+  }
   if (matchCmd(cmdWord, 'menuutil'))
     { await utilidadeHandler.handleMenuUtil(sock, msg, jid, getPrefix); return; }
   if (matchCmd(cmdWord, 'menujogos'))
@@ -1315,29 +1362,29 @@ async function handleMessage(sock, msg) {
       matchCmd(cmdWord, 'boasvindas') || matchCmdStart(cmd, 'boasvindas '))
     { await grupoHandler.handleBoasVindasFoto(sock, msg, jid, caption); return; }
   if (matchPrefixCmd(caption, 'autofechar', jid)) {
-    if (senderJid) contarCmd(senderJid, jid);
+    if (senderJid) contarCmd(senderJid, jid, identidadeContador);
     const args = extractPrefixArgs(caption, 'autofechar', jid);
     await grupoHandler.handleAutoFecharToggle(sock, msg, jid, args);
     return;
   }
   if (matchPrefixCmd(caption, 'horarios', jid)) {
-    if (senderJid) contarCmd(senderJid, jid);
+    if (senderJid) contarCmd(senderJid, jid, identidadeContador);
     await grupoHandler.handleHorariosAutoFechar(sock, msg, jid);
     return;
   }
   if (matchPrefixCmd(caption, 'limparhorarios', jid)) {
-    if (senderJid) contarCmd(senderJid, jid);
+    if (senderJid) contarCmd(senderJid, jid, identidadeContador);
     await grupoHandler.handleLimparHorariosAutoFechar(sock, msg, jid);
     return;
   }
   if (matchPrefixCmd(caption, 'fechar', jid)) {
-    if (senderJid) contarCmd(senderJid, jid);
+    if (senderJid) contarCmd(senderJid, jid, identidadeContador);
     const args = extractPrefixArgs(caption, 'fechar', jid);
     await grupoHandler.handleFecharAbrir(sock, msg, jid, true, args);
     return;
   }
   if (matchPrefixCmd(caption, 'abrir', jid)) {
-    if (senderJid) contarCmd(senderJid, jid);
+    if (senderJid) contarCmd(senderJid, jid, identidadeContador);
     const args = extractPrefixArgs(caption, 'abrir', jid);
     await grupoHandler.handleFecharAbrir(sock, msg, jid, false, args);
     return;
@@ -1350,10 +1397,8 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleSetRegras(sock, msg, jid, caption); return; }
   if (matchCmd(cmdWord, 'adms') || matchCmd(cmdWord, 'marcaradms') || matchCmd(cmdWord, 'chamaradms') || matchCmdStart(cmd, 'adms '))
     { await grupoHandler.handleAdms(sock, msg, jid, caption, contactNames); return; }
-  if (matchCmd(cmdWord, 'msg'))
-    { await grupoHandler.handleMinhaContagem(sock, msg, jid, groupMsgCount, senderJid, senderAlternateJids, contactNames); return; }
-  if (matchCmd(cmdWord, 'rankmsg'))
-    { await grupoHandler.handleRanking(sock, msg, jid, groupMsgCount, contactNames); return; }
+  if (matchCmd(cmdWord, 'rankativo'))
+    { await grupoHandler.handleRankingAtividade(sock, msg, jid, groupActivityCount, contactNames); return; }
   if (matchCmd(cmdWord, 'filtros'))
     { await grupoHandler.handleFiltros(sock, msg, jid); return; }
 
@@ -1424,7 +1469,7 @@ async function handleMessage(sock, msg) {
     { await handleRankGold(sock, msg, jid, contactNames); return; }
   if (matchCmd(cmdWord, 'garimpar') || matchCmd(cmdWord, 'minerar') || matchCmd(cmdWord, 'explorar') || matchCmd(cmdWord, 'pesquisar'))
     {
-      const tituloResultado = matchCmd(cmdWord, 'minerar') ? '⛏️ MINERAR' : undefined;
+      const tituloResultado = matchCmd(cmdWord, 'minerar') ? '⛏️ GARIMPAR ⛏️' : undefined;
       await diversaoHandler.handleGarimpar(sock, msg, jid, getPrefix, { tituloResultado });
       return;
     }

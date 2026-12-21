@@ -3,7 +3,7 @@
 const path = require('path');
 const fs   = require('fs');
 const { getGroupPrefix } = require('./prefixos');
-const { incrementGroupCounter } = require('./group-activity');
+const { incrementGroupCounter, incrementarAtividadeGrupo } = require('./group-activity');
 const { criarDeduplicadorMensagens } = require('./message-dedupe');
 const { resolveInstanceScopedPath } = require('../config/tico-runtime-instance');
 
@@ -28,6 +28,7 @@ function dadosPadrao() {
     msgCount: {},
     stickerCount: {},
     cmdCount: {},
+    groupActivityCount: {},
     pinnedMessages: {},
     groupConfig: {},
     warnings: {},
@@ -52,7 +53,7 @@ function lerArquivoJson(filePath) {
 function pontuarDadosPersistidos(data) {
   const campos = [
     'msgCount', 'stickerCount', 'cmdCount',
-    'groupMsgCount', 'groupStickerCount', 'groupCmdCount',
+    'groupMsgCount', 'groupStickerCount', 'groupCmdCount', 'groupActivityCount',
     'messageReceipts', 'warnings', 'relacionamentos',
     'relacionamentoXp', 'relacionamentoBloqueados',
     'relacionamentoDiarios', 'relacionamentoXpBonus',
@@ -100,6 +101,7 @@ const cmdCount     = new Map(Object.entries(_savedData.cmdCount     || {}));
 const groupMsgCount     = new Map(Object.entries(_savedData.groupMsgCount     || {}));
 const groupStickerCount = new Map(Object.entries(_savedData.groupStickerCount || {}));
 const groupCmdCount     = new Map(Object.entries(_savedData.groupCmdCount     || {}));
+const groupActivityCount = new Map(Object.entries(_savedData.groupActivityCount || {}));
 const messageDeduper = criarDeduplicadorMensagens({ registros: _savedData.messageReceipts || {} });
 
 // Warnings: Map<groupJid, Map<userJid, count>>
@@ -149,6 +151,7 @@ function saveData() {
       groupMsgCount:     Object.fromEntries([...groupMsgCount.entries()]),
       groupStickerCount: Object.fromEntries([...groupStickerCount.entries()]),
       groupCmdCount:     Object.fromEntries([...groupCmdCount.entries()]),
+      groupActivityCount: Object.fromEntries([...groupActivityCount.entries()]),
       messageReceipts:    messageDeduper.exportar(),
       warnings:       warningsObj,
       groupConfig: {
@@ -218,9 +221,17 @@ function contarSticker(jid, groupJid = null, map = stickerCount) {
   if (map === stickerCount && groupJid) incrementGroupCounter(groupStickerCount, groupJid, jid);
   if (map === stickerCount) saveData();
 }
-function contarCmd(jid, groupJid = null) {
+function registrarAtividadeGrupo(jid, groupJid, category) {
+  if (!jid || !groupJid) return 0;
+  return incrementarAtividadeGrupo(groupActivityCount, groupJid, jid, category);
+}
+
+function contarCmd(jid, groupJid = null, activityJid = jid) {
   cmdCount.set(jid, (cmdCount.get(jid) || 0) + 1);
-  if (groupJid) incrementGroupCounter(groupCmdCount, groupJid, jid);
+  if (groupJid) {
+    incrementGroupCounter(groupCmdCount, groupJid, jid);
+    registrarAtividadeGrupo(activityJid || jid, groupJid, 'commands');
+  }
   if (cmdCount.get(jid) % 5 === 0) saveData();
 }
 function registrarEventoMensagemUnico(chaveEvento) {
@@ -249,6 +260,7 @@ module.exports = {
   groupMsgCount,
   groupStickerCount,
   groupCmdCount,
+  groupActivityCount,
   warnings,
   relacionamentos,
   pinnedMessages,
@@ -260,5 +272,6 @@ module.exports = {
   contarSticker,
   contarCmd,
   contarMensagem,
+  registrarAtividadeGrupo,
   registrarEventoMensagemUnico,
 };

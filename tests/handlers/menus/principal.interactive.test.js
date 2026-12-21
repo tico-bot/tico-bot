@@ -58,6 +58,25 @@ test('modo interativo envia o cartão principal com TicoNatal2.png e dados dinâ
   ]);
 });
 
+test('o menu principal usa a rota interactive também em conversa privada', async () => {
+  chamadas.length = 0;
+  const privateJid = '5511777777777@s.whatsapp.net';
+  const privateMsg = { key: { remoteJid: privateJid } };
+
+  await principal.handleMenu(
+    sock, privateMsg, privateJid, '/menu', getPrefix, null,
+    { modoInterface: 'interativo' }
+  );
+
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].tipo, 'menu');
+  assert.equal(chamadas[0].jid, privateJid);
+  assert.deepEqual(chamadas[0].options.buttons.map(button => button.id), [
+    'tico:menu:categories',
+    'tico:menu:support',
+  ]);
+});
+
 test('modo grátis reutiliza o cartão principal, mas expõe apenas /sa e /s', async () => {
   chamadas.length = 0;
 

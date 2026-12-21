@@ -77,7 +77,7 @@ function formatarLinhaCorpo(linha) {
     return `┋✧ ${limparTitulo(aparado)} ✧`;
   }
 
-  if (/^[┏┓┗┛┌┐└┘╔╗╚╝╭╮╰╯│┃║┠┨╠╣╦╩╬├┤┬┴┼─━═+|\s]+$/u.test(aparado)) {
+  if (/^[┏┓┗┛┌┐└┘╔╗╚╝╭╮╰╯│┃┋║┠┨╠╣╦╩╬├┤┬┴┼─━═+|\s]+$/u.test(aparado)) {
     return aparado;
   }
 

@@ -172,6 +172,19 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
     assert.equal(deniedSoundImageCalls.length, 0, '!saudio não deve executar no acesso gratuito');
     assert.equal(sent.length, noticesBefore + 1);
     assert.match(sent.at(-1)[1].text, /MODO GRÁTIS/u);
+
+    // Concessões vitalícias comunitárias do número principal também liberam
+    // recursos premium na mesma política central de acesso ao grupo.
+    const lifetimeCommunityGroup = '120363413321662016@g.us';
+    invalidateGroupAccessCache(lifetimeCommunityGroup);
+    const lookupsBeforeLifetimeGrant = subscriptionLookups;
+    await router.handleMessage(
+      sock,
+      makeMessage(lifetimeCommunityGroup, { conversation: '!saudio' }, 'lifetime-community-grant'),
+    );
+    assert.equal(deniedSoundImageCalls.length, 1, 'a concessão vitalícia deve permitir o recurso premium');
+    assert.equal(sent.length, noticesBefore + 1, 'o grupo comunitário vitalício não deve receber aviso de modo grátis');
+    assert.equal(subscriptionLookups, lookupsBeforeLifetimeGrant, 'a concessão não deve consultar o banco de assinaturas pagas');
   } finally {
     Subscription.findOne = originalSubscriptionFindOne;
     GrupoConfig.findOne = originalConfigFindOne;

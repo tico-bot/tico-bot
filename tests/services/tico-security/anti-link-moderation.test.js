@@ -45,12 +45,20 @@ function createContext(config, text) {
   };
 }
 
-test('Anti-Link não pune frases comuns sobre ponto de ônibus', async () => {
+test('Anti-Link não pune frases comuns com a palavra ponto', async () => {
   const mensagens = [
     'um momento, deixe-me chegar em casa. estou no ponto de ônibus',
     'estou num ponto de ônibus',
     'te encontro no ponto da avenida',
     'aguarde no ponto do ônibus',
+    'me encontra no ponto com calma',
+    'a palavra ponto com calma aparece aqui',
+    'o assunto ponto final desta conversa',
+    'hoje fiquei no ponto com um amigo',
+    'ele estava no ponto com os amigos',
+    'coloque um ponto final no texto',
+    'cheguei ao ponto final da linha',
+    'foi um ponto alto da conversa',
   ];
 
   for (const texto of mensagens) {

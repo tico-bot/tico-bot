@@ -6,9 +6,27 @@ const { unwrapMessageContent } = require('../../utils/message-content');
 // de filtros textuais. A remoção ocorre somente na cópia usada pela análise.
 const INVISIBLE_FORMATTING_CHARS = /[\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
 const PORTUGUESE_CONNECTORS_AFTER_PONTO = new Set([
-  'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
+  'com', 'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
   'num', 'numa', 'nuns', 'numas', 'ao', 'aos', 'a', 'o', 'os', 'as',
   'um', 'uma', 'uns', 'umas',
+]);
+
+const COMMON_DOMAIN_SUFFIXES = new Set([
+  'com', 'net', 'org', 'edu', 'gov', 'mil', 'int', 'br', 'pt', 'uk', 'us',
+  'ca', 'au', 'de', 'fr', 'es', 'it', 'nl', 'eu', 'io', 'co', 'me', 'tv',
+  'xyz', 'online', 'site', 'app', 'dev', 'ai', 'info', 'biz', 'shop', 'store',
+  'tech', 'cloud', 'blog', 'news', 'digital', 'pro',
+]);
+
+// Palavras comuns imediatamente antes de "ponto" indicam uma expressão em
+// português, não um endereço ("no ponto com calma", "um ponto final").
+const PORTUGUESE_WORDS_BEFORE_PONTO = new Set([
+  'a', 'ao', 'aos', 'as', 'com', 'da', 'das', 'de', 'do', 'dos', 'em',
+  'na', 'nas', 'no', 'nos', 'num', 'numa', 'nuns', 'numas', 'o', 'os',
+  'um', 'uma', 'uns', 'umas', 'meu', 'minha', 'meus', 'minhas', 'este',
+  'esta', 'estes', 'estas', 'esse', 'essa', 'esses', 'essas', 'aquele',
+  'aquela', 'aqueles', 'aquelas', 'algum', 'alguma', 'alguns', 'algumas',
+  'cada', 'qualquer', 'outro', 'outra', 'outros', 'outras',
 ]);
 
 const LINK_TEXT_FIELDS = new Set([
@@ -88,9 +106,25 @@ function normalizarTextoParaDeteccaoLinks(value) {
     const next = normalized.replace(
       /([a-z0-9-])\s+(dot|ponto)\s+([a-z]{2,})(?=[\s/:?#]|$)/gi,
       (match, leftChar, separator, rightLabel, offset, source) => {
-        if (separator.toLowerCase() === 'ponto' && PORTUGUESE_CONNECTORS_AFTER_PONTO.has(rightLabel.toLowerCase())) {
+        if (separator.toLowerCase() === 'ponto') {
+          const before = source.slice(0, offset + leftChar.length);
+          const previousWord = before.match(/[\p{L}][\p{L}\p{M}-]*\s*$/u)?.[0]
+            ?.trim().normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+          if (previousWord && PORTUGUESE_WORDS_BEFORE_PONTO.has(previousWord)) return match;
+
+          // Só converte "ponto" em separador quando a cadeia termina num
+          // sufixo de domínio conhecido; "assunto ponto final" continua texto.
           const tail = source.slice(offset + match.length);
-          if (/^\s+[\p{L}][\p{L}\p{M}-]*/u.test(tail)) return match;
+          const suffixes = [rightLabel.toLowerCase()];
+          let remaining = tail;
+          let nextSuffix;
+          while ((nextSuffix = remaining.match(/^\s+(?:dot|ponto)\s+([a-z]{2,})(?=[\s/:?#]|$)/i))) {
+            suffixes.push(nextSuffix[1].toLowerCase());
+            remaining = remaining.slice(nextSuffix[0].length);
+          }
+          if (!COMMON_DOMAIN_SUFFIXES.has(suffixes[suffixes.length - 1])) return match;
+          if (PORTUGUESE_CONNECTORS_AFTER_PONTO.has(rightLabel.toLowerCase()) &&
+              /^\s+[\p{L}][\p{L}\p{M}-]*/u.test(tail)) return match;
         }
         return leftChar + '.' + rightLabel;
       },

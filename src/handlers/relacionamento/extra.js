@@ -754,7 +754,7 @@ async function handleGroupParticipantLeave(sock, groupJid, participants, action,
     const tipoRelacionamento = relacionamento.tipo === 'namoro' ? 'namoro' : 'casamento';
     const text = [
       '┏┉┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┓',
-      '┋✦ 💔 RELACIONAMENTO ENCERRADO AUTOMATICAMENTE',
+      '┋✦ 💔 RELACIONAMENTO ENCERRADO',
       '┗┉┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┛',
       '┋• O ' + tipoRelacionamento + ' de *' + nomeA + '* e *' + nomeB + '* foi encerrado automaticamente porque ' + quemSaiu +
         ' do grupo onde o vínculo começou.',

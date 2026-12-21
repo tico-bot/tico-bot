@@ -10,6 +10,13 @@ const TICO_VIP_COMUNIDADE_LIFETIME_GRANTS = Object.freeze([
     groupName: 'Resenha Obscura 2',
     ownerJid: OWNER_JID,
   }),
+  Object.freeze({
+    grantId: 'COM-FFFF0003',
+    instanceId: 'community-lifetime-resenha-obscura-3',
+    groupId: '120363413321662016@g.us',
+    groupName: 'Resenha Obscura 3',
+    ownerJid: OWNER_JID,
+  }),
 ]);
 
 function getLifetimeCommunityGrantForGroup(groupId) {

@@ -74,7 +74,7 @@ function formatarCartaoGarimpoCompacto(titulo, linhas) {
       continue;
     }
     if (linha.startsWith('┋✧ ') && linha.endsWith(' ✧')) {
-      saida[indice] = `┋ **${linha.slice(3, -2)}**`;
+      saida[indice] = `┋ *${linha.slice(3, -2)}*`;
       continue;
     }
     if (linha.startsWith('┋• ')) {

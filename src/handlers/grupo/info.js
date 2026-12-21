@@ -13,7 +13,10 @@ const {
 } = require('../../utils/identity');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('../../utils/mensagens');
-const { listGroupCounters, agruparContadoresPorIdentidade } = require('../../utils/group-activity');
+const {
+  listGroupActivityCounters,
+  agruparAtividadesPorIdentidade,
+} = require('../../utils/group-activity');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 const { obterEstadoFiltro } = require('./moderacao-filtros');
 const { CONTENT_FILTERS } = require('../../services/tico-security/message-filter-moderation');
@@ -419,58 +422,56 @@ async function handleAdvertencia(sock, msg, jid) {
   return sock.sendMessage(jid, { text: texto }, { quoted: msg });
 }
 
-// ═══════════════════════════════════════════════════════════════
-// ─── !ranking (mensagens) ────────────────────────────────────────
-// ═══════════════════════════════════════════════════════════════
-
-const MEDALS = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
-
-function formatarCartaoRanking(linhas = []) {
-  const conteudo = linhas.flatMap(linha => String(linha ?? '').split('\n'));
-  const cabecalho = '┏━ 📊 RANK DE MENSAGENS━┓';
-
-  // Este cartão não utiliza o formatador genérico: ele acrescenta molduras,
-  // títulos e separadores próprios, duplicando os caracteres do ranking.
-  return [
-    cabecalho,
-    ...conteudo.map(linha => {
-      const texto = linha.trim();
-      return texto ? `┋${texto}` : '┋';
-    }),
-  ].join('\n');
-}
-
 function barraProgresso(valor, maximo, tamanho = 10) {
   if (!maximo || maximo <= 0) return '░'.repeat(tamanho);
   const filled = Math.min(Math.round((valor / maximo) * tamanho), tamanho);
   return '█'.repeat(filled) + '░'.repeat(tamanho - filled);
 }
 
-async function handleRanking(sock, msg, jid, msgCount = new Map(), contactNames = {}) {
+// ─── !rankativo (atividade unificada) ──────────────────────────
+// ═══════════════════════════════════════════════════════════════
+
+function formatarCartaoRankingAtividade(linhas = []) {
+  return formatarCartaoTicoOrnamentado('📊 RANKING DE ATIVIDADE', linhas, {
+    ornamento: '┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉',
+  });
+}
+
+function identidadeEhDeUsuario(id) {
+  return typeof id === 'string' &&
+    (id.endsWith('@s.whatsapp.net') || id.endsWith('@c.us') || id.endsWith('@lid'));
+}
+
+function canonizarIdentidadeAtividade(id, mapeamentos) {
+  const contagemDemonstrativa = { messages: 1 };
+  return agruparAtividadesPorIdentidade([[id, contagemDemonstrativa]], mapeamentos)[0]?.[0] || id;
+}
+
+async function handleRankingAtividade(sock, msg, jid, activityCount = new Map(), contactNames = {}) {
   if (!jid?.endsWith('@g.us')) {
-    await sock.sendMessage(jid, {
-      text: '⚠️ Este comando só pode ser usado em grupos.',
+    await enviarMensagemSemCartao(sock, jid, {
+      text: formatarCartaoRankingAtividade([
+        '⚠️ Este comando só pode ser utilizado dentro de grupos.',
+      ]),
     }, { quoted: msg });
     return;
   }
 
   try {
-    // Primeiro filtra pelo grupo exacto. Nunca usamos o contador global de mensagens.
-    const contadoresDoGrupo = listGroupCounters(msgCount, jid, normalizarJidUsuario)
-      .filter(([id]) => id.endsWith('@s.whatsapp.net') || id.endsWith('@c.us') || id.endsWith('@lid'));
+    const contadoresDoGrupo = listGroupActivityCounters(activityCount, jid, normalizarJidUsuario)
+      .filter(([id]) => identidadeEhDeUsuario(id));
 
     if (!contadoresDoGrupo.length) {
       await enviarMensagemSemCartao(sock, jid, {
-        text: formatarCartaoRanking([
-          '📭 Nenhuma mensagem registrada ainda!',
-          '_Comece a conversar para aparecer no ranking!_',
+        text: formatarCartaoRankingAtividade([
+          '📭 Ainda não existem atividades registradas neste grupo.',
+          '_As estatísticas começam a ser acumuladas após a implantação do novo sistema._',
         ]),
       }, { quoted: msg });
       return;
     }
 
-    // O ranking representa apenas quem ainda pertence ao grupo.
-    // Consulta a metadata directamente para não confiar num cache de até 5 minutos.
+    // Confirma os participantes atuais: ex-membros não aparecem no ranking.
     const metadata = await sock.groupMetadata(jid);
     if (!Array.isArray(metadata?.participants)) {
       throw new Error('Não foi possível confirmar os participantes atuais do grupo.');
@@ -486,14 +487,14 @@ async function handleRanking(sock, msg, jid, msgCount = new Map(), contactNames 
         .filter(Boolean)
     )];
 
-    // PN e LID só são unidos quando existe vínculo oficial e não ambíguo.
-    // Os pares PN/LID da metadata atual também servem como confirmação.
-    const idsLidParaResolver = [...new Set([
+    // PN/LID são consolidados somente com vínculo oficial e unívoco.
+    const lidsParaResolver = [...new Set([
       ...idsAtivos,
       ...contadoresDoGrupo.map(([id]) => id),
     ])].filter(id => id.endsWith('@lid'));
-    const mapeamentosSalvos = idsLidParaResolver.length
-      ? await resolveIdentityMappings(idsLidParaResolver)
+
+    const mapeamentosSalvos = lidsParaResolver.length
+      ? await resolveIdentityMappings(lidsParaResolver)
       : [];
     const mapeamentosDaMetadata = participantesAtivos.flatMap(participante => {
       const identidades = getParticipantJids(participante);
@@ -505,56 +506,82 @@ async function handleRanking(sock, msg, jid, msgCount = new Map(), contactNames 
     });
     const mapeamentos = [...mapeamentosSalvos, ...mapeamentosDaMetadata];
 
-    const canonizarIdentidade = id =>
-      agruparContadoresPorIdentidade([[id, 1]], mapeamentos)[0]?.[0] || id;
-    const identidadesAtivas = new Set(idsAtivos.map(canonizarIdentidade));
+    const identidadesAtivas = new Set(idsAtivos.map(id =>
+      canonizarIdentidadeAtividade(id, mapeamentos)
+    ));
     const contadoresAtivos = contadoresDoGrupo.filter(([id]) =>
-      identidadesAtivas.has(canonizarIdentidade(id))
+      identidadesAtivas.has(canonizarIdentidadeAtividade(id, mapeamentos))
     );
 
-    if (!contadoresAtivos.length) {
+    const entradas = agruparAtividadesPorIdentidade(contadoresAtivos, mapeamentos)
+      .map(([idWhatsApp, contagens]) => ({
+        idWhatsApp,
+        contagens,
+        total: Number(contagens?.total) || 0,
+      }))
+      .filter(item => item.total > 0)
+      .sort((a, b) => b.total - a.total || a.idWhatsApp.localeCompare(b.idWhatsApp))
+      .slice(0, 10);
+
+    if (!entradas.length) {
       await enviarMensagemSemCartao(sock, jid, {
-        text: formatarCartaoRanking([
-          '📭 Nenhuma mensagem registrada ainda!',
-          '_Comece a conversar para aparecer no ranking!_',
+        text: formatarCartaoRankingAtividade([
+          '📭 Ainda não existem atividades de membros atuais para exibir.',
         ]),
       }, { quoted: msg });
       return;
     }
 
-    const entradas = agruparContadoresPorIdentidade(contadoresAtivos, mapeamentos)
-      .map(([idWhatsApp, count]) => ({ idWhatsApp, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 10);
+    const maximo = entradas[0].total || 1;
+    const medalhas = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+    const detalhesCategorias = [
+      ['messages', '💬', 'msg'],
+      ['commands', '🤖', 'cmd'],
+      ['stickers', '😄', 'fig'],
+      ['images', '📷', 'img'],
+      ['videos', '🎥', 'víd'],
+      ['audios', '🎵', 'áud'],
+      ['documents', '📁', 'doc'],
+      ['interactions', '🔘', 'int'],
+      ['other', '✨', 'out'],
+    ];
 
-    const totalMsgs = entradas.reduce((s, e) => s + e.count, 0);
-    const maxCount  = entradas[0]?.count || 1;
-
-    const linhas = await Promise.all(entradas.map(async (e, i) => {
-      const nome = await resolveDisplayName(e.idWhatsApp, sock, contactNames);
-      const bar = barraProgresso(e.count, maxCount);
-      const rotuloMensagem = e.count === 1 ? 'msg' : 'msgs';
-      return `${MEDALS[i]} *${nome}*\n${bar} ${e.count} ${rotuloMensagem}`;
+    const linhas = await Promise.all(entradas.map(async (entrada, indice) => {
+      const nome = await resolveDisplayName(entrada.idWhatsApp, sock, contactNames);
+      const barra = barraProgresso(entrada.total, maximo);
+      const detalhes = detalhesCategorias
+        .filter(([categoria]) => Number(entrada.contagens?.[categoria]) > 0)
+        .map(([categoria, emoji, rotulo]) => `${emoji} ${entrada.contagens[categoria]} ${rotulo}`)
+        .join(' · ');
+      return [
+        `${medalhas[indice]} *${nome}*`,
+        `${barra} ${entrada.total} atividades`,
+        detalhes || '_Sem detalhamento disponível_',
+        '┋━━━━━━━━━━━━━━━━━━━━━━━━',
+      ].join('\n');
     }));
 
-    const mentions = entradas.map(e => e.idWhatsApp);
+    const totalVisivel = entradas.reduce((soma, entrada) => soma + entrada.total, 0);
+    const mentions = entradas.map(entrada => entrada.idWhatsApp);
 
-    // Não passa pelo formatador universal: este comando já possui cartão próprio.
     await enviarMensagemSemCartao(sock, jid, {
-      text: formatarCartaoRanking([
+      text: formatarCartaoRankingAtividade([
         ...linhas,
         '',
-        `💬 Total: *${totalMsgs}* mensagens`,
+        '📈 RESUMO DOS 10 PRIMEIROS',
+        `📊 Atividades contabilizadas: *${totalVisivel}*`,
         `👥 Participantes no ranking: *${entradas.length}*`,
-        '_Continue conversando para subir no ranking!_',
+        '_O ranking reúne mensagens, comandos, mídias e outras interações._',
       ]),
       mentions,
     }, { quoted: msg });
-
-  } catch (e) {
-    console.error('[Grupo] handleRanking:', e.message);
+  } catch (error) {
+    console.error('[Grupo] handleRankingAtividade:', error.message);
     await enviarMensagemSemCartao(sock, jid, {
-      text: '⚠️ Erro ao carregar o ranking. Tente novamente!',
+      text: formatarCartaoRankingAtividade([
+        '⚠️ Não foi possível carregar o ranking de atividade.',
+        'Tente novamente em alguns instantes.',
+      ]),
     }, { quoted: msg });
   }
 }
@@ -842,7 +869,7 @@ module.exports = {
   handleListaMembros,
   handleTempo,
   handleAdvertencia,
-  handleRanking,
+  handleRankingAtividade,
   handleLinkGrupo,
   handleRegras,
   handleSetRegras,

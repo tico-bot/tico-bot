@@ -78,6 +78,16 @@ test('conta mensagens reais de texto, mídia, stickers e reações', () => {
   }
 });
 
+test('identifica reacções normais, cifradas e dentro de envelopes', () => {
+  const { isReactionMessageContent } = require('../../src/utils/message-content');
+  assert.equal(isReactionMessageContent({ reactionMessage: { text: '👍' } }), true);
+  assert.equal(isReactionMessageContent({ encReactionMessage: { encPayload: Buffer.from('x') } }), true);
+  assert.equal(isReactionMessageContent({
+    ephemeralMessage: { message: { reactionMessage: { text: '❤️' } } },
+  }), true);
+  assert.equal(isReactionMessageContent({ conversation: 'Olá' }), false);
+});
+
 test('ignora eventos internos e mensagens sem conteúdo enviado pelo usuário', () => {
   const { isCountableMessageContent } = require('../../src/utils/message-content');
   for (const content of [
@@ -171,4 +181,35 @@ test('desembrulha os containers adicionais reconhecidos pelo classificador de m�
     assert.equal(unwrapMessageContent(wrapped), video, field);
     assert.equal(getMessageContentLayers(wrapped).length, 2, field);
   }
+});
+
+test('classifica cada mensagem recebida em uma única categoria de atividade', () => {
+  const { classificarCategoriaAtividade } = require('../../src/utils/message-content');
+
+  assert.equal(classificarCategoriaAtividade({ conversation: 'Olá' }), 'messages');
+  assert.equal(classificarCategoriaAtividade({
+    imageMessage: { caption: 'foto com legenda' },
+  }), 'images');
+  assert.equal(classificarCategoriaAtividade({
+    videoMessage: { caption: 'vídeo com legenda' },
+  }), 'videos');
+  assert.equal(classificarCategoriaAtividade({ audioMessage: {} }), 'audios');
+  assert.equal(classificarCategoriaAtividade({
+    documentMessage: { mimetype: 'application/pdf', fileName: 'arquivo.pdf' },
+  }), 'documents');
+  assert.equal(classificarCategoriaAtividade({ stickerMessage: {} }), 'stickers');
+  assert.equal(classificarCategoriaAtividade({ buttonsResponseMessage: { selectedButtonId: 'jogar' } }), 'interactions');
+  assert.equal(classificarCategoriaAtividade({ locationMessage: {} }), 'other');
+});
+
+test('figurinhas com áudio incorporado continuam na categoria figurinhas', () => {
+  const { classificarCategoriaAtividade } = require('../../src/utils/message-content');
+  const mensagem = {
+    audioStickerMessage: {
+      message: {
+        stickerMessage: { mimetype: 'image/webp' },
+      },
+    },
+  };
+  assert.equal(classificarCategoriaAtividade(mensagem), 'stickers');
 });

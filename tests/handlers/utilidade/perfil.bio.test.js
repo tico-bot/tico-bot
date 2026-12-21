@@ -119,7 +119,7 @@ test('!bio em grupo cria a apresentação global quando o usuário ainda não te
 
 test('!perfil exibe a apresentação global tanto no privado quanto em grupos', () => {
   const inicio = perfilHandlerSource.indexOf("  const bio = typeof userData?.bio === 'string'");
-  const fim = perfilHandlerSource.indexOf('  let picBuffer = null;', inicio);
+  const fim = perfilHandlerSource.indexOf('  const podeExibirTelefone = ', inicio);
   assert.ok(inicio >= 0 && fim > inicio);
   const leituraDaBio = perfilHandlerSource.slice(inicio, fim);
   assert.match(leituraDaBio, /userData\?\.bio/);

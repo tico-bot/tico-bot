@@ -1,8 +1,8 @@
 'use strict';
 
 const {
+  generateWAMessage,
   generateWAMessageFromContent,
-  prepareWAMessageMedia,
   proto,
 } = require('@whiskeysockets/baileys');
 
@@ -34,6 +34,8 @@ function buildPlayInteractiveMessage(jid, userJid, {
 }
 
 function buildInteractiveRelayNodes(jid) {
+  // A camada relay do Baileys 7.2.4 acrescenta o nó "biz" do Native Flow.
+  // Em conversas 1:1, o WhatsApp também exige a marcação bot/biz_bot.
   const nodes = [{
     tag: 'biz',
     attrs: {},
@@ -47,9 +49,11 @@ function buildInteractiveRelayNodes(jid) {
     }],
   }];
 
-  if (!String(jid || '').endsWith('@g.us')) {
+  if (typeof jid === 'string' &&
+      (jid.endsWith('@lid') || jid.endsWith('@s.whatsapp.net'))) {
     nodes.push({ tag: 'bot', attrs: { biz_bot: '1' } });
   }
+
   return nodes;
 }
 
@@ -185,7 +189,7 @@ function buildNativeFlowMessage(jid, userJid, {
   }, userJid ? { userJid } : {});
 }
 
-async function sendNativeFlowMenu(sock, jid, {
+function buildNativeFlowSendContent({
   title,
   subtitle,
   bodyText,
@@ -195,36 +199,93 @@ async function sendNativeFlowMenu(sock, jid, {
   image = null,
   imageBuffer = null,
 } = {}) {
-  if (typeof sock?.relayMessage !== 'function') return false;
-
-  const sourceImage = imageBuffer || image;
-  let imageMessage = null;
-  if (sourceImage && typeof sock.waUploadToServer === 'function') {
-    try {
-      const media = await prepareWAMessageMedia(
-        { image: sourceImage },
-        { upload: sock.waUploadToServer }
-      );
-      imageMessage = media?.imageMessage || null;
-    } catch (error) {
-      console.warn('[interactive] Não foi possível anexar a imagem ao cartão:', error.message);
-    }
-  }
-
-  const message = buildNativeFlowMessage(jid, sock.user?.id, {
+  // Reutiliza a validação e a normalização de limites já aplicada pelo Tico.
+  const generated = buildNativeFlowMessage('tico-validation@s.whatsapp.net', null, {
     title,
     subtitle,
     bodyText,
     footer,
     buttons,
     list,
-    imageMessage,
+  });
+  const message = generated.message?.viewOnceMessageV2?.message
+    || generated.message?.viewOnceMessage?.message
+    || generated.message;
+  const source = message?.interactiveMessage;
+  if (!source?.nativeFlowMessage?.buttons?.length) {
+    throw new Error('O Baileys não gerou uma mensagem Native Flow válida.');
+  }
+
+  const nativeButtons = source.nativeFlowMessage.buttons.map(button => {
+    const params = JSON.parse(button.buttonParamsJson || '{}');
+    if (button.name === 'quick_reply') {
+      return {
+        type: 'quick_reply',
+        id: params.id,
+        text: params.display_text,
+      };
+    }
+    if (button.name === 'single_select') {
+      return {
+        type: 'single_select',
+        title: params.title,
+        sections: params.sections,
+      };
+    }
+    return { type: button.name, ...params };
   });
 
-  await sock.relayMessage(jid, message.message, {
-    messageId: message.key.id,
-    additionalNodes: buildInteractiveRelayNodes(jid),
-  });
+  const sourceImage = imageBuffer || image;
+  return {
+    interactive: {
+      header: {
+        title: source.header?.title || '',
+        subtitle: source.header?.subtitle || '',
+        ...(sourceImage ? { image: sourceImage } : {}),
+      },
+      body: source.body?.text || '',
+      footer: source.footer?.text || '',
+      nativeFlow: { buttons: nativeButtons },
+    },
+  };
+}
+
+async function sendNativeFlowMenu(sock, jid, options = {}) {
+  if (typeof sock?.sendMessage !== 'function') return false;
+
+  const content = buildNativeFlowSendContent(options);
+  const isPrivate = typeof jid === 'string' &&
+    (jid.endsWith('@lid') || jid.endsWith('@s.whatsapp.net'));
+
+  // Baileys 7.2.4 injecta o nó <biz> Native Flow ao usar relayMessage,
+  // mas não acrescenta <bot biz_bot="1">. O WhatsApp precisa desse nó
+  // adicional em conversas privadas para apresentar mensagens interativas.
+  if (isPrivate && typeof sock.relayMessage === 'function') {
+    const generated = await generateWAMessage(jid, content, {
+      userJid: sock.user?.id,
+      upload: typeof sock.waUploadToServer === 'function'
+        ? sock.waUploadToServer
+        : undefined,
+      logger: sock.logger,
+    });
+
+    const privateBotNode = buildInteractiveRelayNodes(jid)
+      .filter(node => node.tag === 'bot');
+
+    await sock.relayMessage(jid, generated.message, {
+      messageId: generated.key.id,
+      additionalNodes: privateBotNode,
+    });
+
+    // Mantém o mesmo comportamento de emissão local quando habilitado no socket.
+    if (sock.config?.emitOwnEvents && typeof sock.ev?.emit === 'function') {
+      sock.ev.emit('messages.upsert', { messages: [generated], type: 'append' });
+    }
+    return true;
+  }
+
+  // Grupos continuam a usar a API oficial, que já acrescenta o nó <biz>.
+  await sock.sendMessage(jid, content);
   return true;
 }
 

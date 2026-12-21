@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const Usuario = require('../../../src/models/Usuario');
 const LidMapping = require('../../../src/models/LidMapping');
 const { envolverSocketTico } = require('../../../src/handlers/diversao/tico-ui');
-const { handleIdGrupo, handleAdvertencia, handleRanking } = require('../../../src/handlers/grupo/info');
+const { handleIdGrupo, handleAdvertencia, handleRankingAtividade } = require('../../../src/handlers/grupo/info');
 
 test('/idgrupo informa nome e JID quando usado por administrador do grupo', async () => {
   const group = '120363000000000101@g.us';
@@ -172,217 +172,93 @@ test('/adv usa cabeçalho compacto ao mostrar advertências activas', async () =
   }
 });
 
-test('/rankmsg remove percentagens, evita molduras duplicadas e mantém o estado vazio compacto', async () => {
-  const jid = '120363000000000106@g.us';
-  const sender = '5511999999999@s.whatsapp.net';
-  const segundo = '5511888888888@s.whatsapp.net';
-  const terceiro = '5511777777777@s.whatsapp.net';
-  const quarto = '5511666666666@s.whatsapp.net';
-  const quinto = '5511555555555@s.whatsapp.net';
-  const sexto = '5511444444444@s.whatsapp.net';
-  const outroGrupo = '120363000000000999@g.us';
-  const usuarioDeOutroGrupo = '5511333333333@s.whatsapp.net';
-  const contadores = new Map([
-    [`${jid}|${sender}`, 3],
-    [`${jid}|${segundo}`, 2],
-    [`${jid}|${terceiro}`, 2],
-    [`${jid}|${quarto}`, 1],
-    [`${jid}|${quinto}`, 1],
-    [`${jid}|${sexto}`, 1],
-    [`${outroGrupo}|${usuarioDeOutroGrupo}`, 999],
-  ]);
-  const sent = [];
-  const sock = {
-    async sendMessage(...args) { sent.push(args); },
-    async groupMetadata() {
-      return { participants: [sender, segundo, terceiro, quarto, quinto, sexto].map(id => ({ id })) };
-    },
-  };
-  const msg = { key: { remoteJid: jid, participant: sender }, message: {} };
-
-  await handleRanking(sock, msg, jid, contadores, { [sender]: 'caue', [segundo]: 'Bella', [terceiro]: 'wendel', [quarto]: 'Gabrolas', [quinto]: 'Dany', [sexto]: 'Felipe', [usuarioDeOutroGrupo]: 'Pessoa de outro grupo' });
-  await handleRanking(sock, msg, jid, new Map(), {});
-
-  assert.equal(sent.length, 2);
-  for (const call of sent) {
-    const linhas = call[1].text.split('\n');
-    const cabecalho = '┏━ 📊 RANK DE MENSAGENS━┓';
-    assert.equal(linhas[0], cabecalho);
-    assert.equal(linhas.filter(linha => linha === cabecalho).length, 1);
-    assert.ok(linhas.slice(1).every(linha => linha === '┋' || (linha.startsWith('┋') && !linha.startsWith('┋┋'))));
-    assert.doesNotMatch(call[1].text, /𖦹|⭒|%/u);
-    assert.doesNotMatch(call[1].text, /^┋(?:•\s+┋|✧\s+┋|✦\s+┏━)/mu);
-  }
-  assert.match(sent[0][1].text, /3 msgs/u);
-  assert.match(sent[0][1].text, /2 msgs/u);
-  assert.match(sent[0][1].text, /1 msg\b/u);
-  assert.ok(sent[0][1].text.includes('┋4️⃣ *Gabrolas*'));
-  assert.ok(sent[0][1].text.includes('┋5️⃣ *Dany*'));
-  assert.ok(sent[0][1].text.includes('┋6️⃣ *Felipe*'));
-  assert.doesNotMatch(sent[0][1].text, /Pessoa de outro grupo/u);
-  assert.ok(sent[0][1].text.includes('┋💬 Total: *10* mensagens'));
-  assert.equal(sent[0][1].text.split('\n')[0], '┏━ 📊 RANK DE MENSAGENS━┓');
-  assert.match(sent[1][1].text, /Nenhuma mensagem registrada/u);
-});
-
-test('/rankmsg ignora a decoração global, une PN/LID e mantém contagens isoladas por grupo', async () => {
-  const jid = '120363000000000106@g.us';
-  const sender = '5511999999999@s.whatsapp.net';
-  const senderLid = '123456789012345@lid';
-  const segundo = '5511888888888@s.whatsapp.net';
-  const terceiro = '5511777777777@s.whatsapp.net';
-  const quarto = '5511666666666@s.whatsapp.net';
-  const quinto = '5511555555555@s.whatsapp.net';
-  const sexto = '5511444444444@s.whatsapp.net';
-  const outroGrupo = '120363000000000999@g.us';
-  const usuarioDeOutroGrupo = '5511333333333@s.whatsapp.net';
-  const contadores = new Map([
-    [jid + '|' + sender, 56],
-    [jid + '|' + senderLid, 1],
-    [jid + '|' + segundo, 3],
-    [jid + '|' + terceiro, 2],
-    [jid + '|' + quarto, 1],
-    [jid + '|' + quinto, 1],
-    [jid + '|' + sexto, 1],
-    [outroGrupo + '|' + sender, 999],
-    [outroGrupo + '|' + usuarioDeOutroGrupo, 9999],
-  ]);
+test('/rankativo soma categorias, une PN/LID e oculta ex-membros e outros grupos', async () => {
+  const jid = '120363000000000109@g.us';
+  const membroPn = '5511999999999@s.whatsapp.net';
+  const membroLid = '123456789012345@lid';
+  const segundoMembro = '5511777777777@s.whatsapp.net';
+  const exMembro = '5511888888888@s.whatsapp.net';
+  const outroGrupo = '120363000000000998@g.us';
   const originalFind = LidMapping.find;
   const sent = [];
   const sock = envolverSocketTico({
     async sendMessage(...args) { sent.push(args); },
-    async groupMetadata() {
+    async groupMetadata(groupJid) {
+      assert.equal(groupJid, jid);
       return {
         participants: [
-          { id: senderLid, pn: sender, lid: senderLid },
-          { id: segundo },
-          { id: terceiro },
-          { id: quarto },
-          { id: quinto },
-          { id: sexto },
+          { id: membroPn, pn: membroPn, lid: membroLid },
+          { id: segundoMembro },
         ],
       };
     },
   });
-  const msg = { key: { remoteJid: jid, participant: sender }, message: {} };
-
-  LidMapping.find = () => ({
-    select() { return this; },
-    lean: async () => [{ lid: senderLid, pn: sender }],
-  });
-
-  try {
-    await handleRanking(sock, msg, jid, contadores, {
-      [sender]: 'Felipe',
-      [segundo]: 'Bella',
-      [terceiro]: 'wendel',
-      [quarto]: 'Gabrolas',
-      [quinto]: 'Dany',
-      [sexto]: 'Caue',
-      [usuarioDeOutroGrupo]: 'Pessoa de outro grupo',
-    });
-
-    assert.equal(sent.length, 1);
-    const texto = sent[0][1].text;
-    const linhas = texto.split('\n');
-    assert.equal(linhas[0], '┏━ 📊 RANK DE MENSAGENS━┓');
-    assert.equal((texto.match(/\*Felipe\*/g) || []).length, 1);
-    assert.ok(texto.includes('┋🥇 *Felipe*'));
-    assert.ok(texto.includes('┋██████████ 57 msgs'));
-    assert.ok(texto.includes('┋💬 Total: *65* mensagens'));
-    assert.ok(texto.includes('┋👥 Participantes no ranking: *6*'));
-    assert.doesNotMatch(texto, /┏┉|┗┉|┋•|Pessoa de outro grupo|9999|999 msgs|𖦹|⭒/u);
-    assert.ok(linhas.slice(1).every(linha => linha === '┋' || (linha.startsWith('┋') && !linha.startsWith('┋┋'))));
-  } finally {
-    LidMapping.find = originalFind;
-  }
-});
-
-test('/rankmsg oculta ex-membros e mantém apenas participantes atuais', async () => {
-  const jid = '120363000000000108@g.us';
-  const membroAtual = '5511999999999@s.whatsapp.net';
-  const membroAtualLid = '123456789012345@lid';
-  const exMembro = '5511888888888@s.whatsapp.net';
-  const originalFind = LidMapping.find;
-  const sent = [];
-  const sock = envolverSocketTico({
-    async sendMessage(...args) { sent.push(args); },
-    async groupMetadata(groupJid) {
-      assert.equal(groupJid, jid);
-      return {
-        participants: [{ id: membroAtualLid, pn: membroAtual, lid: membroAtualLid }],
-      };
-    },
-  });
-  const msg = { key: { remoteJid: jid, participant: membroAtual }, message: {} };
-  const contadores = new Map([
-    [jid + '|' + membroAtual, 56],
-    [jid + '|' + membroAtualLid, 1],
-    [jid + '|' + exMembro, 400],
+  const activity = new Map([
+    [jid + '|' + membroPn, {
+      messages: 50, commands: 10, stickers: 2, images: 3,
+      videos: 1, audios: 0, documents: 1, interactions: 2, other: 0,
+    }],
+    [jid + '|' + membroLid, {
+      messages: 0, commands: 1, stickers: 4, images: 0,
+      videos: 0, audios: 1, documents: 0, interactions: 0, other: 0,
+    }],
+    [jid + '|' + segundoMembro, {
+      messages: 20, commands: 2, stickers: 0, images: 0,
+      videos: 0, audios: 0, documents: 0, interactions: 0, other: 0,
+    }],
+    [jid + '|' + exMembro, {
+      messages: 0, commands: 999, stickers: 0, images: 0,
+      videos: 0, audios: 0, documents: 0, interactions: 0, other: 0,
+    }],
+    [outroGrupo + '|' + membroPn, {
+      messages: 9999, commands: 9999, stickers: 0, images: 0,
+      videos: 0, audios: 0, documents: 0, interactions: 0, other: 0,
+    }],
   ]);
 
   LidMapping.find = () => ({
     select() { return this; },
-    lean: async () => [{ lid: membroAtualLid, pn: membroAtual }],
+    lean: async () => [{ lid: membroLid, pn: membroPn }],
   });
 
   try {
-    await handleRanking(sock, msg, jid, contadores, {
-      [membroAtual]: 'Felipe',
+    await handleRankingAtividade(sock, {
+      key: { remoteJid: jid, participant: membroPn },
+      message: {},
+    }, jid, activity, {
+      [membroPn]: 'Felipe',
+      [segundoMembro]: 'Bella',
       [exMembro]: 'Pessoa que saiu',
     });
 
     assert.equal(sent.length, 1);
-    const texto = sent[0][1].text;
-    assert.ok(texto.includes('┋🥇 *Felipe*'));
-    assert.ok(texto.includes('┋██████████ 57 msgs'));
-    assert.ok(texto.includes('┋💬 Total: *57* mensagens'));
-    assert.ok(texto.includes('┋👥 Participantes no ranking: *1*'));
-    assert.doesNotMatch(texto, /Pessoa que saiu|400 msgs|457 mensagens/u);
+    const payload = sent[0][1];
+    const texto = payload.text;
+    assert.match(texto, /┏┉.*┓/u);
+    assert.ok(texto.includes('┋✦ 📊 RANKING DE ATIVIDADE ✦'));
+    assert.ok(texto.includes('Felipe'));
+    assert.ok(texto.includes('Bella'));
+    assert.ok(texto.includes('75 atividades'));
+    assert.ok(texto.includes('🤖 11 cmd'));
+    assert.ok(texto.includes('😄 6 fig'));
+    assert.ok(texto.includes('📈 RESUMO DOS 10 PRIMEIROS'));
+    assert.ok(texto.includes('👥 Participantes no ranking: *2*'));
+    assert.doesNotMatch(texto, /Pessoa que saiu|999|9999|457/);
+    assert.deepEqual(payload.mentions, [membroPn, segundoMembro]);
   } finally {
     LidMapping.find = originalFind;
   }
 });
 
-test('/rankmsg recupera vínculos PN/LID pela metadata quando o Mongo não tem o mapeamento', async () => {
-  const jid = '120363000000000107@g.us';
-  const sender = '5511999999999@s.whatsapp.net';
-  const senderLid = '123456789012345@lid';
-  const outroGrupo = '120363000000000999@g.us';
-  const originalFind = LidMapping.find;
-  const metadataCache = global._groupMetadataCache || (global._groupMetadataCache = new Map());
-  const metadataAnterior = metadataCache.get(jid);
+test('/rankativo exibe aviso quando ainda não existem atividades', async () => {
+  const jid = '120363000000000110@g.us';
   const sent = [];
-  let metadataCalls = 0;
   const sock = envolverSocketTico({
     async sendMessage(...args) { sent.push(args); },
-    async groupMetadata(groupJid) {
-      metadataCalls += 1;
-      assert.equal(groupJid, jid);
-      return { participants: [{ id: senderLid, jid: sender, lid: senderLid, pn: sender }] };
-    },
   });
-  const msg = { key: { remoteJid: jid, participant: sender }, message: {} };
-  const contadores = new Map([
-    [jid + '|' + sender, 56],
-    [jid + '|' + senderLid, 1],
-    [outroGrupo + '|' + sender, 999],
-  ]);
 
-  metadataCache.delete(jid);
-  LidMapping.find = () => ({ select() { return this; }, lean: async () => [] });
+  await handleRankingAtividade(sock, { key: { remoteJid: jid }, message: {} }, jid, new Map(), {});
 
-  try {
-    await handleRanking(sock, msg, jid, contadores, { [sender]: 'Felipe' });
-    assert.equal(metadataCalls, 1);
-    assert.equal(sent.length, 1);
-    assert.ok(sent[0][1].text.includes('┋🥇 *Felipe*'));
-    assert.ok(sent[0][1].text.includes('┋██████████ 57 msgs'));
-    assert.ok(sent[0][1].text.includes('┋💬 Total: *57* mensagens'));
-    assert.ok(sent[0][1].text.includes('┋👥 Participantes no ranking: *1*'));
-  } finally {
-    LidMapping.find = originalFind;
-    if (metadataAnterior) metadataCache.set(jid, metadataAnterior);
-    else metadataCache.delete(jid);
-  }
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][1].text, /Ainda não existem atividades registradas neste grupo/u);
 });

@@ -121,6 +121,7 @@ function montarPainelComandosAtividade(prefix) {
     '',
     montarSecaoAtividade('CONSULTA', [
       '┋⟡ ' + prefix + 'atividade',
+      '┋⟡ ' + prefix + 'atividade semanal',
       '┋⟡ ' + prefix + 'atividade ranking',
     ]),
     '',
@@ -160,7 +161,8 @@ async function handleAtividade(sock, msg, jid, senderJid, args = '', prefix = '/
   }
 
   const opcoes = String(args || '').trim().split(/\s+/u).filter(Boolean);
-  const acao = (opcoes[0] || '').toLowerCase();
+  let acao = (opcoes[0] || '').toLowerCase();
+  if (acao === 'semanal') acao = '';
   const config = await GrupoConfig.findOne({ idGrupo: jid }).lean();
   const ativo = config?.atividadeSemanalAtiva === true;
   const meta = Math.max(1, Number(config?.atividadeMinimaSemanal) || META_MENSAGENS_PADRAO);

@@ -121,7 +121,7 @@ test('não bloqueia comandos quando o banco está indisponível', async () => {
 
 test('monta o aviso com os comandos liberados e a orientação dos planos', () => {
   const notice = buildLimitedGroupAccessNotice('!');
-  assert.match(notice, /61 COMANDOS PRINCIPAIS \+ 14 AUXILIARES/u);
+  assert.match(notice, /60 COMANDOS PRINCIPAIS \+ 14 AUXILIARES/u);
   assert.match(notice, /!menu/u);
   assert.match(notice, /!planos/u);
   assert.doesNotMatch(notice, /!sa — Figurinha/u);
@@ -137,10 +137,10 @@ test('monta o aviso com os comandos liberados e a orientação dos planos', () =
   assert.doesNotMatch(formatted, /⋆｡𖦹°✦/u, 'não deve preservar a moldura manual antiga');
 });
 
-test('o catálogo do modo grátis contém exactamente 61 comandos públicos únicos', () => {
-  assert.equal(FREE_GROUP_COMMANDS.length, 61);
-  assert.equal(new Set(FREE_GROUP_COMMANDS).size, 61);
-  assert.equal(isFreeGroupCommandAllowed('/msg'), true);
+test('o catálogo do modo grátis contém exactamente 60 comandos públicos únicos', () => {
+  assert.equal(FREE_GROUP_COMMANDS.length, 60);
+  assert.equal(new Set(FREE_GROUP_COMMANDS).size, 60);
+  assert.equal(isFreeGroupCommandAllowed('/msg'), false);
 });
 
 test('há 14 comandos auxiliares para completar os recursos liberados', () => {
@@ -376,4 +376,17 @@ test('não libera comunidade secundária sem instanceId configurada', async () =
 
   assert.equal(status, 'limited');
   assert.equal(communityLookups, 0);
+});
+
+test('libera somente a consulta pessoal /atividade nos grupos gratuitos', () => {
+  assert.equal(isFreeGroupCommandAllowed('!atividade'), true);
+  assert.equal(isFreeGroupCommandAllowed('/actividade'), true);
+  for (const command of [
+    '!atividade semanal',
+    '!atividade ranking',
+    '!atividade on',
+    '!atividade off',
+  ]) {
+    assert.equal(isFreeGroupCommandAllowed(command), false, command);
+  }
 });

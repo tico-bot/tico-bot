@@ -11,13 +11,15 @@ const benefits = require('../../src/services/tico-vip-comunidade/beneficios-vip'
 const { listEarlyAccessRecipients } = require('../../src/services/tico-vip-comunidade/acesso-antecipado');
 
 const groupId = '120363431760137347@g.us';
+const secondGroupId = '120363413321662016@g.us';
 const ownerJid = '5565993354137@s.whatsapp.net';
 
-test('a concessão vitalícia é específica para Resenha Obscura 2 e para o titular definido', () => {
-  assert.equal(TICO_VIP_COMUNIDADE_LIFETIME_GRANTS.length, 1);
+test('as concessões vitalícias são específicas para Resenha Obscura 2 e 3 e para o titular definido', () => {
+  assert.equal(TICO_VIP_COMUNIDADE_LIFETIME_GRANTS.length, 2);
   assert.equal(getLifetimeCommunityGrantForGroup(groupId)?.groupName, 'Resenha Obscura 2');
+  assert.equal(getLifetimeCommunityGrantForGroup(secondGroupId)?.groupName, 'Resenha Obscura 3');
   assert.equal(getLifetimeCommunityGrantForGroup('120363000000000001@g.us'), null);
-  assert.equal(getLifetimeCommunityGrantsForOwner({ aliases: [ownerJid] }).length, 1);
+  assert.equal(getLifetimeCommunityGrantsForOwner({ aliases: [ownerJid] }).length, 2);
   assert.equal(getLifetimeCommunityGrantsForOwner({ aliases: ['5511999999999@s.whatsapp.net'] }).length, 0);
 });
 
@@ -44,9 +46,11 @@ test('inclui o titular da concessão na lista de benefícios comunitários sem c
     identityAliases: [ownerJid],
     env: {},
   });
-  assert.equal(added, 1);
+  assert.equal(added, 2);
   assert.equal(activeByGroup.get(groupId).lifetimeGrant, true);
   assert.equal(activeByGroup.get(groupId).plan, 'community');
+  assert.equal(activeByGroup.get(secondGroupId).lifetimeGrant, true);
+  assert.equal(activeByGroup.get(secondGroupId).plan, 'community');
 });
 
 test('inclui o titular na lista de acesso antecipado sem depender de assinatura paga', async () => {

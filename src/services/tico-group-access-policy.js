@@ -1,6 +1,7 @@
 'use strict';
 
 const { isIncludedVipGroup } = require('../config/tico-vip-groups');
+const { getActiveCommunitySubscriptionForGroup } = require('./tico-vip-comunidade/beneficios-vip');
 
 const CACHE_TTL_MS = 10_000;
 const ERROR_CACHE_TTL_MS = 3_000;
@@ -31,6 +32,21 @@ async function getGroupAccessStatus(groupId, options = {}) {
   const instanceRole = String(options.instanceRole || process.env.TICO_INSTANCE_ROLE || 'primary')
     .trim().toLowerCase();
   if (instanceRole !== 'secondary' && isIncludedVipGroup(groupId)) return 'full';
+
+  // Concessões vitalícias do Tico VIP Comunidade pertencem ao número principal.
+  // Elas precisam ser reconhecidas pela mesma política que decide o modo grátis.
+  if (instanceRole === 'primary') {
+    const lifetimeCommunity = await getActiveCommunitySubscriptionForGroup(groupId, {
+      instanceRole,
+      now: nowDate,
+    });
+    if (lifetimeCommunity?.lifetimeGrant === true) {
+      if (!options.Subscription && options.skipCache !== true) {
+        storeCache(groupId, 'full', now);
+      }
+      return 'full';
+    }
+  }
 
   if (!options.Subscription && options.skipCache !== true) {
     const cached = groupAccessCache.get(groupId);
@@ -135,9 +151,9 @@ const FREE_GROUP_COMMANDS = Object.freeze([
   // Figurinhas: 2
   's', 'sa',
 
-  // Utilidades e perfil: 18
+  // Utilidades e perfil: 17
   'ping', 'cep', 'clima', 'calcular', 'moedas', 'traduzir', 'inverter',
-  'gerarnome', 'morse', 'demorse', 'perfil', 'bio', 'msg', 'level', 'ranklevel',
+  'gerarnome', 'morse', 'demorse', 'perfil', 'bio', 'level', 'ranklevel',
   'qrcode', 'piada', 'fato',
 
   // Economia: 12
@@ -268,6 +284,9 @@ function isFreeGroupCommandAllowed(commandText, options = {}) {
   // Community management and the group prefix have dedicated admin validation.
   if (COMMUNITY_MANAGEMENT_COMMANDS.has(nome) || nome === 'prefixo') return true;
 
+  // The personal activity lookup is read-only; weekly administration still requires full access.
+  if (nome === 'atividade' || nome === 'actividade') return argumentos.length === 0;
+
   // Menus are read-only navigation. Commands displayed in them remain gated.
   if (FREE_GROUP_MENU_COMMANDS.has(nome)) return true;
   if (nome === 'planos') return argumentos.length === 0;
@@ -301,7 +320,7 @@ function buildLimitedGroupAccessNotice(prefix = '!') {
     '',
     'Este grupo utiliza o acesso gratuito do Tico.',
     '',
-    '61 COMANDOS PRINCIPAIS + 14 AUXILIARES',
+    '60 COMANDOS PRINCIPAIS + 14 AUXILIARES',
     'Use ' + commandPrefix + 'menu para consultar o cat\u00E1logo completo do Tico B\u00E1sico.',
     'Os auxiliares completam os jogos, as categorias da loja e o sistema de pesca.',
     'Os demais comandos e recursos continuam bloqueados neste plano.',

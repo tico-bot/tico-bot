@@ -13,13 +13,72 @@ const {
   obterAniversarioIdentidades,
   deveExibirTelefone,
   formatarCabecalhoPerfil,
+  adicionarSecaoPerfil,
+  escaparHtml,
+  detectarMimeImagem,
+  gerarCartaoPerfilHtml,
 } = require('../../../src/handlers/utilidade/perfil');
 const { envolverSocketTico, enviarMensagemSemCartao } = require('../../../src/handlers/diversao/tico-ui');
 
-test('perfil utiliza cabeçalho compacto de uma só linha', () => {
-  const cabecalho = formatarCabecalhoPerfil();
-  assert.equal(cabecalho, '┏━ 👤 PERFIL DO USUÁRIO ━┓');
-  assert.equal(cabecalho.split('\n').length, 1);
+test('perfil utiliza cabeçalho ornamentado, laterais contínuas e divisórias entre secções', () => {
+  const secoes = [];
+  adicionarSecaoPerfil(secoes, '🪪 IDENTIFICAÇÃO', ['👤 *Nome:* Teste']);
+  adicionarSecaoPerfil(secoes, '📊 ATIVIDADE', ['💬 Mensagens: *12*']);
+
+  const linhas = formatarCabecalhoPerfil(secoes).split('\n');
+  assert.match(linhas[0], /^┏┉.*┓$/u);
+  assert.equal(linhas[1], '┋✦ 👤 PERFIL DO USUÁRIO ✦');
+  assert.match(linhas[2], /^┗┉.*┛$/u);
+  assert.match(linhas[3], /^┋✧ 🪪 IDENTIFICAÇÃO ✧$/u);
+  assert.match(linhas[4], /^┋• 👤 \*Nome:\* Teste$/u);
+  assert.equal(linhas[5], '┋━━━━━━━━━━━━━━━━━━━━━━━━');
+  assert.match(linhas[6], /^┋✧ 📊 ATIVIDADE ✧$/u);
+  assert.match(linhas[7], /^┋• 💬 Mensagens: \*12\*$/u);
+  assert.match(linhas[8], /^┋━+$/u);
+  assert.ok(linhas.slice(1).every(linha => linha.startsWith('┋') || linha.startsWith('┗')));
+});
+
+test('escapa conteúdo dinâmico antes de inserir valores no HTML do perfil', () => {
+  assert.equal(escaparHtml('<tag attr="x">Ana & João</tag>'), '&lt;tag attr=&quot;x&quot;&gt;Ana &amp; João&lt;/tag&gt;');
+
+  const html = gerarCartaoPerfilHtml({
+    nome: 'Ana <script>alert(1)</script>',
+    telefone: '@5511999999999',
+    bio: '</strong><script>alert(2)</script>',
+    fotoDataUrl: 'data:image/jpeg;base64,AA==',
+    mensagens: 120,
+    comandos: 8,
+    figurinhas: 4,
+    total: 132,
+    level: 3,
+    xp: 75,
+    xpNext: 100,
+    xpPct: 75,
+    atividade: '😊 Participativo',
+  });
+
+  assert.match(html, /Ana &lt;script&gt;alert\(1\)&lt;\/script&gt;/u);
+  assert.match(html, /&lt;\/strong&gt;&lt;script&gt;alert\(2\)&lt;\/script&gt;/u);
+  assert.match(html, /data:image\/jpeg;base64,AA==/u);
+  assert.match(html, /width:75%/u);
+  assert.match(html, /Noto Color Emoji/u);
+  assert.match(html, /Segoe UI Emoji/u);
+  assert.doesNotMatch(html, /<script>alert\(/u);
+  assert.doesNotMatch(html, /https?:\/\//u);
+});
+
+test('identifica os formatos de imagem aceites para incorporar a fotografia do perfil', () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const webp = Buffer.from('RIFF0000WEBP');
+  const gif = Buffer.from('GIF89a000000');
+
+  assert.equal(detectarMimeImagem(png), 'image/png');
+  assert.equal(detectarMimeImagem(jpeg), 'image/jpeg');
+  assert.equal(detectarMimeImagem(webp), 'image/webp');
+  assert.equal(detectarMimeImagem(gif), 'image/gif');
+  assert.equal(detectarMimeImagem(Buffer.from('texto')), null);
+  assert.equal(detectarMimeImagem(null), null);
 });
 
 test('envio do perfil não recebe a moldura automática do socket decorado', async () => {
@@ -30,13 +89,7 @@ test('envio do perfil não recebe a moldura automática do socket decorado', asy
     },
   };
   const socketDecorado = envolverSocketTico(socketOriginal);
-  const texto = [
-    '┏━ 👤 PERFIL DO USUÁRIO ━┓',
-    '',
-    '┏━━〔 🪪 IDENTIFICAÇÃO 〕━━┓',
-    '┃ 👤 Nome: Teste',
-    '┗━━━━━━━━━━━━━━━━━━━━━━━┛',
-  ].join('\n');
+  const texto = formatarCabecalhoPerfil(['🪪 IDENTIFICAÇÃO', '👤 *Nome:* Teste']);
 
   await enviarMensagemSemCartao(socketDecorado, '120363000000000000@g.us', {
     text: texto,
@@ -45,10 +98,10 @@ test('envio do perfil não recebe a moldura automática do socket decorado', asy
 
   assert.equal(mensagens.length, 1);
   assert.equal(mensagens[0].payload.text, texto);
-  assert.equal(mensagens[0].payload.text.split('\n')[0], '┏━ 👤 PERFIL DO USUÁRIO ━┓');
-  assert.doesNotMatch(mensagens[0].payload.text, /^┏┉|^┋✦ ┏━/mu);
+  const linhas = mensagens[0].payload.text.split('\n');
+  assert.match(linhas[0], /^┏┉.*┓$/u);
+  assert.ok(linhas.slice(1).every((linha, index) => index === 1 ? linha.startsWith('┗') : linha.startsWith('┋')));
 });
-
 test('normaliza valores numéricos sem aceitar negativos ou NaN', () => {
   assert.equal(numeroSeguro('125'), 125);
   assert.equal(numeroSeguro(Number.NaN), 0);

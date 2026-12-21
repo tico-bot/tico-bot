@@ -48,7 +48,7 @@ function shouldProcessMessageUpsert(type, message, nowSeconds = Date.now() / 100
 
   if (type === 'notify') return true;
 
-  const isInteractive = Boolean(extractInteractiveCommand(message.message));
+  const isInteractive = Boolean(extractInteractiveCommand(message));
   if (type === 'replace') return isInteractive;
   if (type !== 'append' || !isRecentAppendMessage(message, nowSeconds)) return false;
 

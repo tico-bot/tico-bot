@@ -2,7 +2,7 @@ services:
   - type: web
     name: tico-bot
     runtime: node
-    buildCommand: npm run check && npm run build
+    buildCommand: npm run check && npm run build && npx playwright install --with-deps chromium && apt-get update && apt-get install -y fonts-noto-color-emoji && fc-cache -f && fc-match "Noto Color Emoji"
     startCommand: node --max-http-header-size=65536 src/bot.js
     autoDeployTrigger: off
     envVars:

@@ -1,5 +1,6 @@
 'use strict';
 
+const { getInteractiveResponse } = require('@whiskeysockets/baileys');
 const { unwrapMessageContent } = require('../../utils/message-content');
 
 const INTERACTIVE_COMMANDS = Object.freeze({
@@ -149,7 +150,24 @@ function commandFromButtonLabel(value) {
  * Supports Native Flow and WhatsApp's legacy button/list reply wrappers.
  */
 function extractInteractiveCommand(rawContent) {
-  const content = unwrapMessageContent(rawContent) || {};
+  // O Baileys 7.2.4 normaliza quick replies, listas e native flow no mesmo formato.
+  // Aceita tanto um WAMessage completo como o conteúdo isolado, mantendo compatibilidade.
+  const message = rawContent?.message
+    ? rawContent
+    : { message: rawContent };
+  try {
+    const response = getInteractiveResponse(message);
+    if (response) {
+      const responseCommand = commandFromButtonId(response.id)
+        || commandFromButtonLabel(response.text);
+      if (responseCommand) return responseCommand;
+    }
+  } catch {
+    // Conteúdo malformado continua a passar pelo parser defensivo legado abaixo.
+  }
+
+  const rawMessageContent = rawContent?.message || rawContent;
+  const content = unwrapMessageContent(rawMessageContent) || {};
 
   const nativeResponse = content?.interactiveResponseMessage?.nativeFlowResponseMessage;
   const nativeCommand = commandFromParamsJson(nativeResponse?.paramsJson);

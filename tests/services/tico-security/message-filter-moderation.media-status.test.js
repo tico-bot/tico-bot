@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { classifyMessageTypes } = require('../../../src/utils/message-content');
 const {
+  isGroupStatusMention,
   obterViolacoesConteudo,
   processContentModerationMessage,
 } = require('../../../src/services/tico-security/message-filter-moderation');
@@ -37,7 +38,7 @@ test('detecta catálogo e mídia em cabeçalhos interativos sem confundir foto d
   }
 });
 
-test('Anti-Status detecta publicação de grupo marcada pelo WhatsApp e ignora aviso de menção e reação', () => {
+test('Anti-Status detecta publicação de grupo e ignora menção pessoal e reação', () => {
   const cfg = {
     antiStatusGrupoAtivo: true,
     antiStatusGrupoMode: 'del',
@@ -75,7 +76,7 @@ test('Anti-Status detecta publicação de grupo marcada pelo WhatsApp e ignora a
     key: { remoteJid: group, participant },
     isGroupStatus: true,
     message: {
-      groupStatusMentionMessage: {
+      statusMentionMessage: {
         message: { protocolMessage: { type: 25 } },
       },
     },
@@ -99,6 +100,100 @@ test('Anti-Status detecta publicação de grupo marcada pelo WhatsApp e ignora a
     },
   };
   assert.deepEqual(obterViolacoesConteudo(cfg, wrappedReaction.message, wrappedReaction), []);
+});
+
+test('Anti-Status identifica menções de status de grupo, inclusive em envelopes, mas ignora menções pessoais', async () => {
+  const cfg = { antiStatusGrupoAtivo: true, antiStatusGrupoMode: 'del' };
+  const protocolMessage = {
+    type: 25,
+    key: { id: 'status-mentioned-1', remoteJid: 'status@broadcast', participant },
+  };
+  const groupMention = {
+    key: { remoteJid: group, participant, id: 'mention-notice-1' },
+    message: { groupStatusMentionMessage: { message: { protocolMessage } } },
+  };
+  const wrappedGroupMention = {
+    key: { remoteJid: group, participant, id: 'mention-notice-2' },
+    message: {
+      ephemeralMessage: {
+        message: { groupStatusMentionMessage: { message: { protocolMessage } } },
+      },
+    },
+  };
+  const personalMention = {
+    key: { remoteJid: group, participant, id: 'personal-mention' },
+    message: { statusMentionMessage: { message: { protocolMessage } } },
+  };
+  const otherGroupMention = {
+    ...groupMention,
+    key: { ...groupMention.key, remoteJid: '120363000000000099@g.us' },
+  };
+
+  assert.equal(isGroupStatusMention(groupMention), true);
+  assert.equal(isGroupStatusMention(wrappedGroupMention), true);
+  assert.equal(isGroupStatusMention(personalMention), false);
+  assert.deepEqual(
+    obterViolacoesConteudo(cfg, groupMention.message, groupMention, { groupJid: group })
+      .map(item => item.command),
+    ['antistatus'],
+  );
+  assert.deepEqual(
+    obterViolacoesConteudo(cfg, wrappedGroupMention.message, wrappedGroupMention, { groupJid: group })
+      .map(item => item.command),
+    ['antistatus'],
+  );
+  assert.deepEqual(
+    obterViolacoesConteudo(cfg, personalMention.message, personalMention, { groupJid: group }),
+    [],
+  );
+  assert.deepEqual(
+    obterViolacoesConteudo(cfg, otherGroupMention.message, otherGroupMention, { groupJid: group }),
+    [],
+  );
+
+  const calls = [];
+  const sock = {
+    async sendMessage(_jid, payload, options) {
+      calls.push({ payload, options });
+      return {};
+    },
+  };
+  assert.equal(await processContentModerationMessage({
+    sock,
+    msg: groupMention,
+    content: groupMention.message,
+    jid: group,
+    senderJid: participant,
+    cfgGrupo: cfg,
+    isAdmin: async () => false,
+    getVerifiedGroupParticipant: async () => ({ id: participant }),
+  }), true);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].payload, { delete: groupMention.key });
+  assert.equal(calls[0].options, undefined,
+    'notificação de menção é apagada como mensagem do grupo, não como publicação de status');
+});
+
+test('Anti-Status apaga a notificação de menção quando não há participante local verificável', async () => {
+  const calls = [];
+  const msg = {
+    key: { remoteJid: group, id: 'mention-without-sender' },
+    message: {
+      groupStatusMentionMessage: {
+        message: { protocolMessage: { type: 25, key: { id: 'status-id' } } },
+      },
+    },
+  };
+  const handled = await processContentModerationMessage({
+    sock: { async sendMessage(_jid, payload, options) { calls.push({ payload, options }); return {}; } },
+    msg,
+    content: msg.message,
+    jid: group,
+    cfgGrupo: { antiStatusGrupoAtivo: true, antiStatusGrupoMode: 'adv_del' },
+  });
+
+  assert.equal(handled, true);
+  assert.deepEqual(calls, [{ payload: { delete: msg.key }, options: undefined }]);
 });
 
 test('Anti-Status só considera publicações identificadas no grupo de origem', () => {
