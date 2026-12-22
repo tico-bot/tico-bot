@@ -747,6 +747,15 @@ async function handleMessage(sock, msg) {
         }).catch(() => {});
 
         const timer = setTimeout(async () => {
+          // O desmute pode ter acontecido depois da mensagem que iniciou o timer.
+          // Só remove se este ainda for o timer activo e o participante continuar mutado.
+          const timersAtivos = global._muteTimers;
+          if (timersAtivos?.get(chaveTimer) !== timer) return;
+          if (!isMuted(jid, senderNorm, senderAlternateJids)) {
+            timersAtivos.delete(chaveTimer);
+            return;
+          }
+
           try {
             await sock.groupParticipantsUpdate(jid, [senderJid], 'remove');
           } catch (e) {

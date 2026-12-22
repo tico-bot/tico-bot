@@ -655,12 +655,14 @@ test('localiza somente ficheiros de áudio do gallery-dl e ordena-os pelo nome',
 });
 
 
-test('music-not-found message gives artist-search guidance and uses real line breaks', () => {
+test('music-not-found message uses the compact decorative frame and real line breaks', () => {
   const message = _getMusicNotFoundMessage('voltei pra putaria');
-  assert.match(message, /N\u00c3O ENCONTREI ESSA M\u00daSICA/);
-  assert.match(message, /\"voltei pra putaria\"/);
-  assert.match(message, /t\u00edtulo junto com o nome do artista/);
-  assert.equal(message.split(String.fromCharCode(10)).length, 4);
+  assert.match(message, /NÃO ENCONTREI ESSA MÚSICA/);
+  assert.match(message, /┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓/);
+  assert.match(message, /┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛/);
+  assert.ok(message.includes('Não encontrei áudio para *"voltei pra putaria"*.'));
+  assert.match(message, /Pesquise pelo título e pelo artista para facilitar a busca!/);
+  assert.equal(message.split(String.fromCharCode(10)).length, 6);
   assert.equal(message.includes(String.raw`\n`), false);
 });
 

@@ -129,14 +129,18 @@ test('/ppt mantém as regras e usa as novas reações por resultado', async () =
   assert.ok(mensagens[0][1].text.includes(PPT_EXTRA.vitoria.at(-1)));
 });
 
-test('/8ball mostra a pergunta e utiliza as 300 respostas extras', async () => {
+test('/8ball usa o cabeçalho compacto, mostra a pergunta e omite a ressalva', async () => {
   const { sock, msg, mensagens } = contexto();
   await comAleatorios([0.999999], () =>
     handle8ball(sock, msg, GROUP, 'O dia vai melhorar?')
   );
-  validarCartao(mensagens[0][1].text, 'BOLA 8 MÁGICA');
-  assert.match(mensagens[0][1].text, /O dia vai melhorar\?/);
-  assert.ok(mensagens[0][1].text.includes(OITO_BALL_EXTRA.nao.at(-1)));
+  const texto = mensagens[0][1].text;
+  assert.match(texto, /^┏┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┓\n┋✦ 🎱 BOLA 8 MÁGICA ✦\n┗┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┛/);
+  assert.match(texto, /┋• ❓ \*Pergunta:\* O dia vai melhorar\?/);
+  assert.match(texto, /┋• 🔮 \*Resposta:\*/);
+  assert.ok(texto.includes(OITO_BALL_EXTRA.nao.at(-1)));
+  assert.doesNotMatch(texto, /Resposta aleatória para entretenimento/);
+  assert.equal(texto.split('\n').length, 6);
 });
 
 test('/dado preserva o intervalo e adiciona comentários ao resultado', async () => {

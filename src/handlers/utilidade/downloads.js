@@ -1073,10 +1073,12 @@ function parseYtDlpJson(stdout) {
 function getMusicNotFoundMessage(nome) {
   const titulo = String(nome || '').trim();
   return [
-    '\u{1F50E} *N\u00c3O ENCONTREI ESSA M\u00daSICA*',
-    'N\u00e3o localizei um \u00e1udio correspondente a *"' + titulo + '"*.',
-    '',
-    'Experimente pesquisar pelo t\u00edtulo junto com o nome do artista. Assim, o Tico consegue encontrar a faixa certa!',
+    '┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓',
+    '┋✦ 🔎 NÃO ENCONTREI ESSA MÚSICA ✦',
+    '┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛',
+    '┋• Não encontrei áudio para *"' + titulo + '"*.',
+    '┋• Pesquise pelo título e pelo artista para facilitar a busca!',
+    '┗━━━━━━━━━━━━━━━━━━━━━━━━',
   ].join(String.fromCharCode(10));
 }
 

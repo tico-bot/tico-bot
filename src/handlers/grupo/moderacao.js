@@ -668,6 +668,17 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
       return;
     }
 
+    // Cancela também timers de remoção já iniciados, para que ninguém seja
+    // expulso por uma reincidência anterior depois do desmute em massa.
+    if (global._muteTimers instanceof Map) {
+      const prefixoTimer = `mute:${jid}:`;
+      for (const [chaveTimer, timer] of global._muteTimers) {
+        if (!chaveTimer.startsWith(prefixoTimer)) continue;
+        clearTimeout(timer);
+        global._muteTimers.delete(chaveTimer);
+      }
+    }
+
     clearMuted(jid);
     await enviarCartaoModeracao(sock, jid, msg, '🔊 PARTICIPANTES LIBERADOS', [
       `${count} participante(s) foram desmutados.`,

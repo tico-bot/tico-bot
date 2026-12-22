@@ -654,15 +654,15 @@ async function handle8ball(sock, msg, jid, caption) {
     ...OITO_BALL_EXTRA.nao,
   ];
   const resp = bancoCompleto[Math.floor(Math.random() * bancoCompleto.length)];
-  await sock.sendMessage(jid, {
-    text: montarCartaoJogo('🎱 *BOLA 8 MÁGICA*', [
-      `❓ *Pergunta:* ${caption.trim()}`,
-      '',
-      `🔮 *Resposta:* ${resp}`,
-      '',
-      '_Resposta aleatória para entretenimento; não use como orientação para decisões importantes._',
-    ]),
-  }, { quoted: msg });
+  const texto = [
+    '┏┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┓',
+    '┋✦ 🎱 BOLA 8 MÁGICA ✦',
+    '┗┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┛',
+    `┋• ❓ *Pergunta:* ${caption.trim()}`,
+    `┋• 🔮 *Resposta:* ${resp}`,
+    '┗━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join('\n');
+  await sock.sendMessage(jid, { text: texto }, { quoted: msg });
 }
 
 // ─── !ship
