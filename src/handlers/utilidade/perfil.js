@@ -36,7 +36,10 @@ function numeroSeguro(value, fallback = 0) {
 }
 
 function formatarCabecalhoPerfil(linhas = []) {
-  return formatarCartaoTicoOrnamentado('👤 PERFIL DO USUÁRIO', linhas);
+  const saida = formatarCartaoTicoOrnamentado('👤 PERFIL DO USUÁRIO', linhas).split(/\r?\n/u);
+  saida[0] = '┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓';
+  saida[2] = '┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛';
+  return saida.join('\n');
 }
 
 function adicionarSecaoPerfil(destino, titulo, linhas) {
@@ -66,6 +69,63 @@ function detectarMimeImagem(buffer) {
     buffer.subarray(8, 12).toString('ascii') === 'WEBP'
   ) return 'image/webp';
   return null;
+}
+
+const MAX_PROFILE_IMAGE_BYTES = 320 * 1024;
+
+async function obterFotoPerfil(sock, userInfo = {}, alvoJid = null, fetchImpl = globalThis.fetch) {
+  if (typeof sock?.profilePictureUrl !== 'function' || typeof fetchImpl !== 'function') return null;
+
+  const candidatos = [...new Set([
+    userInfo.resolvedJid,
+    userInfo.pnJid,
+    userInfo.jid,
+    userInfo.lidJid,
+    alvoJid,
+  ].filter(value => typeof value === 'string' && value.trim()))];
+
+  for (const candidato of candidatos) {
+    try {
+      const urlFoto = await sock.profilePictureUrl(candidato, 'image');
+      if (typeof urlFoto !== 'string' || !urlFoto.trim()) continue;
+      const url = new URL(urlFoto);
+      if (url.protocol !== 'https:') continue;
+
+      const response = await fetchImpl(url.toString(), {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response?.ok) continue;
+      const contentLength = Number(response.headers?.get?.('content-length') || 0);
+      if (contentLength > MAX_PROFILE_IMAGE_BYTES) continue;
+
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (!buffer.length || buffer.length > MAX_PROFILE_IMAGE_BYTES) continue;
+      const mime = detectarMimeImagem(buffer);
+      if (!mime) continue;
+      return { buffer, mimetype: mime };
+    } catch {
+      // O WhatsApp pode negar a foto para um alias; tenta o próximo PN/LID.
+    }
+  }
+
+  return null;
+}
+
+async function enviarPerfilComFoto(sock, jid, texto, mentions = [], msg = null, foto = null) {
+  const opcoes = msg ? { quoted: msg } : undefined;
+  const conteudo = foto?.buffer
+    ? {
+        image: foto.buffer,
+        mimetype: foto.mimetype,
+        caption: texto,
+        mentions,
+      }
+    : { text: texto, mentions };
+
+  // A foto e o perfil seguem na mesma mensagem, usando o texto como legenda.
+  await enviarMensagemSemCartao(sock, jid, conteudo, opcoes);
+  return Boolean(foto?.buffer);
 }
 
 function gerarCartaoPerfilHtml(dados = {}) {
@@ -589,14 +649,17 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   if (acessoriosText) relacionamento.push(`💎 Acessórios: ${acessoriosText}`);
   adicionarSecao('💗 RELACIONAMENTO', relacionamento);
 
-
   const texto = formatarCabecalhoPerfil(L);
-
   try {
-    // O /perfil volta ao formato tradicional: somente texto, sem foto ou cartão PNG.
-    await enviarMensagemSemCartao(sock, jid, { text: texto, mentions: mentionsList }, { quoted: msg });
+    const foto = await obterFotoPerfil(sock, userInfo, alvoJid);
+    await enviarPerfilComFoto(sock, jid, texto, mentionsList, msg, foto);
   } catch (error) {
-    logError('handlePerfil', error, 'Falha ao enviar perfil como texto');
+    logError('handlePerfil', error, 'Falha ao enviar foto com legenda; usando perfil em texto');
+    try {
+      await enviarPerfilComFoto(sock, jid, texto, mentionsList, msg, null);
+    } catch (fallbackError) {
+      logError('handlePerfil', fallbackError, 'Falha ao enviar perfil como texto de fallback');
+    }
   }
 }
 
@@ -663,5 +726,7 @@ module.exports = {
   adicionarSecaoPerfil,
   escaparHtml,
   detectarMimeImagem,
+  obterFotoPerfil,
+  enviarPerfilComFoto,
   gerarCartaoPerfilHtml,
 };

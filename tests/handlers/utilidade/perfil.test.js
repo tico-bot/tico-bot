@@ -16,26 +16,28 @@ const {
   adicionarSecaoPerfil,
   escaparHtml,
   detectarMimeImagem,
+  obterFotoPerfil,
+  enviarPerfilComFoto,
   gerarCartaoPerfilHtml,
 } = require('../../../src/handlers/utilidade/perfil');
 const { envolverSocketTico, enviarMensagemSemCartao } = require('../../../src/handlers/diversao/tico-ui');
 
-test('perfil utiliza cabeçalho ornamentado, laterais contínuas e divisórias entre secções', () => {
+test('perfil utiliza cabeçalho ornamentado compacto, laterais contínuas e divisórias entre secções', () => {
   const secoes = [];
   adicionarSecaoPerfil(secoes, '🪪 IDENTIFICAÇÃO', ['👤 *Nome:* Teste']);
   adicionarSecaoPerfil(secoes, '📊 ATIVIDADE', ['💬 Mensagens: *12*']);
 
   const linhas = formatarCabecalhoPerfil(secoes).split('\n');
-  assert.match(linhas[0], /^┏┉.*┓$/u);
+  assert.equal(linhas[0], '┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓');
   assert.equal(linhas[1], '┋✦ 👤 PERFIL DO USUÁRIO ✦');
-  assert.match(linhas[2], /^┗┉.*┛$/u);
+  assert.equal(linhas[2], '┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛');
   assert.match(linhas[3], /^┋✧ 🪪 IDENTIFICAÇÃO ✧$/u);
   assert.match(linhas[4], /^┋• 👤 \*Nome:\* Teste$/u);
   assert.equal(linhas[5], '┋━━━━━━━━━━━━━━━━━━━━━━━━');
   assert.match(linhas[6], /^┋✧ 📊 ATIVIDADE ✧$/u);
   assert.match(linhas[7], /^┋• 💬 Mensagens: \*12\*$/u);
   assert.match(linhas[8], /^┋━+$/u);
-  assert.ok(linhas.slice(1).every(linha => linha.startsWith('┋') || linha.startsWith('┗')));
+  assert.ok(linhas.slice(3).every(linha => linha.startsWith('┋')));
 });
 
 test('escapa conteúdo dinâmico antes de inserir valores no HTML do perfil', () => {
@@ -81,6 +83,104 @@ test('identifica os formatos de imagem aceites para incorporar a fotografia do p
   assert.equal(detectarMimeImagem(null), null);
 });
 
+test('obtém foto do perfil usando os aliases PN/LID e devolve Buffer de imagem validado', async () => {
+  const chamadas = [];
+  const imagem = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const sock = {
+    async profilePictureUrl(jid, tipo) {
+      chamadas.push([jid, tipo]);
+      if (jid === 'user@s.whatsapp.net') throw new Error('Foto indisponível para PN');
+      return 'https://pps.whatsapp.net/profile-picture';
+    },
+  };
+  const fetchFake = async url => ({
+    ok: true,
+    headers: { get: () => String(imagem.length) },
+    arrayBuffer: async () => imagem.buffer.slice(imagem.byteOffset, imagem.byteOffset + imagem.byteLength),
+  });
+
+  const foto = await obterFotoPerfil(sock, {
+    resolvedJid: 'user@s.whatsapp.net',
+    lidJid: 'user@lid',
+  }, 'user@lid', fetchFake);
+
+  assert.deepEqual(chamadas, [
+    ['user@s.whatsapp.net', 'image'],
+    ['user@lid', 'image'],
+  ]);
+  assert.ok(Buffer.isBuffer(foto.buffer));
+  assert.equal(foto.mimetype, 'image/png');
+  assert.deepEqual(foto.buffer, imagem);
+});
+
+test('não incorpora imagem de perfil com URL insegura ou conteúdo que não seja imagem', async () => {
+  const imagemInvalida = Buffer.from('conteúdo não é imagem');
+  const sock = { profilePictureUrl: async () => 'http://example.com/avatar.jpg' };
+  const fetchFake = async () => ({
+    ok: true,
+    headers: { get: () => String(imagemInvalida.length) },
+    arrayBuffer: async () => imagemInvalida.buffer.slice(imagemInvalida.byteOffset, imagemInvalida.byteOffset + imagemInvalida.byteLength),
+  });
+  assert.equal(await obterFotoPerfil(sock, { resolvedJid: 'user@s.whatsapp.net' }, null, fetchFake), null);
+});
+
+test('envia a foto e o texto do perfil juntos na mesma mensagem, usando legenda', async () => {
+  const mensagens = [];
+  const socketOriginal = {
+    async sendMessage(jid, payload, options) {
+      mensagens.push({ jid, payload, options });
+    },
+  };
+  const socketDecorado = envolverSocketTico(socketOriginal);
+  const imagem = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const texto = formatarCabecalhoPerfil(['🪪 IDENTIFICAÇÃO', '👤 *Nome:* Teste']);
+  const mentions = ['5511999999999@s.whatsapp.net'];
+  const quoted = { key: { id: 'perfil-teste' } };
+
+  const usouFoto = await enviarPerfilComFoto(
+    socketDecorado,
+    '120363000000000000@g.us',
+    texto,
+    mentions,
+    quoted,
+    { buffer: imagem, mimetype: 'image/png' },
+  );
+
+  assert.equal(usouFoto, true);
+  assert.equal(mensagens.length, 1);
+  assert.deepEqual(mensagens[0].payload, {
+    image: imagem,
+    mimetype: 'image/png',
+    caption: texto,
+    mentions,
+  });
+  assert.deepEqual(mensagens[0].options, { quoted });
+});
+
+test('envia o perfil somente em texto quando o usuário não tem foto', async () => {
+  const mensagens = [];
+  const socketOriginal = {
+    async sendMessage(jid, payload, options) {
+      mensagens.push({ jid, payload, options });
+    },
+  };
+  const socketDecorado = envolverSocketTico(socketOriginal);
+  const texto = formatarCabecalhoPerfil(['🪪 IDENTIFICAÇÃO', '👤 *Nome:* Teste']);
+
+  const usouFoto = await enviarPerfilComFoto(
+    socketDecorado,
+    '120363000000000000@g.us',
+    texto,
+    [],
+    { key: { id: 'perfil-sem-foto' } },
+    null,
+  );
+
+  assert.equal(usouFoto, false);
+  assert.equal(mensagens.length, 1);
+  assert.deepEqual(mensagens[0].payload, { text: texto, mentions: [] });
+});
+
 test('envio do perfil não recebe a moldura automática do socket decorado', async () => {
   const mensagens = [];
   const socketOriginal = {
@@ -99,8 +199,10 @@ test('envio do perfil não recebe a moldura automática do socket decorado', asy
   assert.equal(mensagens.length, 1);
   assert.equal(mensagens[0].payload.text, texto);
   const linhas = mensagens[0].payload.text.split('\n');
-  assert.match(linhas[0], /^┏┉.*┓$/u);
-  assert.ok(linhas.slice(1).every((linha, index) => index === 1 ? linha.startsWith('┗') : linha.startsWith('┋')));
+  assert.equal(linhas[0], '┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓');
+  assert.equal(linhas[1], '┋✦ 👤 PERFIL DO USUÁRIO ✦');
+  assert.equal(linhas[2], '┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛');
+  assert.ok(linhas.slice(3).every(linha => linha.startsWith('┋')));
 });
 test('normaliza valores numéricos sem aceitar negativos ou NaN', () => {
   assert.equal(numeroSeguro('125'), 125);
