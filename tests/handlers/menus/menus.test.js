@@ -212,56 +212,93 @@ test('menus do índice principal são disponibilizados pela navegação interati
   assert.doesNotMatch(principalSource, /criarTextoMenuTradicional|enviarMensagemSemCartao/u);
 });
 
-test('/menu no privado envia o menu Native Flow e prepara as respostas interativas', async () => {
+test('/menu privado usa cartão ilustrado e seletor compacto single_select nas categorias', async () => {
   const jidPrivado = '5511999999999@s.whatsapp.net';
   const msgPrivada = { key: { remoteJid: jidPrivado }, message: {} };
   const relays = [];
+  let sendMessageCalls = 0;
+  let uploadCalls = 0;
   const sockInterativo = {
     user: { id: '5511888888888@s.whatsapp.net' },
+    waUploadToServer: async () => {
+      uploadCalls += 1;
+      return {
+        mediaUrl: 'https://mmg.whatsapp.net/menu-integration-image-test',
+        directPath: '/v/t62.7118-24/menu-integration-image-test',
+      };
+    },
     relayMessage: async (destino, message, options) => {
       relays.push({ destino, message, options });
+      return 'SERVER-ACK-' + relays.length;
     },
+    sendMessage: async () => {
+      sendMessageCalls += 1;
+      return {};
+    },
+  };
+  const getButtons = message => message.interactiveMessage.nativeFlowMessage.buttons;
+  const getParams = button => JSON.parse(button.buttonParamsJson);
+  const answer = id => ({
+    interactiveResponseMessage: {
+      nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }) },
+    },
+  });
+  const assertPrivateRelay = relay => {
+    assert.equal(relay.destino, jidPrivado);
+    assert.deepEqual(relay.options.additionalNodes.map(node => node.tag), ['biz']);
+    assert.equal(relay.options.additionalNodes[0].content[0].attrs.type, 'native_flow');
+    assert.equal(relay.options.additionalNodes[0].content[0].content[0].attrs.name, 'mixed');
+    assert.equal(relay.options.awaitServerAck, true);
   };
 
   await menus.handleMenu(sockInterativo, msgPrivada, jidPrivado, '/menu', () => '/');
 
-  assert.equal(relays.length, 1, 'o /menu privado não enviou uma mensagem Native Flow');
-  assert.equal(relays[0].destino, jidPrivado);
-  const interactive = relays[0].message.interactiveMessage;
-  assert.ok(interactive, 'a mensagem privada não contém InteractiveMessage');
-  assert.equal(interactive.nativeFlowMessage.buttons.length, 2);
+  assert.equal(relays.length, 1, 'o /menu privado não enviou o cartão principal pelo relay');
+  assert.equal(sendMessageCalls, 0, 'o menu privado não deve usar sendMessage');
+  assertPrivateRelay(relays[0]);
+  const menuPrincipal = relays[0].message.interactiveMessage;
+  assert.ok(menuPrincipal, 'o menu principal não usa interactiveMessage');
+  assert.equal(menuPrincipal.header.title, '🔥 TICO BOT 🔥');
+  assert.equal(menuPrincipal.header.hasMediaAttachment, true);
+  assert.equal(menuPrincipal.header.imageMessage.url, 'https://mmg.whatsapp.net/menu-integration-image-test');
+  assert.equal(uploadCalls, 1, 'a imagem do menu principal deve ser enviada no upload do Baileys');
+  const botoesPrincipal = getButtons(relays[0].message);
+  assert.deepEqual(botoesPrincipal.map(button => button.name), ['quick_reply', 'quick_reply']);
+  const idsPrincipais = botoesPrincipal.map(getParams).map(params => params.id);
+  assert.deepEqual(idsPrincipais, ['tico:menu:categories', 'tico:menu:support']);
+  assert.equal(extractInteractiveCommand(answer(idsPrincipais[0])), '/menu categorias');
+  assert.equal(extractInteractiveCommand(answer(idsPrincipais[1])), '/menu suporte');
 
-  const categories = JSON.parse(interactive.nativeFlowMessage.buttons[0].buttonParamsJson);
-  assert.equal(categories.id, 'tico:menu:categories');
-  assert.equal(extractInteractiveCommand({
-    interactiveResponseMessage: {
-      nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id: categories.id }) },
+  const answerRow = id => ({
+    listResponseMessage: {
+      singleSelectReply: { selectedRowId: id },
     },
-  }), '/menu categorias');
-
-  assert.ok(relays[0].options.additionalNodes.some(node => node.tag === 'bot'),
-    'o envio privado deve incluir o nó de Native Flow para conversas individuais');
+  });
 
   await menus.handleMenu(sockInterativo, msgPrivada, jidPrivado, '/menu categorias', () => '/');
-  assert.equal(relays.length, 2, 'a selecção de categorias não abriu a lista interactiva');
-  const categorias = JSON.parse(relays[1].message.interactiveMessage.nativeFlowMessage.buttons[0].buttonParamsJson);
-  const jogos = categorias.sections[0].rows.find(row => row.id === 'tico:menu:category:games');
-  assert.ok(jogos, 'a lista não contém a categoria de jogos');
-  assert.equal(extractInteractiveCommand({
-    interactiveResponseMessage: {
-      nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id: jogos.id }) },
-    },
-  }), '/menu categoria games');
+  assert.equal(relays.length, 2, 'as categorias não foram enviadas como Native Flow');
+  assertPrivateRelay(relays[1]);
+  const botoesCategorias = getButtons(relays[1].message);
+  assert.equal(botoesCategorias.length, 1, 'o privado deve usar um seletor compacto');
+  assert.equal(botoesCategorias[0].name, 'single_select');
+  const paramsCategorias = getParams(botoesCategorias[0]);
+  assert.equal(paramsCategorias.title, 'Ver categorias');
+  const jogos = paramsCategorias.sections.flatMap(section => section.rows)
+    .find(row => row.id === 'tico:menu:category:games');
+  assert.ok(jogos, 'a lista de categorias não contém jogos');
+  assert.equal(extractInteractiveCommand(answerRow(jogos.id)), '/menu categoria games');
 
   await menus.handleMenu(sockInterativo, msgPrivada, jidPrivado, '/menu categoria games', () => '/');
-  assert.equal(relays.length, 3, 'a selecção da categoria não abriu o submenu');
-  const submenu = JSON.parse(relays[2].message.interactiveMessage.nativeFlowMessage.buttons[0].buttonParamsJson);
-  assert.equal(submenu.sections[0].rows[0].id, 'tico:menu:open:menujogos');
-  assert.equal(extractInteractiveCommand({
-    interactiveResponseMessage: {
-      nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id: submenu.sections[0].rows[0].id }) },
-    },
-  }), '/menujogos');
+  assert.equal(relays.length, 3, 'a categoria não abriu o submenu Native Flow');
+  assertPrivateRelay(relays[2]);
+  const submenu = getButtons(relays[2].message);
+  assert.equal(submenu.length, 1);
+  assert.equal(submenu[0].name, 'single_select');
+  const paramsSubmenu = getParams(submenu[0]);
+  const abrirJogos = paramsSubmenu.sections.flatMap(section => section.rows)
+    .find(row => row.id === 'tico:menu:open:menujogos');
+  assert.ok(abrirJogos);
+  assert.equal(extractInteractiveCommand(answerRow(abrirJogos.id)), '/menujogos');
 });
 
 test('/menuadm contém categorias e comandos sem cabeçalho ou explicações antigas', async () => {

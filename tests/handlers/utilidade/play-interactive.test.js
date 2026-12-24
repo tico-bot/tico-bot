@@ -1,18 +1,26 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
-const { WAMessageStubType } = require('@whiskeysockets/baileys');
+const { WAMessageStubType, generateWAMessage } = require('@whiskeysockets/baileys');
 const {
   buildNativeFlowMessage,
+  buildWhatsAppListContent,
   buildPlayInteractiveMessage,
   buildPlayInteractiveRelayNodes,
   extractPlayInteractiveCommand,
   shouldProcessPlayInteractiveUpsert,
   shouldProcessMessageUpsert,
   sendNativeFlowList,
+  sendWhatsAppList,
   sendPlayInteractiveMenu,
+  MENU_INTERACTION_IDS,
+  buildMenuCategoryInteractionId,
+  buildMenuOpenInteractionId,
 } = require('../../../src/handlers/utilidade/play-interactive');
+const menusHandler = require('../../../src/handlers/menus');
 
 const CHAT = '5511999999999@s.whatsapp.net';
 const GROUP = '120363000000000000@g.us';
@@ -121,6 +129,20 @@ test('listas Native Flow recusam mais de dez opções e IDs duplicados', () => {
   }), /identificadores.*únicos/u);
 });
 
+test('Native Flow aceita até dez respostas rápidas e rejeita a décima primeira', () => {
+  const buttons = Array.from({ length: 10 }, (_, index) => ({
+    label: 'Opção ' + (index + 1),
+    id: 'opcao-' + (index + 1),
+  }));
+
+  const generated = buildNativeFlowMessage(GROUP, USER, { buttons });
+  assert.equal(generated.message.interactiveMessage.nativeFlowMessage.buttons.length, 10);
+
+  assert.throws(() => buildNativeFlowMessage(GROUP, USER, {
+    buttons: [...buttons, { label: 'Extra', id: 'opcao-extra' }],
+  }), /até dez botões rápidos/u);
+});
+
 test('monta os nós binários biz/interactive/native_flow necessários para o WhatsApp', () => {
   assert.deepEqual(buildPlayInteractiveRelayNodes(GROUP), [{
     tag: 'biz',
@@ -136,11 +158,16 @@ test('monta os nós binários biz/interactive/native_flow necessários para o Wh
   }]);
 });
 
-test('acrescenta bot/biz_bot às mensagens interativas privadas, sem mudar grupos', () => {
-  const nodes = buildPlayInteractiveRelayNodes(CHAT);
-  assert.equal(nodes[0].tag, 'biz');
-  assert.deepEqual(nodes[1], { tag: 'bot', attrs: { biz_bot: '1' } });
-  assert.equal(buildPlayInteractiveRelayNodes('123456789@g.us').length, 1);
+test('mensagens Native Flow usam apenas biz em conversas privadas PN/LID e grupos', () => {
+  for (const jid of [CHAT, '105000000000001@lid']) {
+    const nodes = buildPlayInteractiveRelayNodes(jid);
+    assert.deepEqual(nodes.map(node => node.tag), ['biz']);
+    assert.equal(nodes[0].content[0].attrs.type, 'native_flow');
+    assert.equal(nodes[0].content[0].content[0].attrs.name, 'mixed');
+  }
+
+  const groupNodes = buildPlayInteractiveRelayNodes('123456789@g.us');
+  assert.deepEqual(groupNodes.map(node => node.tag), ['biz']);
 });
 
 test('converte apenas as respostas interativas reservadas do /play em comandos existentes', () => {
@@ -189,7 +216,7 @@ test('envia o cartão pela API interactive do Baileys sem relayMessage manual', 
   assert.equal(await sendPlayInteractiveMenu({}, GROUP), false);
 });
 
-test('envia respostas rápidas no privado com relayMessage e o nó bot/biz_bot', async () => {
+test('envia respostas rápidas no privado com relayMessage e apenas o nó biz', async () => {
   let relayed = null;
   const sock = {
     user: { id: USER },
@@ -205,18 +232,104 @@ test('envia respostas rápidas no privado com relayMessage e o nó bot/biz_bot',
     relayed.message.interactiveMessage.nativeFlowMessage.buttons.map(button => button.name),
     ['quick_reply', 'quick_reply'],
   );
-  assert.deepEqual(relayed.relayOptions.additionalNodes, [
-    { tag: 'bot', attrs: { biz_bot: '1' } },
-  ]);
+  assert.deepEqual(relayed.relayOptions.additionalNodes.map(node => node.tag), ['biz']);
+  assert.equal(relayed.relayOptions.additionalNodes[0].content[0].attrs.type, 'native_flow');
+  assert.equal(relayed.relayOptions.awaitServerAck, true);
 });
 
-test('envia listas single_select no privado com o nó bot/biz_bot', async () => {
+test('envia Native Flow pelo caminho privado também quando o destinatário é @lid', async () => {
+  const jidLid = '105000000000001@lid';
   let relayed = null;
   const sock = {
     user: { id: USER },
-    async sendMessage() { assert.fail('O privado não deve usar o envio sem nó bot.'); },
+    async sendMessage() { assert.fail('O privado @lid não deve usar o envio sem relayMessage.'); },
     async relayMessage(jid, message, relayOptions) {
       relayed = { jid, message, relayOptions };
+    },
+  };
+
+  assert.equal(await sendPlayInteractiveMenu(sock, jidLid, { bodyText: DETAILS }), true);
+  assert.equal(relayed.jid, jidLid);
+  assert.deepEqual(relayed.relayOptions.additionalNodes.map(node => node.tag), ['biz']);
+  assert.equal(relayed.message.interactiveMessage.nativeFlowMessage.buttons.length, 2);
+  assert.equal(relayed.relayOptions.awaitServerAck, true);
+});
+
+test('mantém a imagem no cabeçalho da mesma mensagem Native Flow privada', async () => {
+  let relayed = null;
+  let uploadCalls = 0;
+  const imageBuffer = fs.readFileSync(path.resolve(__dirname, '../../../TicoNatal2.png'));
+  const sock = {
+    user: { id: USER },
+    waUploadToServer: async () => {
+      uploadCalls += 1;
+      return {
+        mediaUrl: 'https://mmg.whatsapp.net/native-flow-image-test',
+        directPath: '/v/t62.7118-24/native-flow-image-test',
+      };
+    },
+    async sendMessage() { assert.fail('O privado deve usar relayMessage.'); },
+    async relayMessage(jid, message, relayOptions) {
+      relayed = { jid, message, relayOptions };
+      return 'SERVER-ACK-IMAGE-01';
+    },
+  };
+
+  assert.equal(await sendPlayInteractiveMenu(sock, CHAT, {
+    bodyText: DETAILS,
+    imageBuffer,
+  }), true);
+  const interactive = relayed.message.interactiveMessage;
+  assert.equal(interactive.header.hasMediaAttachment, true);
+  assert.equal(interactive.header.imageMessage.url, 'https://mmg.whatsapp.net/native-flow-image-test');
+  assert.ok(uploadCalls > 0, 'a mídia precisa ser enviada pelo upload do Baileys');
+  assert.equal(relayed.relayOptions.awaitServerAck, true);
+});
+
+test('Native Flow privado @lid preserva a imagem no mesmo cartão com dois botões', async () => {
+  const jidLid = '105000000000001@lid';
+  let relayed = null;
+  let uploadCalls = 0;
+  const imageBuffer = fs.readFileSync(path.resolve(__dirname, '../../../TicoNatal2.png'));
+  const sock = {
+    user: { id: USER },
+    waUploadToServer: async () => {
+      uploadCalls += 1;
+      return {
+        mediaUrl: 'https://mmg.whatsapp.net/native-flow-lid-image-test',
+        directPath: '/v/t62.7118-24/native-flow-lid-image-test',
+      };
+    },
+    async sendMessage() { assert.fail('O privado LID deve usar relayMessage.'); },
+    async relayMessage(jid, message, relayOptions) {
+      relayed = { jid, message, relayOptions };
+      return 'SERVER-ACK-LID-IMAGE-01';
+    },
+  };
+
+  assert.equal(await sendPlayInteractiveMenu(sock, jidLid, {
+    bodyText: DETAILS,
+    imageBuffer,
+  }), true);
+
+  const interactive = relayed.message.interactiveMessage;
+  assert.equal(relayed.jid, jidLid);
+  assert.equal(interactive.header.hasMediaAttachment, true);
+  assert.equal(interactive.header.imageMessage.url, 'https://mmg.whatsapp.net/native-flow-lid-image-test');
+  assert.equal(interactive.nativeFlowMessage.buttons.length, 2);
+  assert.deepEqual(relayed.relayOptions.additionalNodes.map(node => node.tag), ['biz']);
+  assert.equal(relayed.relayOptions.awaitServerAck, true);
+  assert.ok(uploadCalls > 0);
+});
+
+test('sendNativeFlowList usa o seletor single_select compacto no privado sem imagem', async () => {
+  let relayed = null;
+  const sock = {
+    user: { id: USER },
+    async sendMessage() { assert.fail('O privado não deve usar sendMessage.'); },
+    async relayMessage(jid, message, relayOptions) {
+      relayed = { jid, message, relayOptions };
+      return 'SERVER-ACK-CATEGORIES';
     },
   };
 
@@ -234,13 +347,339 @@ test('envia listas single_select no privado com o nó bot/biz_bot', async () => 
   }), true);
 
   assert.equal(relayed.jid, CHAT);
-  const nativeButton = relayed.message.interactiveMessage.nativeFlowMessage.buttons[0];
-  assert.equal(nativeButton.name, 'single_select');
-  const params = JSON.parse(nativeButton.buttonParamsJson);
+  const nativeButtons = relayed.message.interactiveMessage.nativeFlowMessage.buttons;
+  assert.equal(nativeButtons.length, 1);
+  assert.equal(nativeButtons[0].name, 'single_select');
+  const params = JSON.parse(nativeButtons[0].buttonParamsJson);
   assert.equal(params.title, 'Ver categorias');
-  assert.deepEqual(relayed.relayOptions.additionalNodes, [
-    { tag: 'bot', attrs: { biz_bot: '1' } },
+  assert.deepEqual(params.sections[0].rows.map(row => row.id), [
+    'tico:menu:category:stickers',
+    'tico:menu:category:admin',
   ]);
+  assert.deepEqual(relayed.relayOptions.additionalNodes.map(node => node.tag), ['biz']);
+  assert.equal(relayed.relayOptions.additionalNodes[0].content[0].attrs.type, 'native_flow');
+  assert.equal(relayed.relayOptions.awaitServerAck, true);
+});
+
+test('converte listas clássicas em quick replies privadas com imagem no mesmo payload', async () => {
+  let relayed = null;
+  let uploadCalls = 0;
+  const imageBuffer = fs.readFileSync(path.resolve(__dirname, '../../../TicoNatal2.png'));
+  const sock = {
+    user: { id: USER },
+    waUploadToServer: async () => {
+      uploadCalls += 1;
+      return {
+        mediaUrl: 'https://mmg.whatsapp.net/private-list-image-test',
+        directPath: '/v/t62.7118-24/private-list-image-test',
+      };
+    },
+    async sendMessage() { assert.fail('Lista privada não deve usar sendMessage.'); },
+    async relayMessage(jid, message, relayOptions) {
+      relayed = { jid, message, relayOptions };
+      return 'SERVER-ACK-LIST-01';
+    },
+  };
+
+  assert.equal(await sendWhatsAppList(sock, CHAT, {
+    title: '📋 CATEGORIAS DO TICO',
+    subtitle: 'Selecione uma categoria',
+    bodyText: 'Escolha uma área para consultar os menus disponíveis.',
+    footer: 'Tico Bot · Menu principal',
+    imageBuffer,
+    buttonTitle: 'Ver categorias',
+    sections: [{
+      title: 'Categorias disponíveis',
+      rows: [
+        { title: 'Figurinhas', id: 'tico:menu:category:stickers' },
+        { title: 'Diversão & Jogos', id: 'tico:menu:category:games' },
+      ],
+    }],
+  }), true);
+
+  assert.equal(relayed.jid, CHAT);
+  const interactive = relayed.message.interactiveMessage;
+  assert.ok(interactive, 'o privado deve usar interactiveMessage');
+  assert.equal(interactive.header.title, '📋 CATEGORIAS DO TICO');
+  assert.equal(interactive.header.subtitle, 'Selecione uma categoria');
+  assert.equal(interactive.header.hasMediaAttachment, true);
+  assert.equal(interactive.header.imageMessage.url, 'https://mmg.whatsapp.net/private-list-image-test');
+  assert.match(interactive.body.text, /Escolha uma área para consultar os menus disponíveis/u);
+  assert.equal(interactive.footer.text, 'Tico Bot · Menu principal');
+  const buttons = interactive.nativeFlowMessage.buttons;
+  assert.deepEqual(buttons.map(button => button.name), ['quick_reply', 'quick_reply']);
+  assert.deepEqual(buttons.map(button => JSON.parse(button.buttonParamsJson).id), [
+    'tico:menu:category:stickers',
+    'tico:menu:category:games',
+  ]);
+  assert.deepEqual(relayed.relayOptions.additionalNodes.map(node => node.tag), ['biz']);
+  assert.equal(relayed.relayOptions.additionalNodes[0].content[0].attrs.type, 'native_flow');
+  assert.equal(relayed.relayOptions.additionalNodes[0].content[0].content[0].attrs.name, 'mixed');
+  assert.equal(relayed.relayOptions.awaitServerAck, true);
+  assert.ok(uploadCalls > 0, 'a mídia precisa ser enviada pelo upload do Baileys');
+});
+
+test('listas clássicas em JID LID também viram quick replies Native Flow', async () => {
+  const jidLid = '105000000000001@lid';
+  let relayed = null;
+  const sock = {
+    user: { id: USER },
+    async sendMessage() { assert.fail('O LID privado não deve usar sendMessage.'); },
+    async relayMessage(jid, message, relayOptions) {
+      relayed = { jid, message, relayOptions };
+      return 'SERVER-ACK-LID-01';
+    },
+  };
+
+  assert.equal(await sendWhatsAppList(sock, jidLid, {
+    title: 'Menu privado LID',
+    buttonTitle: 'Abrir',
+    sections: [{ title: 'Opções', rows: [{ title: 'Jogos', id: 'tico:menu:category:games' }] }],
+  }), true);
+
+  assert.equal(relayed.jid, jidLid);
+  const buttons = relayed.message.interactiveMessage.nativeFlowMessage.buttons;
+  assert.equal(buttons[0].name, 'quick_reply');
+  assert.equal(JSON.parse(buttons[0].buttonParamsJson).id, 'tico:menu:category:games');
+  assert.deepEqual(relayed.relayOptions.additionalNodes, buildPlayInteractiveRelayNodes(jidLid));
+  assert.deepEqual(relayed.relayOptions.additionalNodes.map(node => node.tag), ['biz']);
+  assert.equal(relayed.relayOptions.awaitServerAck, true);
+});
+
+test('lista privada não cai silenciosamente em sendMessage quando relayMessage não existe', async () => {
+  let sendCalls = 0;
+  const sock = {
+    async sendMessage() { sendCalls += 1; },
+  };
+
+  await assert.rejects(
+    () => sendWhatsAppList(sock, CHAT, {
+      title: 'Lista',
+      buttonTitle: 'Abrir',
+      sections: [{ title: 'Opções', rows: [{ title: 'Uma opção', id: 'one' }] }],
+    }),
+    /relayMessage/u,
+  );
+  assert.equal(sendCalls, 0);
+});
+
+test('listas de grupo também usam Native Flow quick_reply em vez de listMessage clássico', async () => {
+  let sent = null;
+  const sock = {
+    async sendMessage(jid, content) { sent = { jid, content }; return {}; },
+    async relayMessage() { assert.fail('Grupos usam sendMessage com Native Flow do Baileys.'); },
+  };
+
+  assert.equal(await sendWhatsAppList(sock, GROUP, {
+    title: '📋 CATEGORIAS DO TICO',
+    subtitle: 'Selecione uma categoria',
+    bodyText: 'Escolha uma categoria.',
+    footer: 'Tico Bot · Menu principal',
+    buttonTitle: 'Abrir',
+    sections: [{ title: 'Opções', rows: [
+      { title: 'Figurinhas', id: 'tico:menu:category:stickers' },
+      { title: 'Diversão & Jogos', id: 'tico:menu:category:games' },
+    ] }],
+  }), true);
+
+  assert.equal(sent.jid, GROUP);
+  assert.deepEqual(Object.keys(sent.content), ['interactive']);
+  assert.equal(sent.content.interactive.header.title, '📋 CATEGORIAS DO TICO');
+  assert.equal(sent.content.interactive.header.subtitle, 'Selecione uma categoria');
+  assert.equal(sent.content.interactive.body, 'Escolha uma categoria.');
+  const buttons = sent.content.interactive.nativeFlow.buttons;
+  assert.deepEqual(buttons.map(button => button.type), ['quick_reply', 'quick_reply']);
+  assert.deepEqual(buttons.map(button => button.id), [
+    'tico:menu:category:stickers',
+    'tico:menu:category:games',
+  ]);
+  assert.equal(extractPlayInteractiveCommand({
+    templateButtonReplyMessage: {
+      selectedId: buttons[1].id,
+      selectedDisplayText: buttons[1].text,
+    },
+  }), '/menu categoria games');
+});
+
+test('fluxo completo do /menu em grupo mantém cartão e categorias em Native Flow', async () => {
+  const sent = [];
+  const sock = {
+    user: { id: USER },
+    async sendMessage(jid, content, options) {
+      sent.push({ jid, content, options });
+      return { key: { id: 'MENU-GROUP-' + sent.length } };
+    },
+  };
+  const msg = { key: { remoteJid: GROUP } };
+
+  await menusHandler.handleMenu(sock, msg, GROUP, '/menu', () => '/');
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].content.interactive.header.image, 'o cartão principal deve manter a imagem');
+  const mainButtons = sent[0].content.interactive.nativeFlow.buttons;
+  assert.deepEqual(mainButtons.map(button => button.id), [
+    'tico:menu:categories',
+    'tico:menu:support',
+  ]);
+
+  const categoryCommand = extractPlayInteractiveCommand({
+    templateButtonReplyMessage: {
+      selectedId: mainButtons[0].id,
+      selectedDisplayText: mainButtons[0].text,
+    },
+  });
+  assert.equal(categoryCommand, '/menu categorias');
+
+  await menusHandler.handleMenu(sock, msg, GROUP, categoryCommand, () => '/');
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].content.interactive.header.title, '📋 CATEGORIAS DO TICO');
+  const categoryButtons = sent[1].content.interactive.nativeFlow.buttons;
+  assert.equal(categoryButtons.length, 1, 'as categorias devem aparecer dentro de um seletor compacto');
+  assert.equal(categoryButtons[0].type, 'single_select');
+  assert.equal(categoryButtons[0].title, 'Ver categorias');
+
+  const gamesRow = categoryButtons[0].sections.flatMap(section => section.rows)
+    .find(row => row.id === 'tico:menu:category:games');
+  assert.ok(gamesRow, 'a categoria Jogos deve estar disponível');
+  const gamesCommand = extractPlayInteractiveCommand({
+    listResponseMessage: {
+      singleSelectReply: { selectedRowId: gamesRow.id },
+    },
+  });
+  assert.equal(gamesCommand, '/menu categoria games');
+
+  await menusHandler.handleMenu(sock, msg, GROUP, gamesCommand, () => '/');
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].content.interactive.header.title, '🎮 Diversão & Jogos');
+  const submenuButtons = sent[2].content.interactive.nativeFlow.buttons;
+  assert.equal(submenuButtons.length, 1);
+  assert.equal(submenuButtons[0].type, 'single_select');
+  assert.deepEqual(submenuButtons[0].sections[0].rows.map(row => row.id), [
+    'tico:menu:open:menujogos',
+    'tico:menu:open:menuppp',
+    'tico:menu:categories',
+  ]);
+});
+
+test('sendNativeFlowList restaura o seletor single_select compacto nos grupos', async () => {
+  let sent = null;
+  const sock = {
+    async sendMessage(jid, content) {
+      sent = { jid, content };
+      return { key: { id: 'GROUP-NATIVE-LIST' } };
+    },
+  };
+
+  assert.equal(await sendNativeFlowList(sock, GROUP, {
+    title: '📋 CATEGORIAS DO TICO',
+    subtitle: 'Selecione uma categoria',
+    bodyText: 'Escolha uma área para consultar os menus disponíveis.',
+    footer: 'Tico Bot · Menu principal',
+    buttonTitle: 'Ver categorias',
+    sections: [{
+      title: 'Categorias disponíveis',
+      rows: [
+        { title: 'Figurinhas & Efeitos', id: 'tico:menu:category:stickers' },
+        { title: 'Diversão & Jogos', id: 'tico:menu:category:games' },
+        { title: 'Economia & Mercado', id: 'tico:menu:category:economy' },
+        { title: '🏠 Menu principal', id: 'tico:menu:home' },
+      ],
+    }],
+  }), true);
+
+  assert.equal(sent.jid, GROUP);
+  const buttons = sent.content.interactive.nativeFlow.buttons;
+  assert.equal(buttons.length, 1, 'o visual antigo usa um único botão seletor');
+  assert.equal(buttons[0].type, 'single_select');
+  assert.equal(buttons[0].title, 'Ver categorias');
+  assert.equal(buttons[0].sections[0].title, 'Categorias disponíveis');
+  assert.deepEqual(buttons[0].sections[0].rows.map(row => row.id), [
+    'tico:menu:category:stickers',
+    'tico:menu:category:games',
+    'tico:menu:category:economy',
+    'tico:menu:home',
+  ]);
+  assert.equal(extractPlayInteractiveCommand({
+    listResponseMessage: {
+      singleSelectReply: { selectedRowId: buttons[0].sections[0].rows[1].id },
+    },
+  }), '/menu categoria games');
+});
+
+test('sendNativeFlowList mantém o seletor compacto single_select em privados PN e LID', async () => {
+  for (const jid of [CHAT, '105000000000001@lid']) {
+    let relayed = null;
+    const sock = {
+      user: { id: USER },
+      async sendMessage() { assert.fail('Lista privada não deve usar sendMessage.'); },
+      async relayMessage(destino, message, relayOptions) {
+        relayed = { destino, message, relayOptions };
+        return 'SERVER-ACK-SELECT-' + jid;
+      },
+    };
+
+    assert.equal(await sendNativeFlowList(sock, jid, {
+      title: '📋 CATEGORIAS DO TICO',
+      subtitle: 'Selecione uma categoria',
+      bodyText: 'Escolha uma área para consultar os menus disponíveis.',
+      footer: 'Tico Bot · Menu principal',
+      buttonTitle: 'Ver categorias',
+      sections: [{
+        title: 'Categorias disponíveis',
+        rows: [
+          { title: 'Figurinhas & Efeitos', id: 'tico:menu:category:stickers' },
+          { title: 'Diversão & Jogos', id: 'tico:menu:category:games' },
+          { title: 'Economia & Mercado', id: 'tico:menu:category:economy' },
+          { title: '🏠 Menu principal', id: 'tico:menu:home' },
+        ],
+      }],
+    }), true);
+
+    assert.equal(relayed.destino, jid);
+    const interactive = relayed.message.interactiveMessage;
+    assert.ok(interactive);
+    const buttons = interactive.nativeFlowMessage.buttons;
+    assert.equal(buttons.length, 1, 'o privado deve receber apenas um botão seletor');
+    assert.equal(buttons[0].name, 'single_select');
+    const params = JSON.parse(buttons[0].buttonParamsJson);
+    assert.equal(params.title, 'Ver categorias');
+    assert.equal(params.sections[0].title, 'Categorias disponíveis');
+    assert.deepEqual(params.sections[0].rows.map(row => row.id), [
+      'tico:menu:category:stickers',
+      'tico:menu:category:games',
+      'tico:menu:category:economy',
+      'tico:menu:home',
+    ]);
+    assert.equal(extractPlayInteractiveCommand({
+      listResponseMessage: {
+        singleSelectReply: { selectedRowId: 'tico:menu:category:games' },
+      },
+    }), '/menu categoria games');
+    assert.deepEqual(relayed.relayOptions.additionalNodes.map(node => node.tag), ['biz']);
+    assert.equal(relayed.relayOptions.awaitServerAck, true);
+  }
+});
+
+test('Baileys serializa a lista clássica como listMessage e preserva os IDs de resposta', async () => {
+  const content = buildWhatsAppListContent({
+    title: '📋 CATEGORIAS DO TICO',
+    subtitle: 'Selecione uma categoria',
+    bodyText: 'Escolha uma área.',
+    footer: 'Tico Bot',
+    buttonTitle: 'Ver categorias',
+    sections: [{
+      title: 'Categorias',
+      rows: [{ title: 'Diversão & Jogos', id: 'tico:menu:category:games' }],
+    }],
+  });
+  const generated = await generateWAMessage(CHAT, content, { userJid: USER });
+  const list = generated.message.listMessage;
+
+  assert.ok(list, 'o Baileys não gerou listMessage');
+  assert.equal(list.listType, 1);
+  assert.equal(list.sections[0].rows[0].rowId, 'tico:menu:category:games');
+  assert.equal(extractPlayInteractiveCommand({
+    listResponseMessage: { singleSelectReply: { selectedRowId: list.sections[0].rows[0].rowId } },
+  }), '/menu categoria games');
 });
 
 test('inclui o terceiro botão de salvar somente quando a playlist está habilitada e há token', async () => {
@@ -342,9 +781,32 @@ test('reconhece Native Flow, botão legado e resposta de lista dos clientes What
   }), '/playdoc');
 });
 
+test('gera e interpreta IDs de menu pela camada central de comandos interativos', () => {
+  assert.equal(MENU_INTERACTION_IDS.categories, 'tico:menu:categories');
+  assert.equal(MENU_INTERACTION_IDS.support, 'tico:menu:support');
+  assert.equal(MENU_INTERACTION_IDS.home, 'tico:menu:home');
+  assert.equal(MENU_INTERACTION_IDS.supportVip, 'tico:menu:support:vip');
+  assert.equal(MENU_INTERACTION_IDS.supportPlans, 'tico:menu:support:plans');
+
+  const categoryId = buildMenuCategoryInteractionId('games');
+  const openId = buildMenuOpenInteractionId('menujogos');
+
+  assert.equal(categoryId, 'tico:menu:category:games');
+  assert.equal(openId, 'tico:menu:open:menujogos');
+  assert.equal(extractPlayInteractiveCommand({
+    listResponseMessage: { singleSelectReply: { selectedRowId: categoryId } },
+  }), '/menu categoria games');
+  assert.equal(extractPlayInteractiveCommand({
+    listResponseMessage: { singleSelectReply: { selectedRowId: openId } },
+  }), '/menujogos');
+
+  assert.throws(() => buildMenuCategoryInteractionId('not-a-category'), /Categoria/u);
+  assert.throws(() => buildMenuOpenInteractionId('rm -rf'), /Comando/u);
+});
+
 test('aceita cliques quick_reply do Baileys 7.2.4 como templateButtonReplyMessage', () => {
   const response = {
-    key: { remoteJid: CHAT, participant: USER, fromMe: false },
+    key: { remoteJid: GROUP, participant: USER, fromMe: false },
     messageTimestamp: Math.floor(Date.now() / 1000),
     message: {
       templateButtonReplyMessage: {
@@ -358,6 +820,65 @@ test('aceita cliques quick_reply do Baileys 7.2.4 como templateButtonReplyMessag
   assert.equal(extractPlayInteractiveCommand(response), '/menu categorias');
   assert.equal(shouldProcessMessageUpsert('notify', response), true);
   assert.equal(shouldProcessMessageUpsert('append', response), true);
+});
+
+test('reconhece rótulos dos botões Categorias e Suporte quando o cliente não devolve o ID', () => {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const responses = [
+    {
+      key: { remoteJid: GROUP, participant: USER, fromMe: false },
+      messageTimestamp: timestamp,
+      message: {
+        templateButtonReplyMessage: {
+          selectedDisplayText: '📋 Categorias',
+        },
+      },
+      expected: '/menu categorias',
+    },
+    {
+      key: { remoteJid: GROUP, participant: USER, fromMe: false },
+      messageTimestamp: timestamp,
+      message: {
+        templateButtonReplyMessage: {
+          selectedDisplayText: '💬 Falar com o Suporte',
+        },
+      },
+      expected: '/menu suporte',
+    },
+    {
+      key: { remoteJid: GROUP, participant: USER, fromMe: false },
+      messageTimestamp: timestamp,
+      message: {
+        interactiveResponseMessage: {
+          body: { text: 'Categorias' },
+          nativeFlowResponseMessage: {
+            name: 'quick_reply',
+            paramsJson: JSON.stringify({ display_text: 'Categorias' }),
+          },
+        },
+      },
+      expected: '/menu categorias',
+    },
+    {
+      key: { remoteJid: GROUP, participant: USER, fromMe: false },
+      messageTimestamp: timestamp,
+      message: {
+        interactiveResponseMessage: {
+          nativeFlowResponseMessage: {
+            name: 'quick_reply',
+            paramsJson: JSON.stringify({ display_text: 'Falar com o Suporte' }),
+          },
+        },
+      },
+      expected: '/menu suporte',
+    },
+  ];
+
+  for (const response of responses) {
+    assert.equal(extractPlayInteractiveCommand(response), response.expected);
+    assert.equal(shouldProcessMessageUpsert('notify', response), true);
+    assert.equal(shouldProcessMessageUpsert('append', response), true);
+  }
 });
 
 test('aceita resposta conhecida do menu /play mesmo se o upsert vier como append', () => {

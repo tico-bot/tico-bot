@@ -64,7 +64,73 @@ test('a família da pergunta orienta a escolha de distratores do mesmo tipo', ()
   assert.equal(familiaPergunta({ p: 'Qual entidade organiza a Liga dos Campeões?', d: 'Futebol' }), 'organizacao');
   assert.equal(familiaPergunta({ p: 'Qual time italiano venceu a Champions League?', d: 'Futebol' }), 'equipe');
   assert.equal(familiaPergunta({ p: 'Qual é a capital do Canadá?', d: 'Geografia' }), 'cidade');
+  assert.equal(familiaPergunta({ p: 'Qual é o maior oceano do mundo?', d: 'Geografia' }), 'oceano');
+  assert.equal(familiaPergunta({ p: 'Qual é o maior mar do mundo?', d: 'Geografia' }), 'mar');
+  assert.equal(familiaPergunta({ p: 'Qual é o rio mais longo da América do Sul?', d: 'Geografia' }), 'rio');
+  assert.equal(familiaPergunta({ p: 'Qual é o lago mais profundo do mundo?', d: 'Geografia' }), 'lago');
+  assert.equal(familiaPergunta({ p: 'Qual é a montanha mais alta do mundo?', d: 'Geografia' }), 'montanha');
+  assert.equal(familiaPergunta({ p: 'Qual é a maior ilha do mundo?', d: 'Geografia' }), 'ilha');
+  assert.equal(familiaPergunta({ p: 'Qual é o maior deserto quente do mundo?', d: 'Geografia' }), 'deserto');
+  assert.equal(familiaPergunta({ p: 'Qual estreito separa a Europa da África?', d: 'Geografia' }), 'estreito');
+  assert.equal(familiaPergunta({ p: 'Qual é o ponto mais fundo do oceano?', d: 'Geografia' }), 'fossa_oceanica');
+  assert.equal(familiaPergunta({ p: 'Qual é o maior estado do Brasil?', d: 'Geografia' }), 'estado');
+  assert.equal(familiaPergunta({ p: 'Qual linha imaginária divide a Terra em hemisférios Norte e Sul?', d: 'Geografia' }), 'linha_geografica');
+  assert.equal(familiaPergunta({ p: 'Qual planeta possui a maior montanha conhecida do Sistema Solar?', d: 'Astronomia' }), 'planeta');
+  assert.equal(familiaPergunta({ p: 'Qual é o maior planeta do sistema solar?', d: 'Astronomia' }), 'planeta');
+  assert.equal(familiaPergunta({ p: 'Qual é o menor país do mundo?', d: 'Geografia' }), 'pais');
+  assert.equal(familiaPergunta({ p: 'Qual é o país mais extenso da América do Sul?', d: 'Geografia' }), 'pais');
+  assert.equal(familiaPergunta({ p: 'Qual é o ponto mais baixo da Terra?', d: 'Geografia' }), 'ponto_baixo_terra');
   assert.equal(familiaPergunta({ p: 'Qual é a derivada de tan(x)?', d: 'Cálculo' }), 'matematica');
+});
+
+test('pergunta sobre oceanos recebe somente oceanos como alternativas', () => {
+  const pergunta = quiz.perguntasQuiz.find(item => item.p.includes('maior oceano do mundo'));
+  assert.ok(pergunta);
+  const opcoes = gerarOpcoesQuiz(
+    pergunta,
+    quiz.perguntasQuiz.filter(item => item.d === pergunta.d),
+    quiz.BANCO_COMPLETO_QUIZ,
+    alternativa => quiz.respostaCorresponde(alternativa, pergunta.r, pergunta.aliases || [])
+  );
+  const oceanos = new Set(['pacifico', 'atlantico', 'indico', 'artico', 'antartico']);
+
+  assert.equal(opcoes.opcoes.length, 4);
+  assert.equal(opcoes.opcoes.find(opcao => opcao.letra === opcoes.respostaCorreta).texto, 'Pacifico');
+  for (const opcao of opcoes.opcoes) {
+    assert.ok(oceanos.has(normalizar(opcao.texto)), 'alternativa não é um oceano: ' + opcao.texto);
+  }
+  assert.ok(!opcoes.opcoes.some(opcao => ['brasil', 'groelandia'].includes(normalizar(opcao.texto))));
+});
+
+test('perguntas de acidentes geográficos recebem distractores da mesma categoria', () => {
+  const casos = [
+    { fragmento: 'maior ilha do mundo', familia: 'ilha', respostas: ['groelandia', 'nova guine', 'borneu', 'madagascar', 'baffin', 'santa helena'] },
+    { fragmento: 'maior mar do mundo', familia: 'mar', respostas: ['mar das filipinas', 'mar de coral', 'mar da arabia', 'mar do caribe', 'mar do sul da china'] },
+    { fragmento: 'lago mais profundo', familia: 'lago', respostas: ['baikal', 'tanganica', 'superior', 'malawi', 'michigan'] },
+    { fragmento: 'montanha mais alta', familia: 'montanha', respostas: ['everest', 'k2', 'kangchenjunga', 'lhotse', 'makalu'] },
+    { fragmento: 'maior deserto quente', familia: 'deserto', respostas: ['saara', 'kalahari', 'gobi', 'atacama', 'deserto da arabia'] },
+    { fragmento: 'rio mais longo da america do sul', familia: 'rio', respostas: ['amazonas', 'nilo', 'yangtze', 'mississippi', 'congo'] },
+    { fragmento: 'ponto mais baixo da terra', familia: 'ponto_baixo_terra', respostas: ['mar morto', 'depressao de turpan', 'depressao de qattara', 'vale da morte', 'depressao de danakil'] },
+  ];
+
+  for (const caso of casos) {
+    const pergunta = quiz.perguntasQuiz.find(item =>
+      normalizar(item.p).includes(normalizar(caso.fragmento))
+    );
+    assert.ok(pergunta, 'pergunta ausente: ' + caso.fragmento);
+    assert.equal(familiaPergunta(pergunta), caso.familia);
+    const opcoes = gerarOpcoesQuiz(
+      pergunta,
+      quiz.perguntasQuiz.filter(item => item.d === pergunta.d),
+      quiz.BANCO_COMPLETO_QUIZ,
+      alternativa => quiz.respostaCorresponde(alternativa, pergunta.r, pergunta.aliases || [])
+    );
+
+    assert.equal(opcoes.opcoes.length, 4, pergunta.p);
+    for (const opcao of opcoes.opcoes) {
+      assert.ok(caso.respostas.includes(normalizar(opcao.texto)), pergunta.p + ' recebeu distractor incompatível: ' + opcao.texto);
+    }
+  }
 });
 
 test('perguntas numéricas recebem somente alternativas numéricas compatíveis, nunca nomes', () => {

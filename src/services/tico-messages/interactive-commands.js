@@ -12,6 +12,43 @@ const INTERACTIVE_COMMANDS = Object.freeze({
   'playdoc': '/playdoc',
 });
 
+const MENU_INTERACTION_IDS = Object.freeze({
+  categories: 'tico:menu:categories',
+  support: 'tico:menu:support',
+  home: 'tico:menu:home',
+  supportVip: 'tico:menu:support:vip',
+  supportPlans: 'tico:menu:support:plans',
+});
+
+const MENU_CATEGORY_IDS = new Set([
+  'stickers', 'admin', 'games', 'economy', 'pets',
+  'relationships', 'tools', 'downloads', 'football',
+]);
+
+const MENU_COMMANDS = new Set([
+  'menufig', 'menuefeitos', 'alteradores', 'menuadm',
+  'menujogos', 'brincadeiras', 'menuppp', 'menuprata', 'menumarket',
+  'menuroubar', 'menusec', 'menupet', 'menumediev', 'menucasal',
+  'menuaniversario', 'menufilho', 'menuutil', 'menuwork', 'menuvip',
+  'meupainel', 'menubaixar', 'menufutebol',
+]);
+
+function buildMenuCategoryInteractionId(categoryId) {
+  const slug = String(categoryId || '').trim().toLowerCase();
+  if (!MENU_CATEGORY_IDS.has(slug)) {
+    throw new TypeError('Categoria de menu interativo desconhecida: ' + slug);
+  }
+  return 'tico:menu:category:' + slug;
+}
+
+function buildMenuOpenInteractionId(command) {
+  const name = String(command || '').trim().toLowerCase();
+  if (!MENU_COMMANDS.has(name)) {
+    throw new TypeError('Comando de menu interativo desconhecido: ' + name);
+  }
+  return 'tico:menu:open:' + name;
+}
+
 function commandFromButtonId(value) {
   if (typeof value !== 'string') return '';
   const id = value.trim().toLowerCase();
@@ -20,11 +57,11 @@ function commandFromButtonId(value) {
   if (id === 'tico:menu:free:sa') return '/sa';
   if (id === 'tico:menu:free:s') return '/s';
 
-  if (id === 'tico:menu:categories') return '/menu categorias';
-  if (id === 'tico:menu:support') return '/menu suporte';
-  if (id === 'tico:menu:home') return '/menu';
-  if (id === 'tico:menu:support:vip') return '/menuvip';
-  if (id === 'tico:menu:support:plans') return '/planos';
+  if (id === MENU_INTERACTION_IDS.categories) return '/menu categorias';
+  if (id === MENU_INTERACTION_IDS.support) return '/menu suporte';
+  if (id === MENU_INTERACTION_IDS.home) return '/menu';
+  if (id === MENU_INTERACTION_IDS.supportVip) return '/menuvip';
+  if (id === MENU_INTERACTION_IDS.supportPlans) return '/planos';
 
   const activityDecision = id.match(/^tico:atividade:(remover|manter):([1-9][0-9]{0,4})$/);
   if (activityDecision) return '/' + activityDecision[1] + ' ' + activityDecision[2];
@@ -35,18 +72,13 @@ function commandFromButtonId(value) {
   const paginaFigurinhasBanidas = id.match(/^tico:figban:pagina:([1-9][0-9]{0,5})$/);
   if (paginaFigurinhasBanidas) return '/figbanidas ' + paginaFigurinhasBanidas[1];
 
-  const menuCategory = id.match(/^tico:menu:category:(stickers|admin|games|economy|pets|relationships|tools|downloads|football)$/);
-  if (menuCategory) return '/menu categoria ' + menuCategory[1];
+  const menuCategory = id.match(/^tico:menu:category:([a-z0-9]+)$/);
+  if (menuCategory && MENU_CATEGORY_IDS.has(menuCategory[1])) {
+    return '/menu categoria ' + menuCategory[1];
+  }
 
-  const menuCommands = new Set([
-    'menufig', 'menuefeitos', 'alteradores', 'menuadm',
-    'menujogos', 'brincadeiras', 'menuppp', 'menuprata', 'menumarket',
-    'menuroubar', 'menusec', 'menupet', 'menumediev', 'menucasal',
-    'menuaniversario', 'menufilho', 'menuutil', 'menuwork', 'menuvip',
-    'meupainel', 'menubaixar', 'menufutebol',
-  ]);
   const menuOpen = id.match(/^tico:menu:open:([a-z0-9]+)$/);
-  if (menuOpen && menuCommands.has(menuOpen[1])) return '/' + menuOpen[1];
+  if (menuOpen && MENU_COMMANDS.has(menuOpen[1])) return '/' + menuOpen[1];
 
   if (id === 'tico:menuppp:back') return '/menuppp';
   let match = id.match(/^tico:play:(mp4|doc):([a-f0-9]{16})$/);
@@ -121,6 +153,18 @@ function commandFromParamsJson(paramsJson) {
       const command = commandFromButtonId(id);
       if (command) return command;
     }
+
+    const possibleLabels = [
+      params?.display_text,
+      params?.displayText,
+      params?.selectedDisplayText,
+      params?.selected_display_text,
+      params?.text,
+    ];
+    for (const label of possibleLabels) {
+      const command = commandFromButtonLabel(label);
+      if (command) return command;
+    }
   } catch {
     return '';
   }
@@ -138,6 +182,8 @@ function commandFromButtonLabel(value) {
 
   if (/receber video mp4/.test(normalized)) return '/playmp4';
   if (/receber arquivo mp3/.test(normalized)) return '/playdoc';
+  if (normalized === 'categorias' || normalized === 'categoria') return '/menu categorias';
+  if (normalized === 'suporte' || normalized.startsWith('falar com o supo')) return '/menu suporte';
   if (/cadastro e perfil/.test(normalized)) return '/menuppp 1';
   if (/descobrir e matches/.test(normalized)) return '/menuppp 2';
   if (/rankings e seguranca/.test(normalized)) return '/menuppp 3';
@@ -191,6 +237,9 @@ function extractInteractiveCommand(rawContent) {
 }
 
 module.exports = {
+  MENU_INTERACTION_IDS,
+  buildMenuCategoryInteractionId,
+  buildMenuOpenInteractionId,
   commandFromParamsJson,
   extractInteractiveCommand,
 };

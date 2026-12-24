@@ -12,6 +12,8 @@ const { convertImageToSticker } = require('../../services/tico-media/stickers');
 const {
   VIDEO_INPUT_MAX_SECONDS,
   VIDEO_STICKER_MAX_SECONDS,
+  VIDEO_SOUND_LONG_MAX_SECONDS,
+  VIDEO_STICKER_MAX_BYTES,
   getVideoPlaybackSpeed,
 } = require('../../services/tico-media/video-policy');
 const { videoToStickerBuffer, isViewOnceMessage } = require('./figurinha');
@@ -26,6 +28,7 @@ const MAX_SOUND_SECONDS = 10;
 const MAX_CUT_AUDIO_SECONDS = 10 * 60;
 const MAX_CUT_SOURCE_SECONDS = 30 * 60;
 const VIDEO_SOUND_SECONDS = VIDEO_STICKER_MAX_SECONDS;
+const LEGACY_VIDEO_SOUND_SECONDS = 9;
 const PENDING_TTL_MS = 2 * 60 * 1000;
 const pendingSoundStickers = new Map();
 
@@ -246,15 +249,15 @@ function formatarAvisoFigurinhaSonora(texto) {
   return formatarCartaoTicoOrnamentado(titulo, linhas);
 }
 
-function getVideoOnlyAccelerationNotice(durationSeconds) {
+function getVideoOnlyAccelerationNotice(durationSeconds, targetSeconds = LEGACY_VIDEO_SOUND_SECONDS) {
   const duration = Number(durationSeconds);
-  if (!Number.isFinite(duration) || duration <= VIDEO_STICKER_MAX_SECONDS) return null;
+  if (!Number.isFinite(duration) || duration <= targetSeconds) return null;
 
   const durationLabel = Number.isInteger(duration) ? String(duration) : duration.toFixed(1);
-  const speed = getVideoPlaybackSpeed(duration, VIDEO_STICKER_MAX_SECONDS);
+  const speed = getVideoPlaybackSpeed(duration, targetSeconds);
   const speedLabel = Number.isInteger(speed) ? String(speed) : speed.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
   return '🎬 O vídeo tem *' + durationLabel + ' segundos*. Vou acelerar apenas a animação ' +
-    'em *' + speedLabel + 'x* para caber no limite de *' + VIDEO_STICKER_MAX_SECONDS + ' segundos*. O áudio original não será acelerado.';
+    'em *' + speedLabel + 'x* para caber no limite de *' + targetSeconds + ' segundos*. O áudio original não será acelerado.';
 }
 
 async function toOpusAudio(buffer, ext, outputSeconds, speed = 1) {
@@ -268,7 +271,7 @@ async function toOpusAudio(buffer, ext, outputSeconds, speed = 1) {
     // O último pacote Opus pode ultrapassar ligeiramente o -t nominal.
     // Mantemos 250 ms de margem para o arquivo real nunca exceder o limite do WhatsApp.
     const requestedSeconds = Number(outputSeconds);
-    const encoderMargin = requestedSeconds <= MAX_SOUND_SECONDS ? 0.25 : 0;
+    const encoderMargin = requestedSeconds <= VIDEO_SOUND_LONG_MAX_SECONDS ? 0.25 : 0;
     const safeOutputSeconds = Math.max(0.1, requestedSeconds - encoderMargin);
     const args = ['-y', '-i', inputPath, '-map', '0:a:0', '-vn'];
     const atempo = buildAtempoFilter(speed);
@@ -304,6 +307,116 @@ async function toOpusAudio(buffer, ext, outputSeconds, speed = 1) {
   }
 }
 
+
+// Para WebPs animados já existentes, preserva todos os frames e as durações;
+// os vídeos originais já passam pelo codificador adaptativo com redução de FPS.
+const SOUND_STICKER_COMPRESSION_PROFILES = [
+  { size: 384, quality: 65 },
+  { size: 320, quality: 55 },
+  { size: 256, quality: 45 },
+  { size: 192, quality: 35 },
+  { size: 128, quality: 25 },
+];
+
+const STATIC_STICKER_COMPRESSION_PROFILES = [
+  { size: 512, quality: 90 },
+  { size: 448, quality: 82 },
+  { size: 384, quality: 74 },
+  { size: 320, quality: 64 },
+  { size: 256, quality: 52 },
+  { size: 192, quality: 38 },
+  { size: 128, quality: 25 },
+];
+
+function isAnimatedWebpBuffer(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 16 ||
+      buffer.toString('ascii', 0, 4) !== 'RIFF' ||
+      buffer.toString('ascii', 8, 12) !== 'WEBP') {
+    return false;
+  }
+  const limit = Math.min(buffer.length - 4, 65536);
+  for (let offset = 12; offset < limit; offset++) {
+    if (buffer.toString('ascii', offset, offset + 4) === 'ANIM') return true;
+  }
+  return false;
+}
+
+async function compressAnimatedSoundSticker(buffer) {
+  const metadata = await sharp(buffer, {
+    animated: true,
+    limitInputPixels: 80_000_000,
+  }).metadata();
+  if (!metadata.pages || metadata.pages < 2) {
+    const error = new Error('A figurinha foi identificada como animada, mas não contém frames suficientes.');
+    error.code = 'STICKER_COMPRESSION_FAILED';
+    throw error;
+  }
+
+  let lastSize = buffer.length;
+  for (const profile of SOUND_STICKER_COMPRESSION_PROFILES) {
+    const candidate = await sharp(buffer, {
+      animated: true,
+      limitInputPixels: 80_000_000,
+    })
+      .resize(profile.size, profile.size, { fit: 'fill' })
+      .webp({
+        quality: profile.quality,
+        effort: 6,
+        smartSubsample: true,
+        loop: metadata.loop ?? 0,
+      })
+      .toBuffer();
+
+    lastSize = candidate.length;
+    if (candidate.length <= VIDEO_STICKER_MAX_BYTES) {
+      return candidate;
+    }
+  }
+
+  const error = new Error('A figurinha animada permaneceu acima de 1 MB após todas as etapas de compressão (' +
+    Math.ceil(lastSize / 1024) + ' KB).');
+  error.code = 'STICKER_TOO_LARGE';
+  throw error;
+}
+
+async function compressStaticSoundSticker(buffer) {
+  let lastSize = buffer.length;
+  for (const profile of STATIC_STICKER_COMPRESSION_PROFILES) {
+    const candidate = await sharp(buffer, { limitInputPixels: 16_000_000 })
+      .rotate()
+      .resize(profile.size, profile.size, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: profile.quality, effort: 6, smartSubsample: true })
+      .toBuffer();
+    lastSize = candidate.length;
+    if (candidate.length <= VIDEO_STICKER_MAX_BYTES) return candidate;
+  }
+
+  const error = new Error('A figurinha estática permaneceu acima de 1 MB após todas as etapas de compressão (' +
+    Math.ceil(lastSize / 1024) + ' KB).');
+  error.code = 'STICKER_TOO_LARGE';
+  throw error;
+}
+
+async function ensureSoundStickerSize(sticker) {
+  const buffer = Buffer.isBuffer(sticker) ? sticker : Buffer.from(sticker || []);
+  if (buffer.length < 12) throw new Error('A figurinha sonora está vazia ou inválida.');
+  if (buffer.length <= VIDEO_STICKER_MAX_BYTES) return buffer;
+
+  const compressed = isAnimatedWebpBuffer(buffer)
+    ? await compressAnimatedSoundSticker(buffer)
+    : await compressStaticSoundSticker(buffer);
+
+  if (compressed.length > VIDEO_STICKER_MAX_BYTES) {
+    const error = new Error('A figurinha sonora ultrapassou 1 MB após a compressão.');
+    error.code = 'STICKER_TOO_LARGE';
+    throw error;
+  }
+  console.log('[sound-sticker] WebP comprimido de ' +
+    Math.ceil(buffer.length / 1024) + ' KB para ' +
+    Math.ceil(compressed.length / 1024) + ' KB.');
+  return compressed;
+}
+
 function sendReaction(sock, msg, emoji) {
   return sock.sendMessage(msg.key.remoteJid, { react: { text: emoji, key: msg.key } }).catch(() => {});
 }
@@ -330,10 +443,14 @@ function storePending(sock, jid, key, pending, expiredText) {
 }
 
 async function sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount, creatorName = msg?.pushName) {
+  // Garante o limite no ponto de envio para proteger !sa, !splay e demais
+  // fluxos que reutilizam este emissor, inclusive figurinhas já existentes.
+  const safeSticker = await ensureSoundStickerSize(sticker);
+
   // Baileys 7.2.2+ recebe o áudio pelo campo nativo `sound` e gera
   // audioStickerMessage com a estrutura de protocolo esperada pelo WhatsApp.
   const sentMessage = await sock.sendMessage(jid, createTicoStickerMessage({
-    sticker,
+    sticker: safeSticker,
     sound: audio.buffer,
     isAnimated: true,
     width: 512,
@@ -345,7 +462,12 @@ async function sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stick
   await sendReaction(sock, msg, '✅');
 }
 
-async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount) {
+async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, mode = 'standard') {
+  const modeKey = ['long', 'hd'].includes(mode) ? mode : 'standard';
+  const targetSeconds = modeKey === 'long' ? VIDEO_SOUND_LONG_MAX_SECONDS : VIDEO_SOUND_SECONDS;
+  const maxInputSeconds = modeKey === 'long' ? VIDEO_SOUND_LONG_MAX_SECONDS : VIDEO_INPUT_MAX_SECONDS;
+  const command = modeKey === 'long' ? 'sa20' : modeKey === 'hd' ? 'sahd' : 'sa';
+  const preserveSpeed = modeKey !== 'standard';
   if (isViewOnceMessage(msg?.message) || isViewOnceMessage(content)) {
     await sock.sendMessage(jid, { text: 'Não consigo criar uma figurinha sonora a partir de mídia de visualização única.' }, { quoted: msg });
     return;
@@ -367,8 +489,13 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
   }
 
   if (!video) {
+    const description = modeKey === 'long'
+      ? 'A figurinha mantém até 20 segundos sem acelerar; acima disso, envie um vídeo mais curto.'
+      : modeKey === 'hd'
+        ? 'A qualidade será priorizada dentro de 10 segundos. Vídeos maiores serão cortados automaticamente, sem acelerar.'
+        : 'Vídeos maiores são acelerados junto com o áudio para preservar o conteúdo.';
     await sock.sendMessage(jid, {
-      text: `Responda a um *vídeo com áudio* usando */sa*.\nO vídeo pode ter até ${VIDEO_INPUT_MAX_SECONDS} segundos; a figurinha leva até ${VIDEO_SOUND_SECONDS} segundos de imagem e som.`,
+      text: `Responda a um *vídeo com áudio* usando */${command}*.\n${description}`,
     }, { quoted: msg });
     return;
   }
@@ -381,20 +508,30 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
     );
     const ext = detectExt(buffer, video.mimetype || '');
     const duration = await getDuration(buffer, ext, video.seconds);
-    if (duration > VIDEO_INPUT_MAX_SECONDS + 0.25) {
-      await sock.sendMessage(jid, { text: 'O vídeo tem *' + Math.ceil(duration) + 's*. O limite do */sa* é *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*.' }, { quoted: msg });
+    if (duration > maxInputSeconds + 0.25) {
+      const detail = modeKey === 'long'
+        ? 'O modo */sa20* aceita vídeos de até *20 segundos* e não corta nem acelera. Envie um vídeo menor.'
+        : 'O vídeo tem *' + Math.ceil(duration) + 's*. O limite de entrada do */' + command + '* é *' + maxInputSeconds + ' segundos*.';
+      await sock.sendMessage(jid, { text: detail }, { quoted: msg });
       await sendReaction(sock, msg, '❌');
       return;
     }
 
-    const visualSeconds = Math.min(VIDEO_SOUND_SECONDS, duration);
-    const speed = getVideoPlaybackSpeed(duration, VIDEO_SOUND_SECONDS);
+    if (modeKey === 'hd' && duration > targetSeconds + 0.05) {
+      await sock.sendMessage(jid, {
+        text: '✂️ *MODO HD — CORTE AUTOMÁTICO*\n\nO vídeo tem *' + Math.ceil(duration) + ' segundos*. Vou manter os primeiros *10 segundos* de imagem e áudio, sem acelerar a reprodução.',
+      }, { quoted: msg });
+    }
+
+    const outputSeconds = Math.min(targetSeconds, duration);
+    const speed = preserveSpeed ? 1 : getVideoPlaybackSpeed(duration, targetSeconds);
     const sticker = await videoToStickerBuffer(
       buffer,
       ext,
       duration,
-      VIDEO_SOUND_SECONDS,
+      targetSeconds,
       async (actualDuration) => {
+        if (modeKey !== 'standard') return;
         const notice = getVideoSoundAccelerationNotice(actualDuration);
         if (notice) {
           await sock.sendMessage(jid, {
@@ -402,19 +539,25 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
           }, { quoted: msg });
         }
       },
+      {
+        preserveSpeed,
+        compressionProfile: modeKey,
+      },
     );
     if (!sticker || sticker.length < 100) throw new Error('Não consegui converter o vídeo em WebP animado.');
 
-    const audio = await toOpusAudio(buffer, ext, visualSeconds, speed);
+    const audio = await toOpusAudio(buffer, ext, outputSeconds, speed);
     const senderJid = msg.key.participant || msg.key.remoteJid;
     await sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount, author);
   } catch (error) {
-    console.error('[sa] Falha ao criar figurinha sonora:', error.message);
+    console.error('[' + command + '] Falha ao criar figurinha sonora:', error.message);
     const detail = /matches no streams|does not contain any stream|Stream map/i.test(error.stderr || error.message)
       ? 'O vídeo não contém uma faixa de áudio.'
       : error.code === 'VIDEO_TOO_LONG'
-        ? `O vídeo excede o limite de ${VIDEO_INPUT_MAX_SECONDS} segundos.`
-        : 'Não consegui processar o vídeo. Confirme se ele tem áudio e tente outro arquivo.';
+        ? `O vídeo excede o limite de entrada de ${maxInputSeconds} segundos.`
+        : error.code === 'STICKER_TOO_LARGE'
+          ? 'Mesmo após a compressão, a animação ultrapassou 1 MB. Envie um vídeo com menos movimento ou duração menor.'
+          : 'Não consegui processar o vídeo. Confirme se ele tem áudio e tente outro arquivo.';
     await sock.sendMessage(jid, { text: '❌ ' + detail }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
   }
@@ -465,8 +608,8 @@ async function handleAudioFirst(sock, msg, jid, sourceMsg, audioMessage, author)
     );
 
     const preparedText = audioWasTrimmed
-      ? `🔊 Áudio preparado! Guardei os primeiros *${MAX_SOUND_SECONDS} segundos* do original. Agora envie, nesta conversa, uma *imagem ou vídeo* (vídeo de até *${VIDEO_INPUT_MAX_SECONDS} segundos*; a animação final terá até *${VIDEO_STICKER_MAX_SECONDS} segundos*). O áudio não foi acelerado. Você tem *2 minutos* para enviar a segunda mídia.`
-      : `🔊 Áudio preparado! Agora envie, nesta conversa, uma *imagem ou vídeo* (vídeo de até *${VIDEO_INPUT_MAX_SECONDS} segundos*; a animação final terá até *${VIDEO_STICKER_MAX_SECONDS} segundos*). Se o áudio passar de *${MAX_SOUND_SECONDS} segundos*, vou cortar e manter os primeiros ${MAX_SOUND_SECONDS}, sem acelerar. Você tem *2 minutos* para enviar a imagem ou o vídeo.`;
+      ? `🔊 Áudio preparado! Guardei os primeiros *${MAX_SOUND_SECONDS} segundos* do original. Agora envie, nesta conversa, uma *imagem ou vídeo* (vídeo de até *${VIDEO_INPUT_MAX_SECONDS} segundos*; a animação final terá até *${LEGACY_VIDEO_SOUND_SECONDS} segundos*). O áudio não foi acelerado. Você tem *2 minutos* para enviar a segunda mídia.`
+      : `🔊 Áudio preparado! Agora envie, nesta conversa, uma *imagem ou vídeo* (vídeo de até *${VIDEO_INPUT_MAX_SECONDS} segundos*; a animação final terá até *${LEGACY_VIDEO_SOUND_SECONDS} segundos*). Se o áudio passar de *${MAX_SOUND_SECONDS} segundos*, vou cortar e manter os primeiros ${MAX_SOUND_SECONDS}, sem acelerar. Você tem *2 minutos* para enviar a imagem ou o vídeo.`;
     await sock.sendMessage(jid, { text: preparedText }, { quoted: msg });
     await sendReaction(sock, msg, '✅');
   } catch (error) {
@@ -526,7 +669,7 @@ async function handleSoundStickerImage(sock, msg, content, jid, author) {
       text: '🎵 *Duas maneiras de criar uma figurinha sonora:*\n\n' +
         '1️⃣ Responda a uma *imagem ou vídeo* com */saudio* e depois envie um *áudio ou nota de voz*. Se passar de *' + MAX_SOUND_SECONDS + ' segundos*, vou cortar e manter os primeiros ' + MAX_SOUND_SECONDS + ' segundos, sem acelerar.\n\n' +
         '2️⃣ Responda a um *áudio ou nota de voz* com */saudio* e depois envie uma *imagem ou vídeo* (vídeo de até *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*). Áudios longos também serão cortados para os primeiros ' + MAX_SOUND_SECONDS + ' segundos.\n\n' +
-        'A animação final terá até *9 segundos*; se o vídeo passar disso, somente a animação do vídeo será acelerada. O áudio nunca será acelerado por causa do limite. Você tem *2 minutos* para enviar a segunda mídia.',
+        'A animação final terá até *' + LEGACY_VIDEO_SOUND_SECONDS + ' segundos*; se o vídeo passar disso, somente a animação do vídeo será acelerada. O áudio nunca será acelerado por causa do limite. Você tem *2 minutos* para enviar a segunda mídia.',
     }, { quoted: msg });
     return;
   }
@@ -554,9 +697,9 @@ async function handleSoundStickerImage(sock, msg, content, jid, author) {
         buffer,
         ext,
         duration,
-        9,
+        LEGACY_VIDEO_SOUND_SECONDS,
         async (actualDuration) => {
-          const notice = getVideoOnlyAccelerationNotice(actualDuration);
+          const notice = getVideoOnlyAccelerationNotice(actualDuration, LEGACY_VIDEO_SOUND_SECONDS);
           if (notice) await sock.sendMessage(jid, { text: notice }, { quoted: msg });
         },
       );
@@ -588,7 +731,7 @@ async function handleSoundStickerImage(sock, msg, content, jid, author) {
     );
 
     const readyText = video
-      ? '🎬 Vídeo preparado! Agora envie, nesta conversa, um áudio ou uma nota de voz. Se passar de *' + MAX_SOUND_SECONDS + ' segundos*, vou cortar e manter os primeiros ' + MAX_SOUND_SECONDS + ' segundos, sem acelerar. Vou juntar a animação e o áudio numa única figurinha sonora. Se o vídeo passar de *9 segundos*, somente a animação será acelerada. Você tem *2 minutos* para enviar o áudio.'
+      ? '🎬 Vídeo preparado! Agora envie, nesta conversa, um áudio ou uma nota de voz. Se passar de *' + MAX_SOUND_SECONDS + ' segundos*, vou cortar e manter os primeiros ' + MAX_SOUND_SECONDS + ' segundos, sem acelerar. Vou juntar a animação e o áudio numa única figurinha sonora. Se o vídeo passar de *' + LEGACY_VIDEO_SOUND_SECONDS + ' segundos*, somente a animação será acelerada. Você tem *2 minutos* para enviar o áudio.'
       : '🖼️ Imagem preparada! Agora envie, nesta conversa, um áudio ou uma nota de voz. Se passar de *' + MAX_SOUND_SECONDS + ' segundos*, vou cortar e manter os primeiros ' + MAX_SOUND_SECONDS + ' segundos, sem acelerar. Você tem *2 minutos* para enviar o áudio.';
     await sock.sendMessage(jid, { text: readyText }, { quoted: msg });
     await sendReaction(sock, msg, '✅');
@@ -766,9 +909,9 @@ async function handleSplayVideoLink(sock, msg, jid, author, stickerCount, link) 
       videoBuffer,
       ext,
       duration,
-      VIDEO_SOUND_SECONDS,
+      LEGACY_VIDEO_SOUND_SECONDS,
       async actualDuration => {
-        const notice = getVideoOnlyAccelerationNotice(actualDuration);
+        const notice = getVideoOnlyAccelerationNotice(actualDuration, LEGACY_VIDEO_SOUND_SECONDS);
         if (notice) await sock.sendMessage(jid, { text: notice }, { quoted: msg });
       },
     );
@@ -791,9 +934,12 @@ async function handleSplayVideoLink(sock, msg, jid, author, stickerCount, link) 
     await sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount, author);
   } catch (error) {
     console.error('[splay-link] Falha ao criar figurinha sonora pelo link:', error.message);
-    await sock.sendMessage(jid, {
-      text: '❌ Não consegui criar a figurinha sonora desse link. Verifique se o vídeo é público, contém áudio e respeita o limite de duração.',
-    }, { quoted: msg }).catch(() => {});
+    const detail = error.code === 'STICKER_TOO_LARGE'
+      ? 'A figurinha do vídeo permaneceu acima de 1 MB mesmo após a compressão. Tente um vídeo com menos movimento.'
+      : error.code === 'STICKER_COMPRESSION_FAILED'
+        ? 'Não consegui comprimir a figurinha do vídeo. Tente outra mídia.'
+        : 'Não consegui criar a figurinha sonora desse link. Verifique se o vídeo é público, contém áudio e respeita o limite de duração.';
+    await sock.sendMessage(jid, { text: '❌ ' + detail }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
   }
 }
@@ -889,7 +1035,7 @@ Ou envie */splay <link>* com um vídeo de uma das redes sociais suportadas.` ,
         mediaBuffer,
         ext,
         duration,
-        VIDEO_SOUND_SECONDS,
+        LEGACY_VIDEO_SOUND_SECONDS,
         async actualDuration => {
           const notice = getVideoOnlyAccelerationNotice(actualDuration);
           if (notice) await sock.sendMessage(jid, { text: notice }, { quoted: msg });
@@ -956,9 +1102,12 @@ Ou envie */splay <link>* com um vídeo de uma das redes sociais suportadas.` ,
     await sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount, author);
   } catch (error) {
     console.error('[splay] Falha ao criar figurinha sonora do YouTube:', error.message);
-    await sock.sendMessage(jid, {
-      text: '❌ Não consegui criar a figurinha sonora. Verifique se o áudio está disponível no YouTube e tente outra pesquisa.',
-    }, { quoted: msg }).catch(() => {});
+    const detail = error.code === 'STICKER_TOO_LARGE'
+      ? 'A figurinha permaneceu acima de 1 MB mesmo após a compressão. Tente uma imagem ou figurinha com menos detalhes.'
+      : error.code === 'STICKER_COMPRESSION_FAILED'
+        ? 'Não consegui comprimir a figurinha. Tente outra mídia.'
+        : 'Não consegui criar a figurinha sonora. Verifique se o áudio está disponível no YouTube e tente outra pesquisa.';
+    await sock.sendMessage(jid, { text: '❌ ' + detail }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
   }
 }
@@ -1072,4 +1221,5 @@ module.exports = {
   getVideoSoundAccelerationNotice,
   getVideoOnlyAccelerationNotice,
   sendSoundSticker,
+  ensureSoundStickerSize,
 };

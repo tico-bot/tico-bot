@@ -5,6 +5,7 @@ const {
   generateWAMessageFromContent,
   proto,
 } = require('@whiskeysockets/baileys');
+const { isPrivateJid, getJidDomain } = require('../../utils/identity');
 
 function buildPlayInteractiveMessage(jid, userJid, {
   bodyText,
@@ -33,10 +34,11 @@ function buildPlayInteractiveMessage(jid, userJid, {
   });
 }
 
-function buildInteractiveRelayNodes(jid) {
-  // A camada relay do Baileys 7.2.4 acrescenta o nó "biz" do Native Flow.
-  // Em conversas 1:1, o WhatsApp também exige a marcação bot/biz_bot.
-  const nodes = [{
+function buildInteractiveRelayNodes(_jid) {
+  // relayMessage() não injeta o nó biz automaticamente.
+  // Em conversas privadas, não adicionar <bot biz_bot="1">: o WhatsApp passou
+  // a rejeitar/descartar mensagens directas que levam esse nó.
+  const bizNode = {
     tag: 'biz',
     attrs: {},
     content: [{
@@ -47,14 +49,9 @@ function buildInteractiveRelayNodes(jid) {
         attrs: { v: '9', name: 'mixed' },
       }],
     }],
-  }];
+  };
 
-  if (typeof jid === 'string' &&
-      (jid.endsWith('@lid') || jid.endsWith('@s.whatsapp.net'))) {
-    nodes.push({ tag: 'bot', attrs: { biz_bot: '1' } });
-  }
-
-  return nodes;
+  return [bizNode];
 }
 
 // Respeita os limites de listas/botões do WhatsApp sem cortar emojis a meio.
@@ -92,8 +89,8 @@ function buildNativeFlowMessage(jid, userJid, {
   if (!hasList && (!Array.isArray(buttons) || buttons.length === 0)) {
     throw new TypeError('Um menu interativo precisa de pelo menos um botão ou lista.');
   }
-  if (!hasList && buttons.length > 3) {
-    throw new RangeError('Menus Native Flow do Tico aceitam até três botões rápidos.');
+  if (!hasList && buttons.length > 10) {
+    throw new RangeError('Menus Native Flow do Tico aceitam até dez botões rápidos.');
   }
 
   let nativeButtons;
@@ -253,14 +250,18 @@ function buildNativeFlowSendContent({
 async function sendNativeFlowMenu(sock, jid, options = {}) {
   if (typeof sock?.sendMessage !== 'function') return false;
 
+  const isPrivate = isPrivateJid(jid);
+  // O cabeçalho com imagem permanece na mesma mensagem Native Flow.
+  // generateWAMessage prepara e envia a mídia antes do relay privado.
   const content = buildNativeFlowSendContent(options);
-  const isPrivate = typeof jid === 'string' &&
-    (jid.endsWith('@lid') || jid.endsWith('@s.whatsapp.net'));
 
-  // Baileys 7.2.4 injecta o nó <biz> Native Flow ao usar relayMessage,
-  // mas não acrescenta <bot biz_bot="1">. O WhatsApp precisa desse nó
-  // adicional em conversas privadas para apresentar mensagens interativas.
-  if (isPrivate && typeof sock.relayMessage === 'function') {
+  // relayMessage() não injeta o nó <biz> automaticamente. Native Flow usa
+  // apenas <biz> em conversas privadas e grupos; nunca acrescentar o nó <bot>.
+  if (isPrivate) {
+    if (typeof sock.relayMessage !== 'function') {
+      throw new Error('O socket não oferece relayMessage para enviar Native Flow no privado.');
+    }
+
     const generated = await generateWAMessage(jid, content, {
       userJid: sock.user?.id,
       upload: typeof sock.waUploadToServer === 'function'
@@ -269,13 +270,15 @@ async function sendNativeFlowMenu(sock, jid, options = {}) {
       logger: sock.logger,
     });
 
-    const privateBotNode = buildInteractiveRelayNodes(jid)
-      .filter(node => node.tag === 'bot');
-
-    await sock.relayMessage(jid, generated.message, {
+    const messageId = await sock.relayMessage(jid, generated.message, {
       messageId: generated.key.id,
-      additionalNodes: privateBotNode,
+      additionalNodes: buildInteractiveRelayNodes(jid),
+      awaitServerAck: true,
     });
+
+    console.info('[Messages] ACK do servidor recebido para Native Flow privado — ' +
+      'jidType=' + (getJidDomain(jid) || 'unknown') +
+      ' messageId=' + (messageId || generated.key.id));
 
     // Mantém o mesmo comportamento de emissão local quando habilitado no socket.
     if (sock.config?.emitOwnEvents && typeof sock.ev?.emit === 'function') {
@@ -284,9 +287,73 @@ async function sendNativeFlowMenu(sock, jid, options = {}) {
     return true;
   }
 
-  // Grupos continuam a usar a API oficial, que já acrescenta o nó <biz>.
+  // Grupos continuam a usar sendMessage(), que injeta automaticamente o nó <biz>.
   await sock.sendMessage(jid, content);
   return true;
+}
+
+function buildWhatsAppListContent(options = {}) {
+  if (options.image || options.imageBuffer) {
+    throw new TypeError('Listas clássicas do WhatsApp não aceitam imagem no cabeçalho.');
+  }
+
+  // Reutiliza a validação de limites, IDs e secções usada pelo Native Flow.
+  const generated = buildNativeFlowMessage('tico-validation@s.whatsapp.net', null, {
+    title: options.title,
+    subtitle: options.subtitle,
+    bodyText: [options.subtitle, options.bodyText].filter(Boolean).join('\n'),
+    footer: options.footer,
+    list: { buttonTitle: options.buttonTitle, sections: options.sections },
+  });
+  const source = generated.message?.interactiveMessage;
+  const nativeButton = source?.nativeFlowMessage?.buttons?.[0];
+  if (nativeButton?.name !== 'single_select') {
+    throw new Error('Não foi possível preparar a lista do WhatsApp.');
+  }
+
+  const params = JSON.parse(nativeButton.buttonParamsJson || '{}');
+  return {
+    list: {
+      title: source.header?.title || '',
+      body: source.body?.text || '',
+      buttonText: params.title || 'Escolher uma opção',
+      footer: source.footer?.text || '',
+      sections: (params.sections || []).map(section => ({
+        title: section.title,
+        rows: (section.rows || []).map(row => ({
+          title: row.title,
+          ...(row.description ? { description: row.description } : {}),
+          id: row.id,
+        })),
+      })),
+    },
+  };
+}
+
+async function sendWhatsAppList(sock, jid, options = {}) {
+  if (typeof sock?.sendMessage !== 'function') return false;
+
+  const isPrivate = isPrivateJid(jid);
+  // Valida os limites, secções e IDs no formato de lista legado, mas usa
+  // Native Flow quick_reply em todas as conversas. O cliente não precisa
+  // alternar entre quick replies no cartão principal e listMessage clássico.
+  const content = buildWhatsAppListContent(isPrivate
+    ? { ...options, image: null, imageBuffer: null }
+    : options);
+
+  const buttons = content.list.sections.flatMap(section =>
+    section.rows.map(row => ({ label: row.title, id: row.id }))
+  );
+
+  return sendNativeFlowMenu(sock, jid, {
+    title: options.title,
+    subtitle: options.subtitle,
+    bodyText: options.bodyText,
+    footer: options.footer,
+    image: isPrivate ? options.image : null,
+    imageBuffer: isPrivate ? options.imageBuffer : null,
+    buttons,
+  });
 }
 
 async function sendNativeFlowList(sock, jid, {
@@ -299,6 +366,9 @@ async function sendNativeFlowList(sock, jid, {
   image = null,
   imageBuffer = null,
 } = {}) {
+  // O formato compacto single_select é igual em grupos e privados.
+  // Em JID PN/LID, sendNativeFlowMenu transporta essa lista por relayMessage
+  // com o nó <biz> e ACK do servidor, sem convertê-la em vários quick replies.
   return sendNativeFlowMenu(sock, jid, {
     title,
     subtitle,
@@ -340,9 +410,11 @@ async function sendPlayInteractiveMenu(sock, jid, {
 module.exports = {
   buildNativeFlowMessage,
   buildInteractiveRelayNodes,
+  buildWhatsAppListContent,
   buildPlayInteractiveMessage,
   buildPlayInteractiveRelayNodes: buildInteractiveRelayNodes,
   sendNativeFlowMenu,
   sendNativeFlowList,
+  sendWhatsAppList,
   sendPlayInteractiveMenu,
 };

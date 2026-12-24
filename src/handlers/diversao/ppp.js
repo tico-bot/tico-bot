@@ -7,20 +7,37 @@ const interacoes = require('./ppp.interacoes');
 const detalhes = require('./ppp.detalhes');
 const configuracoes = require('./ppp.configuracoes');
 const rankings = require('./ppp.rankings');
+const cadastro = require('./ppp.cadastro');
 
 const COMANDOS = [
   'pegopensopasso', 'vercontato', 'rankpasso', 'rankpenso',
   'regppp', 'nomeppp', 'idadeppp', 'generoppp', 'sexoppp',
   'interesseppp', 'numeroppp', 'fotoppp', 'pppbio', 'filtroppp',
-  'sairppp', 'ppp', 'pego', 'penso', 'passo', 'mepegam', 'matchs',
+  'sairppp', 'cancelarppp', 'ppp', 'pego', 'penso', 'passo', 'mepegam', 'matchs',
   'meuppp', 'verppp', 'rankppp', 'denunciar',
 ];
 
+async function handlePendingMessage(sock, msg, jid, senderJid, senderAliases, caption, content) {
+  if (jid.endsWith('@g.us')) return false;
+  const aliases = idsUnicos(senderJid, senderAliases);
+  if (!cadastro.temCadastroPendente(aliases)) return false;
+  await cadastro.handleResposta(sock, msg, jid, senderJid, aliases, caption, content);
+  return true;
+}
+
 async function handleCommand(sock, msg, jid, senderJid, senderAliases, author, caption, getPrefix, content, interfaceOptions = {}) {
   const command = COMANDOS.find(name => matchCmd(caption, name, jid));
-  if (!command) return false;
+  const aliasesRecebidos = idsUnicos(senderJid, senderAliases);
 
-  const aliases = await resolverIdentificadoresPPP(idsUnicos(senderJid, senderAliases));
+  if (!command) {
+    if (!cadastro.temCadastroPendente(aliasesRecebidos)) return false;
+    const prefixo = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
+    if (String(caption || '').trim().startsWith(prefixo || '!')) return false;
+    await cadastro.handleResposta(sock, msg, jid, senderJid, aliasesRecebidos, caption, content);
+    return true;
+  }
+
+  const aliases = await resolverIdentificadoresPPP(aliasesRecebidos);
   if (!senderJid || !aliases.length) {
     await responder(sock, jid, 'Não consegui identificar sua conta do WhatsApp.', msg);
     return true;
@@ -28,7 +45,8 @@ async function handleCommand(sock, msg, jid, senderJid, senderAliases, author, c
   const args = extractArgs(caption, command, jid);
 
   try {
-    if (command === 'regppp') await perfis.handleCadastro(sock, msg, jid, senderJid, aliases, author, args);
+    if (command === 'regppp') await cadastro.handleCadastro(sock, msg, jid, senderJid, aliases);
+    else if (command === 'cancelarppp') await cadastro.cancelarCadastro(sock, msg, jid, aliases);
     else if (command === 'nomeppp') await perfis.handleEditarPerfil(sock, msg, jid, senderJid, aliases, 'nomeppp', args);
     else if (command === 'pppbio') await perfis.handleEditarPerfil(sock, msg, jid, senderJid, aliases, 'bioppp', args);
     else if (command === 'idadeppp') await configuracoes.handleIdade(sock, msg, jid, senderJid, aliases, args);
@@ -58,4 +76,4 @@ async function handleCommand(sock, msg, jid, senderJid, senderAliases, author, c
   return true;
 }
 
-module.exports = { handleCommand };
+module.exports = { handleCommand, handlePendingMessage };

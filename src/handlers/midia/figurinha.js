@@ -34,7 +34,9 @@ const { createTicoStickerMessage } = require(path.join(__dirname, '..', '..', 's
 const { enviarMenuComandos } = require('../menus/helpers');
 const {
   VIDEO_STICKER_MAX_SECONDS,
+  VIDEO_SOUND_LONG_MAX_SECONDS,
   VIDEO_INPUT_MAX_SECONDS,
+  VIDEO_STICKER_MAX_BYTES,
   getVideoPlaybackSpeed,
 } = require(path.join(__dirname, '..', '..', 'services', 'tico-media', 'video-policy'));
 
@@ -45,7 +47,31 @@ const {
 const VIDEO_FPS      = 12;
 const VIDEO_SIZE     = 384;
 const VIDEO_QUALITY  = 25;
-const VIDEO_MAX_FRAMES = 108;
+const VIDEO_MAX_FRAMES = 300;
+const VIDEO_COMPRESSION_PROFILES = {
+  standard: [
+    { fps: 12, size: 384, quality: 25 },
+    { fps: 10, size: 360, quality: 22 },
+    { fps: 8, size: 320, quality: 20 },
+    { fps: 6, size: 288, quality: 17 },
+    { fps: 5, size: 256, quality: 14 },
+  ],
+  long: [
+    { fps: 10, size: 384, quality: 23 },
+    { fps: 8, size: 360, quality: 21 },
+    { fps: 6, size: 320, quality: 18 },
+    { fps: 5, size: 288, quality: 15 },
+    { fps: 4, size: 256, quality: 12 },
+  ],
+  hd: [
+    { fps: 15, size: 512, quality: 85 },
+    { fps: 12, size: 512, quality: 78 },
+    { fps: 12, size: 448, quality: 70 },
+    { fps: 10, size: 448, quality: 62 },
+    { fps: 10, size: 384, quality: 55 },
+    { fps: 8, size: 320, quality: 45 },
+  ],
+};
 const ANIMATED_WEBP_MAX_FRAMES = 300;
 const ANIMATED_WEBP_MAX_FRAME_PIXELS = 16_000_000;
 const ANIMATED_WEBP_MAX_TOTAL_PIXELS = 80_000_000;
@@ -143,7 +169,7 @@ function detectExt(buffer) {
 
 /**
  * Converte um buffer de vídeo ou GIF em WebP animado via ffmpeg.
- * Usa parâmetros otimizados para mobile: 384px, 12fps, qualidade 25.
+ * Usa perfis progressivos de FPS, resolução e qualidade para respeitar 1 MB.
  *
  * @param {Buffer} inputBuffer
  * @param {string} [inputExt='mp4']
@@ -152,7 +178,7 @@ function detectExt(buffer) {
  * @param {(duration:number)=>Promise<void>|void} [onDurationDetected]
  * @returns {Promise<Buffer|null>} WebP animado, ou null em caso de falha.
  */
-async function videoToStickerBuffer(inputBuffer, inputExt = 'mp4', durationHint = 0, maxStickerSeconds = VIDEO_STICKER_MAX_SECONDS, onDurationDetected = null) {
+async function videoToStickerBuffer(inputBuffer, inputExt = 'mp4', durationHint = 0, maxStickerSeconds = VIDEO_STICKER_MAX_SECONDS, onDurationDetected = null, options = {}) {
   const ffmpegBin = resolveFfmpegBin();
   const tmpId     = crypto.randomUUID();
   const tmpDir    = os.tmpdir();
@@ -181,7 +207,7 @@ async function videoToStickerBuffer(inputBuffer, inputExt = 'mp4', durationHint 
   try {
     // Use a duração informada pelo WhatsApp; se faltar, consulte o arquivo via ffprobe.
     // Mede a duração real sempre que possível: video.seconds pode vir arredondado pelo WhatsApp.
-    // Assim, vídeos de até 9 segundos não são acelerados por uma duração imprecisa.
+    // Assim, vídeos dentro do limite não são acelerados por uma duração imprecisa.
     const hintedDuration = Number(durationHint);
     let probedDuration = 0;
     try {
@@ -209,22 +235,28 @@ async function videoToStickerBuffer(inputBuffer, inputExt = 'mp4', durationHint 
         console.warn('⚠️ Não consegui enviar o aviso de duração do vídeo:', notifyError.message);
       }
     }
-    // Acelera apenas quando necessário para caber no limite da figurinha,
-    // mantendo todo o vídeo e permitindo sincronizar o áudio em sound stickers.
-    const targetDuration = Math.max(1, Math.min(VIDEO_STICKER_MAX_SECONDS, Number(maxStickerSeconds) || VIDEO_STICKER_MAX_SECONDS));
-    const playbackSpeed = getVideoPlaybackSpeed(duration, targetDuration);
+    // Os modos long e HD preservam a velocidade original. No HD, a quantidade
+    // de frames limita a animação aos primeiros 10 segundos (corte automático).
+    const targetDuration = Math.max(1, Math.min(VIDEO_SOUND_LONG_MAX_SECONDS, Number(maxStickerSeconds) || VIDEO_STICKER_MAX_SECONDS));
+    const preserveSpeed = options.preserveSpeed === true;
+    const playbackSpeed = preserveSpeed ? 1 : getVideoPlaybackSpeed(duration, targetDuration);
     const playbackFactor = 1 / playbackSpeed;
+    const profileName = ['long', 'hd'].includes(options.compressionProfile) ? options.compressionProfile : 'standard';
+    const profiles = VIDEO_COMPRESSION_PROFILES[profileName];
+    const baseProfile = profiles[0];
+    const outputDuration = Math.min(targetDuration, duration > 0 ? duration / playbackSpeed : targetDuration);
+    const maxFrames = Math.max(1, Math.min(VIDEO_MAX_FRAMES, Math.ceil(outputDuration * baseProfile.fps)));
     const videoFilter = [
       ...(playbackFactor < 1 ? [`setpts=${playbackFactor.toFixed(8)}*PTS`] : []),
-      `fps=${VIDEO_FPS}`,
-      `scale=${VIDEO_SIZE}:${VIDEO_SIZE}`,
+      `fps=${baseProfile.fps}`,
+      `scale=${baseProfile.size}:${baseProfile.size}`,
     ].join(',');
 
     // ─── Extração de frames ──────────────────────────────────
     const extractOk = await runFfmpeg([
       '-y', '-i', inPath,
       '-vf', videoFilter,
-      '-frames:v', String(VIDEO_MAX_FRAMES),
+      '-frames:v', String(maxFrames),
       '-f', 'image2',
       path.join(framesDir, 'f_%04d.png'),
     ]);
@@ -236,32 +268,46 @@ async function videoToStickerBuffer(inputBuffer, inputExt = 'mp4', durationHint 
       .readdirSync(framesDir)
       .filter(f => f.endsWith('.png'))
       .sort()
-      .slice(0, VIDEO_MAX_FRAMES);
+      .slice(0, maxFrames);
 
-    console.log(`📹 Frames extraídos: ${frameFiles.length} (duração original:${duration ? duration.toFixed(2) + 's' : 'desconhecida'}, aceleração:${playbackFactor < 1 ? (1 / playbackFactor).toFixed(2) + 'x' : 'normal'}, fps:${VIDEO_FPS}, size:${VIDEO_SIZE}x${VIDEO_SIZE})`);
+    console.log(`📹 Frames extraídos: ${frameFiles.length} (duração original:${duration ? duration.toFixed(2) + 's' : 'desconhecida'}, aceleração:${playbackFactor < 1 ? (1 / playbackFactor).toFixed(2) + 'x' : 'normal'}, fps:${baseProfile.fps}, size:${baseProfile.size}x${baseProfile.size})`);
     if (frameFiles.length === 0) return null;
 
-    // ─── Montagem do WebP animado ─────────────────────────────
-    const webpOk = await runFfmpeg([
-      '-y',
-      '-framerate', String(VIDEO_FPS),
-      '-i', path.join(framesDir, 'f_%04d.png'),
-      '-vcodec', 'libwebp',
-      '-lossless', '0',
-      '-q:v', String(VIDEO_QUALITY),
-      '-method', '6',
-      '-loop', '0',
-      '-preset', 'default',
-      '-an', '-fps_mode', 'passthrough',
-      '-f', 'webp',
-      outPath,
-    ]);
+    // Reencoda progressivamente até o WebP ficar dentro de 1 MB.
+    // A duração e a ordem dos frames não mudam entre as tentativas.
+    let lastSize = 0;
+    for (const profile of profiles) {
+      const profileFrames = Math.max(1, Math.min(frameFiles.length, Math.ceil(outputDuration * profile.fps)));
+      const webpOk = await runFfmpeg([
+        '-y',
+        '-framerate', String(baseProfile.fps),
+        '-i', path.join(framesDir, 'f_%04d.png'),
+        '-vf', `fps=${profile.fps},scale=${profile.size}:${profile.size}`,
+        '-frames:v', String(profileFrames),
+        '-vcodec', 'libwebp',
+        '-lossless', '0',
+        '-q:v', String(profile.quality),
+        '-method', '6',
+        '-loop', '0',
+        '-preset', 'default',
+        '-an', '-fps_mode', 'passthrough',
+        '-f', 'webp',
+        outPath,
+      ]);
+      if (!webpOk || !fs.existsSync(outPath)) continue;
 
-    if (!webpOk || !fs.existsSync(outPath)) return null;
+      const result = fs.readFileSync(outPath);
+      lastSize = result.length;
+      if (result.length <= VIDEO_STICKER_MAX_BYTES) {
+        console.log(`✅ Sticker gerado: ${(result.length / 1024).toFixed(0)}KB (fps:${profile.fps} q:${profile.quality} frames:${profileFrames} size:${profile.size}px perfil:${profileName})`);
+        return result;
+      }
+      console.warn(`⚠️ WebP acima de 1 MB (${(result.length / 1024).toFixed(0)}KB); reduzindo perfil de compressão.`);
+    }
 
-    const result = fs.readFileSync(outPath);
-    console.log(`✅ Sticker gerado: ${(result.length / 1024).toFixed(0)}KB (fps:${VIDEO_FPS} q:${VIDEO_QUALITY} frames:${frameFiles.length})`);
-    return result;
+    const sizeError = new Error(`STICKER_TOO_LARGE:${lastSize}`);
+    sizeError.code = 'STICKER_TOO_LARGE';
+    throw sizeError;
 
   } finally {
     for (const p of [inPath, outPath]) {
@@ -450,9 +496,10 @@ async function processMedia(sock, msg, content, jid, author, stickerCount) {
           }, { quoted: msg });
           return;
         }
-        await sock.sendMessage(jid, {
-          text: `❌ Não consegui converter o vídeo para figurinha. Tente outro vídeo com até ${VIDEO_INPUT_MAX_SECONDS} segundos.`,
-        }, { quoted: msg });
+        const detail = fallbackError.code === 'STICKER_TOO_LARGE'
+          ? 'Mesmo após a compressão, a figurinha ultrapassou 1 MB. Envie um vídeo mais curto ou com menos movimento.'
+          : `Não consegui converter o vídeo para figurinha. Tente outro vídeo com até ${VIDEO_INPUT_MAX_SECONDS} segundos.`;
+        await sock.sendMessage(jid, { text: '❌ ' + detail }, { quoted: msg });
         return;
       }
     }
@@ -479,6 +526,12 @@ async function processMedia(sock, msg, content, jid, author, stickerCount) {
 
   if (!sticker || sticker.length < 100) {
     await sock.sendMessage(jid, { text: '❌ Não consegui gerar a figurinha. Tente outro arquivo.' }, { quoted: msg });
+    return;
+  }
+  if (videoMsg && sticker.length > VIDEO_STICKER_MAX_BYTES) {
+    await sock.sendMessage(jid, {
+      text: '❌ A figurinha de vídeo ainda ultrapassou 1 MB após a conversão. Envie um vídeo mais curto ou com menos movimento.',
+    }, { quoted: msg });
     return;
   }
 
@@ -1716,9 +1769,15 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
   ▸ ${P}togif — sticker animado → vídeo em loop
 
 🔊 *ÁUDIO*
-  ▸ ${P}sa — vídeo + som → figurinha sonora (até 9s; acelera acima disso)
-  ▸ ${P}saudio — imagem/vídeo e áudio em qualquer ordem (corta áudio longo para 10s; vídeo até 20s)
-  ▸ ${P}splay <som> — responde a figurinha/imagem/vídeo/GIF e pesquisa áudio no YouTube (10s)
+  ▸ ${P}sa
+  • Padrão: até 10s; acelera vídeo e áudio juntos quando necessário.
+  ▸ ${P}sa20
+  • Até 20s, sem acelerar nem cortar; reduz FPS, resolução e qualidade para caber em 1 MB.
+  ▸ ${P}sahd
+  ▸ ${P}saudio
+  • Combina imagem/vídeo e áudio em qualquer ordem; áudio até 10s, vídeo até 35s e animação acelerada acima de 9s.
+  ▸ ${P}splay <som>
+  • Adiciona som do YouTube a uma figurinha, imagem, vídeo ou GIF (áudio de 10s).
   ▸ ${P}cortaraudio <segundos> — corta o áudio respondido (ex.: 30s)
   ▸ ${P}estourar — amplificar áudio de uma mídia
 

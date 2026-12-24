@@ -5,14 +5,15 @@ const { formatarCartaoTicoOrnamentado } = require('../mensagens');
 const PPP_SITE_URL = 'https://tico-bot.github.io/tico-bot-site/ppp.html';
 
 function mensagemCadastroPPP() {
-  return formatarCartaoTicoOrnamentado('💘 CADASTRO PPP NO SITE', [
-    'Seu perfil PPP agora é criado e administrado diretamente no site do Tico.',
+  return formatarCartaoTicoOrnamentado('💘 CADASTRO PPP', [
+    'Você pode criar seu perfil directamente no privado do Tico ou continuar usando o site.',
     '',
-    '*COMO ACESSAR*',
-    '1. Entre na sua conta Tico.',
-    '2. Abra a área PPP e conclua o cadastro.',
+    '*CADASTRO PELO WHATSAPP*',
+    '1. Abra a conversa privada com o Tico.',
+    '2. Envie *!regppp* e responda às perguntas.',
+    '3. Para cancelar, envie *!cancelarppp*.',
     '',
-    '*ACESSAR O PPP*',
+    '*CADASTRO E EDIÇÃO PELO SITE*',
     PPP_SITE_URL,
   ]);
 }

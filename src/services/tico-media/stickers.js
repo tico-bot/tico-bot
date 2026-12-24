@@ -8,6 +8,8 @@ const { randomUUID } = require('crypto');
 const os             = require('os');
 const {
   VIDEO_INPUT_MAX_SECONDS,
+  VIDEO_STICKER_MAX_SECONDS,
+  VIDEO_STICKER_MAX_BYTES,
   getVideoPlaybackSpeed,
 } = require('./video-policy');
 
@@ -19,7 +21,14 @@ const STICKER_SIZE   = 512;
 const VIDEO_SIZE     = 384;
 const VIDEO_FPS      = 12;
 const VIDEO_QUALITY  = 25;
-const VIDEO_MAX_FRAMES = 108;
+const VIDEO_MAX_FRAMES = 300;
+const VIDEO_COMPRESSION_PROFILES = [
+  { fps: 12, size: 384, quality: 25 },
+  { fps: 10, size: 360, quality: 22 },
+  { fps: 8, size: 320, quality: 20 },
+  { fps: 6, size: 288, quality: 17 },
+  { fps: 5, size: 256, quality: 14 },
+];
 
 // Usa o binário empacotado quando existe; em Linux, pode usar o ffmpeg do sistema.
 function resolveFfmpegBin() {
@@ -274,7 +283,7 @@ async function _convertVideoViaFrames(buffer, durationHint = 0) {
 
   try {
     // Mede a duração real sempre que possível: video.seconds pode vir arredondado pelo WhatsApp.
-    // Assim, vídeos de até 9 segundos não são acelerados por uma duração imprecisa.
+    // Assim, vídeos dentro do limite não são acelerados por uma duração imprecisa.
     const hintedDuration = Number(durationHint);
     let probedDuration = 0;
     try {
@@ -295,19 +304,21 @@ async function _convertVideoViaFrames(buffer, durationHint = 0) {
       error.code = 'VIDEO_TOO_LONG';
       throw error;
     }
-    const playbackSpeed = getVideoPlaybackSpeed(duration);
+    const playbackSpeed = getVideoPlaybackSpeed(duration, VIDEO_STICKER_MAX_SECONDS);
     const playbackFactor = 1 / playbackSpeed;
+    const outputDuration = Math.min(VIDEO_STICKER_MAX_SECONDS, duration > 0 ? duration / playbackSpeed : VIDEO_STICKER_MAX_SECONDS);
+    const maxFrames = Math.max(1, Math.min(VIDEO_MAX_FRAMES, Math.ceil(outputDuration * VIDEO_FPS)));
     const videoFilter = [
       ...(playbackFactor < 1 ? [`setpts=${playbackFactor.toFixed(8)}*PTS`] : []),
       `fps=${VIDEO_FPS}`,
       `scale=${VIDEO_SIZE}:${VIDEO_SIZE}`,
     ].join(',');
 
-    // Acelera o vídeo quando necessário, mantendo todo o conteúdo em até 9 segundos.
+    // Acelera o vídeo quando necessário, mantendo todo o conteúdo em até 10 segundos.
     await runFfmpeg([
       '-y', '-i', inPath,
       '-vf', videoFilter,
-      '-frames:v', String(VIDEO_MAX_FRAMES),
+      '-frames:v', String(maxFrames),
       '-f', 'image2',
       path.join(framesDir, 'f_%04d.png'),
     ]);
@@ -316,41 +327,46 @@ async function _convertVideoViaFrames(buffer, durationHint = 0) {
       .readdirSync(framesDir)
       .filter(f => f.endsWith('.png'))
       .sort()
-      .slice(0, VIDEO_MAX_FRAMES);
+      .slice(0, maxFrames);
 
     if (frameFiles.length === 0) {
       throw new Error('Nenhum frame extraído do vídeo.');
     }
 
-    // ─── Montagem do WebP animado ─────────────────────────────
-    await runFfmpeg([
-      '-y',
-      '-framerate', String(VIDEO_FPS),
-      '-i', path.join(framesDir, 'f_%04d.png'),
-      '-vcodec', 'libwebp',
-      '-lossless', '0',
-      '-q:v', String(VIDEO_QUALITY),
-      '-method', '6',
-      '-loop', '0',
-      '-preset', 'default',
-      '-an', '-fps_mode', 'passthrough',
-      '-f', 'webp',
-      outPath,
-    ]);
+    // ─── Montagem do WebP animado com compressão progressiva ───
+    let lastSize = 0;
+    for (const profile of VIDEO_COMPRESSION_PROFILES) {
+      const profileFrames = Math.max(1, Math.min(frameFiles.length, Math.ceil(outputDuration * profile.fps)));
+      await runFfmpeg([
+        '-y',
+        '-framerate', String(VIDEO_FPS),
+        '-i', path.join(framesDir, 'f_%04d.png'),
+        '-vf', `fps=${profile.fps},scale=${profile.size}:${profile.size}`,
+        '-frames:v', String(profileFrames),
+        '-vcodec', 'libwebp',
+        '-lossless', '0',
+        '-q:v', String(profile.quality),
+        '-method', '6',
+        '-loop', '0',
+        '-preset', 'default',
+        '-an', '-fps_mode', 'passthrough',
+        '-f', 'webp',
+        outPath,
+      ]);
 
-    if (!fs.existsSync(outPath)) {
-      throw new Error('Arquivo WebP de saída não foi gerado.');
+      if (!fs.existsSync(outPath)) continue;
+      const result = fs.readFileSync(outPath);
+      lastSize = result.length;
+      if (result.length <= VIDEO_STICKER_MAX_BYTES) {
+        console.log(`✅ Sticker WebP: ${(result.length / 1024).toFixed(0)}KB (fps:${profile.fps}, quality:${profile.quality}, frames:${profileFrames}, size:${profile.size}x${profile.size})`);
+        return result;
+      }
+      console.warn(`⚠️ Fallback WebP acima de 1 MB (${(result.length / 1024).toFixed(0)}KB); reduzindo a qualidade.`);
     }
 
-    const result = fs.readFileSync(outPath);
-    const sizeKb = (result.length / 1024).toFixed(0);
-    console.log(
-      `✅ Sticker WebP: ${sizeKb}KB ` +
-      `(duração original:${duration ? duration.toFixed(2) + 's' : 'desconhecida'}, ` +
-      `aceleração:${playbackFactor < 1 ? (1 / playbackFactor).toFixed(2) + 'x' : 'normal'}, fps:${VIDEO_FPS}, quality:${VIDEO_QUALITY}, ` +
-      `frames:${frameFiles.length}, size:${VIDEO_SIZE}×${VIDEO_SIZE})`
-    );
-    return result;
+    const sizeError = new Error(`STICKER_TOO_LARGE:${lastSize}`);
+    sizeError.code = 'STICKER_TOO_LARGE';
+    throw sizeError;
 
   } finally {
     // ─── Limpeza garantida de arquivos temporários ────────────

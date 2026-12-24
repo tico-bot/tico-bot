@@ -68,7 +68,20 @@ function familiaPergunta(pergunta) {
   if (/\b(qual jogador|qual tecnico|qual treinador|artilheiro|chuteira de ouro|bola de ouro|quem marcou|quem fez o gol|quem criou|quem assinou|qual pessoa|qual personalidade|qual imperador|qual filosofo|qual rei|qual rainha|qual presidente|qual farao)\b/.test(texto)) return 'pessoa';
   if (/\b(qual empresa|qual companhia|qual aplicativo|qual plataforma|qual grupo musical|qual banda|qual marca|qual entidade|qual organizacao|quem desenvolveu|quem fundou)\b/.test(texto)) return 'organizacao';
   if (/\b(qual continente|em qual continente|que continente)\b/.test(texto)) return 'continente';
-  if (/\b(qual pais|em qual pais|de qual pais|que pais|qual nacao|qual territorio|primeiro pais|ultimo pais)\b/.test(texto)) return 'pais';
+  if (/\b(qual planeta|que planeta|em qual planeta|maior planeta|menor planeta|planeta mais)\b/.test(texto)) return 'planeta';
+  if (/\b(ponto mais baixo da terra|menor altitude terrestre|ponto de menor altitude)\b/.test(texto)) return 'ponto_baixo_terra';
+  if (/\b(ponto mais fundo do oceano|fossa oceanica|fossa das marianas|qual fossa)\b/.test(texto)) return 'fossa_oceanica';
+  if (/\b(qual oceano|maior oceano|menor oceano|oceano mais)\b/.test(texto) && !/ciencia que estuda os oceanos/.test(texto)) return 'oceano';
+  if (/\b(qual mar|maior mar|menor mar|mar mais)\b/.test(texto)) return 'mar';
+  if (/\b(qual rio|maior rio|menor rio|rio mais|qual e o rio)\b/.test(texto) && !/rio de janeiro/.test(texto)) return 'rio';
+  if (/\b(qual lago|maior lago|menor lago|lago mais)\b/.test(texto)) return 'lago';
+  if (/\b(qual montanha|maior montanha|menor montanha|montanha mais|pico mais alto)\b/.test(texto)) return 'montanha';
+  if (/\b(qual ilha|maior ilha|menor ilha|ilha mais)\b/.test(texto)) return 'ilha';
+  if (/\b(qual deserto|maior deserto|menor deserto|deserto mais)\b/.test(texto)) return 'deserto';
+  if (/\b(qual estreito|estreito que separa|estreito mais)\b/.test(texto)) return 'estreito';
+  if (/\b(qual linha imaginaria|linha imaginaria|linha que divide a terra|linha que divide os hemisferios)\b/.test(texto)) return 'linha_geografica';
+  if (/\b(qual estado|maior estado|menor estado|estado brasileiro)\b/.test(texto)) return 'estado';
+  if (/\b(qual pais|em qual pais|de qual pais|que pais|qual nacao|qual territorio|primeiro pais|ultimo pais|maior pais|menor pais|pais mais|pais menos)\b/.test(texto)) return 'pais';
   if (/\b(capital|cidade|em qual cidade|qual cidade|onde fica|mais populosa)\b/.test(texto)) return 'cidade';
   if (/\b(estadio|arena esportiva|campo de futebol)\b/.test(texto)) return 'estadio';
   if (/\b(posicao|posicional)\b/.test(texto)) return 'posicao';
@@ -160,6 +173,19 @@ function gerarDistratoresNumericos(pergunta, formatoEsperado, vistos, validarCor
 
 const DISTRATORES_COMPATIVEIS = Object.freeze({
   continente: ['América do Norte', 'Europa', 'Ásia', 'África', 'Oceania', 'Antártida', 'América do Sul'],
+  planeta: ['Mercúrio', 'Vênus', 'Terra', 'Marte', 'Júpiter', 'Saturno', 'Urano', 'Netuno'],
+  oceano: ['Atlântico', 'Índico', 'Ártico', 'Antártico'],
+  mar: ['Mar de Coral', 'Mar da Arábia', 'Mar do Caribe', 'Mar do Sul da China'],
+  rio: ['Nilo', 'Yangtzé', 'Mississippi', 'Congo'],
+  lago: ['Tanganica', 'Superior', 'Malawi', 'Michigan'],
+  montanha: ['K2', 'Kangchenjunga', 'Lhotse', 'Makalu'],
+  ilha: ['Nova Guiné', 'Bornéu', 'Madagascar', 'Baffin'],
+  deserto: ['Kalahari', 'Gobi', 'Atacama', 'Deserto da Arábia'],
+  estreito: ['Bering', 'Bósforo', 'Malaca', 'Ormuz'],
+  fossa_oceanica: ['Fossa de Tonga', 'Fossa das Filipinas', 'Fossa das Curilas', 'Fossa de Porto Rico'],
+  ponto_baixo_terra: ['Depressão de Turpan', 'Depressão de Qattara', 'Vale da Morte', 'Depressão de Danakil'],
+  estado: ['Pará', 'Mato Grosso', 'Minas Gerais', 'Bahia'],
+  linha_geografica: ['Meridiano de Greenwich', 'Trópico de Câncer', 'Trópico de Capricórnio', 'Círculo Polar Ártico'],
 });
 
 function gerarDistratoresDeCategoria(familia, vistos, validarCorreta) {

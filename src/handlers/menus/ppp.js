@@ -10,18 +10,19 @@ function obterPartesMenuPPP(P) {
       numero: '1',
       titulo: '💘 PPP 1 — PERFIL',
       linhas: [
-        '🪪 *CADASTRO E PERFIL NO SITE*',
-        'Seu perfil PPP é criado e administrado diretamente na plataforma Tico.',
+        '🪪 *CADASTRO PELO WHATSAPP OU SITE*',
+        'Você pode criar seu perfil directamente nesta conversa com o Tico ou continuar usando o site.',
         '',
         '━━━━━━━━━━━━',
-        '*COMO ACESSAR*',
-        '▸ Entre na sua conta Tico.',
-        '▸ Abra a área PPP e conclua o cadastro.',
+        '*CADASTRAR PELO WHATSAPP*',
+        '▸ Abra o privado do Tico.',
+        '▸ Envie !regppp e responda às perguntas.',
+        '▸ Para interromper, envie !cancelarppp.',
         '',
-        '*ACESSAR O PPP*',
+        '*CADASTRAR / ADMINISTRAR PELO SITE*',
         PPP_SITE_URL,
         '',
-        'No site você também pode editar seus dados, foto e preferências.'
+        'As duas opções usam a mesma Rede PPP e impedem um segundo perfil ativo para o mesmo número.'
       ]
     },
     {
@@ -84,8 +85,9 @@ function montarMenuPrincipalPPP(P, aviso = '') {
     'Escolha uma opção:',
     '',
     '🪪 *1. CADASTRO E PERFIL*',
-    'Cadastre e administre seu perfil no site.',
+    'Cadastre pelo WhatsApp ou pelo site; edite seus dados na plataforma.',
     '↳ ' + P + 'menuppp 1',
+    '↳ No privado do Tico: !regppp',
     PPP_SITE_URL,
     '',
     '🔎 *2. DESCOBRIR E MATCHES*',

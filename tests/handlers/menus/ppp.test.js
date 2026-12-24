@@ -8,7 +8,26 @@ async function executarMenuPPP(opcao = '', interfaceOptions = {}) {
   const enviados = [];
   const jid = 'ppp-menu-test@g.us';
   const sock = {
-    sendMessage: async (_jid, payload) => enviados.push({ tipo: 'texto', payload }),
+    sendMessage: async (_jid, payload) => {
+      if (payload?.interactive) {
+        const item = payload.interactive;
+        enviados.push({
+          tipo: 'interativo',
+          message: {
+            interactiveMessage: {
+              header: { title: item.header.title, subtitle: item.header.subtitle },
+              body: { text: item.body },
+              footer: { text: item.footer },
+              nativeFlowMessage: {
+                buttons: item.nativeFlow.buttons.map(button => ({
+                  buttonParamsJson: JSON.stringify({ id: button.id, display_text: button.text }),
+                })),
+              },
+            },
+          },
+        });
+      } else enviados.push({ tipo: 'texto', payload });
+    },
     relayMessage: async (destino, message, options) => {
       enviados.push({ tipo: 'interativo', destino, message, options });
     },
@@ -26,6 +45,7 @@ test('/menuppp apresenta navegação interativa com as três secções', async (
   const interactive = await executarMenuPPP();
 
   assert.match(interactive.body.text, /CADASTRO E PERFIL/i);
+  assert.match(interactive.body.text, /regppp/i);
   assert.match(interactive.body.text, /DESCOBRIR E MATCHES/i);
   assert.match(interactive.body.text, /RANKINGS E SEGURANÇA/i);
   assert.match(interactive.body.text, /tico-bot\.github\.io\/tico-bot-site\/ppp\.html/);
@@ -35,18 +55,17 @@ test('/menuppp apresenta navegação interativa com as três secções', async (
   );
 });
 
-test('/menuppp 1 encaminha cadastro e administração do perfil para o site', async () => {
+test('/menuppp 1 apresenta cadastro pelo WhatsApp e mantém a opção do site', async () => {
   const interactive = await executarMenuPPP('1', { modoInterface: 'tradicional' });
   const body = interactive.body.text;
 
   assert.match(interactive.header.title, /PPP 1 — PERFIL/i);
-  assert.match(body, /CADASTRO E PERFIL NO SITE/);
-  assert.match(body, /Seu perfil PPP é criado e administrado/);
-  assert.match(body, /COMO ACESSAR/);
-  assert.match(body, /━━━━━━━━━━━━/);
-  assert.match(body, /editar seus dados, foto e preferências/);
+  assert.match(body, /CADASTRO PELO WHATSAPP OU SITE/);
+  assert.match(body, /privado do Tico/);
+  assert.match(body, /regppp/);
+  assert.match(body, /cancelarppp/);
+  assert.match(body, /CADASTRAR \/ ADMINISTRAR PELO SITE/);
   assert.match(body, /https:\/\/tico-bot\.github\.io\/tico-bot-site\/ppp\.html/);
-  assert.doesNotMatch(body, /regppp <idade>|nomeppp|idadeppp|sairppp/);
   assert.deepEqual(
     interactive.nativeFlowMessage.buttons.map(button => JSON.parse(button.buttonParamsJson).id),
     ['tico:menuppp:back']

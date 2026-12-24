@@ -9,7 +9,7 @@ const PPPMatch = shared.PPPMatch;
 const Notification = require('../../../src/models/Notification');
 const mongoose = require('mongoose');
 const identidade = require('../../../src/utils/identity');
-const { handleCommand } = require('../../../src/handlers/diversao/ppp');
+const { handleCommand, handlePendingMessage } = require('../../../src/handlers/diversao/ppp');
 
 function substituir(t, objeto, chave, valor) {
   const original = objeto[chave];
@@ -42,29 +42,97 @@ function criarSocket(grupos = {}) {
   };
 }
 
-test('!regppp não cria mais perfis no WhatsApp e encaminha ao site', async t => {
+test('!regppp em grupo encaminha o utilizador ao privado por privacidade', async t => {
   const enviados = [];
   const originalCreate = PPPPerfil.create;
   let tentativasDeCadastro = 0;
   PPPPerfil.create = async () => {
     tentativasDeCadastro++;
-    throw new Error('O cadastro não deve ser feito pelo WhatsApp.');
+    throw new Error('O cadastro não deve ser criado no grupo.');
   };
   t.after(() => { PPPPerfil.create = originalCreate; });
 
-  const sock = {
-    sendMessage: async (jid, payload) => enviados.push({ jid, payload }),
-  };
+  const sock = { sendMessage: async (jid, payload) => enviados.push({ jid, payload }) };
   const jid = '120363000000000000@g.us';
   const msg = { key: { remoteJid: jid, participant: '5511999999999@s.whatsapp.net' } };
-  await handleCommand(sock, msg, jid, '5511999999999@s.whatsapp.net', ['5511999999999@s.whatsapp.net'], 'Alex', '!regppp 18 Alex', () => '!');
+  await handleCommand(sock, msg, jid, '5511999999999@s.whatsapp.net', ['5511999999999@s.whatsapp.net'], 'Alex', '!regppp', () => '!');
 
   assert.equal(tentativasDeCadastro, 0);
   assert.equal(enviados.length, 1);
-  assert.ok(enviados[0].payload.text.startsWith('┏┉'));
-  assert.match(enviados[0].payload.text, /CADASTRO PPP NO SITE/);
-  assert.match(enviados[0].payload.text, /COMO ACESSAR/);
-  assert.match(enviados[0].payload.text, /https:\/\/tico-bot\.github\.io\/tico-bot-site\/ppp\.html/);
+  assert.match(enviados[0].payload.text, /privado do Tico/i);
+  assert.match(enviados[0].payload.text, /!regppp/);
+});
+
+test('!regppp cria um perfil universal pelo WhatsApp e mantém os campos do cadastro do site', async t => {
+  const pppApi = require('../../../src/routes/api.ppp');
+  const pppApiShared = require('../../../src/routes/ppp-api.shared');
+  substituir(t, pppApiShared, 'exigirIdentidadeNaRede', async () => true);
+  substituir(t, pppApi, 'assertProfileSlotAvailable', async () => true);
+  substituir(t, pppApi, 'exigirFotoWhatsApp', async () => true);
+
+  let criado;
+  substituir(t, PPPPerfil, 'create', async dados => {
+    criado = dados;
+    return { ...dados };
+  });
+
+  const enviados = [];
+  const jid = '5511999999999@s.whatsapp.net';
+  const user = jid;
+  const sock = { sendMessage: async (destino, payload) => enviados.push({ destino, payload }) };
+  const msg = { key: { remoteJid: jid } };
+  await handleCommand(sock, msg, jid, user, [user], 'Alex', '!regppp', () => '!');
+  for (const resposta of [
+    'Alex', '24', 'Gosto de música.', 'feminino', 'mulher',
+    'todos', 'pular', 'bissexual', '1', 'SIM',
+  ]) {
+    await handlePendingMessage(sock, msg, jid, user, [user], resposta);
+  }
+
+  assert.ok(criado, 'o perfil deve ser criado após a confirmação');
+  assert.equal(criado.userJid, user);
+  assert.deepEqual(criado.identificadores, [user]);
+  assert.equal(criado.grupoId, undefined, 'o novo perfil deve ser universal');
+  assert.equal(criado.nome, 'Alex');
+  assert.equal(criado.idade, 24);
+  assert.equal(criado.faixaEtaria, '18+');
+  assert.equal(criado.bio, 'Gosto de música.');
+  assert.equal(criado.sexo, 'feminino');
+  assert.equal(criado.genero, 'mulher');
+  assert.equal(criado.preferenciaGenero, 'todos');
+  assert.equal(criado.orientacaoSexual, 'bissexual');
+  assert.equal(criado.permitirContato, false);
+  assert.equal(criado.fotoTipo, 'whatsapp');
+  assert.match(enviados.at(-1).payload.text, /PERFIL PPP FOI CRIADO/);
+  assert.match(enviados.at(-1).payload.text, /tico-bot\.github\.io\/tico-bot-site\/ppp\.html/);
+});
+
+test('cadastro pelo WhatsApp mantém menores na faixa 13–17 sem campos adultos', async t => {
+  const pppApi = require('../../../src/routes/api.ppp');
+  const pppApiShared = require('../../../src/routes/ppp-api.shared');
+  substituir(t, pppApiShared, 'exigirIdentidadeNaRede', async () => true);
+  substituir(t, pppApi, 'assertProfileSlotAvailable', async () => true);
+  substituir(t, pppApi, 'exigirFotoWhatsApp', async () => true);
+
+  let criado;
+  substituir(t, PPPPerfil, 'create', async dados => {
+    criado = dados;
+    return { ...dados };
+  });
+
+  const jid = '5511777777777@s.whatsapp.net';
+  const sock = { sendMessage: async () => {} };
+  const msg = { key: { remoteJid: jid } };
+  await handleCommand(sock, msg, jid, jid, [jid], 'Bia', '!regppp', () => '!');
+  for (const resposta of ['Bia', '16', 'pular', 'pular', 'pular', 'todos', 'pular', '1', 'SIM']) {
+    await handlePendingMessage(sock, msg, jid, jid, [jid], resposta);
+  }
+
+  assert.ok(criado);
+  assert.equal(criado.idade, 16);
+  assert.equal(criado.faixaEtaria, '13-17');
+  assert.equal(criado.orientacaoSexual, undefined);
+  assert.equal(criado.permitirContato, false);
 });
 
 test('/ppp publica o perfil directamente no grupo', async t => {

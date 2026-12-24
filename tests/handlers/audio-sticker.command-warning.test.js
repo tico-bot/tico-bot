@@ -37,7 +37,30 @@ const {
   handleCutAudio,
   parseCutAudioSeconds,
   getDuration,
+  ensureSoundStickerSize,
 } = require('../../src/handlers/audio-sticker');
+
+function getAnimatedWebpStats(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.toString('ascii', 0, 4) !== 'RIFF' ||
+      buffer.toString('ascii', 8, 12) !== 'WEBP') {
+    throw new Error('Invalid animated WebP buffer');
+  }
+
+  let offset = 12;
+  let frames = 0;
+  let durationMs = 0;
+  while (offset + 8 <= buffer.length) {
+    const chunkType = buffer.toString('ascii', offset, offset + 4);
+    const chunkSize = buffer.readUInt32LE(offset + 4);
+    const dataOffset = offset + 8;
+    if (chunkType === 'ANMF' && chunkSize >= 16) {
+      frames += 1;
+      durationMs += buffer.readUIntLE(dataOffset + 12, 3);
+    }
+    offset = dataOffset + chunkSize + (chunkSize % 2);
+  }
+  return { frames, durationMs };
+}
 
 const jid = 'sound-sticker-test@s.whatsapp.net';
 const sent = [];
@@ -53,7 +76,7 @@ test.after(() => {
   require.cache[persistencePath].exports = originalPersistenceExports;
 });
 
-test('/sa envia o aviso de aceleração antes de enviar a figurinha sonora', async () => {
+test('/sa envia o aviso de aceleração ao ultrapassar 10 segundos', async () => {
   const ffmpeg = require('ffmpeg-static');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-sa-warning-'));
   const videoPath = path.join(dir, 'twelve-seconds-with-audio.mp4');
@@ -90,7 +113,8 @@ test('/sa envia o aviso de aceleração antes de enviar a figurinha sonora', asy
 
     assert.ok(warningIndex >= 0, 'should send the acceleration warning');
     assert.ok(stickerIndex > warningIndex, 'warning should arrive before the sound sticker');
-    assert.match(sent[warningIndex].text, /até \*9 segundos\*/);
+    assert.ok(sent[stickerIndex].sticker.length <= 1_000_000, '!sa must never send a WebP above 1 MB');
+    assert.match(sent[warningIndex].text, /até \*10 segundos\*/);
   } finally {
     mediaBuffer = null;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -624,4 +648,204 @@ test('/cortaraudio valida o intervalo e exige um áudio respondido', async () =>
   };
   await handleCutAudio(sock, command, command.message, jid, '/cortaraudio 30');
   assert.match(sent[0].text, /Responda a um .*áudio ou nota de voz/);
+});
+
+
+test('/sahd corta automaticamente vídeo e áudio em 10 segundos sem acelerar', async () => {
+  const ffmpeg = require('ffmpeg-static');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-sahd-auto-cut-'));
+  const videoPath = path.join(dir, 'twelve-seconds-with-audio.mp4');
+
+  try {
+    execFileSync(ffmpeg, [
+      '-y',
+      '-f', 'lavfi',
+      '-i', 'color=c=blue:s=128x128:r=15:d=12',
+      '-f', 'lavfi',
+      '-i', 'sine=frequency=440:duration=12',
+      '-c:v', 'libx264',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-shortest',
+      videoPath,
+    ], { stdio: 'ignore' });
+
+    mediaBuffer = fs.readFileSync(videoPath);
+    sent.length = 0;
+    const msg = {
+      key: { remoteJid: jid },
+      message: { videoMessage: { mimetype: 'video/mp4', seconds: 12 } },
+    };
+
+    await handleVideoSoundSticker(sock, msg, msg.message, jid, null, null, 'hd');
+
+    const warningIndex = sent.findIndex(payload =>
+      typeof payload?.text === 'string' && /MODO HD — CORTE AUTOMÁTICO/.test(payload.text));
+    const stickerIndex = sent.findIndex(payload => Boolean(payload?.sticker && payload?.sound));
+    assert.ok(warningIndex >= 0, 'must explain that the HD mode will cut the clip');
+    assert.ok(stickerIndex > warningIndex, 'the warning must arrive before the sound sticker');
+
+    const sticker = sent[stickerIndex];
+    const audioDuration = await getDuration(sticker.sound, 'ogg');
+    assert.ok(audioDuration > 9.4 && audioDuration <= 10, 'the audio must be cropped to no more than 10 seconds');
+
+    const visualStats = getAnimatedWebpStats(sticker.sticker);
+
+
+
+
+
+
+
+
+
+
+
+    assert.equal(visualStats.frames, 150, 'the HD profile should produce 15 FPS × 10 seconds');
+    assert.ok(visualStats.durationMs >= 9_800 && visualStats.durationMs <= 10_100, 'the animated WebP itself must last no more than 10 seconds');
+  } finally {
+    mediaBuffer = null;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('/sa20 rejeita vídeo maior que 20 segundos sem enviar figurinha', async () => {
+  const ffmpeg = require('ffmpeg-static');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-sa20-duration-'));
+  const videoPath = path.join(dir, 'twenty-one-seconds-with-audio.mp4');
+
+  try {
+    execFileSync(ffmpeg, [
+      '-y',
+      '-f', 'lavfi',
+      '-i', 'color=c=blue:s=96x96:r=5:d=21',
+      '-f', 'lavfi',
+      '-i', 'sine=frequency=440:duration=21',
+      '-c:v', 'libx264',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-shortest',
+      videoPath,
+    ], { stdio: 'ignore' });
+
+    mediaBuffer = fs.readFileSync(videoPath);
+    sent.length = 0;
+    const msg = {
+      key: { remoteJid: jid },
+      message: { videoMessage: { mimetype: 'video/mp4', seconds: 21 } },
+    };
+
+    await handleVideoSoundSticker(sock, msg, msg.message, jid, null, null, 'long');
+
+    assert.ok(sent.some(payload => typeof payload?.text === 'string' && /sa20.*20 segundos/i.test(payload.text)));
+    assert.equal(sent.some(payload => payload?.sticker && payload?.sound), false);
+  } finally {
+    mediaBuffer = null;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('/sa20 mantém 20 segundos sem acelerar e limita o WebP a 1 MB', async () => {
+  const ffmpeg = require('ffmpeg-static');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-sa20-preserve-'));
+  const videoPath = path.join(dir, 'twenty-seconds-with-audio.mp4');
+
+  try {
+    execFileSync(ffmpeg, [
+      '-y',
+      '-f', 'lavfi',
+      '-i', 'testsrc2=size=160x120:rate=10:duration=20',
+      '-f', 'lavfi',
+      '-i', 'sine=frequency=440:duration=20',
+      '-c:v', 'libx264',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-shortest',
+      videoPath,
+    ], { stdio: 'ignore' });
+
+    mediaBuffer = fs.readFileSync(videoPath);
+    sent.length = 0;
+    const msg = {
+      key: { remoteJid: jid },
+      message: { videoMessage: { mimetype: 'video/mp4', seconds: 20 } },
+    };
+
+    await handleVideoSoundSticker(sock, msg, msg.message, jid, null, null, 'long');
+
+    const sticker = sent.find(payload => payload?.sticker && payload?.sound);
+    assert.ok(sticker, 'the 20-second mode should send a sound sticker');
+    assert.ok(sticker.sticker.length <= 1_000_000, 'the animated WebP must stay below 1 MB');
+
+    const audioDuration = await getDuration(sticker.sound, 'ogg');
+    assert.ok(audioDuration >= 19.5 && audioDuration <= 20, 'the audio must retain almost the full 20 seconds');
+
+    const visualStats = getAnimatedWebpStats(sticker.sticker);
+
+
+
+
+
+
+
+
+
+
+    assert.equal(visualStats.frames, 200, 'the 20-second profile should produce 10 FPS × 20 seconds');
+    assert.ok(visualStats.durationMs >= 19_600 && visualStats.durationMs <= 20_100, 'the animated WebP must retain approximately 20 seconds without acceleration');
+  } finally {
+    mediaBuffer = null;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('compress?o de seguran?a mant?m WebP animado do !sa e !splay abaixo de 1 MB', async () => {
+  const ffmpeg = require('ffmpeg-static');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-sound-sticker-size-'));
+  const videoPath = path.join(dir, 'short-animation.mp4');
+
+  try {
+    execFileSync(ffmpeg, [
+      '-y',
+      '-f', 'lavfi',
+      '-i', 'testsrc2=size=320x320:rate=12:duration=2',
+      '-an',
+      '-c:v', 'libx264',
+      '-pix_fmt', 'yuv420p',
+      videoPath,
+    ], { stdio: 'ignore' });
+
+    const { videoToStickerBuffer } = require('../../src/handlers/figurinha');
+    const base = await videoToStickerBuffer(fs.readFileSync(videoPath), 'mp4', 2, 10);
+    // Simula um arquivo recebido acima do limite sem alterar o RIFF/WebP v?lido.
+    const oversized = Buffer.concat([base, Buffer.alloc(1_100_000)]);
+    assert.ok(oversized.length > 1_000_000, 'fixture must start above the WhatsApp size limit');
+
+    const compressed = await ensureSoundStickerSize(oversized);
+    assert.ok(compressed.length <= 1_000_000, 'the outgoing animated WebP must fit under 1 MB');
+
+    const before = getAnimatedWebpStats(base);
+    const after = getAnimatedWebpStats(compressed);
+    assert.equal(after.frames, before.frames, 'compression must preserve all animation frames');
+    assert.equal(after.durationMs, before.durationMs, 'compression must preserve the original animation duration');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('compressão de segurança também reduz WebP estático acima de 1 MB', async () => {
+  const sharp = require('sharp');
+  const crypto = require('node:crypto');
+  const raw = crypto.randomBytes(1024 * 1024 * 3);
+  const oversized = await sharp(raw, {
+    raw: { width: 1024, height: 1024, channels: 3 },
+  }).webp({ lossless: true }).toBuffer();
+
+  assert.ok(oversized.length > 1_000_000, 'fixture must start above the WhatsApp size limit');
+  const compressed = await ensureSoundStickerSize(oversized);
+  assert.ok(compressed.length <= 1_000_000, 'the outgoing static WebP must fit under 1 MB');
+  assert.equal(compressed.toString('ascii', 8, 12), 'WEBP');
 });

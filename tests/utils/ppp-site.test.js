@@ -5,12 +5,14 @@ const assert = require('node:assert/strict');
 const { PPP_SITE_URL, mensagemCadastroPPP, mensagemDescobertaPPP } = require('../../src/utils/ppp-site');
 const { formatarSaidaTico } = require('../../src/handlers/diversao/tico-ui');
 
-test('mensagem de cadastro PPP usa o cartão visual oficial do Tico', () => {
+test('mensagem de cadastro PPP oferece WhatsApp e mantém o site', () => {
   const message = mensagemCadastroPPP();
   assert.ok(message.startsWith('┏┉'));
-  assert.match(message, /CADASTRO PPP NO SITE/);
-  assert.match(message, /COMO ACESSAR/);
-  assert.match(message, /ACESSAR O PPP/);
+  assert.match(message, /CADASTRO PPP/);
+  assert.match(message, /CADASTRO PELO WHATSAPP/);
+  assert.match(message, /!regppp/);
+  assert.match(message, /!cancelarppp/);
+  assert.match(message, /CADASTRO E EDIÇÃO PELO SITE/);
   assert.ok(message.includes(PPP_SITE_URL));
   assert.equal(formatarSaidaTico(message), message);
 });

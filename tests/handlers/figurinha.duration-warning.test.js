@@ -12,25 +12,25 @@ const {
   handleMenuFig,
 } = require('../../src/handlers/figurinha');
 
-test('só avisa sobre aceleração quando o vídeo ultrapassa 9 segundos', () => {
-  assert.equal(getVideoAccelerationNotice(9), null);
-  assert.equal(getVideoAccelerationNotice(8.5), null);
+test('só avisa sobre aceleração quando o vídeo ultrapassa 10 segundos', () => {
+  assert.equal(getVideoAccelerationNotice(10), null);
+  assert.equal(getVideoAccelerationNotice(9.5), null);
 
-  const notice = getVideoAccelerationNotice(10);
-  assert.match(notice, /Vou acelerá-lo em \*1\.11x\* para caber no limite/);
-  assert.match(notice, /envie um vídeo de até \*9 segundos\*/i);
+  const notice = getVideoAccelerationNotice(12);
+  assert.match(notice, /Vou acelerá-lo em \*1\.2x\* para caber no limite/);
+  assert.match(notice, /envie um vídeo de até \*10 segundos\*/i);
 });
 
 test('usa a duração real do vídeo para avisar mesmo quando o WhatsApp informa duração menor', async () => {
   const ffmpeg = require('ffmpeg-static');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-duration-warning-'));
-  const videoPath = path.join(dir, 'ten-seconds.mp4');
+  const videoPath = path.join(dir, 'twelve-seconds.mp4');
 
   try {
     execFileSync(ffmpeg, [
       '-y',
       '-f', 'lavfi',
-      '-i', 'color=c=blue:s=128x128:r=8:d=10',
+      '-i', 'color=c=blue:s=128x128:r=8:d=12',
       '-an',
       '-c:v', 'libx264',
       '-pix_fmt', 'yuv420p',
@@ -43,12 +43,17 @@ test('usa a duração real do vídeo para avisar mesmo quando o WhatsApp informa
       videoBuffer,
       'mp4',
       8,
-      9,
+      10,
       duration => { detectedDuration = duration; }
     );
 
     assert.ok(Buffer.isBuffer(sticker) && sticker.length > 100);
-    assert.ok(detectedDuration > 9 && detectedDuration <= 10.1);
+    assert.ok(sticker.length <= 1_000_000, 'the primary converter must keep video stickers at or below 1 MB');
+
+    const { convertVideoToSticker } = require('../../src/services/tico-media/stickers');
+    const fallbackSticker = await convertVideoToSticker(videoBuffer, 12);
+    assert.ok(fallbackSticker.length <= 1_000_000, 'the fallback converter must also keep video stickers at or below 1 MB');
+    assert.ok(detectedDuration > 10 && detectedDuration <= 12.1);
     assert.match(getVideoAccelerationNotice(detectedDuration), /Vou acelerá-lo/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -56,7 +61,7 @@ test('usa a duração real do vídeo para avisar mesmo quando o WhatsApp informa
 });
 
 
-test('menufig informa o limite correto de 9 segundos para /sa', async () => {
+test('menufig lista os três modos de figurinha sonora', async () => {
   const sent = [];
   const sock = { sendMessage: async (_jid, payload) => sent.push(payload) };
   const jid = 'sticker-menu-test@g.us';
@@ -64,7 +69,10 @@ test('menufig informa o limite correto de 9 segundos para /sa', async () => {
   await handleMenuFig(sock, { key: { remoteJid: jid } }, jid, () => '!');
 
   const menu = sent.find(payload => typeof payload?.text === 'string')?.text || '';
-  assert.ok(menu.includes('┋⟡ !sa'), 'o menu deve listar o comando /sa sem descrição');
-  assert.doesNotMatch(menu, /figurinha sonora|acelera acima disso/);
-  assert.doesNotMatch(menu, /!sa .*figurinha sonora \(até 5s/);
+  assert.ok(menu.includes('┋⟡ !sa'), 'o menu deve listar o modo padrão');
+  assert.ok(menu.includes('┋⟡ !sa20'), 'o menu deve listar o modo de 20 segundos');
+  assert.ok(menu.includes('┋⟡ !sahd'), 'o menu deve listar o modo HD');
+  assert.match(menu, /Padrão: até 10s; acelera vídeo e áudio juntos/);
+  assert.match(menu, /Até 20s, sem acelerar nem cortar/);
+  assert.match(menu, /corta automaticamente o excedente de vídeo e áudio/);
 });

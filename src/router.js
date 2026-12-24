@@ -52,7 +52,25 @@ function getPrefix(jid) {
 }
 
 // ─── Identidade / JID ─────────────────────────────────────────────────────
-const { getSenderJid, normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero, registrarLidEMapping, getAlternateSenderJids, getParticipantJids, resolveDisplayName, resolvePhoneAndJid, resolveMessageIdentity } = require('./utils/identity');
+const {
+  getSenderJid,
+  getAlternateSenderJids,
+  getParticipantJids,
+  getJidDomain,
+  isGroupJid,
+  isPrivateJid,
+  isPnJid,
+  isLidJid,
+  isBroadcastJid,
+  normalizarJid,
+  normalizarJidUsuario,
+  normalizarJidComDominio,
+  extrairNumero,
+  registrarLidEMapping,
+  resolveDisplayName,
+  resolvePhoneAndJid,
+  resolveMessageIdentity,
+} = require('./utils/identity');
 const { logError } = require('./utils/logging');
 const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico, formatarMensagemPrefixo } = require('./services/tico-messages/formatting');
 
@@ -201,7 +219,7 @@ async function getSenderName(msg, sock, names = contactNames) {
  * a identidade nem para persistir um vínculo.
  */
 async function getVerifiedGroupParticipant(sock, groupJid, senderJid) {
-  if (!groupJid?.endsWith('@g.us') || typeof senderJid !== 'string') return null;
+  if (!isGroupJid(groupJid) || typeof senderJid !== 'string') return null;
   const primaryJid = normalizarJidUsuario(senderJid);
   if (!primaryJid) return null;
 
@@ -368,19 +386,20 @@ async function processGroupRateLimits(
 
 async function handleMessage(sock, msg) {
   const jid = msg?.key?.remoteJid;
-  if (!jid || msg?.key?.fromMe === true || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
+  if (!jid || msg?.key?.fromMe === true || isBroadcastJid(jid)) return;
+  const jidType = getJidDomain(jid) || 'unknown';
 
   // Reutiliza as identidades do próprio bot registadas pelo Runtime ao conectar.
   // O valor pode conter PN e LID, conforme getParticipantJids(sock.user).
   const botJid = getBotJid();
 
   const content = unwrapMessageContent(msg.message);
-  const isGroupStatusMentionEvent = jid.endsWith('@g.us') && isGroupStatusMention(msg);
+  const isGroupStatusMentionEvent = isGroupJid(jid) && isGroupStatusMention(msg);
   // Notificações de menção de status não são mensagens contabilizáveis, mas
   // precisam atravessar o roteador para que o Anti-Status possa moderá-las.
   if (!isCountableMessageContent(content) && !isGroupStatusMentionEvent) {
     console.log(
-      `[Router] Mensagem privada/grupo ignorada antes da classificação — jidType=${jid.split('@')[1] || 'unknown'} tipos=${Object.keys(content || {}).join(',') || 'none'}`
+      `[Router] Mensagem privada/grupo ignorada antes da classificação — jidType=${jidType} tipos=${Object.keys(content || {}).join(',') || 'none'}`
     );
     return;
   }
@@ -391,6 +410,20 @@ async function handleMessage(sock, msg) {
   const audioMsg  = content.audioMessage || documentContent?.audioMessage;
   const documentMsg = content.documentMessage || documentContent?.documentMessage;
   const interactivePlayCommand = extractInteractiveCommand(content);
+  const interactiveReplyType = [
+    'interactiveResponseMessage',
+    'templateButtonReplyMessage',
+    'buttonsResponseMessage',
+    'listResponseMessage',
+  ].find(type => content?.[type]);
+  if (interactiveReplyType && !interactivePlayCommand) {
+    console.warn(
+      '[Router] Resposta interativa não reconhecida — ' +
+      'jidType=' + jidType +
+      ' tipo=' + interactiveReplyType +
+      ' campos=' + Object.keys(content[interactiveReplyType] || {}).join(',')
+    );
+  }
   const textMsg   = content.conversation ||
     content.extendedTextMessage?.text ||
     documentContent?.extendedTextMessage?.text ||
@@ -409,8 +442,8 @@ async function handleMessage(sock, msg) {
   // Prefixo sem nome de comando não deve activar handlers nem gerar respostas.
   if (isPrefixOnly(caption)) return;
 
-  const isGroup = jid.endsWith('@g.us');
-  const isPrivate = !isGroup;
+  const isGroup = isGroupJid(jid);
+  const isPrivate = isPrivateJid(jid);
   const senderJid = getSenderJid(msg);
   const possuiIdMensagem = typeof msg.key.id === 'string' && msg.key.id.trim().length > 0;
   const mensagemContavel = Boolean(
@@ -427,21 +460,23 @@ async function handleMessage(sock, msg) {
     // duplicação caso a identificação do remetente seja apresentada em outro formato.
     const chaveEvento = JSON.stringify([jid, msg.key.id]);
     if (!registrarEventoMensagemUnico(chaveEvento)) {
-      console.log(`[Router] Mensagem duplicada ignorada — jidType=${jid.split('@')[1] || 'unknown'}`);
+      console.log(`[Router] Mensagem duplicada ignorada — jidType=${jidType}`);
       return;
     }
   }
 
   const author = await getSenderName(msg, sock, contactNames);
   const senderAlternateJids = getAlternateSenderJids(msg);
-  const identidadeTelefone = senderAlternateJids.find(id => id.endsWith('@s.whatsapp.net') || id.endsWith('@c.us'));
+  const identidadeTelefone = senderAlternateJids.find(id =>
+    isPnJid(id) || getJidDomain(id) === 'c.us'
+  );
   const identidadeContador = normalizarJidUsuario(identidadeTelefone || senderJid) || senderJid;
 
   const raw     = caption.toLowerCase();
   const cmdWord = raw.split(/\s+/)[0];
   const cmd     = raw;
   console.log(
-    `[Router] Mensagem interpretada — jidType=${jid.split('@')[1] || 'unknown'} privado=${isPrivate} comando=${isAnyCmd(raw) ? cmdWord : 'none'} interativo=${Boolean(interactivePlayCommand)} tipos=${Object.keys(content || {}).join(',') || 'none'}`
+    `[Router] Mensagem interpretada — jidType=${jidType} privado=${isPrivate} comando=${isAnyCmd(raw) ? cmdWord : 'none'} interativo=${Boolean(interactivePlayCommand)} tipos=${Object.keys(content || {}).join(',') || 'none'}`
   );
 
   // Respostas de comandos usam o cartão visual do Tico. A camada apenas intercepta
@@ -456,7 +491,7 @@ async function handleMessage(sock, msg) {
   // Registra PN ↔ LID antes dos comandos que retornam cedo (ex.: /bot off).
   // O par só é aceito quando o remetente principal corresponde a uma linha
   // da metadata do grupo; campos PN/LID vindos apenas da mensagem não bastam.
-  const temIdentidadeLid = senderJid?.endsWith('@lid') || senderAlternateJids.some(id => id.endsWith('@lid'));
+  const temIdentidadeLid = isLidJid(senderJid) || senderAlternateJids.some(isLidJid);
   const participanteMetadataVerificado = isGroup && senderJid && temIdentidadeLid
     ? await getVerifiedGroupParticipant(sock, jid, senderJid)
     : null;
@@ -472,7 +507,7 @@ async function handleMessage(sock, msg) {
   // pela exceção individual de acesso completo ao Tico.
   let identidadesRemetente = [];
   if (senderJid) {
-    const identidadePersistida = senderJid.endsWith('@lid')
+    const identidadePersistida = isLidJid(senderJid)
       ? await resolvePhoneAndJid(senderJid, sock).catch(() => null)
       : null;
     identidadesRemetente = [...new Set([
@@ -487,7 +522,7 @@ async function handleMessage(sock, msg) {
       .filter(id => id.includes('@')))];
     try {
       if (await isBotNumberBlocked(Usuario, identidadesRemetente)) {
-        console.log(`[Router] Remetente bloqueado — jidType=${jid.split('@')[1] || 'unknown'}`);
+        console.log(`[Router] Remetente bloqueado — jidType=${jidType}`);
         return;
       }
     } catch (error) {
@@ -985,6 +1020,12 @@ async function handleMessage(sock, msg) {
     return;
   }
 
+  // Respostas em texto do cadastro PPP são processadas antes do filtro de comandos.
+  // O fluxo só consome mensagens privadas de identidades com um cadastro pendente.
+  if (!isAnyCmd(raw) && await pppHandler.handlePendingMessage(
+    sock, msg, jid, senderJid, senderAlternateJids, caption, content
+  )) return;
+
   if (!isAnyCmd(raw)) {
     if (isPrivate) console.log('[Router] Mensagem privada chegou ao fim sem ser reconhecida como comando.');
     return;
@@ -1095,7 +1136,7 @@ async function handleMessage(sock, msg) {
     const OtpCadastro = require('./models/OtpCadastro');
     const { hashOtpCode } = require('./services/tico-security/otp');
     const senderBase = normalizarJid(senderJid) || '';
-    let pnInformado = getAlternateSenderJids(msg).find(value => value.endsWith('@s.whatsapp.net')) || '';
+    let pnInformado = getAlternateSenderJids(msg).find(isPnJid) || '';
 
     // A resolução PN/LID é feita exclusivamente pela camada central de identidade.
     const identidadeRemetente = await resolvePhoneAndJid(senderBase, sock);
@@ -1103,11 +1144,11 @@ async function handleMessage(sock, msg) {
       ? await resolvePhoneAndJid(pnInformado, sock)
       : null;
     pnInformado = pnInformado || identidadeRemetente.pnJid || '';
-    const lidRelacionado = senderBase.endsWith('@lid')
+    const lidRelacionado = isLidJid(senderBase)
       ? senderBase
       : (identidadeRemetente.lidJid || identidadeTelefone?.lidJid || '');
 
-    if (!pnInformado && !senderBase.endsWith('@s.whatsapp.net')) {
+    if (!pnInformado && !isPnJid(senderBase)) {
       await sock.sendMessage(jid, { text: '❌ Não consegui confirmar sua identidade do WhatsApp. Tente novamente após enviar uma mensagem ao bot.' }, { quoted: msg });
       return;
     }
@@ -1196,9 +1237,9 @@ async function handleMessage(sock, msg) {
 
   // ── MENUS ─────────────────────────────────────────────────────
   if (matchCmd(cmdWord, 'menu') || matchCmdStart(cmd, 'menu ')) {
-    console.log(`[Router] A executar /menu — jidType=${jid.split('@')[1] || 'unknown'} privado=${isPrivate}`);
+    console.log(`[Router] A executar /menu — jidType=${jidType} privado=${isPrivate}`);
     await utilidadeHandler.handleMenu(sock, msg, jid, caption, getPrefix, author, { modoInterface: modoInterfaceAtual });
-    console.log(`[Router] /menu concluído — jidType=${jid.split('@')[1] || 'unknown'}`);
+    console.log(`[Router] /menu concluído — jidType=${jidType}`);
     return;
   }
   if (matchCmd(cmdWord, 'menuutil'))
@@ -2028,8 +2069,16 @@ async function handleMessage(sock, msg) {
     { await downloadsHandler.handlePinterest(sock, msg, jid, caption); return; }
 
   // ── FIGURINHAS COM ÁUDIO ──────────────────────────────────────
+  if (matchCmd(cmdWord, 'sa20')) {
+    await audioStickerHandler.handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, 'long');
+    return;
+  }
+  if (matchCmd(cmdWord, 'sahd')) {
+    await audioStickerHandler.handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, 'hd');
+    return;
+  }
   if (matchCmd(cmdWord, 'sa')) {
-    await audioStickerHandler.handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount);
+    await audioStickerHandler.handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, 'standard');
     return;
   }
   if (matchCmd(cmdWord, 'saudio')) {

@@ -320,34 +320,53 @@ async function handleAvisar(sock, msg, jid, caption) {
 
   if (!grupoAvisosMap.has(jid)) grupoAvisosMap.set(jid, []);
   const lista = grupoAvisosMap.get(jid);
-  lista.push({ texto: aviso, data: Date.now() });
-  if (lista.length > 10) lista.shift();
 
   let members = [];
   try {
     const meta = await getGroupMetadataCached(sock, jid);
-    if (meta?.participants) {
-      members = meta.participants.map(p => p.id);
+    if (!Array.isArray(meta?.participants) || meta.participants.length === 0) {
+      throw new Error('A metadata do grupo não contém participantes.');
+    }
+
+    // Usa a mesma Ghost Mention do !todos: um JID principal por participante,
+    // com suporte a PN/LID e deduplicação, sem exibir @números no texto.
+    const participantJids = meta.participants.map(participant =>
+      getParticipantJids(participant)[0]
+    );
+    if (participantJids.some(member => !member)) {
+      throw new Error('Um ou mais participantes não possuem JID resolvível.');
+    }
+    members = [...new Set(participantJids)];
+
+    if (members.length === 0) {
+      throw new Error('Não foi possível resolver os JIDs dos participantes.');
     }
   } catch (err) {
-    console.error('[handleAvisar] Erro ao buscar membros:', err.message);
+    console.error('[handleAvisar] Erro ao identificar todos os membros:', err.message);
+    await sock.sendMessage(jid, {
+      text: '❌ Não consegui identificar todos os participantes. O aviso não foi publicado para evitar uma marcação incompleta.',
+    }, { quoted: msg });
+    return;
   }
 
   const agora    = new Date();
   const dataStr  = agora.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const horaStr  = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  const numAviso = lista.length;
+  const numAviso = Math.min(lista.length + 1, 10);
+  const textoAviso = formatarCartaoTicoOrnamentado('📢 AVISO DO GRUPO', [
+    aviso,
+    '',
+    `📅 ${dataStr} às ${horaStr}`,
+    `📋 Aviso nº ${numAviso}`,
+  ]);
 
   await sock.sendMessage(jid, {
-    text:
-      `📢 ═══ *AVISO DO GRUPO* ═══ 📢\n\n` +
-      `${aviso}\n\n` +
-      `━━━━━━━━━━━━━━━━\n` +
-      `📅 ${dataStr} às ${horaStr}\n` +
-      `📋 Aviso nº ${numAviso}`,
-    // Menções ficam nos metadados do WhatsApp, sem poluir o texto com @números.
+    text: textoAviso,
+    // Ghost Mention: JIDs ficam nos metadados do WhatsApp, sem poluir o texto.
     mentions: members,
   }, { quoted: msg });
+  lista.push({ texto: aviso, data: Date.now() });
+  if (lista.length > 10) lista.shift();
 }
 
 // ═══════════════════════════════════════════════════════════════

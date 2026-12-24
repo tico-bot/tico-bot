@@ -1,14 +1,15 @@
 'use strict';
 
-const VIDEO_STICKER_MAX_SECONDS = 9;
+const VIDEO_STICKER_MAX_SECONDS = 10;
+const VIDEO_SOUND_LONG_MAX_SECONDS = 20;
 const VIDEO_INPUT_MAX_SECONDS = 35;
+const VIDEO_STICKER_MAX_BYTES = 1_000_000;
 const VIDEO_SPEED_TIER_START_SECONDS = 20;
 
 /**
- * Mantém a animação dentro do tempo permitido pela figurinha.
+ * Mantém a animação dentro do tempo-alvo da figurinha.
  * Até 20s, usa a aceleração proporcional habitual. Acima disso,
- * usa 3x até 3 durações-alvo (27s) e 4x para durações maiores.
- * Com o limite de entrada de 35s, o resultado permanece em até 9s.
+ * usa 3x até 3 durações-alvo e 4x para durações maiores.
  *
  * @param {number} durationSeconds
  * @param {number} targetDurationSeconds
@@ -37,7 +38,9 @@ function getVideoPlaybackSpeed(durationSeconds, targetDurationSeconds = VIDEO_ST
 
 module.exports = {
   VIDEO_STICKER_MAX_SECONDS,
+  VIDEO_SOUND_LONG_MAX_SECONDS,
   VIDEO_INPUT_MAX_SECONDS,
+  VIDEO_STICKER_MAX_BYTES,
   VIDEO_SPEED_TIER_START_SECONDS,
   getVideoPlaybackSpeed,
 };

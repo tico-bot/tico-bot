@@ -3,6 +3,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { normalizarJidUsuario, normalizarJidComDominio } = require('../../src/utils/jid');
+const {
+  getJidDomain,
+  isPrivateJid,
+  isGroupJid,
+  isPnJid,
+  isLidJid,
+  isBroadcastJid,
+} = require('../../src/utils/identity');
 
 test('accepts a numeric phone as a PN JID', () => {
   assert.equal(normalizarJidUsuario('558299483834'), '558299483834@s.whatsapp.net');
@@ -48,4 +56,26 @@ test('rejects PN/LID values outside plausible identifier lengths', () => {
   assert.equal(normalizarJidUsuario('123@lid'), null);
   assert.equal(normalizarJidUsuario('123456789012345678901@lid'), null);
   assert.equal(normalizarJidUsuario('1234567890123456@s.whatsapp.net'), null);
+});
+
+test('the central identity facade classifies private, group, and system JIDs', () => {
+  assert.equal(getJidDomain('558299483834:12@s.whatsapp.net'), 's.whatsapp.net');
+  assert.equal(isPrivateJid('558299483834@s.whatsapp.net'), true);
+  assert.equal(isPrivateJid('22909590466787@lid'), true);
+  assert.equal(isPrivateJid('120363000000000000-123@g.us'), false);
+  assert.equal(isPrivateJid('5565993354137@c.us'), true);
+  assert.equal(isPrivateJid('invalid@c.us'), false);
+
+  assert.equal(isGroupJid('120363000000000000-123@g.us'), true);
+  assert.equal(isGroupJid('120363000000000000@g.us'), true);
+  assert.equal(isGroupJid('558299483834@s.whatsapp.net'), false);
+
+  assert.equal(isPnJid('558299483834@s.whatsapp.net'), true);
+  assert.equal(isPnJid('22909590466787@lid'), false);
+  assert.equal(isLidJid('22909590466787@lid'), true);
+  assert.equal(isLidJid('558299483834@s.whatsapp.net'), false);
+
+  assert.equal(isBroadcastJid('status@broadcast'), true);
+  assert.equal(isBroadcastJid('channel@newsletter'), true);
+  assert.equal(isBroadcastJid('558299483834@s.whatsapp.net'), false);
 });

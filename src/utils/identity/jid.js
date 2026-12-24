@@ -130,4 +130,53 @@ function normalizarJidUsuario(rawJid) {
   return `${parsed.userPart}@${parsed.domain}`;
 }
 
-module.exports = { normalizarJid, extrairNumero, normalizarJidUsuario, normalizarJidComDominio };
+/** Retorna o domínio de um JID validado, sem repetir parsing nos chamadores. */
+function getJidDomain(rawJid) {
+  return splitJid(rawJid)?.domain || null;
+}
+
+/** Identifica um JID de conversa individual (PN, LID ou PN legado c.us). */
+function isPrivateJid(rawJid) {
+  const parsed = splitJid(rawJid);
+  if (!parsed || !['s.whatsapp.net', 'lid', 'c.us'].includes(parsed.domain)) return false;
+  if (!/^\d+$/.test(parsed.userPart)) return false;
+  const maxLength = parsed.domain === 'lid' ? 20 : 15;
+  return parsed.userPart.length >= 7 && parsed.userPart.length <= maxLength;
+}
+
+/** Identifica JIDs de grupos do WhatsApp. */
+function isGroupJid(rawJid) {
+  const parsed = splitJid(rawJid);
+  return parsed?.domain === 'g.us' && /^\d+(?:-\d+)?$/.test(parsed.userPart);
+}
+
+/** Identifica uma identidade telefónica PN válida. */
+function isPnJid(rawJid) {
+  const jid = normalizarJidUsuario(rawJid);
+  return Boolean(jid && getJidDomain(jid) === 's.whatsapp.net');
+}
+
+/** Identifica um identificador LID válido. */
+function isLidJid(rawJid) {
+  const jid = normalizarJidUsuario(rawJid);
+  return Boolean(jid && getJidDomain(jid) === 'lid');
+}
+
+/** Identifica endereços de transmissão/sistema, que não representam chats pessoais. */
+function isBroadcastJid(rawJid) {
+  const domain = getJidDomain(rawJid);
+  return domain === 'broadcast' || domain === 'newsletter';
+}
+
+module.exports = {
+  normalizarJid,
+  extrairNumero,
+  normalizarJidUsuario,
+  normalizarJidComDominio,
+  getJidDomain,
+  isPrivateJid,
+  isGroupJid,
+  isPnJid,
+  isLidJid,
+  isBroadcastJid,
+};

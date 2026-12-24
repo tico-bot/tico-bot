@@ -2,10 +2,15 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { version } = require('../../../package.json');
 
 const { getSock } = require('../extras/_shared');
-const { sendNativeFlowMenu, sendNativeFlowList } = require('../utilidade/play-interactive');
+const {
+  sendNativeFlowMenu,
+  sendNativeFlowList,
+  MENU_INTERACTION_IDS,
+  buildMenuCategoryInteractionId,
+  buildMenuOpenInteractionId,
+} = require('../utilidade/play-interactive');
 const { formatarData, formatarHora } = require('../../utils/tempo');
 const CAMINHO_IMAGEM_TICO = path.resolve(__dirname, '../../../TicoNatal2.png');
 
@@ -103,7 +108,6 @@ function obterResumoMenu(sock, agora = new Date()) {
     '🕒 Hora: ' + hora,
     '⏱️ Tempo ativo: ' + formatarTempoAtivo(process.uptime()),
     '🌐 Status: ' + (online ? 'Online' : 'Verificando conexão'),
-    '🏷️ Versão: ' + version,
     '',
     '🌺 *MENU PRINCIPAL* 🌺',
     'Selecione uma categoria.',
@@ -136,8 +140,8 @@ async function enviarMenuPrincipalInterativo(sock, jid) {
     footer: 'Tico Bot · Navegação interativa',
     imageBuffer,
     buttons: [
-      { label: '📋 Categorias', id: 'tico:menu:categories' },
-      { label: '💬 Falar com o Suporte', id: 'tico:menu:support' },
+      { label: '📋 Categorias', id: MENU_INTERACTION_IDS.categories },
+      { label: '💬 Falar com o Suporte', id: MENU_INTERACTION_IDS.support },
     ],
   });
 }
@@ -146,9 +150,9 @@ async function enviarCategoriasInterativas(sock, jid, msg) {
   const rows = [
     ...CATEGORIAS.map(categoria => ({
       title: categoria.titulo,
-      id: 'tico:menu:category:' + categoria.id,
+      id: buildMenuCategoryInteractionId(categoria.id),
     })),
-    { title: '🏠 Menu principal', id: 'tico:menu:home' },
+    { title: '🏠 Menu principal', id: MENU_INTERACTION_IDS.home },
   ];
 
   const enviado = await sendNativeFlowList(sock, jid, {
@@ -176,9 +180,9 @@ async function enviarSubmenuCategoria(sock, jid, msg, slug) {
   const rows = [
     ...categoria.menus.map(menu => ({
       title: menu.titulo,
-      id: 'tico:menu:open:' + menu.comando,
+      id: buildMenuOpenInteractionId(menu.comando),
     })),
-    { title: '↩️ Voltar às categorias', id: 'tico:menu:categories' },
+    { title: '↩️ Voltar às categorias', id: MENU_INTERACTION_IDS.categories },
   ];
 
   const enviado = await sendNativeFlowList(sock, jid, {
@@ -214,9 +218,9 @@ async function enviarCentralSuporte(sock, jid, msg) {
     sections: [{
       title: 'Atendimento',
       rows: [
-        { title: '👑 Benefícios e suporte VIP', id: 'tico:menu:support:vip' },
-        { title: '💳 Consultar planos', id: 'tico:menu:support:plans' },
-        { title: '↩️ Voltar ao menu principal', id: 'tico:menu:home' },
+        { title: '👑 Benefícios e suporte VIP', id: MENU_INTERACTION_IDS.supportVip },
+        { title: '💳 Consultar planos', id: MENU_INTERACTION_IDS.supportPlans },
+        { title: '↩️ Voltar ao menu principal', id: MENU_INTERACTION_IDS.home },
       ],
     }],
   }).catch(error => {
@@ -236,7 +240,7 @@ async function handleMenu(sock, msg, jid, caption, getPrefix, _author, _interfac
   const slug = String(argumentos[1] || '').toLowerCase();
 
   if (!acao) {
-    // O menu principal mantém Native Flow tanto no privado como nos grupos.
+    // O mesmo cartão Native Flow, com imagem e dois botões, é usado em grupos e privados.
     const enviado = await enviarMenuPrincipalInterativo(sock, jid).catch(error => {
       console.warn('[menu] Falha ao enviar o cartão principal interativo:', error.message);
       return false;

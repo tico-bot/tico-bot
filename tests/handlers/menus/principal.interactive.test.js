@@ -49,7 +49,7 @@ test('modo interativo envia o cartão principal com TicoNatal2.png e dados dinâ
   assert.match(options.bodyText, /🕒 Hora:/);
   assert.match(options.bodyText, /⏱️ Tempo ativo:/);
   assert.match(options.bodyText, /🌐 Status: Online/);
-  assert.match(options.bodyText, /🏷️ Versão:/);
+  assert.doesNotMatch(options.bodyText, /Versão:/);
   assert.match(options.bodyText, /MENU PRINCIPAL/);
   assert.doesNotMatch(options.bodyText, /Ping:/);
   assert.deepEqual(options.buttons.map(button => button.id), [
@@ -58,7 +58,7 @@ test('modo interativo envia o cartão principal com TicoNatal2.png e dados dinâ
   ]);
 });
 
-test('o menu principal usa a rota interactive também em conversa privada', async () => {
+test('o menu principal privado usa o mesmo cartão ilustrado do grupo com dois botões', async () => {
   chamadas.length = 0;
   const privateJid = '5511777777777@s.whatsapp.net';
   const privateMsg = { key: { remoteJid: privateJid } };
@@ -71,6 +71,40 @@ test('o menu principal usa a rota interactive também em conversa privada', asyn
   assert.equal(chamadas.length, 1);
   assert.equal(chamadas[0].tipo, 'menu');
   assert.equal(chamadas[0].jid, privateJid);
+  const options = chamadas[0].options;
+  assert.equal(options.title, '🔥 TICO BOT 🔥');
+  assert.ok(Buffer.isBuffer(options.imageBuffer));
+  assert.ok(options.imageBuffer.length > 0);
+  const imagemNatal = fs.readFileSync(require('node:path').resolve(__dirname, '../../../TicoNatal2.png'));
+  assert.deepEqual(options.imageBuffer, imagemNatal);
+  assert.match(options.bodyText, /MENU PRINCIPAL/);
+  assert.deepEqual(options.buttons.map(button => button.id), [
+    'tico:menu:categories',
+    'tico:menu:support',
+  ]);
+  const respostaRapida = id => ({
+    interactiveResponseMessage: {
+      nativeFlowResponseMessage: { paramsJson: JSON.stringify({ id }) },
+    },
+  });
+  assert.equal(extractInteractiveCommand(respostaRapida('tico:menu:categories')), '/menu categorias');
+  assert.equal(extractInteractiveCommand(respostaRapida('tico:menu:support')), '/menu suporte');
+});
+
+test('o menu principal privado LID também usa o mesmo cartão ilustrado com dois botões', async () => {
+  chamadas.length = 0;
+  const privateJid = '123456789012345@lid';
+  const privateMsg = { key: { remoteJid: privateJid } };
+
+  await principal.handleMenu(
+    sock, privateMsg, privateJid, '/menu', getPrefix, null,
+    { modoInterface: 'interativo' }
+  );
+
+  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas[0].tipo, 'menu');
+  assert.equal(chamadas[0].jid, privateJid);
+  assert.ok(Buffer.isBuffer(chamadas[0].options.imageBuffer));
   assert.deepEqual(chamadas[0].options.buttons.map(button => button.id), [
     'tico:menu:categories',
     'tico:menu:support',

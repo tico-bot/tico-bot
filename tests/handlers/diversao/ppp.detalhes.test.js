@@ -75,8 +75,24 @@ test('perfil descoberto no modo interativo inclui PEGO, PENSO e PASSO no mesmo c
   let relayed = null;
   const sock = {
     user: { id: '5511888888888@s.whatsapp.net' },
-    async relayMessage(destino, message, options) {
-      relayed = { destino, message, options };
+    async sendMessage(destino, payload) {
+      const item = payload.interactive;
+      relayed = {
+        destino,
+        message: {
+          interactiveMessage: {
+            header: { title: item.header.title, subtitle: item.header.subtitle },
+            body: { text: item.body },
+            footer: { text: item.footer },
+            nativeFlowMessage: {
+              buttons: item.nativeFlow.buttons.map(button => ({
+                buttonParamsJson: JSON.stringify({ id: button.id, display_text: button.text }),
+              })),
+            },
+          },
+        },
+        options: {},
+      };
     },
   };
   const perfil = {
@@ -112,7 +128,7 @@ test('perfil descoberto no modo interativo inclui PEGO, PENSO e PASSO no mesmo c
       { label: 'PASSO', id: 'tico:ppp:passo:A1B2C3D4' },
     ]
   );
-  assert.equal(relayed.options.additionalNodes[0].tag, 'biz');
+  assert.ok(relayed.message.interactiveMessage.nativeFlowMessage.buttons.length === 3);
 });
 
 test('perfil PPP continua em formato tradicional quando o modo interativo não está activo', async () => {
