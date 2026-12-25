@@ -76,7 +76,7 @@ test('preferência legada tradicional é ignorada e Pets continua interativo', a
 });
 
 
-test('sistema de Pets usa cabeçalho compacto e mantém o conteúdo explicativo', async () => {
+test('sistema de Pets usa o cabeçalho oficial e mantém o conteúdo explicativo', async () => {
   const sock = criarSocket();
   await handleSistemaPet(sock, { key: { remoteJid: GROUP } }, GROUP, () => '!');
 
@@ -85,11 +85,13 @@ test('sistema de Pets usa cabeçalho compacto e mantém o conteúdo explicativo'
   assert.equal(evento.tipo, 'sendMessage');
   const linhas = evento.payload.text.split('\n');
   const stringWidth = require('string-width');
-  assert.equal(linhas[0], '┏━ 📘 COMO FUNCIONA O TICO PETS ━┓');
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
-  assert.match(evento.payload.text, /CAPTURA & COLEÇÃO/u);
+  const indiceFecho = linhas.findIndex((linha, indice) => indice > 0 && linha.startsWith('╰'));
+  assert.match(linhas[0], /^╭─+ ⋆｡°✧°｡⋆ ─+╮$/u);
+  assert.ok(indiceFecho > 0, 'o cabeçalho deve ter a moldura inferior');
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[indiceFecho]));
+  assert.match(evento.payload.text, /┋✦﹝📘 COMO\n┋  FUNCIONA O TICO\n┋  PETS﹞/u);
+  assert.match(evento.payload.text, /┋✦ 🎯 CAPTURA &\n┋  COLEÇÃO ✦/u);
   assert.match(evento.payload.text, /!menupet/u);
-  assert.doesNotMatch(linhas[0], /𖦹|⭒/u);
 });
 
 test('submenu interativo de desafios apresenta apenas os nomes dos comandos', async () => {

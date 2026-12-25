@@ -37,7 +37,7 @@ test('todas as mensagens principais de adoção usam cabeçalhos compactos', () 
     const linhas = texto.split(/\r?\n/u);
 
     assert.equal(linhas[0], '┏━ ' + titulo.replace(/\*/gu, '') + ' ━┓');
-    assert.ok(texto.includes('representa uma resposta completa'));
+    assert.ok(texto.replace(/\r?\n┋  /gu, ' ').includes('representa uma resposta completa'));
     assert.doesNotMatch(linhas[0], /𖦹|⭒/u);
     assert.equal(linhas[0].startsWith('┏━ '), true);
     assert.equal(linhas[0].endsWith(' ━┓'), true);
@@ -165,7 +165,7 @@ test('nascimento e comandos derivados de filhos usam cabeçalhos compactos', () 
 
     assert.equal(linhas[0], cabecalhoEsperado, 'cabeçalho incorreto para: ' + titulo);
     assert.doesNotMatch(linhas[0], /𖦹|⭒|⋆/u);
-    assert.ok(texto.includes('mantém os dados e as instruções'));
+    assert.ok(texto.replace(/\r?\n┋  /gu, ' ').includes('mantém os dados e as instruções'));
     assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
   }
 });
@@ -215,7 +215,7 @@ test('pedido de adoção preserva prazo, marcações e comandos ao compactar o c
   ].join('\n'));
 
   assert.ok(texto.includes('┋• 🧑 Pessoa marcada: @12345.'));
-  assert.ok(texto.includes('┋• ⌛ Prazo para concluir: *15 minutos*.'));
+  assert.ok(texto.replace(/\r?\n┋  /gu, ' ').includes('┋• ⌛ Prazo para concluir: *15 minutos*.'));
   assert.ok(texto.includes('!adotarfilho aceitar'));
   assert.ok(texto.includes('!adotarfilho recusar'));
 });
@@ -225,4 +225,81 @@ test('Tico Messages preserva a API Native Flow e os aliases históricos do /play
   assert.equal(messages.extractInteractiveCommand, nativeFlowFacade.extractInteractiveCommand);
   assert.equal(messages.extractPlayInteractiveCommand, nativeFlowFacade.extractInteractiveCommand);
   assert.equal(messages.shouldProcessPlayInteractiveUpsert, nativeFlowFacade.shouldProcessInteractiveUpsert);
+});
+
+test('mensagens gerais usam o cabeçalho ornamental compacto como padrão', () => {
+  const entrada = [
+    '🎄 *ÁRVORE DE NATAL DO TICO*',
+    '',
+    'Uma árvore colectiva, feita por todos nós.',
+    'Use !arvore, !enfeite e !presente para participar.',
+  ].join('\n');
+  const texto = messages.formatarSaidaTico(entrada);
+  const linhas = texto.split(/\r?\n/u);
+
+  assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓');
+  assert.equal(linhas[1], '┋✦ 🎄 ÁRVORE DE NATAL DO TICO ✦');
+  assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛');
+  assert.ok(texto.includes('!arvore'));
+  assert.ok(texto.includes('!enfeite'));
+  assert.ok(texto.includes('!presente'));
+});
+
+test('cartões ornamentados que já chegam formatados também recebem a compactação global', () => {
+  const entrada = formattingFacade.formatarCartaoTico(
+    '🎄 ÁRVORE DE NATAL DO TICO',
+    ['Uma árvore colectiva, feita por todos nós.']
+  );
+  const texto = messages.formatarSaidaTico(entrada);
+  const linhas = texto.split(/\r?\n/u);
+
+  assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓');
+  assert.equal(linhas[1], '┋✦ 🎄 ÁRVORE DE NATAL DO TICO ✦');
+  assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛');
+  assert.ok(texto.includes('Uma árvore colectiva'));
+});
+
+test('socket aplica o cabeçalho compacto também às legendas de mídia', async () => {
+  let chamada;
+  const socketOriginal = {
+    async sendMessage(...args) {
+      chamada = args;
+      return { enviado: true };
+    },
+  };
+  const socket = messages.envolverSocketTico(socketOriginal);
+  const legenda = [
+    '🎄 *ÁRVORE DE NATAL DO TICO*',
+    '',
+    'Uma árvore colectiva, feita por todos nós.',
+    'Use !arvore, !enfeite e !presente para participar.',
+  ].join('\n');
+
+  await socket.sendMessage('grupo@g.us', {
+    image: Buffer.from('imagem-de-teste'),
+    caption: legenda,
+  });
+
+  const linhas = chamada[1].caption.split(/\r?\n/u);
+  assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓');
+  assert.equal(linhas[1], '┋✦ 🎄 ÁRVORE DE NATAL DO TICO ✦');
+  assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛');
+});
+
+test('cartões pré-formatados preservam os formatos especiais de família e quiz', () => {
+  const familia = formattingFacade.formatarCartaoTico(
+    '👶 SEUS FILHOS (2)',
+    ['A lista de filhos permanece disponível.']
+  );
+  const familiaCompacta = messages.formatarSaidaTico(familia);
+  assert.equal(familiaCompacta.split(/\r?\n/u)[0], '┏━ 👶 SEUS FILHOS (2) ━┓');
+
+  const premiacao = formattingFacade.formatarCartaoTico(
+    'PREMIAÇÃO DIÁRIA DE QUIZ',
+    ['Os três primeiros do ranking recebem prémios.']
+  );
+  const premiacaoFormatada = messages.formatarSaidaTico(premiacao);
+  const linhasPremiacao = premiacaoFormatada.split(/\r?\n/u);
+  assert.equal(linhasPremiacao[0], '┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓');
+  assert.equal(linhasPremiacao[2], '┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛');
 });

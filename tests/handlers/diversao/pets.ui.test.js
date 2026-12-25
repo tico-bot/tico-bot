@@ -107,10 +107,10 @@ test('o menu recebe título próprio e preserva as secções do Tico', () => {
     '  ▸ !enviartreino <número> — iniciar treinamento',
   ].join('\n');
   const menu = decorarMenuTico(corpo, '🐾 TICO PETS');
-  const resultado = montarCartaoTico(menu);
-  assert.match(resultado, /^🐾 \*TICO PETS\*/u);
-  assert.match(resultado, /\*CAPTURA & COLEÇÃO\*/u);
-  assert.match(resultado, /\*EVOLUÇÃO & TREINAMENTO\*/u);
-  assert.match(resultado, /!capturapet/u);
-  assert.doesNotMatch(resultado, /MENSAGEM DO TICO|TICO BOT/u);
+  assert.match(menu, /^╭─+ ⋆｡°✧°｡⋆ ─+╮/u);
+  assert.match(menu, /┋✦﹝🐾 TICO PETS﹞/u);
+  assert.match(menu, /┋✦ 🎯 CAPTURA & COLEÇÃO ✦/u);
+  assert.match(menu, /┋✦ 📈 EVOLUÇÃO & TREINAMENTO ✦/u);
+  assert.match(menu, /!capturapet/u);
+  assert.doesNotMatch(menu, /MENSAGEM DO TICO|TICO BOT|╔════════/u);
 });

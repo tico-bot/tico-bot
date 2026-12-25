@@ -20,6 +20,7 @@ const {
 } = require('./downloads');
 const { handleMediafire, handleGoogleDrive } = require('./cloud-downloads');
 const { handleLetraMusica } = require('./letras-musica');
+const { handleTts } = require('./tts');
 const { handleGoogleImageSearch } = require('./google-images');
 const { handleCotacoes } = require('./cotacoes');
 
@@ -58,6 +59,7 @@ module.exports = {
   handleMediafire,
   handleGoogleDrive,
   handleLetraMusica,
+  handleTts,
   handleGoogleImageSearch,
   getYtDlpPath,
   getYtDlpArgs,

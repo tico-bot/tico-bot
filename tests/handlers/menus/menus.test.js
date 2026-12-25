@@ -16,6 +16,7 @@ const medieval = require('../../../src/handlers/medieval');
 const futebol = require('../../../src/handlers/futebol-api');
 const menus = require('../../../src/handlers/menus/index');
 const { decorarMenuComandos, enviarMenu } = require('../../../src/handlers/menus/helpers');
+const { formatarCabecalhoMenu, formatarMensagemGeral } = require('../../../src/services/tico-messages/formatting');
 const { envolverSocketTico } = require('../../../src/handlers/diversao/tico-ui');
 const { extractInteractiveCommand } = require('../../../src/handlers/utilidade/play-interactive');
 
@@ -39,16 +40,33 @@ async function renderMenu(name, action) {
   return text;
 }
 
-function assertFormatoOficial(text, nome) {
+function assertFormatoOficial(text, nome, { permitirDescricoes = false } = {}) {
   const linhas = text.split(/\r?\n/u);
-  assert.match(linhas[0], /^╭─+ ⋆｡°✧°｡⋆ ─+╮$/u, nome + ' is missing the official header');
-  assert.match(linhas[2], /^╰─+ ⋆｡°✧°｡⋆ ─+╯$/u, nome + ' is missing the closing frame');
-  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]) + 8, nome + ' title exceeds its frame');
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]), nome + ' frame edges are not aligned');
-  for (let i = 0; i < linhas.length; i += 1) {
-    if (!/^╭/u.test(linhas[i])) continue;
-    assert.ok(stringWidth(linhas[i]) >= stringWidth(linhas[i + 1] || '') + 8, nome + ' section title exceeds its frame');
-    assert.equal(stringWidth(linhas[i]), stringWidth(linhas[i + 2] || ''), nome + ' section frame edges are not aligned');
+  const molduraSuperiorEsperada = '╭────── ⋆｡°✧°｡⋆ ──────╮';
+  const molduraInferiorEsperada = '╰────── ⋆｡°✧°｡⋆ ──────╯';
+  const larguraMoldura = stringWidth(molduraSuperiorEsperada);
+  assert.equal(linhas[0], molduraSuperiorEsperada, nome + ' is missing the compact official header');
+  let indiceFechoPrincipal = 2;
+  while (indiceFechoPrincipal < linhas.length && !linhas[indiceFechoPrincipal].startsWith('╰')) indiceFechoPrincipal += 1;
+  assert.ok(indiceFechoPrincipal < linhas.length, nome + ' is missing the closing frame');
+  const tituloPrincipal = linhas.slice(1, indiceFechoPrincipal);
+  assert.ok(tituloPrincipal.length > 0, nome + ' main title is missing');
+  assert.ok(tituloPrincipal.every(linha => linha.startsWith('┋') && stringWidth(linha) <= larguraMoldura - 2),
+    nome + ' main title exceeds the compact frame');
+  assert.equal(linhas[indiceFechoPrincipal], molduraInferiorEsperada, nome + ' main frame is not compact');
+  for (let i = indiceFechoPrincipal + 1; i < linhas.length; i += 1) {
+    if (!linhas[i].startsWith('╭')) continue;
+    let fecho = i + 1;
+    while (fecho < linhas.length && !linhas[fecho].startsWith('╰')) fecho += 1;
+    assert.ok(fecho < linhas.length, nome + ' section is missing its closing frame');
+    const titulos = linhas.slice(i + 1, fecho);
+    assert.ok(titulos.length > 0, nome + ' section title is missing');
+    assert.ok(titulos.every(linha => stringWidth(linha) <= larguraMoldura - 2),
+      nome + ' section title exceeds the compact frame');
+    assert.equal(linhas[i], molduraSuperiorEsperada, nome + ' section frame is not compact');
+    assert.equal(linhas[fecho], molduraInferiorEsperada, nome + ' section closing frame is not compact');
+    assert.ok(titulos.every(linha => linha.startsWith('┋')), nome + ' section title loses the side marker');
+    i = fecho;
   }
   assert.ok(text.includes('┋✦'), nome + ' is missing a marked title');
   assert.ok(text.includes('┋⟡') || text.includes('┋•'), nome + ' is missing command or information rows');
@@ -57,7 +75,9 @@ function assertFormatoOficial(text, nome) {
     nome + ' contains a line that breaks the continuous left border'
   );
   assert.doesNotMatch(text, /🔥\s*Tico\s*🔥|╔════════|━━━━━━━━━━━━━━━━/u, nome + ' contains the old Tico header or dividers');
-  assert.doesNotMatch(text, /┋⟡ .*\s+[—–]\s+/u, nome + ' contains an individual command description');
+  if (!permitirDescricoes) {
+    assert.doesNotMatch(text, /┋⟡ .*\s+[—–]\s+/u, nome + ' contains an individual command description');
+  }
 }
 
 test('o formatador aplica a moldura oficial, mantém a lateral e remove descrições', () => {
@@ -79,7 +99,7 @@ test('o formatador aplica a moldura oficial, mantém a lateral e remove descriç
 
   assertFormatoOficial(menu, 'formatador');
   assert.ok(menu.includes('┋✦﹝🎮 MENU EXEMPLO﹞'));
-  assert.ok(menu.includes('┋✦ 🧠 JOGOS & DESAFIOS ✦'));
+  assert.ok(menu.includes('┋✦ 🧠 JOGOS &\n┋  DESAFIOS ✦'));
   assert.ok(menu.includes('┋⟡ !quiz'));
   assert.ok(menu.includes('┋⟡ !cinema'));
   assert.ok(menu.includes('┋⟡ !cinematel'));
@@ -87,7 +107,7 @@ test('o formatador aplica a moldura oficial, mantém a lateral e remove descriç
   assert.doesNotMatch(menu, /iniciar um desafio|consultar pontuação/u);
 });
 
-test('molduras de menus e secções crescem para títulos longos', () => {
+test('molduras de menus e secções permanecem compactas e títulos longos quebram linhas', () => {
   const menu = decorarMenuComandos([
     '🔐 *CONFIGURAÇÕES AVANÇADAS DE SEGURANÇA*',
     '',
@@ -95,20 +115,77 @@ test('molduras de menus e secções crescem para títulos longos', () => {
     '  ▸ !permlink <domínio>',
   ].join('\n'));
   const linhas = menu.split(/\r?\n/u);
+  const superior = '╭────── ⋆｡°✧°｡⋆ ──────╮';
+  const inferior = '╰────── ⋆｡°✧°｡⋆ ──────╯';
+  const larguraMaximaTitulo = stringWidth(superior) - 2;
+
+  let titulosLongosEncontrados = 0;
+  for (let i = 0; i < linhas.length; i += 1) {
+    if (!linhas[i].startsWith('╭')) continue;
+    let fecho = i + 1;
+    while (fecho < linhas.length && !linhas[fecho].startsWith('╰')) fecho += 1;
+    assert.ok(fecho < linhas.length, 'menu heading is missing its closing frame');
+    assert.equal(linhas[i], superior);
+    assert.equal(linhas[fecho], inferior);
+    const titulo = linhas.slice(i + 1, fecho);
+    assert.ok(titulo.every(linha => stringWidth(linha) <= larguraMaximaTitulo));
+    if (titulo.length > 1) titulosLongosEncontrados += 1;
+    i = fecho;
+  }
+  assert.ok(titulosLongosEncontrados >= 2, 'both long menu and section titles should wrap without widening the frame');
+});
+
+test('cabeçalhos principais e de secção usam uma única função central e são preservados', () => {
+  const principal = formatarCabecalhoMenu('MENU FUTEBOL E COMPETIÇÕES INTERNACIONAIS', {
+    icone: '⚽',
+    tipo: 'principal',
+  });
+  const secao = formatarCabecalhoMenu('COMPETIÇÕES INTERNACIONAIS E REGIONAIS', {
+    icone: '🌍',
+    tipo: 'secao',
+  });
+  const menu = [principal, '┋', secao, '┋⟡ !campeonato <código>'].join('\n');
+  const linhas = menu.split(/\r?\n/u);
 
   for (let i = 0; i < linhas.length; i += 1) {
     if (!linhas[i].startsWith('╭')) continue;
-    assert.ok(stringWidth(linhas[i]) >= stringWidth(linhas[i + 1] || '') + 8);
-    assert.equal(stringWidth(linhas[i]), stringWidth(linhas[i + 2] || ''));
+    let fecho = i + 1;
+    while (fecho < linhas.length && !linhas[fecho].startsWith('╰')) fecho += 1;
+    assert.ok(fecho < linhas.length);
+    const titulo = linhas.slice(i + 1, fecho);
+    assert.ok(titulo.length > 1, 'long heading should wrap into real lines');
+    assert.ok(titulo.every(linha => linha.startsWith('┋')));
+    assert.ok(titulo.every(linha => stringWidth(linha) <= stringWidth('╭────── ⋆｡°✧°｡⋆ ──────╮') - 2));
+    assert.equal(linhas[i], '╭────── ⋆｡°✧°｡⋆ ──────╮');
+    assert.equal(linhas[fecho], '╰────── ⋆｡°✧°｡⋆ ──────╯');
+    i = fecho;
   }
+
+  assert.equal(formatarMensagemGeral(menu), menu, 'the socket formatter must not wrap an already formatted menu again');
+});
+
+test('MENU ADMINISTRATIVO usa a moldura compacta e preserva o título completo em duas linhas', () => {
+  const cabecalho = formatarCabecalhoMenu('MENU ADMINISTRATIVO', {
+    icone: '🛡️',
+    tipo: 'principal',
+  });
+  const linhas = cabecalho.split(/\r?\n/u);
+
+  assert.equal(linhas[0], '╭────── ⋆｡°✧°｡⋆ ──────╮');
+  assert.equal(linhas[1], '┋✦﹝🛡️ MENU');
+  assert.equal(linhas[2], '┋  ADMINISTRATIVO﹞');
+  assert.equal(linhas[3], '╰────── ⋆｡°✧°｡⋆ ──────╯');
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[3]));
+  assert.ok(linhas[1].includes('MENU'));
+  assert.ok(linhas[2].includes('ADMINISTRATIVO'));
 });
 
 test('menu sem conteúdo não termina com uma linha lateral desnecessária', () => {
   const menu = decorarMenuComandos('', 'MENU VAZIO');
   const linhas = menu.split(/\r?\n/u);
-  assert.match(linhas[0], /^╭─+ ⋆｡°✧°｡⋆ ─+╮$/u);
-  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]) + 8);
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  assert.equal(linhas[0], '╭────── ⋆｡°✧°｡⋆ ──────╮');
+  assert.ok(stringWidth(linhas[1]) <= stringWidth(linhas[0]) - 2);
+  assert.equal(linhas[2], '╰────── ⋆｡°✧°｡⋆ ──────╯');
   assert.ok(menu.includes('┋✦﹝📋 MENU VAZIO﹞'));
   assert.notEqual(menu.trimEnd().split(/\r?\n/u).at(-1), '┋');
 });
@@ -118,6 +195,7 @@ test('todos os menus textuais ativos utilizam o padrão oficial', async () => {
     ['utilidades', () => utilidade.handleMenuUtil(sock, msg, jid, getPrefix)],
     ['jogos', () => utilidade.handleMenuJogos(sock, msg, jid, getPrefix)],
     ['downloads', () => utilidade.handleMenuBaixar(sock, msg, jid, getPrefix)],
+    ['alteradores', () => utilidade.handleAlteradores(sock, msg, jid, getPrefix)],
     ['casal', () => utilidade.handleMenuRelacionamento(sock, msg, jid, getPrefix)],
     ['filhos', () => utilidade.handleMenuFilho(sock, msg, jid, getPrefix)],
     ['administração', () => grupo.handleMenuAdm(sock, msg, jid, getPrefix)],
@@ -127,6 +205,9 @@ test('todos os menus textuais ativos utilizam o padrão oficial', async () => {
     ['aniversários', () => aniversario.handleMenuAniversario(sock, msg, jid, getPrefix)],
     ['futebol', () => futebol.handleFutebol(sock, msg, jid, getPrefix())],
     ['Prata', () => diversao.handleMenuPrata(sock, msg, jid, getPrefix)],
+    ['sistema Prata', () => menus.handleSistemaPrata(sock, msg, jid, getPrefix)],
+    ['sistema Pets', () => menus.handleSistemaPet(sock, msg, jid, getPrefix)],
+    ['sistema Medieval', () => menus.handleSistemaMedieval(sock, msg, jid, getPrefix)],
     ['menu medieval', () => medieval.handleMenuMedieval(sock, msg, jid, getPrefix)],
     ['marketplace', () => diversao.handleMenuMarket(sock, msg, jid, getPrefix)],
     ['empregos', () => diversao.handleMenuWork(sock, msg, jid, getPrefix)],
@@ -135,7 +216,9 @@ test('todos os menus textuais ativos utilizam o padrão oficial', async () => {
   ];
 
   for (const [name, action] of cases) {
-    assertFormatoOficial(await renderMenu(name, action), name);
+    assertFormatoOficial(await renderMenu(name, action), name, {
+      permitirDescricoes: name.startsWith('sistema '),
+    });
   }
 });
 
@@ -152,6 +235,7 @@ test('menus activos não ganham um cabeçalho vazio ao passar pelo socket format
     ['utilidades', () => utilidade.handleMenuUtil(sockDecorado, msg, jid, getPrefix)],
     ['jogos', () => utilidade.handleMenuJogos(sockDecorado, msg, jid, getPrefix)],
     ['downloads', () => utilidade.handleMenuBaixar(sockDecorado, msg, jid, getPrefix)],
+    ['alteradores', () => utilidade.handleAlteradores(sockDecorado, msg, jid, getPrefix)],
     ['casal', () => utilidade.handleMenuRelacionamento(sockDecorado, msg, jid, getPrefix)],
     ['filhos', () => utilidade.handleMenuFilho(sockDecorado, msg, jid, getPrefix)],
     ['administração', () => grupo.handleMenuAdm(sockDecorado, msg, jid, getPrefix)],
@@ -161,6 +245,9 @@ test('menus activos não ganham um cabeçalho vazio ao passar pelo socket format
     ['aniversários', () => aniversario.handleMenuAniversario(sockDecorado, msg, jid, getPrefix)],
     ['futebol', () => futebol.handleFutebol(sockDecorado, msg, jid, getPrefix())],
     ['Prata', () => diversao.handleMenuPrata(sockDecorado, msg, jid, getPrefix)],
+    ['sistema Prata', () => menus.handleSistemaPrata(sockDecorado, msg, jid, getPrefix)],
+    ['sistema Pets', () => menus.handleSistemaPet(sockDecorado, msg, jid, getPrefix)],
+    ['sistema Medieval', () => menus.handleSistemaMedieval(sockDecorado, msg, jid, getPrefix)],
     ['menu medieval', () => medieval.handleMenuMedieval(sockDecorado, msg, jid, getPrefix)],
     ['marketplace', () => diversao.handleMenuMarket(sockDecorado, msg, jid, getPrefix)],
     ['empregos', () => diversao.handleMenuWork(sockDecorado, msg, jid, getPrefix)],
@@ -199,8 +286,14 @@ test('menus explicativos que usam o formatador genérico não criam cabeçalhos 
   );
 
   assert.equal(textos.length, 3);
+  assert.match(textos[0], /^╭────── ⋆｡°✧°｡⋆ ──────╮/u);
+  assert.match(textos[0], /┋✦﹝💵 COMO\n┋  FUNCIONA A\n┋  ECONOMIA﹞/u);
+  assert.match(textos[1], /^╭────── ⋆｡°✧°｡⋆ ──────╮/u);
+  assert.match(textos[1], /┋✦﹝📘 COMO\n┋  FUNCIONA O TICO\n┋  PETS﹞/u);
+  assert.match(textos[2], /^╭────── ⋆｡°✧°｡⋆ ──────╮/u);
+  assert.match(textos[2], /┋✦﹝💬 SUPORTE DO\n┋  TICO﹞/u);
   for (const texto of textos) {
-    assert.doesNotMatch(texto, /┋✦ ⋆｡°✧°｡⋆ ✦/u);
+    assert.doesNotMatch(texto, /┋✦ ⋆｡°✧°｡⋆ ✦|╔════════/u);
     assert.ok(texto.trim().length > 40);
   }
 });
@@ -305,6 +398,8 @@ test('/menuadm contém categorias e comandos sem cabeçalho ou explicações ant
   const menu = await renderMenu('administração', () =>
     grupo.handleMenuAdm(sock, msg, jid, getPrefix));
   assertFormatoOficial(menu, 'menuadm');
+  assert.match(menu, /┋✦ ⚠️ ADVERTÊNCIAS\n┋  & MODERAÇÃO ✦/u);
+  assert.match(menu, /┋✦ ⚙️ CONFIGURAÇÕES\n┋  & SEGURANÇA ✦/u);
   for (const comando of [
     '!listamembros', '!listaadm', '!tempo', '!promover', '!rebaixar',
     '!ban', '!mute', '!desmute',
@@ -344,8 +439,20 @@ test('/menucasal apresenta comandos, variantes e aliases sem descrições', asyn
     '!namorar', '!casar', '!abraço', '!abraco',
     '!cinema', '!cinematel', '!status', '!aniversariocasal', '!xpdobro',
     '!rankcasais', '!duelodecasais', '!lojacasal',
+    '!arvore', '!enfeite', '!presente',
   ]) assert.ok(menu.includes(comando), 'menucasal should include ' + comando);
+  assert.ok(menu.includes('┋✦ 🎄 EVENTO DE\n┋  NATAL ✦'));
+  assert.ok(menu.includes('┋• Durante o evento, !presente também resgata o presente de Natal.'));
+  assert.doesNotMatch(menu, /!arvore (?:status|periodo|encerrar)/u);
   assert.doesNotMatch(menu, /@|marque uma pessoa|marque duas pessoas/iu);
+
+  const menuPrefixoPersonalizado = await renderMenu('casal com prefixo personalizado', () =>
+    utilidade.handleMenuRelacionamento(sock, msg, jid, () => '#'));
+  assert.ok(menuPrefixoPersonalizado.includes('#arvore'));
+  assert.ok(menuPrefixoPersonalizado.includes('#enfeite'));
+  assert.ok(menuPrefixoPersonalizado.includes('#presente'));
+  assert.ok(menuPrefixoPersonalizado.includes('Durante o evento, #presente também resgata o presente de Natal.'));
+  assert.doesNotMatch(menuPrefixoPersonalizado, /!arvore|!enfeite/u);
 
   const routerSource = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
   assert.match(routerSource, /matchCmd\(cmdWord, 'abraco'\)[\s\S]{0,180}handleAbraco/u);
@@ -379,6 +486,7 @@ test('/menuutilidades mostra o comando sem marcador de pessoa', async () => {
     utilidade.handleMenuUtil(sock, msg, jid, getPrefix));
   assertFormatoOficial(menu, 'menuutilidades');
   assert.ok(menu.includes('!fofoca'));
+  assert.ok(menu.includes('!tts <texto>'));
   assert.doesNotMatch(menu, /@|marque uma pessoa|marque duas pessoas/iu);
 });
 
@@ -458,7 +566,7 @@ test('/menuwork apresenta os comandos atuais do Tico CLT no formato oficial', as
     '#demissao',
     '#clt',
   ]) {
-    assert.ok(menu.includes(comando), 'menuwork should include ' + comando);
+    assert.ok(menu.replace(/\r?\n┋  /gu, ' ').includes(comando), 'menuwork should include ' + comando);
   }
   assert.doesNotMatch(menu, /08h às 23h|40 minutos|AVISOS DO TICO|#escolheremprego/u);
 
@@ -585,7 +693,7 @@ test('/menuroubar usa o menu oficial sem repetir comandos em cada equipamento', 
   const roubo = await renderMenu('roubo', () =>
     diversao.handleMenuRoubo(sock, msg, jid, getPrefix));
   assertFormatoOficial(roubo, 'menuroubar');
-  assert.ok(roubo.includes('┋✦﹝🎭 LOJA DE ROUBO﹞'));
+  assert.match(roubo, /┋✦﹝🎭 LOJA DE\n┋  ROUBO﹞/u);
   assert.ok(roubo.includes('Máscara —'));
   assert.ok(roubo.includes('Chave: `mascara`'));
   assert.ok(roubo.includes('Bônus: +10%'));

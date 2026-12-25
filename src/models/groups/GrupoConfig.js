@@ -25,6 +25,9 @@ const grupoConfigSchema = new mongoose.Schema(
     // null herda o estado do Anti-Link principal para preservar a proteção de convites dos grupos antigos.
     antiLinkGp:        { type: Boolean, default: null },
     antiLinkGpMode:    { type: String, enum: ['del', 'adv', 'ban', 'adv_del'], default: 'ban' },
+    antiDeleteAtivo:   { type: Boolean, default: false },
+    antiEditAtivo:     { type: Boolean, default: false },
+    gatilhosAtivo:      { type: Boolean, default: false },
     // Filtros de conteúdo; todos começam desligados e guardam consequências próprias por grupo.
     antiPalavraAtivo: { type: Boolean, default: false },
     antiPalavraMode: { type: String, enum: ['del', 'adv', 'ban', 'adv_del'], default: 'adv_del' },

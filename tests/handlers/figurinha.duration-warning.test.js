@@ -61,7 +61,7 @@ test('usa a duração real do vídeo para avisar mesmo quando o WhatsApp informa
 });
 
 
-test('menufig lista os três modos de figurinha sonora', async () => {
+test('menufig lista os modos de figurinha sonora, incluindo o teste experimental', async () => {
   const sent = [];
   const sock = { sendMessage: async (_jid, payload) => sent.push(payload) };
   const jid = 'sticker-menu-test@g.us';
@@ -71,8 +71,9 @@ test('menufig lista os três modos de figurinha sonora', async () => {
   const menu = sent.find(payload => typeof payload?.text === 'string')?.text || '';
   assert.ok(menu.includes('┋⟡ !sa'), 'o menu deve listar o modo padrão');
   assert.ok(menu.includes('┋⟡ !sa20'), 'o menu deve listar o modo de 20 segundos');
+  assert.ok(menu.includes('┋⟡ !sa25'), 'o menu deve listar o modo experimental de 25 segundos');
   assert.ok(menu.includes('┋⟡ !sahd'), 'o menu deve listar o modo HD');
   assert.match(menu, /Padrão: até 10s; acelera vídeo e áudio juntos/);
   assert.match(menu, /Até 20s, sem acelerar nem cortar/);
-  assert.match(menu, /corta automaticamente o excedente de vídeo e áudio/);
+  assert.ok(!menu.includes('!sa25 (experimental)'), 'o menu deve mostrar apenas o comando experimental, sem explicação');
 });

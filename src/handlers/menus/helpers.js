@@ -1,27 +1,11 @@
 'use strict';
 
-const stringWidth = require('string-width');
-
-const MOLDURA_SUPERIOR = '╭────── ⋆｡°✧°｡⋆ ──────╮';
 const PREFIXOS_VALIDOS = '!#./,+';
-const ORNAMENTO_MOLDURA = '⋆｡°✧°｡⋆';
-const MARGEM_VISUAL_TITULO = 8;
-
-function criarMolduraMenu(linhaTitulo, superior = true) {
-  const larguraBase = stringWidth(MOLDURA_SUPERIOR);
-  const larguraDesejada = Math.max(
-    larguraBase,
-    stringWidth(String(linhaTitulo ?? '')) + MARGEM_VISUAL_TITULO,
-  );
-  const extensao = Math.max(0, Math.ceil(larguraDesejada - larguraBase));
-  const antes = Math.ceil(extensao / 2);
-  const depois = extensao - antes;
-  const cantoEsquerdo = superior ? '╭' : '╰';
-  const cantoDireito = superior ? '╮' : '╯';
-
-  return cantoEsquerdo + '─'.repeat(6 + antes) + ' ' + ORNAMENTO_MOLDURA + ' ' +
-    '─'.repeat(6 + depois) + cantoDireito;
-}
+const {
+  criarMolduraMenu,
+  formatarCabecalhoMenu,
+  formatarTextoComBarraLateral,
+} = require('../../services/tico-messages/formatting');
 
 function obterPrefixo(jid, getPrefix) {
   try {
@@ -65,8 +49,7 @@ function formatarTituloMenuComandos(titulo) {
   const limpo = limparTituloMenu(titulo);
   const { emoji: emojiOriginal, texto } = extrairEmojiInicial(limpo);
   const emoji = emojiOriginal || obterIconeMenu(texto);
-  const linhaTitulo = '┋✦﹝' + emoji + ' ' + texto + '﹞';
-  return criarMolduraMenu(linhaTitulo, true) + '\n' + linhaTitulo + '\n' + criarMolduraMenu(linhaTitulo, false);
+  return formatarCabecalhoMenu(texto, { icone: emoji, tipo: 'principal' });
 }
 
 function ehTituloSecao(linha) {
@@ -83,7 +66,7 @@ function formatarTituloSecao(linha) {
   const bruto = String(linha || '').trim().replace(/\*/g, '').replace(/^_+|_+$/g, '');
   const { emoji: emojiOriginal, texto } = extrairEmojiInicial(bruto);
   const emoji = emojiOriginal || obterIconeMenu(texto);
-  return '┋✦ ' + emoji + ' ' + texto + ' ✦';
+  return formatarCabecalhoMenu(texto, { icone: emoji, tipo: 'secao' });
 }
 
 function normalizarComando(linha) {
@@ -148,19 +131,14 @@ function obterTituloECorpo(linhas, tituloInformado) {
 function decorarMenuComandos(texto, tituloInformado = '') {
   const linhas = String(texto ?? '').replace(/\r/g, '').split('\n');
   const { titulo, corpo } = obterTituloECorpo(linhas, tituloInformado);
-  const saida = [formatarTituloMenuComandos(titulo), '┋'];
+  const saida = [...formatarTituloMenuComandos(titulo).split(/\r?\n/u), '┋'];
 
   function adicionarSeparador() {
     if (saida[saida.length - 1] !== '┋') saida.push('┋');
   }
   function adicionarSecao(linha) {
     adicionarSeparador();
-    const tituloSecao = formatarTituloSecao(linha);
-    saida.push(
-      criarMolduraMenu(tituloSecao, true),
-      tituloSecao,
-      criarMolduraMenu(tituloSecao, false),
-    );
+    saida.push(...formatarTituloSecao(linha).split(/\r?\n/u));
   }
 
   for (const linhaOriginal of corpo) {
@@ -195,81 +173,63 @@ function decorarMenuComandos(texto, tituloInformado = '') {
   return saida.join('\n');
 }
 
-// Formatação de cartões informativos e resultados não relacionados a índices de comandos.
-// Mantém a apresentação genérica utilizada por cobranças, lojas e cartões do sistema.
+// Formata qualquer menu textual com a mesma moldura principal e de secções.
 function decorarMenuTico(texto, tituloInformado = '') {
-  const linhasOriginais = String(texto ?? '').replace(/\r/g, '').split('\n');
-  let titulo = limparTituloMenu(tituloInformado);
-  let inicioCorpo = 0;
+  const linhas = String(texto ?? '').replace(/\r/g, '').split('\n');
+  const { titulo, corpo } = obterTituloECorpo(linhas, tituloInformado);
+  const tituloFinal = limparTituloMenu(titulo || 'MENU PRINCIPAL');
+  const saida = [...formatarTituloMenuComandos(tituloFinal).split('\n'), '┋'];
 
-  while (inicioCorpo < linhasOriginais.length && !linhasOriginais[inicioCorpo].trim()) inicioCorpo++;
-
-  if (!titulo) {
-    const limiteBusca = Math.min(linhasOriginais.length, inicioCorpo + 7);
-    const indiceTitulo = linhasOriginais.slice(inicioCorpo, limiteBusca).findIndex(linha =>
-      /\bMENU\b|CENTRAL DE|CENTRAL DO|COMO FUNCIONAM|COMO FUNCIONA|SISTEMA DE PRATA|MARKETPLACE|BRINCADEIRAS|LOJA DE|FUTEBOL|TICO VIP|GUIA MEDIEVAL|PERSONAGENS/iu.test(linha)
-    );
-    if (indiceTitulo >= 0) {
-      inicioCorpo += indiceTitulo;
-      titulo = limparTituloMenu(linhasOriginais[inicioCorpo]);
-      inicioCorpo++;
-    }
+  function adicionarSeparador() {
+    if (saida[saida.length - 1] !== '┋') saida.push('┋');
   }
 
-  if (!titulo) {
-    const cabecalhoTico = /^╔/u.test(linhasOriginais[inicioCorpo]?.trim() || '')
-      && /Tico/i.test(linhasOriginais[inicioCorpo + 1] || '')
-      && /^╚/u.test(linhasOriginais[inicioCorpo + 2]?.trim() || '');
-    if (cabecalhoTico) inicioCorpo += 3;
-    while (inicioCorpo < linhasOriginais.length && !linhasOriginais[inicioCorpo].trim()) inicioCorpo++;
-    if (linhasOriginais[inicioCorpo] && ehTituloSecao(linhasOriginais[inicioCorpo].trim())) {
-      titulo = limparTituloMenu(linhasOriginais[inicioCorpo]);
-      inicioCorpo++;
-    }
+  function adicionarSecao(linha) {
+    adicionarSeparador();
+    saida.push(...formatarTituloSecao(linha).split('\n'));
   }
-  if (!titulo) titulo = 'MENU PRINCIPAL';
 
-  const corpo = linhasOriginais.slice(inicioCorpo).filter(linha => {
-    const t = linha.trim();
-    if (!t) return true;
-    if (/^[╔╭╚╰].*[╗╮╝]$/u.test(t)) return false;
-    if (/^│.*│$/u.test(t)) return false;
-    if (/^🔥\s*Tico\s*🔥$/u.test(t)) return false;
-    if (/^━{6,}$/u.test(t) || /^═{6,}$/u.test(t)) return false;
-    return true;
-  });
-
-  const ehMenuPPP = /\bPPP\b/u.test(titulo);
-  const divisor = ehMenuPPP ? '━━━━━━━━━━━━' : '━━━━━━━━━━━━━━━━━━━━━━━━';
-  const formatarTituloLegacy = valor => {
-    const partes = String(valor || '').match(/^(\S{1,4})\s+(.+)$/u);
-    const temIconeInicial = partes && /\p{Extended_Pictographic}/u.test(partes[1]);
-    const icone = temIconeInicial ? partes[1] : obterIconeMenu(valor);
-    const nome = temIconeInicial ? partes[2] : valor;
-    return icone + ' *' + nome + '*';
-  };
-  const saida = ehMenuPPP
-    ? ['🔥 *TICO*', divisor, '', formatarTituloLegacy(titulo), divisor, '']
-    : ['╔══════════════════════╗', '       🔥 Tico 🔥', '╚══════════════════════╝', '', formatarTituloLegacy(titulo), divisor, ''];
-
-  for (const linha of corpo) {
-    const t = linha.trim();
-    if (!t) {
-      if (saida[saida.length - 1] !== '') saida.push('');
+  for (const linhaOriginal of corpo) {
+    const linha = String(linhaOriginal ?? '').trim();
+    if (!linha) {
+      adicionarSeparador();
       continue;
     }
-    if (/^━{6,}$/u.test(t) || /^═{6,}$/u.test(t)) continue;
-    if (ehTituloSecao(t)) {
-      while (saida[saida.length - 1] === '') saida.pop();
-      if (saida[saida.length - 1] !== divisor) saida.push('', divisor);
-      const rotulo = /\*[^*]{3,}\*/u.test(t) ? t : '*' + t + '*';
-      saida.push(rotulo);
+
+    if (/^[╔╭╚╰].*[╗╮╝]$/u.test(linha) ||
+        /^│.*│$/u.test(linha) ||
+        /^🔥\s*Tico\s*🔥$/iu.test(linha) ||
+        /^━{6,}$/u.test(linha) ||
+        /^═{6,}$/u.test(linha)) continue;
+
+    if (ehTituloSecao(linha)) {
+      adicionarSecao(linha);
       continue;
     }
-    saida.push(linha.replace(/\s+$/u, ''));
+
+    if (/^▸\s*/u.test(linha)) {
+      const item = linha.replace(/^▸\s*/u, '').trim();
+      const prefixo = /^(?:[!#./,+])\S/u.test(item) ? '┋⟡ ' : '┋• ';
+      saida.push(...formatarTextoComBarraLateral(item, prefixo));
+      continue;
+    }
+
+    if (/^[•●]\s*/u.test(linha)) {
+      const item = linha.replace(/^[•●]\s*/u, '').trim();
+      const prefixo = /^(?:[!#./,+])\S/u.test(item) ? '┋⟡ ' : '┋• ';
+      saida.push(...formatarTextoComBarraLateral(item, prefixo));
+      continue;
+    }
+
+    if (/^(?:[!#./,+])\S/u.test(linha)) {
+      saida.push(...formatarTextoComBarraLateral(linha, '┋⟡ '));
+      continue;
+    }
+
+    saida.push(...formatarTextoComBarraLateral(linha, '┋  '));
   }
-  while (saida[saida.length - 1] === '') saida.pop();
-  if (saida[saida.length - 1] === divisor) saida.pop();
+
+  while (saida[saida.length - 1] === '┋') saida.pop();
   return saida.join('\n');
 }
 

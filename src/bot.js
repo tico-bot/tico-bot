@@ -63,6 +63,8 @@ const {
 const { acquireLock, startHeartbeat, releaseLock, getLockInfo } = require('./utils/instanceLock');
 const { acquireLockWithRetry } = require('./utils/acquireLockWithRetry');
 const { installTicoStickerMetadata } = require('./services/tico-media/sticker-metadata');
+const antiDeleteService = require('./services/tico-security/anti-delete');
+const antiEditService = require('./services/tico-security/anti-edit');
 const { installGroupQueryCache, invalidateGroupQueryCache } = require('./utils/group-query-cache');
 const { invalidateGroupAccessCache } = require('./services/tico-group-access-policy');
 const { getGroupMetadataCached, invalidateGroupMetadataCached, clearGroupMetadataCache } = require('./handlers/grupo/helpers');
@@ -80,6 +82,7 @@ const { processarBemVindo }       = require('./handlers/grupo');
 const { shouldProcessMessageUpsert } = require('./handlers/utilidade/play-interactive');
 const { createMessageUpsertDeduper } = require('./utils/message-upsert-deduper');
 const atividadeSemanalHandler = require('./handlers/grupo/atividade-semanal');
+const natalHandler = require('./handlers/extras/natal');
 const { iniciarAgendadorAutoFechar } = require('./handlers/grupo/autofechar');
 
 const {
@@ -403,6 +406,10 @@ async function startBot() {
   const grupoHandler = require('./handlers/grupo');
   grupoHandler.registerPollVoteHandler(sock);
 
+  // Anti-Delete e Anti-Edit usam listeners próprios e independentes de upsert/update.
+  antiDeleteService.register(sock);
+  antiEditService.register(sock);
+
   // Centraliza os efeitos de entrada/saída sem alterar a ordem do evento Baileys.
   registerGroupParticipantsUpdateEvent(sock, {
     invalidateGroupMetadataCached,
@@ -561,6 +568,14 @@ async function startBot() {
           }
         }
         initQuizRankingScheduler(sock, new Set());
+        ticoScheduler.scheduleInterval(
+          'natal-event-deadline-announcements',
+          () => natalHandler.processarAnunciosEncerramentoPendentes(sock, 50).catch(error => {
+            console.error('[Natal] Erro ao processar encerramentos programados:', error?.message || error);
+          }),
+          30_000,
+          { initialDelayMs: 0, runImmediately: true },
+        );
         iniciarAgendador();
         republicaScheduler.iniciarCiclo(sock);
 

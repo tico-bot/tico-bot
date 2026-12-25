@@ -13,6 +13,7 @@ const {
   VIDEO_INPUT_MAX_SECONDS,
   VIDEO_STICKER_MAX_SECONDS,
   VIDEO_SOUND_LONG_MAX_SECONDS,
+  VIDEO_SOUND_EXPERIMENTAL_MAX_SECONDS,
   VIDEO_STICKER_MAX_BYTES,
   getVideoPlaybackSpeed,
 } = require('../../services/tico-media/video-policy');
@@ -271,7 +272,7 @@ async function toOpusAudio(buffer, ext, outputSeconds, speed = 1) {
     // O último pacote Opus pode ultrapassar ligeiramente o -t nominal.
     // Mantemos 250 ms de margem para o arquivo real nunca exceder o limite do WhatsApp.
     const requestedSeconds = Number(outputSeconds);
-    const encoderMargin = requestedSeconds <= VIDEO_SOUND_LONG_MAX_SECONDS ? 0.25 : 0;
+    const encoderMargin = requestedSeconds <= VIDEO_SOUND_EXPERIMENTAL_MAX_SECONDS ? 0.25 : 0;
     const safeOutputSeconds = Math.max(0.1, requestedSeconds - encoderMargin);
     const args = ['-y', '-i', inputPath, '-map', '0:a:0', '-vn'];
     const atempo = buildAtempoFilter(speed);
@@ -463,10 +464,14 @@ async function sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stick
 }
 
 async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, mode = 'standard') {
-  const modeKey = ['long', 'hd'].includes(mode) ? mode : 'standard';
-  const targetSeconds = modeKey === 'long' ? VIDEO_SOUND_LONG_MAX_SECONDS : VIDEO_SOUND_SECONDS;
-  const maxInputSeconds = modeKey === 'long' ? VIDEO_SOUND_LONG_MAX_SECONDS : VIDEO_INPUT_MAX_SECONDS;
-  const command = modeKey === 'long' ? 'sa20' : modeKey === 'hd' ? 'sahd' : 'sa';
+  const modeKey = ['long', 'long25', 'hd'].includes(mode) ? mode : 'standard';
+  const targetSeconds = modeKey === 'long25'
+    ? VIDEO_SOUND_EXPERIMENTAL_MAX_SECONDS
+    : modeKey === 'long' ? VIDEO_SOUND_LONG_MAX_SECONDS : VIDEO_SOUND_SECONDS;
+  const maxInputSeconds = modeKey === 'long25'
+    ? VIDEO_SOUND_EXPERIMENTAL_MAX_SECONDS
+    : modeKey === 'long' ? VIDEO_SOUND_LONG_MAX_SECONDS : VIDEO_INPUT_MAX_SECONDS;
+  const command = modeKey === 'long25' ? 'sa25' : modeKey === 'long' ? 'sa20' : modeKey === 'hd' ? 'sahd' : 'sa';
   const preserveSpeed = modeKey !== 'standard';
   if (isViewOnceMessage(msg?.message) || isViewOnceMessage(content)) {
     await sock.sendMessage(jid, { text: 'Não consigo criar uma figurinha sonora a partir de mídia de visualização única.' }, { quoted: msg });
@@ -489,11 +494,13 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
   }
 
   if (!video) {
-    const description = modeKey === 'long'
-      ? 'A figurinha mantém até 20 segundos sem acelerar; acima disso, envie um vídeo mais curto.'
-      : modeKey === 'hd'
-        ? 'A qualidade será priorizada dentro de 10 segundos. Vídeos maiores serão cortados automaticamente, sem acelerar.'
-        : 'Vídeos maiores são acelerados junto com o áudio para preservar o conteúdo.';
+    const description = modeKey === 'long25'
+      ? 'Modo experimental: mantém até 25 segundos sem acelerar nem cortar; pode exigir maior compressão para caber em 1 MB.'
+      : modeKey === 'long'
+        ? 'A figurinha mantém até 20 segundos sem acelerar; acima disso, envie um vídeo mais curto.'
+        : modeKey === 'hd'
+          ? 'A qualidade será priorizada dentro de 10 segundos. Vídeos maiores serão cortados automaticamente, sem acelerar.'
+          : 'Vídeos maiores são acelerados junto com o áudio para preservar o conteúdo.';
     await sock.sendMessage(jid, {
       text: `Responda a um *vídeo com áudio* usando */${command}*.\n${description}`,
     }, { quoted: msg });
@@ -509,8 +516,8 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
     const ext = detectExt(buffer, video.mimetype || '');
     const duration = await getDuration(buffer, ext, video.seconds);
     if (duration > maxInputSeconds + 0.25) {
-      const detail = modeKey === 'long'
-        ? 'O modo */sa20* aceita vídeos de até *20 segundos* e não corta nem acelera. Envie um vídeo menor.'
+      const detail = ['long', 'long25'].includes(modeKey)
+        ? 'O modo */' + command + '* aceita vídeos de até *' + maxInputSeconds + ' segundos* e não corta nem acelera. Envie um vídeo menor.'
         : 'O vídeo tem *' + Math.ceil(duration) + 's*. O limite de entrada do */' + command + '* é *' + maxInputSeconds + ' segundos*.';
       await sock.sendMessage(jid, { text: detail }, { quoted: msg });
       await sendReaction(sock, msg, '❌');

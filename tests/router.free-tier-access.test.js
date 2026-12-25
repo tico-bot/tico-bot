@@ -115,7 +115,7 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
     const restrictedBefore = sent.length;
     await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!level enable' }, 'free-level-invalid'));
     assert.equal(sent.length, restrictedBefore + 1, 'argumentos inválidos de level continuam bloqueados');
-    assert.match(sent.at(-1)[1].text, /60 COMANDOS PRINCIPAIS \+ 13 AUXILIARES/u);
+    assert.match(sent.at(-1)[1].text, /60 COMANDOS PRINCIPAIS \+ 14 AUXILIARES/u);
     sent.length = 0;
 
     const groupOwner = '120363000000000105@g.us';
@@ -157,6 +157,15 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
     invalidateGroupAccessCache(groupAudio);
     await router.handleMessage(sock, makeMessage(groupAudio, { conversation: '!sa' }, 'sa'));
     assert.equal(soundStickerCalls.length, 1, '!sa deve continuar disponível');
+
+    const privateAudio = '5511999999999@s.whatsapp.net';
+    await router.handleMessage(sock, {
+      key: { remoteJid: privateAudio, fromMe: false, id: 'sa25-route' },
+      message: { conversation: '!sa25' },
+      pushName: 'Teste',
+    });
+    assert.equal(soundStickerCalls.length, 2, '!sa25 deve chegar ao handler pelo roteador');
+    assert.equal(soundStickerCalls[1][6], 'long25', '!sa25 deve selecionar o modo experimental de 25 segundos');
 
     const groupSticker = '120363000000000103@g.us';
     invalidateGroupAccessCache(groupSticker);

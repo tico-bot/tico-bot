@@ -32,7 +32,7 @@ test('molduras acompanham títulos longos e mantêm as linhas alinhadas', () => 
   const linhas = texto.split(String.fromCharCode(10));
   const larguraTitulo = stringWidth(linhas[1]);
 
-  assert.ok(stringWidth(linhas[0]) >= larguraTitulo + 8);
+  assert.equal(stringWidth(linhas[0]) - larguraTitulo, 2);
   assert.equal(stringWidth(linhas[2]), stringWidth(linhas[0]));
   assert.equal(stringWidth(linhas.at(-1)), stringWidth(linhas[0]));
   assert.match(linhas[0], /^┏.*┓$/u);
@@ -46,7 +46,7 @@ test('moldura cresce além da largura padrão quando o título é extenso', () =
   const larguraTitulo = stringWidth(linhas[1]);
 
   assert.ok(larguraTitulo > stringWidth('┋━━━━━━━━━━━━━━━━━━━━'));
-  assert.ok(stringWidth(linhas[0]) >= larguraTitulo + 8);
+  assert.ok(stringWidth(linhas[0]) >= larguraTitulo + 2);
   assert.equal(stringWidth(linhas[2]), stringWidth(linhas[0]));
   assert.equal(stringWidth(linhas.at(-1)), stringWidth(linhas[0]));
 });
@@ -56,7 +56,7 @@ test('cartões aplicam margem visual padrão para compensar diferenças de rende
   const linhas = texto.split(String.fromCharCode(10));
   const larguraTitulo = stringWidth(linhas[1]);
 
-  assert.ok(stringWidth(linhas[0]) >= larguraTitulo + 8);
+  assert.ok(stringWidth(linhas[0]) >= larguraTitulo + 2);
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
 });
@@ -70,7 +70,7 @@ test('cabeçalho de categoria também participa do cálculo da largura', () => {
   const linhas = texto.split(String.fromCharCode(10));
   const larguraMaxima = Math.max(stringWidth(linhas[1]), stringWidth(linhas[5]));
 
-  assert.ok(stringWidth(linhas[0]) >= larguraMaxima + 8);
+  assert.ok(stringWidth(linhas[0]) >= larguraMaxima + 2);
   assert.equal(stringWidth(linhas[2]), stringWidth(linhas[0]));
   assert.equal(stringWidth(linhas[4]), stringWidth(linhas[0]));
   assert.equal(stringWidth(linhas[6]), stringWidth(linhas[0]));
@@ -178,4 +178,52 @@ test('formata respostas sem título explícito sem perder as linhas', () => {
   assert.match(texto, /┋✦ RESPOSTA ✦/u);
   assert.match(texto, /┋• Primeira informação./u);
   assert.match(texto, /┋• Terceira informação./u);
+});
+
+
+test('general formatter keeps a compact three-line header', () => {
+  const titulo = String.fromCodePoint(0x1F384, 0x2728) + ' FELIZ NATAL!';
+  const texto = formatarCartaoTico(titulo, [
+    'Que esta noite seja repleta de alegria, paz e amor.',
+  ]);
+  const linhas = texto.split(/\r?\n/u);
+  const cantoTopo = String.fromCodePoint(0x250F, 0x2509);
+  const cantoBase = String.fromCodePoint(0x2517, 0x2509);
+  const marcador = String.fromCodePoint(0x250B, 0x2726);
+
+  assert.equal(linhas[0].startsWith(cantoTopo), true);
+  assert.equal(linhas[1], marcador + ' ' + titulo + ' ' + String.fromCodePoint(0x2726));
+  assert.equal(linhas[2].startsWith(cantoBase), true);
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  assert.equal(stringWidth(linhas[0]) - stringWidth(linhas[1]), 2);
+  assert.match(linhas.slice(3, -1).join('\n').replace(/\n┋  /gu, ' '), /Que esta noite seja repleta de alegria, paz e amor\./u);
+});
+
+test('quebra frases longas antes do envio e mantém a barra lateral em cada continuação', () => {
+  const paragrafos = [
+    'Que esta noite seja repleta de alegria, paz, amor e momentos especiais ao lado das pessoas que fazem a diferença em nossas vidas. ❤️',
+    'Que nunca faltem motivos para sorrir, esperança para continuar e força para superar os desafios.',
+    'Independentemente de como foi o ano, que o Natal nos lembre da importância de valorizar quem está ao nosso lado, cultivar boas amizades e espalhar gentileza.',
+  ];
+  const entrada = '🎄 FELIZ NATAL\n' + paragrafos.join('\n\n');
+  const texto = formatarMensagemGeral(entrada);
+  const linhas = texto.split(/\r?\n/u);
+  const corpo = linhas.slice(3, -1);
+
+  assert.ok(corpo.length > paragrafos.length);
+  assert.ok(corpo.every(linha => linha.startsWith('┋')));
+  assert.ok(corpo.every(linha => stringWidth(linha) <= 32));
+  assert.ok(corpo.some(linha => linha.startsWith('┋  ')));
+
+  const reconstruido = corpo
+    .map(linha => linha.replace(/^┋(?:• |  )?$/u, '').replace(/^┋(?:• |  )/u, ''))
+    .filter(Boolean)
+    .join(' ');
+  assert.equal(reconstruido, paragrafos.join(' '));
+
+  const feedback = formatarFeedbackTico('Esta mensagem de confirmação é suficientemente longa para precisar de mais de uma linha no WhatsApp.');
+  const linhasFeedback = feedback.split(/\r?\n/u);
+  assert.ok(linhasFeedback.length > 1);
+  assert.ok(linhasFeedback.every(linha => linha.startsWith('┋')));
+  assert.ok(linhasFeedback.every(linha => stringWidth(linha) <= 32));
 });

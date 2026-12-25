@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const express = require('express');
 const { createInternalBotRouter } = require('../../src/routes/internal-bot');
+const { formatarSaidaTico } = require('../../src/services/tico-messages/socket');
 
 const SECRET = 'test-bridge-secret-with-more-than-32-characters';
 const originalSecret = process.env.BOT_BRIDGE_SECRET;
@@ -79,6 +80,22 @@ test('a ponte aceita HMAC válido e encaminha somente texto para o socket', asyn
   const response = await post(instance, path, body, signedHeaders(path, body));
   assert.equal(response.status, 200);
   assert.deepEqual(instance.sent, [{ jid: body.jid, message: { text: body.text } }]);
+});
+
+test('a ponte pré-visualiza comunicados com o mesmo formatador geral do socket', async t => {
+  const instance = await createServer();
+  t.after(instance.close);
+  const path = '/internal/bot/preview-message';
+  const body = {
+    text: '🎄✨ FELIZ NATAL!\nQue esta noite seja repleta de alegria, paz e amor.\nDesejamos boas festas a todos os grupos.\nQue o próximo ano seja ainda melhor para nossa comunidade.',
+  };
+  const response = await post(instance, path, body, signedHeaders(path, body));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.preview, formatarSaidaTico(body.text));
+  assert.match(result.preview, /^┏┉/u);
+  assert.match(result.preview.split('\n')[2], /^┗┉/u);
+  assert.deepEqual(instance.sent, []);
 });
 
 test('a ponte rejeita replay do mesmo nonce', async t => {

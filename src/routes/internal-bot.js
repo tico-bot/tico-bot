@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const billingPanel = require('../handlers/financeiro/painel-admin');
 const { handlePanelAdminAction } = require('../handlers/financeiro/cobranca');
+const { formatarSaidaTico } = require('../services/tico-messages/socket');
 
 const MAX_NONCES = 5000;
 const NONCE_TTL_MS = 2 * 60 * 1000;
@@ -82,6 +83,18 @@ function createInternalBotRouter({
   router.post('/status', (req, res) => {
     const sock = typeof getBotSock === 'function' ? getBotSock() : null;
     return res.json({ online: Boolean(sock && typeof sock.sendMessage === 'function') });
+  });
+
+  router.post('/preview-message', (req, res) => {
+    const text = req.body?.text;
+    if (typeof text !== 'string' || !text.trim() || text.length > 4000) {
+      return res.status(400).json({ error: 'Mensagem inválida.' });
+    }
+    try {
+      return res.json({ preview: formatarSaidaTico(text) });
+    } catch {
+      return res.status(500).json({ error: 'Não foi possível formatar a pré-visualização.' });
+    }
   });
 
   router.post('/send-message', async (req, res) => {

@@ -213,11 +213,17 @@ function formatarSaidaTico(texto) {
   const mensagemCargo = formatarMensagemCargoAdmin(texto);
   if (mensagemCargo) return mensagemCargo;
 
-  if (jaEstaFormatada(texto) || devePreservarConteudoOriginal(texto)) {
-    return String(texto ?? '').trim();
-  }
+  const original = String(texto ?? '').trim();
+  if (devePreservarConteudoOriginal(original)) return original;
 
-  const primeiraLinha = String(texto ?? '').trim().split(/\r?\n/u)[0]?.trim();
+  const entradaJaFormatada = jaEstaFormatada(original);
+  const linhasOriginais = original.split(/\r?\n/u);
+  const tituloFormatado = linhasOriginais[1]?.match(/^┋✦\s(.+?)\s✦$/u)?.[1]?.trim() || null;
+  // Menus, feedbacks e formatos próprios já reconhecidos continuam intactos.
+  // Cartões ornamentados comuns, porém, também passam pela compactação global.
+  if (entradaJaFormatada && !tituloFormatado) return original;
+
+  const primeiraLinha = (entradaJaFormatada ? tituloFormatado : linhasOriginais[0])?.trim();
   const tituloNormalizado = primeiraLinha
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
@@ -232,15 +238,17 @@ function formatarSaidaTico(texto) {
   const compactarPremiacaoDiariaQuiz = /\bPREMIACAO DIARIA DE QUIZ\b/u.test(tituloNormalizado);
   const tituloSemDecoracao = tituloNormalizado.replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/gu, ' ').trim();
   const compactarEmpregos = tituloSemDecoracao === 'EMPREGOS';
-  const compactarCLT = /^💼\s*\*CLT\s*[·•]/u.test(primeiraLinha);
+  const compactarCLT = /^💼\s*\*?CLT\s*[·•]/u.test(primeiraLinha);
   const compactarResultadoSelecao = /\bRESULTADO DA SELECAO\b/u.test(tituloNormalizado);
   const compactarFamilia =
     /\b(?:FILHOS?|FAMILIA|BRINCOU|BEBE NASCEU|NASCIMENTO|RELACIONAMENTO NECESSARIO|AGUARDE UM POUCO|DESSA VEZ NAO DEU CERTO|QUASE LA|NAO FOI DESTA VEZ|TUDO CERTO|SALDO INSUFICIENTE|NOME INVALIDO|NOME MUITO LONGO|NOME ATUALIZADO|COMO RENOMEAR|ESCOLHA QUAL FILHO RENOMEAR|NUMERO INVALIDO|NAO FOI POSSIVEL COMPRAR O REMEDIO|NAO FOI POSSIVEL RENOMEAR|NENHUM CUIDADO DISPONIVEL)\b/u
       .test(tituloNormalizado);
-  const normalizado = montarCartaoTico(texto);
+  const normalizado = entradaJaFormatada ? original : montarCartaoTico(original);
   // Cabeçalhos de categoria são exclusivos dos menus; respostas de comandos
   // mantêm apenas o cartão com o título específico da mensagem.
-  const formatado = formatarMensagemGeral(normalizado, { incluirCabecalhoCategoria: false });
+  const formatado = entradaJaFormatada
+    ? normalizado
+    : formatarMensagemGeral(normalizado, { incluirCabecalhoCategoria: false });
   if (compactarFiltrosConteudo || compactarEmpregos || compactarCLT || compactarResultadoSelecao) {
     return compactarMolduraCabecalhoOrnamentadaCartaoTico(formatado);
   }
@@ -259,7 +267,7 @@ function formatarSaidaTico(texto) {
   if (compactarAvisoAcesso || compactarFamilia) {
     return compactarCabecalhoCartaoTico(formatado);
   }
-  if (!compactarAdocao) return formatado;
+  if (!compactarAdocao) return compactarMolduraCabecalhoOrnamentadaCartaoTico(formatado);
 
   const compacto = compactarCabecalhoCartaoTico(formatado);
   if (tituloNormalizado === 'O CASAL APROVOU A ADOCAO') {

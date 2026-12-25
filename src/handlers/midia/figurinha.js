@@ -35,6 +35,7 @@ const { enviarMenuComandos } = require('../menus/helpers');
 const {
   VIDEO_STICKER_MAX_SECONDS,
   VIDEO_SOUND_LONG_MAX_SECONDS,
+  VIDEO_SOUND_EXPERIMENTAL_MAX_SECONDS,
   VIDEO_INPUT_MAX_SECONDS,
   VIDEO_STICKER_MAX_BYTES,
   getVideoPlaybackSpeed,
@@ -237,11 +238,15 @@ async function videoToStickerBuffer(inputBuffer, inputExt = 'mp4', durationHint 
     }
     // Os modos long e HD preservam a velocidade original. No HD, a quantidade
     // de frames limita a animação aos primeiros 10 segundos (corte automático).
-    const targetDuration = Math.max(1, Math.min(VIDEO_SOUND_LONG_MAX_SECONDS, Number(maxStickerSeconds) || VIDEO_STICKER_MAX_SECONDS));
+    const allowsExperimental25 = options.compressionProfile === 'long25';
+    const maximumStickerSeconds = allowsExperimental25 ? VIDEO_SOUND_EXPERIMENTAL_MAX_SECONDS : VIDEO_SOUND_LONG_MAX_SECONDS;
+    const targetDuration = Math.max(1, Math.min(maximumStickerSeconds, Number(maxStickerSeconds) || VIDEO_STICKER_MAX_SECONDS));
     const preserveSpeed = options.preserveSpeed === true;
     const playbackSpeed = preserveSpeed ? 1 : getVideoPlaybackSpeed(duration, targetDuration);
     const playbackFactor = 1 / playbackSpeed;
-    const profileName = ['long', 'hd'].includes(options.compressionProfile) ? options.compressionProfile : 'standard';
+    const profileName = ['long', 'long25', 'hd'].includes(options.compressionProfile)
+      ? (options.compressionProfile === 'long25' ? 'long' : options.compressionProfile)
+      : 'standard';
     const profiles = VIDEO_COMPRESSION_PROFILES[profileName];
     const baseProfile = profiles[0];
     const outputDuration = Math.min(targetDuration, duration > 0 ? duration / playbackSpeed : targetDuration);
@@ -1773,6 +1778,7 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
   • Padrão: até 10s; acelera vídeo e áudio juntos quando necessário.
   ▸ ${P}sa20
   • Até 20s, sem acelerar nem cortar; reduz FPS, resolução e qualidade para caber em 1 MB.
+  ▸ ${P}sa25
   ▸ ${P}sahd
   ▸ ${P}saudio
   • Combina imagem/vídeo e áudio em qualquer ordem; áudio até 10s, vídeo até 35s e animação acelerada acima de 9s.

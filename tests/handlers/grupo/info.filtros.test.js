@@ -16,6 +16,8 @@ test('!filtros mostra o estado de todas as proteções num cabeçalho compacto',
   const config = {
     antiLink: false,
     antiLinkMode: 'adv_del',
+    antiDeleteAtivo: true,
+    antiEditAtivo: false,
     antiLinkGp: null,
     antiLinkGpMode: 'ban',
     antiPalavraAtivo: true,
@@ -51,12 +53,14 @@ test('!filtros mostra o estado de todas as proteções num cabeçalho compacto',
     assert.match(texto, /Estado atual do grupo/u);
     assert.match(texto, /Anti-Link de Grupos/u);
     assert.match(texto, /\*Anti-Link de Grupos:\* Inativo/u);
+    assert.match(texto, /\*Anti-Delete:\* Ativo/u);
+    assert.match(texto, /\*Anti-Edit:\* Inativo/u);
     assert.doesNotMatch(texto, /Herdado do Anti-Link/u);
     assert.match(texto, /Anti-Status do Grupo/u);
     assert.match(texto, /Anti-Flood/u);
     assert.match(texto, /8 msgs\/12s/u);
     assert.match(texto, /Figurinhas Banidas/u);
-    assert.match(texto, /2 ativos · 13 inativos/u);
+    assert.match(texto, /3 ativos · 14 inativos/u);
     assert.doesNotMatch(texto, /PAINEL DE ESTATÍSTICAS/u);
   } finally {
     GrupoConfig.findOne = originalFindOne;

@@ -390,3 +390,21 @@ test('libera somente a consulta pessoal /atividade nos grupos gratuitos', () => 
     assert.equal(isFreeGroupCommandAllowed(command), false, command);
   }
 });
+
+
+test('comandos públicos do evento de Natal funcionam nos grupos gratuitos', () => {
+  for (const command of [
+    '!arvore',
+    '!arvore status',
+    '!arvore periodo 2026-12-25T09:00:00-03:00 2026-12-26T00:00:00-03:00',
+    '!arvore encerrar',
+    '!enfeite',
+    '!presente',
+  ]) {
+    assert.equal(
+      isFreeGroupCommandAllowed(command),
+      true,
+      'Natal command must pass the free-group gate: ' + command,
+    );
+  }
+});

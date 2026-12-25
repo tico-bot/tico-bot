@@ -1,7 +1,6 @@
 'use strict';
 
-const { obterPrefixo } = require('./helpers');
-const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('../../utils/mensagens');
+const { obterPrefixo, decorarMenuTico } = require('./helpers');
 
 const { sendNativeFlowMenu, sendNativeFlowList } = require('../utilidade/play-interactive');
 
@@ -191,9 +190,7 @@ async function handleSistemaPet(sock, msg, jid, getPrefix) {
     'Use ' + P + 'menupet para consultar todos os comandos.'
   ].join('\n');
 
-  const texto = compactarCabecalhoCartaoTico(
-    formatarCartaoTicoOrnamentado('📘 COMO FUNCIONA O TICO PETS', menu.split('\n'))
-  );
+  const texto = decorarMenuTico(menu, '📘 COMO FUNCIONA O TICO PETS');
   await sock.sendMessage(jid, { text: texto }, msg ? { quoted: msg } : {});
 }
 

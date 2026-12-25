@@ -20,6 +20,8 @@ async function handleMenuUtil(sock, msg, jid, getPrefix) {
     '  ▸ ' + P + 'moedas — cotações do dólar, euro e criptomoedas',
     '',
     '🌐 *TEXTO & IDIOMAS*',
+    '  ▸ ' + P + 'tts <texto> — transformar texto em áudio de voz',
+    '  ▸ Responda a uma mensagem de texto com ' + P + 'tts para narrá-la',
     '  ▸ ' + P + 'traduzir <idioma> <texto> — traduzir texto',
     '  ▸ ' + P + 'inverter <texto> — inverter o texto',
     '  ▸ ' + P + 'gerarnome — gerar um nickname',

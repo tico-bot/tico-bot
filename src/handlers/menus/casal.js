@@ -27,6 +27,7 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
 
 💝 *MOMENTOS A DOIS*
   ▸ ${P}abraço
+  ▸ ${P}abraco
   ▸ ${P}presente
   ▸ ${P}jantar
   ▸ ${P}cinema
@@ -36,6 +37,11 @@ async function handleMenuRelacionamento(sock, msg, jid, getPrefix) {
   ▸ ${P}declarar
   ▸ ${P}ciumento
   ▸ ${P}surpresa
+
+🎄 *EVENTO DE NATAL*
+  ▸ ${P}arvore
+  ▸ ${P}enfeite
+  • Durante o evento, ${P}presente também resgata o presente de Natal.
 
 🏆 *STATUS E COMPETIÇÃO*
   ▸ ${P}status

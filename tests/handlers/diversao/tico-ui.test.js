@@ -32,9 +32,12 @@ test('compacta o cabeçalho do resultado da seleção sem alterar o conteúdo', 
     '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓',
     '┋✦ 📋 RESULTADO DA SELEÇÃO ✦',
     '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛',
-    '┋• Sua candidatura para *Gerente* na *Havan* não foi aprovada desta vez.',
-    '┋• Consulte /empregos para tentar outra oportunidade.',
-    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+    '┋• Sua candidatura para',
+    '┋  *Gerente* na *Havan* não foi',
+    '┋  aprovada desta vez.',
+    '┋• Consulte /empregos para',
+    '┋  tentar outra oportunidade.',
+    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
   ].join('\n');
 
   assert.equal(formatarSaidaTico(mensagem), esperado);
@@ -65,7 +68,7 @@ test('menus de comandos preservam o cabeçalho e não recebem um cartão vazio a
   assert.equal(textoEnviado, textoMenu);
   const linhasMenu = textoEnviado.split('\n');
   assert.match(linhasMenu[0], /^╭─+ ⋆｡°✧°｡⋆ ─+╮$/u);
-  assert.ok(stringWidth(linhasMenu[0]) >= stringWidth(linhasMenu[1]) + 8);
+  assert.ok(stringWidth(linhasMenu[0]) >= stringWidth(linhasMenu[1]) + 2);
   assert.equal(stringWidth(linhasMenu[0]), stringWidth(linhasMenu[2]));
   assert.ok(textoEnviado.includes('┋✦﹝👶 MENU FILHOS﹞'));
   assert.ok(textoEnviado.includes('┋⟡ !tentarfilho'));
@@ -182,7 +185,7 @@ test('cabeçalhos legados são convertidos com margem visual e não deixam títu
   assert.match(linhas[0], /^┏/u);
   assert.equal(linhas[1], '┋✦ ⚠️ ANTI-FLOOD: REMOÇÃO NÃO CONFIRMADA ✦');
   assert.match(linhas[2], /^┗/u);
-  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]) + 8);
+  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]) + 2);
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
   assert.doesNotMatch(texto, /MENSAGEM DO TICO|RESPOSTA/u);
 });

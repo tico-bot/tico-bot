@@ -805,6 +805,8 @@ async function handleFiltros(sock, msg, jid) {
     describeModerationMode(normalizeModerationMode(valor, padrao));
 
   adicionarFiltro('Anti-Link', cfg?.antiLink, descreverModo(cfg?.antiLinkMode));
+  adicionarFiltro('Anti-Delete', cfg?.antiDeleteAtivo);
+  adicionarFiltro('Anti-Edit', cfg?.antiEditAtivo);
 
   const estadoLinkGrupo = obterEstadoFiltro(cfg, {
     activeField: 'antiLinkGp',

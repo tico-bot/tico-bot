@@ -138,6 +138,9 @@ const usuarioSchema = new mongoose.Schema({
   // ── Inventário ───────────────────────────────────────────────
   // Mixed aceita Map<string,number>, objeto plano ou array — o frontend normaliza.
   inventory:   { type: mongoose.Schema.Types.Mixed, default: {} },
+  // Recibos de prémios de evento, gravados atomicamente com o item entregue.
+  // Impede que uma recompensa seja creditada duas vezes após reenvio ou restart.
+  natalRewardClaims: { type: [String], default: [], select: false },
 
   // ── Histórico de gold ────────────────────────────────────────
   goldHistory: { type: [goldHistorySchema], default: [] },

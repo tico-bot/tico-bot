@@ -709,6 +709,43 @@ test('/sahd corta automaticamente vídeo e áudio em 10 segundos sem acelerar', 
   }
 });
 
+test('/sa25 rejeita vídeo maior que 25 segundos sem enviar figurinha', async () => {
+  const ffmpeg = require('ffmpeg-static');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-sa25-duration-'));
+  const videoPath = path.join(dir, 'twenty-six-seconds-with-audio.mp4');
+
+  try {
+    execFileSync(ffmpeg, [
+      '-y',
+      '-f', 'lavfi',
+      '-i', 'color=c=blue:s=96x96:r=5:d=26',
+      '-f', 'lavfi',
+      '-i', 'sine=frequency=440:duration=26',
+      '-c:v', 'libx264',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-shortest',
+      videoPath,
+    ], { stdio: 'ignore' });
+
+    mediaBuffer = fs.readFileSync(videoPath);
+    sent.length = 0;
+    const msg = {
+      key: { remoteJid: jid },
+      message: { videoMessage: { mimetype: 'video/mp4', seconds: 26 } },
+    };
+
+    await handleVideoSoundSticker(sock, msg, msg.message, jid, null, null, 'long25');
+
+    assert.ok(sent.some(payload => typeof payload?.text === 'string' && /sa25.*25 segundos/i.test(payload.text)));
+    assert.equal(sent.some(payload => payload?.sticker && payload?.sound), false);
+  } finally {
+    mediaBuffer = null;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
 test('/sa20 rejeita vídeo maior que 20 segundos sem enviar figurinha', async () => {
   const ffmpeg = require('ffmpeg-static');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-sa20-duration-'));
@@ -795,6 +832,51 @@ test('/sa20 mantém 20 segundos sem acelerar e limita o WebP a 1 MB', async () =
 
     assert.equal(visualStats.frames, 200, 'the 20-second profile should produce 10 FPS × 20 seconds');
     assert.ok(visualStats.durationMs >= 19_600 && visualStats.durationMs <= 20_100, 'the animated WebP must retain approximately 20 seconds without acceleration');
+  } finally {
+    mediaBuffer = null;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('/sa25 mantém 25 segundos sem acelerar e limita o WebP a 1 MB', async () => {
+  const ffmpeg = require('ffmpeg-static');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tico-sa25-preserve-'));
+  const videoPath = path.join(dir, 'twenty-five-seconds-with-audio.mp4');
+
+  try {
+    execFileSync(ffmpeg, [
+      '-y',
+      '-f', 'lavfi',
+      '-i', 'testsrc2=size=160x120:rate=10:duration=25',
+      '-f', 'lavfi',
+      '-i', 'sine=frequency=440:duration=25',
+      '-c:v', 'libx264',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-shortest',
+      videoPath,
+    ], { stdio: 'ignore' });
+
+    mediaBuffer = fs.readFileSync(videoPath);
+    sent.length = 0;
+    const msg = {
+      key: { remoteJid: jid },
+      message: { videoMessage: { mimetype: 'video/mp4', seconds: 25 } },
+    };
+
+    await handleVideoSoundSticker(sock, msg, msg.message, jid, null, null, 'long25');
+
+    const sticker = sent.find(payload => payload?.sticker && payload?.sound);
+    assert.ok(sticker, 'the 25-second experimental mode should send a sound sticker');
+    assert.ok(sticker.sticker.length <= 1_000_000, 'the animated WebP must stay below 1 MB');
+
+    const audioDuration = await getDuration(sticker.sound, 'ogg');
+    assert.ok(audioDuration >= 24.5 && audioDuration <= 25, 'the audio must retain almost the full 25 seconds');
+
+    const visualStats = getAnimatedWebpStats(sticker.sticker);
+    assert.ok(visualStats.frames > 0 && visualStats.frames <= 250, 'the 25-second profile must stay within 10 FPS');
+    assert.ok(visualStats.durationMs >= 24_600 && visualStats.durationMs <= 25_100, 'the animated WebP must retain approximately 25 seconds without acceleration');
   } finally {
     mediaBuffer = null;
     fs.rmSync(dir, { recursive: true, force: true });

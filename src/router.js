@@ -14,6 +14,7 @@ const { processContentModerationMessage, isGroupStatusMention } = require('./ser
 const { processAntiLinkMessage } = require('./services/tico-security/anti-link-moderation');
 const { applyCombinedModerationConsequences } = require('./services/tico-security/group-message-moderation');
 const { processGroupRateLimitPipeline } = require('./services/tico-security/group-rate-limit-pipeline');
+const { processarMensagemGatilho } = require('./services/tico-security/gatilhos');
 
 // ─── Estado persistido (data.json — cache local; Mongo é a fonte de verdade) ─
 const {
@@ -111,6 +112,7 @@ const botPingHandler         = require('./handlers/extras/ping');
 const pinnedHandler         = require('./handlers/diversao/pinned');
 const pescaHandler          = require('./handlers/diversao/pesca');
 const atividadeSemanalHandler = require('./handlers/grupo/atividade-semanal');
+const natalHandler = require('./handlers/extras/natal');
 
 // A leitura e invalidação do cache de configuração de grupos pertencem ao Tico Router.
 
@@ -669,6 +671,34 @@ async function handleMessage(sock, msg) {
 
   const modoInterfaceAtual = obterModoInterfaceConversa(cfgGrupo, isPrivate);
 
+  // Evento de Natal: os comandos públicos continuam sendo !arvore, !enfeite e !presente.
+  // A gestão do período é uma subopção administrativa de !arvore, não um comando separado.
+  const comandoNatal = matchPrefixCmd(caption, 'arvore', jid)
+    ? 'arvore'
+    : (matchPrefixCmd(caption, 'enfeite', jid) ? 'enfeite' : null);
+  if (comandoNatal) {
+    if (senderJid) contarCmd(senderJid, jid, identidadeContador);
+    const argumentosNatal = comandoNatal === 'arvore'
+      ? extractPrefixArgs(caption, 'arvore', jid).trim()
+      : '';
+    const isAdminNatal = argumentosNatal && isGroup
+      ? await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false)
+      : false;
+    await natalHandler.handleCommand(
+      sock,
+      msg,
+      jid,
+      senderJid,
+      senderAlternateJids,
+      author,
+      comandoNatal,
+      argumentosNatal,
+      isAdminNatal,
+      getPrefix(jid),
+    );
+    return;
+  }
+
   if (matchCmd(cmdWord, 'modomenu')) {
     if (!isGroup) {
       await sock.sendMessage(jid, { text: '⚙️ A configuração de modo é feita dentro de cada grupo. Usa /modomenu num grupo do Tico.' }, { quoted: msg });
@@ -925,6 +955,20 @@ async function handleMessage(sock, msg) {
   if (await processGroupMessageModeration(
     sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo, isAnyCmd(raw),
   )) return;
+
+  // Gatilhos personalizados: apenas texto normal, depois dos filtros de moderação.
+  if (isGroup && cfgGrupo?.gatilhosAtivo === true && textMsg && !isAnyCmd(raw) && senderJid) {
+    const gatilhoRespondido = await processarMensagemGatilho({
+      sock,
+      msg,
+      jid,
+      texto: textMsg,
+      cfgGrupo,
+      senderJid,
+      isCommand: isAnyCmd(raw),
+    });
+    if (gatilhoRespondido) return;
+  }
 
   // ── Gestão do Tico VIP Comunidade ──
   const communityHandled = await require('./handlers/tico-vip-comunidade')
@@ -1374,6 +1418,18 @@ async function handleMessage(sock, msg) {
     { await grupoHandler.handleFotoGrupo(sock, msg, content, jid); return; }
   if (matchCmd(cmdWord, 'antilink') || matchCmdStart(cmd, 'antilink '))
     { await grupoHandler.handleAntiLink(sock, msg, content, jid); return; }
+  if (matchCmd(cmdWord, 'antidelete') || matchCmdStart(cmd, 'antidelete '))
+    { await grupoHandler.handleAntiDelete(sock, msg, content, jid); return; }
+  if (matchCmd(cmdWord, 'antiedit') || matchCmdStart(cmd, 'antiedit '))
+    { await grupoHandler.handleAntiEdit(sock, msg, content, jid); return; }
+  if (matchPrefixCmd(caption, 'gatilho', jid)) {
+    await grupoHandler.handleGatilhos(
+      sock, msg, content, jid,
+      extractPrefixArgs(caption, 'gatilho', jid),
+      getPrefix(jid),
+    );
+    return;
+  }
   if (matchCmd(cmdWord, 'antilinkgp') || matchCmdStart(cmd, 'antilinkgp '))
     { await grupoHandler.handleAntiLinkGp(sock, msg, content, jid); return; }
   const contentFilterCommand = grupoHandler.CONTENT_FILTER_COMMANDS.find(command =>
@@ -1992,6 +2048,12 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'moedas'))       { await utilidadeHandler.handleCotacoes(sock, msg, jid);                    return; }
   if (matchCmdStart(cmd, 'calcular ')    || matchCmd(cmdWord, 'calcular'))    { await utilidadeHandler.handleCalcular(sock, msg, jid, caption);     return; }
   if (matchCmdStart(cmd, 'traduzir ')    || matchCmd(cmdWord, 'traduzir'))    { await utilidadeHandler.handleTraduzir(sock, msg, jid, caption);     return; }
+  if (matchCmdStart(cmd, 'tts ') || matchCmd(cmdWord, 'tts')) {
+    await utilidadeHandler.handleTts(
+      sock, msg, jid, extractPrefixArgs(caption, 'tts', jid), content,
+    );
+    return;
+  }
   if (matchCmd(cmdWord, 'piada'))                                             { await utilidadeHandler.handlePiada(sock, msg, jid);                 return; }
   if (matchCmd(cmdWord, 'fato'))                                              { await utilidadeHandler.handleFato(sock, msg, jid);                  return; }
 
@@ -2069,6 +2131,10 @@ async function handleMessage(sock, msg) {
     { await downloadsHandler.handlePinterest(sock, msg, jid, caption); return; }
 
   // ── FIGURINHAS COM ÁUDIO ──────────────────────────────────────
+  if (matchCmd(cmdWord, 'sa25')) {
+    await audioStickerHandler.handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, 'long25');
+    return;
+  }
   if (matchCmd(cmdWord, 'sa20')) {
     await audioStickerHandler.handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, 'long');
     return;
@@ -2177,7 +2243,19 @@ async function handleMessage(sock, msg) {
   if (matchCmd(cmdWord, 'beijo'))            { await relacionamentoHandler.handleBeijo(sock, msg, jid, author, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'abraco') || matchCmd(cmdWord, 'abraço')) { await relacionamentoHandler.handleAbraco(sock, msg, jid, author, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'anel'))             { await relacionamentoHandler.handleAnel(sock, msg, jid, author, senderJid, relacionamentos); return; }
-  if (matchCmd(cmdWord, 'presente'))         { await relacionamentoHandler.handlePresente(sock, msg, jid, author, senderJid, relacionamentos, caption); return; }
+  if (matchCmd(cmdWord, 'presente')) {
+    await natalHandler.handlePresente(
+      sock,
+      msg,
+      jid,
+      senderJid,
+      senderAlternateJids,
+      author,
+      getPrefix(jid),
+      () => relacionamentoHandler.handlePresente(sock, msg, jid, author, senderJid, relacionamentos, caption),
+    );
+    return;
+  }
   if (matchCmd(cmdWord, 'jantar'))           { await relacionamentoHandler.handleJantar(sock, msg, jid, author, senderJid, relacionamentos); return; }
   if (matchCmd(cmdWord, 'cinematel') || matchCmd(cmdWord, 'cinema'))
     { await relacionamentoHandler.handleCinema(sock, msg, jid, author, senderJid, relacionamentos); return; }

@@ -64,25 +64,164 @@ function limparTitulo(linha) {
     .trim();
 }
 
+const LARGURA_MAXIMA_LINHA_CORPO = 32;
+const PREFIXO_CONTINUACAO_CORPO = '┋  ';
+
+function dividirPalavraPorLargura(palavra, larguraMaxima) {
+  if (stringWidth(palavra) <= larguraMaxima) return [palavra];
+  if (/^(?:\*[^*]+\*|_[^_]+_|~[^~]+~)[.,!?;:…)]*$/u.test(palavra)) return [palavra];
+
+  // Não quebrar links, endereços de e-mail ou identificadores copiáveis.
+  if (/^(?:https?:\/\/|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}|[\da-f-]{24,})$/iu.test(palavra)) {
+    return [palavra];
+  }
+
+  const grafemas = typeof Intl.Segmenter === 'function'
+    ? Array.from(new Intl.Segmenter('pt-BR', { granularity: 'grapheme' }).segment(palavra), item => item.segment)
+    : Array.from(palavra);
+  const partes = [];
+  let parte = '';
+
+  for (const grafema of grafemas) {
+    if (parte && stringWidth(parte + grafema) > larguraMaxima) {
+      partes.push(parte);
+      parte = grafema;
+    } else {
+      parte += grafema;
+    }
+  }
+
+  if (parte) partes.push(parte);
+  return partes;
+}
+
+function quebrarTextoComBarraLateral(texto, prefixoInicial) {
+  const conteudo = String(texto ?? '').trim().replace(/\s+/gu, ' ');
+  if (!conteudo) return [prefixoInicial.trimEnd()];
+
+  const larguraPrefixo = Math.max(
+    stringWidth(prefixoInicial),
+    stringWidth(PREFIXO_CONTINUACAO_CORPO)
+  );
+  const larguraConteudo = Math.max(1, LARGURA_MAXIMA_LINHA_CORPO - larguraPrefixo);
+  const palavras = conteudo.match(/(?:\*[^*]+\*|_[^_]+_|~[^~]+~)[^\s]*|\S+/gu) || [];
+  const linhas = [];
+  let prefixo = prefixoInicial;
+  let atual = '';
+
+  for (const palavra of palavras) {
+    const partes = dividirPalavraPorLargura(palavra, larguraConteudo);
+
+    for (let indice = 0; indice < partes.length; indice += 1) {
+      const parte = partes[indice];
+      const separador = atual && indice === 0 ? ' ' : '';
+      const candidata = atual + separador + parte;
+
+      if (stringWidth(prefixo + candidata) <= LARGURA_MAXIMA_LINHA_CORPO || !atual) {
+        atual = candidata;
+        continue;
+      }
+
+      linhas.push(prefixo + atual);
+      prefixo = PREFIXO_CONTINUACAO_CORPO;
+      atual = parte;
+    }
+  }
+
+  if (atual) linhas.push(prefixo + atual);
+  return linhas;
+}
+
+function formatarTextoComBarraLateral(texto, prefixoInicial = '┋• ') {
+  return String(texto ?? '')
+    .replace(/\r/g, '')
+    .split('\n')
+    .flatMap(linha => linha.trim()
+      ? quebrarTextoComBarraLateral(linha.trim(), prefixoInicial)
+      : ['┋']);
+}
+
+const MOLDURA_BASE_MENU = '╭────── ⋆｡°✧°｡⋆ ──────╮';
+const ORNAMENTO_CABECALHO_MENU = '⋆｡°✧°｡⋆';
+const LARGURA_MAXIMA_CABECALHO_MENU = stringWidth(MOLDURA_BASE_MENU);
+const MARGEM_CABECALHO_MENU = 2;
+
+// A moldura dos menus é fixa e compacta. Nenhum título pode alargá-la.
+function criarMolduraMenu(_linhaTitulo, superior = true) {
+  const cantoEsquerdo = superior ? '╭' : '╰';
+  const cantoDireito = superior ? '╮' : '╯';
+  return cantoEsquerdo + '────── ' + ORNAMENTO_CABECALHO_MENU + ' ──────' + cantoDireito;
+}
+
+function quebrarTituloCabecalhoMenu(titulo, prefixoInicial, sufixo, larguraMaxima) {
+  const conteudo = String(titulo ?? '').trim().replace(/\s+/gu, ' ');
+  if (!conteudo) return [prefixoInicial.trimEnd() + sufixo];
+
+  const larguraPrefixo = Math.max(stringWidth(prefixoInicial), stringWidth(PREFIXO_CONTINUACAO_CORPO));
+  const larguraConteudo = Math.max(
+    1,
+    larguraMaxima - larguraPrefixo - stringWidth(sufixo)
+  );
+  const palavras = conteudo.split(' ');
+  const linhas = [];
+  let prefixo = prefixoInicial;
+  let atual = '';
+
+  for (const palavra of palavras) {
+    const partes = dividirPalavraPorLargura(palavra, larguraConteudo);
+    for (let indice = 0; indice < partes.length; indice += 1) {
+      const parte = partes[indice];
+      const separador = atual && indice === 0 ? ' ' : '';
+      const candidata = atual + separador + parte;
+      if (stringWidth(prefixo + candidata + sufixo) <= larguraMaxima || !atual) {
+        atual = candidata;
+        continue;
+      }
+      linhas.push(prefixo + atual);
+      prefixo = PREFIXO_CONTINUACAO_CORPO;
+      atual = parte;
+    }
+  }
+
+  if (atual) linhas.push(prefixo + atual + sufixo);
+  return linhas;
+}
+
+/** Gera de forma centralizada o cabeçalho principal ou de secção de qualquer menu. */
+function formatarCabecalhoMenu(titulo, { icone = '📋', tipo = 'principal' } = {}) {
+  const tipoSecao = tipo === 'secao';
+  const prefixo = tipoSecao ? `┋✦ ${icone} ` : `┋✦﹝${icone} `;
+  const sufixo = tipoSecao ? ' ✦' : '﹞';
+  // A moldura é fixa; só o título se adapta e quebra linhas quando necessário.
+  const larguraTitulo = LARGURA_MAXIMA_CABECALHO_MENU - MARGEM_CABECALHO_MENU;
+  const linhasTitulo = quebrarTituloCabecalhoMenu(titulo, prefixo, sufixo, larguraTitulo);
+
+  return [
+    criarMolduraMenu('', true),
+    ...linhasTitulo,
+    criarMolduraMenu('', false),
+  ].join('\n');
+}
+
 function formatarLinhaCorpo(linha) {
   const texto = String(linha ?? '').trimEnd();
-  if (!texto.trim()) return '┋';
+  if (!texto.trim()) return ['┋'];
 
   const aparado = texto.trim();
   if (/^(?:[!./,#])\w+/u.test(aparado)) {
-    return `┋⟡ ${aparado}`;
+    return quebrarTextoComBarraLateral(aparado, '┋⟡ ');
   }
 
   if (ehLinhaDeTitulo(aparado)) {
-    return `┋✧ ${limparTitulo(aparado)} ✧`;
+    return quebrarTextoComBarraLateral(limparTitulo(aparado) + ' ✧', '┋✧ ');
   }
 
   if (/^[┏┓┗┛┌┐└┘╔╗╚╝╭╮╰╯│┃┋║┠┨╠╣╦╩╬├┤┬┴┼─━═+|\s]+$/u.test(aparado)) {
-    return aparado;
+    return [aparado];
   }
 
   const semMarcador = aparado.replace(/^(?:[•·▪▫▸►→➜✓✔✕✖-])\s*/u, '');
-  return `┋• ${semMarcador}`;
+  return quebrarTextoComBarraLateral(semMarcador, '┋• ');
 }
 
 function criarMoldura(cantoEsquerdo, cantoDireito, largura) {
@@ -100,7 +239,7 @@ function criarSeparador(largura) {
   return `┋${'━'.repeat(extensao)}`;
 }
 
-function formatarCartaoTico(titulo, linhas = [], { icone = '✦', categoria = 'TICO', incluirCabecalhoCategoria = false, margemLargura = 8 } = {}) {
+function formatarCartaoTico(titulo, linhas = [], { icone = '✦', categoria = 'TICO', incluirCabecalhoCategoria = false, margemLargura = 2 } = {}) {
   const nome = String(titulo || '').trim();
   const linhaTitulo = `┋✦ ${nome} ✦`;
   const linhaCategoria = `┋✦﹝${icone} ${String(categoria).trim().toLocaleUpperCase('pt-BR')}﹞`;
@@ -137,7 +276,7 @@ function formatarCartaoTico(titulo, linhas = [], { icone = '✦', categoria = 'T
       molduraInferior,
     ];
 
-  if (corpo.length) saida.push(...corpo.map(formatarLinhaCorpo));
+  if (corpo.length) saida.push(...corpo.flatMap(formatarLinhaCorpo));
   saida.push(separador);
   return saida.join('\n');
 }
@@ -199,8 +338,14 @@ function formatarFeedbackTico(texto, tipo = 'info') {
   const linhas = valor.split(/\r?\n/u);
   const simbolo = simbolos[tipo] || simbolos.info;
   const primeira = linhas.shift().trim();
-  const corpo = [`┋${simbolo} ${primeira}`];
-  corpo.push(...linhas.map(linha => linha.trim() ? `┋• ${linha.trim()}` : '┋'));
+  const corpo = quebrarTextoComBarraLateral(primeira, '┋' + simbolo + ' ');
+  for (const linha of linhas) {
+    if (!linha.trim()) {
+      corpo.push('┋');
+      continue;
+    }
+    corpo.push(...quebrarTextoComBarraLateral(linha.trim(), '┋• '));
+  }
   return corpo.join('\n');
 }
 
@@ -223,9 +368,18 @@ function jaEstaFormatada(texto) {
     /^\u250B\s*\S.*$/u.test((linhas[1] || '').trim()) &&
     /^\u2517\u2509{3,}.*\u251B$/u.test((linhas[2] || '').trim());
   const possuiCabecalhoCompacto = /^┏━ .+ ━┓$/u.test(primeiraLinha.trim());
-  const possuiCabecalhoDeMenu = /^╭─{6,} ⋆｡°✧°｡⋆ ─{6,}╮$/u.test(primeiraLinha) &&
-    /^┋✦﹝.+﹞$/u.test((linhas[1] || '').trim()) &&
-    /^╰─{6,} ⋆｡°✧°｡⋆ ─{6,}╯$/u.test((linhas[2] || '').trim());
+  const molduraSuperiorMenu = /^╭─{6,} ⋆｡°✧°｡⋆ ─{6,}╮$/u.test(primeiraLinha);
+  const indiceMolduraInferiorMenu = molduraSuperiorMenu
+    ? linhas.findIndex((linha, indice) => indice >= 2 && /^╰─{6,} ⋆｡°✧°｡⋆ ─{6,}╯$/u.test(linha.trim()))
+    : -1;
+  const linhasTituloMenu = indiceMolduraInferiorMenu >= 2 ? linhas.slice(1, indiceMolduraInferiorMenu) : [];
+  const possuiCabecalhoDeMenu = molduraSuperiorMenu &&
+    linhasTituloMenu.length > 0 &&
+    /^┋✦﹝/u.test((linhasTituloMenu[0] || '').trim()) &&
+    linhasTituloMenu.every((linha, indice) => indice === 0
+      ? linha.trim().startsWith('┋✦﹝')
+      : linha.startsWith(PREFIXO_CONTINUACAO_CORPO)) &&
+    linhasTituloMenu.at(-1).trim().endsWith('﹞');
   return possuiMoldura ||
     possuiMolduraOrnamentada ||
     possuiCabecalhoCompacto ||
@@ -252,7 +406,7 @@ function formatarMensagemPrefixo(titulo, linhas = []) {
   const corpo = (Array.isArray(linhas) ? linhas : [linhas])
     .flatMap(linha => String(linha ?? '').split(/\r?\n/u))
     .map(linha => linha.trimEnd())
-    .map(linha => linha ? `┋ ${linha}` : '┋');
+    .flatMap(linha => linha ? quebrarTextoComBarraLateral(linha, '┋ ') : ['┋']);
 
   return [
     `┏${MOLDURA_PREFIXO}┓`,
@@ -298,6 +452,9 @@ module.exports = {
   SEPARADOR,
   detectarCategoria,
   devePreservarConteudoOriginal,
+  criarMolduraMenu,
+  formatarCabecalhoMenu,
+  formatarTextoComBarraLateral,
   formatarCartaoTico,
   formatarCartaoTicoOrnamentado,
   compactarCabecalhoCartaoTico,

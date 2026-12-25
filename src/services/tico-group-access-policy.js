@@ -216,6 +216,8 @@ const FREE_GROUP_COMMAND_DEPENDENCIES = new Set([
   'sellpesca', 'givepesca', 'rankingpesca', 'statspesca',
 ]);
 
+const NATAL_GROUP_COMMANDS = new Set(['arvore', 'enfeite', 'presente']);
+
 const FREE_GROUP_INTERNAL_INTERACTIVE_COMMANDS = new Set([
   'quizresposta',
   'ticoloja-categoria',
@@ -302,6 +304,9 @@ function isFreeGroupCommandAllowed(commandText, options = {}) {
   }
 
   const comandoCanonico = FREE_GROUP_COMMAND_ALIASES[nome] || nome;
+
+  // Natal: the handler validates group context and protects management options with admin checks.
+  if (NATAL_GROUP_COMMANDS.has(comandoCanonico)) return true;
 
   // Auxiliary routes complete features already exposed by the free catalog.
   if (FREE_GROUP_COMMAND_DEPENDENCIES.has(comandoCanonico)) return true;

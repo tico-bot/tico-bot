@@ -84,6 +84,9 @@ const fotoHandler = require('./foto');
 const solicitacoesHandler = require('./solicitacoes');
 const figurinhaBanidasHandler = require('./figurinha-banidas');
 const figurinhaConsequenciaHandler = require('./figurinha-consequencia');
+const antiDeleteHandler = require('./anti-delete');
+const antiEditHandler = require('./anti-edit');
+const gatilhosHandler = require('./gatilhos');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── !menuadm ─────────────────────────────────────────────────
@@ -140,6 +143,9 @@ module.exports = {
 
   // Configurações
   handleAntiLink,
+  handleAntiDelete: antiDeleteHandler.handleAntiDelete,
+  handleAntiEdit: antiEditHandler.handleAntiEdit,
+  handleGatilhos: gatilhosHandler.handleGatilhos,
   handleContentFilter,
   CONTENT_FILTER_COMMANDS,
   handleAntiLinkGp,
