@@ -247,3 +247,64 @@ test('Anti-Link analisa notas de fatura, lembretes e divisões de pagamento', as
     assert.deepEqual(context.actions, ['delete']);
   }
 });
+
+
+test('diagnóstico de pagamento regista etapas sem expor links, conteúdo ou JIDs', async () => {
+  const context = createContext(
+    { antiLink: true, antiLinkGp: null, antiLinkGpMode: 'adv_del' },
+    '',
+  );
+  const content = {
+    extendedTextMessage: {
+      text: 'Payment message · Amount unavailable',
+      paymentLinkMetadata: {
+        provider: {
+          paramsJson: JSON.stringify({
+            url: 'https://chat.whatsapp.com/SecretInvite123456',
+          }),
+        },
+      },
+      paymentExtendedMetadata: {
+        messageParamsJson: JSON.stringify({
+          redirectUrl: 'https://whatsapp.com/channel/SecretChannel123456',
+        }),
+      },
+    },
+  };
+  context.args.content = content;
+  context.args.msg.message = content;
+  context.args.caption = '';
+  context.args.senderAlternateJids = ['123456789012345@lid'];
+
+  const previousEnv = process.env.TICO_ANTILINK_PAYMENT_DIAGNOSTICS;
+  const previousInfo = console.info;
+  const logs = [];
+  process.env.TICO_ANTILINK_PAYMENT_DIAGNOSTICS = 'true';
+  console.info = (...args) => logs.push(args.join(' '));
+
+  try {
+    assert.equal(await processAntiLinkMessage(context.args), true);
+  } finally {
+    if (previousEnv === undefined) delete process.env.TICO_ANTILINK_PAYMENT_DIAGNOSTICS;
+    else process.env.TICO_ANTILINK_PAYMENT_DIAGNOSTICS = previousEnv;
+    console.info = previousInfo;
+  }
+
+  const output = logs.join('\n');
+  assert.match(output, /received_by_anti_link/);
+  assert.match(output, /filters_enabled/);
+  assert.match(output, /identity_verified/);
+  assert.match(output, /detectedGroupInvite/);
+  assert.match(output, /alternateSenderDomains/);
+  assert.match(output, /urlFieldNames/);
+  for (const sensitiveValue of [
+    'SecretInvite123456',
+    'SecretChannel123456',
+    'chat.whatsapp.com',
+    'whatsapp.com/channel',
+    '5511999999999',
+    '123456789012345',
+  ]) {
+    assert.equal(output.includes(sensitiveValue), false, sensitiveValue);
+  }
+});

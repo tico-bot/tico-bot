@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   normalizarTextoParaDeteccaoLinks,
   extractMessageTextForLinkDetection,
+  getPaymentLinkMetadataDiagnostics,
   extrairGruposMencionadosExternos,
   hasNativeGroupInviteMessage,
 } = require('../../src/utils/anti-link-message');
@@ -303,4 +304,89 @@ test('extrai nota direta em string nos payloads RequestPayment e SendPayment', (
   const extracted = extractMessageTextForLinkDetection(content);
   assert.match(extracted, /cobranca-request\.example/);
   assert.match(extracted, /confirmacao-send\.example/);
+});
+
+
+test('extrai links dos metadados de pagamento usando a estrutura protobuf do Baileys', () => {
+  const { proto } = require('@whiskeysockets/baileys');
+  const extendedText = proto.Message.ExtendedTextMessage.fromObject({
+    text: 'Payment message · Amount unavailable',
+    paymentLinkMetadata: {
+      provider: {
+        paramsJson: JSON.stringify({
+          url: 'https://chat.whatsapp.com/GroupInvite123456',
+          merchant_url: 'https://whatsapp.com/channel/Channel123456',
+          deepLink: 'https://chat.whatsapp.com/DeepInvite123456',
+          transactionToken: 'https://token-nao-analisar.example',
+          paymentId: 'https://id-nao-analisar.example',
+        }),
+      },
+    },
+    paymentExtendedMetadata: {
+      messageParamsJson: JSON.stringify({
+        redirectUrl: 'https://chat.whatsapp.com/RedirectInvite123456',
+        transactionData: 'https://transaction-nao-analisar.example',
+      }),
+    },
+  });
+  const encoded = proto.Message.ExtendedTextMessage.encode(extendedText).finish();
+  const decoded = proto.Message.ExtendedTextMessage.decode(encoded);
+  const content = { extendedTextMessage: decoded };
+
+  const extracted = extractMessageTextForLinkDetection(content);
+  assert.match(extracted, /chat\.whatsapp\.com\/GroupInvite123456/);
+  assert.match(extracted, /whatsapp\.com\/channel\/Channel123456/);
+  assert.match(extracted, /chat\.whatsapp\.com\/DeepInvite123456/);
+  assert.match(extracted, /chat\.whatsapp\.com\/RedirectInvite123456/);
+  assert.doesNotMatch(extracted, /token-nao-analisar|id-nao-analisar|transaction-nao-analisar/);
+
+  const diagnostics = getPaymentLinkMetadataDiagnostics(content);
+  assert.equal(diagnostics.hasPaymentLinkMetadata, true);
+  assert.equal(diagnostics.hasPaymentExtendedMetadata, true);
+  assert.equal(diagnostics.providerParamsPresent, true);
+  assert.equal(diagnostics.providerParamsParsed, true);
+  assert.equal(diagnostics.messageParamsPresent, true);
+  assert.equal(diagnostics.messageParamsParsed, true);
+  assert.equal(diagnostics.urlFieldCount, 4);
+  assert.equal(
+    JSON.stringify(diagnostics).includes('chat.whatsapp.com'),
+    false,
+    'o diagnóstico não pode expor os endereços encontrados',
+  );
+});
+
+test('extrai metadados de pagamento dentro de linkPreviewMetadata e ignora JSON inválido', () => {
+  const nested = {
+    extendedTextMessage: {
+      text: 'Link de pagamento',
+      linkPreviewMetadata: {
+        paymentLinkMetadata: {
+          provider: {
+            paramsJson: JSON.stringify({
+              checkout: {
+                payment_url: 'https://chat.whatsapp.com/NestedInvite123456',
+              },
+            }),
+          },
+        },
+      },
+    },
+  };
+  assert.match(
+    extractMessageTextForLinkDetection(nested),
+    /chat\.whatsapp\.com\/NestedInvite123456/,
+  );
+
+  const malformed = {
+    extendedTextMessage: {
+      paymentLinkMetadata: {
+        provider: { paramsJson: '{not-json' },
+      },
+    },
+  };
+  assert.equal(extractMessageTextForLinkDetection(malformed), '');
+  const diagnostics = getPaymentLinkMetadataDiagnostics(malformed);
+  assert.equal(diagnostics.providerParamsPresent, true);
+  assert.equal(diagnostics.providerParamsParsed, false);
+  assert.equal(diagnostics.urlFieldCount, 0);
 });

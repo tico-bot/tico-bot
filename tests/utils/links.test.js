@@ -106,3 +106,41 @@ test('reconhece todos os tipos nativos adicionais de mensagens de pagamento do B
     extendedTextMessage: { text: 'Texto comum: https://example.com' },
   }), false);
 });
+
+
+test('classifica ExtendedTextMessage com metadados de link de pagamento como pagamento', () => {
+  assert.equal(isPaymentMessageContent({
+    extendedTextMessage: {
+      text: 'Payment message · Amount unavailable',
+      paymentLinkMetadata: {
+        provider: { paramsJson: JSON.stringify({ url: 'https://chat.whatsapp.com/Convite123456' }) },
+      },
+    },
+  }), true);
+
+  assert.equal(isPaymentMessageContent({
+    ephemeralMessage: {
+      message: {
+        extendedTextMessage: {
+          linkPreviewMetadata: {
+            paymentLinkMetadata: { provider: { paramsJson: '{}' } },
+          },
+          paymentExtendedMetadata: { messageParamsJson: '{}' },
+        },
+      },
+    },
+  }), true);
+
+  assert.equal(isPaymentMessageContent({
+    extendedTextMessage: {
+      text: 'Resposta a uma mensagem citada',
+      contextInfo: {
+        quotedMessage: {
+          extendedTextMessage: {
+            paymentLinkMetadata: { provider: { paramsJson: '{}' } },
+          },
+        },
+      },
+    },
+  }), false);
+});

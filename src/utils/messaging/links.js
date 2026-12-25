@@ -1,6 +1,6 @@
 'use strict';
 
-const { unwrapMessageContent } = require('./message-content');
+const { getMessageContentLayers } = require('./message-content');
 
 const URL_LIKE_REGEX = /(?<![@\w.-])(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>()]*)?/gi;
 const IPV4_URL_LIKE_REGEX = /(?<![@\w.-])(?:https?:\/\/)?(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/[^\s<>()]*)?/gi;
@@ -92,11 +92,56 @@ const PAYMENT_MESSAGE_FIELDS = Object.freeze([
  * Detecta os formatos nativos de pagamento do schema atual do Baileys,
  * inclusive em envelopes tempor?rios ou de visualiza??o ?nica.
  */
-function isPaymentMessageContent(content) {
-  const root = unwrapMessageContent(content);
-  if (!root || typeof root !== 'object') return false;
+const PAYMENT_METADATA_SCAN_SKIP_FIELDS = new Set([
+  'quotedMessage',
+  'messageContextInfo',
+  'jpegThumbnail',
+  'pngThumbnail',
+  'thumbnail',
+  'mediaKey',
+  'fileSha256',
+  'fileEncSha256',
+]);
 
-  return PAYMENT_MESSAGE_FIELDS.some(field => root[field] != null);
+function hasPaymentLinkMetadata(content) {
+  const visited = new WeakSet();
+  let visitedNodes = 0;
+
+  function visit(value, depth = 0) {
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      depth > 12 ||
+      visitedNodes >= 600 ||
+      visited.has(value) ||
+      value instanceof Uint8Array
+    ) return false;
+
+    visited.add(value);
+    visitedNodes += 1;
+    if (Array.isArray(value)) return value.some(item => visit(item, depth + 1));
+
+    if (value.paymentLinkMetadata != null || value.paymentExtendedMetadata != null) return true;
+
+    return Object.entries(value).some(([key, child]) =>
+      !PAYMENT_METADATA_SCAN_SKIP_FIELDS.has(key) &&
+      child && typeof child === 'object' &&
+      visit(child, depth + 1)
+    );
+  }
+
+  return visit(content);
+}
+
+/**
+ * Detecta formatos nativos de pagamento e metadados de links do Baileys,
+ * inclusive quando estes aparecem numa ExtendedTextMessage ou num envelope.
+ */
+function isPaymentMessageContent(content) {
+  return getMessageContentLayers(content).some(layer =>
+    PAYMENT_MESSAGE_FIELDS.some(field => layer[field] != null) ||
+    hasPaymentLinkMetadata(layer)
+  );
 }
 /** Permite o domínio exato e seus subdomínios (youtube.com inclui m.youtube.com). */
 function dominioEstaPermitido(dominio, listaPermitida = []) {

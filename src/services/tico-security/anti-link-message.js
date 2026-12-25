@@ -88,6 +88,196 @@ const MEDIA_MESSAGE_FIELDS = new Set([
   'stickerMessage',
 ]);
 
+const PAYMENT_METADATA_JSON_MAX_LENGTH = 16000;
+const PAYMENT_METADATA_MAX_DEPTH = 10;
+const PAYMENT_METADATA_MAX_NODES = 500;
+const PAYMENT_URL_FIELD_PATTERN = /(?:^|_)(?:url|uri|href|link)$/i;
+
+function isPaymentUrlField(key) {
+  const normalized = String(key || '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/-/g, '_')
+    .toLowerCase();
+  return PAYMENT_URL_FIELD_PATTERN.test(normalized);
+}
+
+function parsePaymentMetadataJson(value) {
+  if (typeof value === 'string') {
+    const json = value.trim();
+    if (!json || json.length > PAYMENT_METADATA_JSON_MAX_LENGTH) {
+      return { parsed: false, value: null };
+    }
+
+    try {
+      const parsed = JSON.parse(json);
+      return parsed && typeof parsed === 'object'
+        ? { parsed: true, value: parsed }
+        : { parsed: false, value: null };
+    } catch {
+      return { parsed: false, value: null };
+    }
+  }
+
+  return value && typeof value === 'object'
+    ? { parsed: true, value }
+    : { parsed: false, value: null };
+}
+
+/**
+ * Lê apenas os dois payloads JSON documentados pelo protocolo para links de
+ * pagamento. Não percorre tokens, IDs, valores ou outros dados financeiros.
+ */
+function inspectPaymentMetadata(messageContent) {
+  const root = unwrapMessageContent(messageContent);
+  const payloads = [];
+  const diagnostics = {
+    hasPaymentLinkMetadata: false,
+    hasPaymentExtendedMetadata: false,
+    providerParamsPresent: false,
+    providerParamsParsed: false,
+    messageParamsPresent: false,
+    messageParamsParsed: false,
+    urlFieldNames: [],
+    urlFieldCount: 0,
+  };
+  const visited = new WeakSet();
+  let visitedNodes = 0;
+
+  function visit(value, depth = 0) {
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      depth > PAYMENT_METADATA_MAX_DEPTH ||
+      visitedNodes >= PAYMENT_METADATA_MAX_NODES ||
+      visited.has(value) ||
+      value instanceof Uint8Array
+    ) return;
+
+    visited.add(value);
+    visitedNodes += 1;
+
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, depth + 1);
+      return;
+    }
+
+    if (value.paymentLinkMetadata && typeof value.paymentLinkMetadata === 'object') {
+      diagnostics.hasPaymentLinkMetadata = true;
+      const paramsJson = value.paymentLinkMetadata.provider?.paramsJson;
+      if (paramsJson != null) {
+        diagnostics.providerParamsPresent = true;
+        payloads.push({ kind: 'providerParams', value: paramsJson });
+      }
+    }
+
+    if (value.paymentExtendedMetadata && typeof value.paymentExtendedMetadata === 'object') {
+      diagnostics.hasPaymentExtendedMetadata = true;
+      const messageParamsJson = value.paymentExtendedMetadata.messageParamsJson;
+      if (messageParamsJson != null) {
+        diagnostics.messageParamsPresent = true;
+        payloads.push({ kind: 'messageParams', value: messageParamsJson });
+      }
+    }
+
+    for (const [key, child] of Object.entries(value)) {
+      if (SKIP_FIELDS.has(key) || !child || typeof child !== 'object') continue;
+      visit(child, depth + 1);
+    }
+  }
+
+  visit(root);
+
+  const urlFieldNames = new Set();
+  for (const payload of payloads) {
+    const parsed = parsePaymentMetadataJson(payload.value);
+    if (payload.kind === 'providerParams') diagnostics.providerParamsParsed ||= parsed.parsed;
+    if (payload.kind === 'messageParams') diagnostics.messageParamsParsed ||= parsed.parsed;
+    if (!parsed.parsed) continue;
+
+    const visitedJson = new WeakSet();
+    let jsonNodes = 0;
+    function visitJson(value, key = '', depth = 0) {
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        depth > PAYMENT_METADATA_MAX_DEPTH ||
+        jsonNodes >= PAYMENT_METADATA_MAX_NODES ||
+        visitedJson.has(value)
+      ) return;
+
+      visitedJson.add(value);
+      jsonNodes += 1;
+      if (Array.isArray(value)) {
+        for (const item of value) visitJson(item, key, depth + 1);
+        return;
+      }
+
+      for (const [childKey, child] of Object.entries(value)) {
+        if (typeof child === 'string' && isPaymentUrlField(childKey) && child.trim()) {
+          diagnostics.urlFieldCount += 1;
+          urlFieldNames.add(childKey);
+        } else if (child && typeof child === 'object') {
+          visitJson(child, childKey, depth + 1);
+        }
+      }
+    }
+    visitJson(parsed.value);
+  }
+
+  diagnostics.urlFieldNames = [...urlFieldNames].sort();
+  return { payloads, diagnostics };
+}
+
+function extractPaymentMetadataUrls(messageContent) {
+  const { payloads } = inspectPaymentMetadata(messageContent);
+  const urls = [];
+  const unique = new Set();
+
+  for (const payload of payloads) {
+    const parsed = parsePaymentMetadataJson(payload.value);
+    if (!parsed.parsed) continue;
+
+    const visited = new WeakSet();
+    let visitedNodes = 0;
+    function visit(value, key = '', depth = 0) {
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        depth > PAYMENT_METADATA_MAX_DEPTH ||
+        visitedNodes >= PAYMENT_METADATA_MAX_NODES ||
+        visited.has(value)
+      ) return;
+
+      visited.add(value);
+      visitedNodes += 1;
+      if (Array.isArray(value)) {
+        for (const item of value) visit(item, key, depth + 1);
+        return;
+      }
+
+      for (const [childKey, child] of Object.entries(value)) {
+        if (typeof child === 'string' && isPaymentUrlField(childKey) && child.trim()) {
+          const candidate = child.trim();
+          if (!unique.has(candidate)) {
+            unique.add(candidate);
+            urls.push(candidate);
+          }
+        } else if (child && typeof child === 'object') {
+          visit(child, childKey, depth + 1);
+        }
+      }
+    }
+    visit(parsed.value);
+  }
+
+  return urls;
+}
+
+/** Retorna apenas um resumo estrutural; nunca inclui URLs ou valores do pagamento. */
+function getPaymentLinkMetadataDiagnostics(messageContent) {
+  return inspectPaymentMetadata(messageContent).diagnostics;
+}
+
 function normalizarTextoParaDeteccaoLinks(value) {
   if (typeof value !== 'string') return '';
 
@@ -195,6 +385,19 @@ function extractMessageTextForLinkDetection(messageContent, maxLength = 12000) {
   }
 
   visit(root);
+
+  // ExtendedTextMessage pode transportar URLs dentro de paramsJson ou
+  // messageParamsJson, sem repeti-las no texto visível da mensagem.
+  for (const url of extractPaymentMetadataUrls(root)) {
+    if (totalLength >= maxLength) break;
+    const remaining = maxLength - totalLength;
+    const text = url.slice(0, remaining);
+    if (text) {
+      chunks.push(text);
+      totalLength += text.length + 1;
+    }
+  }
+
   return chunks.join(' ');
 }
 
@@ -271,6 +474,7 @@ function hasNativeGroupInviteMessage(messageContent, currentGroupJid = null) {
 module.exports = {
   normalizarTextoParaDeteccaoLinks,
   extractMessageTextForLinkDetection,
+  getPaymentLinkMetadataDiagnostics,
   extrairGruposMencionadosExternos,
   hasNativeGroupInviteMessage,
 };

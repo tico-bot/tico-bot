@@ -2,6 +2,7 @@
 
 const path = require('path');
 const { unwrapMessageContent, isCountableMessageContent, isReactionMessageContent, classificarCategoriaAtividade } = require('./utils/message-content');
+const { isPaymentMessageContent } = require('./utils/messaging/links');
 const {
   normalizarTextoParaDeteccaoLinks,
   extractMessageTextForLinkDetection,
@@ -216,30 +217,42 @@ async function getSenderName(msg, sock, names = contactNames) {
 }
 
 /**
- * Obtém o registro PN/LID do participante diretamente da metadata do grupo.
- * Um alias fornecido no próprio objeto da mensagem não é suficiente para validar
- * a identidade nem para persistir um vínculo.
+ * Obtém o registro PN/LID do participante diretamente da metadata actual do grupo.
+ * Os aliases PN/LID vindos do evento só são aceites quando convergem para um único
+ * registo de participante. Conflitos entre pessoas diferentes falham fechados.
  */
-async function getVerifiedGroupParticipant(sock, groupJid, senderJid) {
+async function getVerifiedGroupParticipant(sock, groupJid, senderJid, senderAlternateJids = []) {
   if (!isGroupJid(groupJid) || typeof senderJid !== 'string') return null;
   const primaryJid = normalizarJidUsuario(senderJid);
   if (!primaryJid) return null;
 
+  const candidateJids = new Set([
+    primaryJid,
+    ...(Array.isArray(senderAlternateJids) ? senderAlternateJids : [senderAlternateJids]),
+  ].map(normalizarJidUsuario).filter(Boolean));
+
+  function findMatchingParticipants(participants) {
+    if (!Array.isArray(participants)) return [];
+    return participants.filter(participant =>
+      getParticipantJids(participant).some(jid => candidateJids.has(jid))
+    );
+  }
+
   try {
     let metadata = await getGroupMetadataCached(sock, groupJid);
     if (!Array.isArray(metadata?.participants)) return null;
-    let matches = metadata.participants.filter(participant =>
-      getParticipantJids(participant).includes(primaryJid)
-    );
 
-    // Refaz a consulta se o cache ainda não contém a identidade principal.
-    if (matches.length === 0) {
+    let matches = findMatchingParticipants(metadata.participants);
+
+    // Cache sem correspondência ou com aliases ambíguos pode estar desactualizado.
+    // Uma única leitura actualizada tenta resolver o caso; conflitos persistentes
+    // continuam a falhar fechados.
+    if (matches.length !== 1) {
       metadata = await getGroupMetadataCached(sock, groupJid, true);
       if (!Array.isArray(metadata?.participants)) return null;
-      matches = metadata.participants.filter(participant =>
-        getParticipantJids(participant).includes(primaryJid)
-      );
+      matches = findMatchingParticipants(metadata.participants);
     }
+
     return matches.length === 1 ? matches[0] : null;
   } catch (error) {
     logError('router', error, 'Não foi possível validar o participante pela metadata do grupo');
@@ -397,9 +410,27 @@ async function handleMessage(sock, msg) {
 
   const content = unwrapMessageContent(msg.message);
   const isGroupStatusMentionEvent = isGroupJid(jid) && isGroupStatusMention(msg);
+  const paymentDiagnosticsEnabled =
+    String(process.env.TICO_ANTILINK_PAYMENT_DIAGNOSTICS || '').toLowerCase() === 'true';
+  const isPaymentForDiagnostics =
+    paymentDiagnosticsEnabled && isGroupJid(jid) && isPaymentMessageContent(content);
+  const messageIsCountable = isCountableMessageContent(content);
+
+  if (isPaymentForDiagnostics) {
+    console.info('[AntiLink][payment-diagnostic]', JSON.stringify({
+      stage: 'router_received_payment',
+      messageTypes: Object.keys(content || {}),
+      messageCountable: messageIsCountable,
+    }));
+  }
   // Notificações de menção de status não são mensagens contabilizáveis, mas
   // precisam atravessar o roteador para que o Anti-Status possa moderá-las.
-  if (!isCountableMessageContent(content) && !isGroupStatusMentionEvent) {
+  if (!messageIsCountable && !isGroupStatusMentionEvent) {
+    if (isPaymentForDiagnostics) {
+      console.info('[AntiLink][payment-diagnostic]', JSON.stringify({
+        stage: 'router_filtered_before_classification',
+      }));
+    }
     console.log(
       `[Router] Mensagem privada/grupo ignorada antes da classificação — jidType=${jidType} tipos=${Object.keys(content || {}).join(',') || 'none'}`
     );

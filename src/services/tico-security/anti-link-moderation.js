@@ -3,6 +3,7 @@
 const {
   normalizarTextoParaDeteccaoLinks,
   extractMessageTextForLinkDetection,
+  getPaymentLinkMetadataDiagnostics,
   extrairGruposMencionadosExternos,
   hasNativeGroupInviteMessage,
 } = require('./anti-link-message');
@@ -33,13 +34,14 @@ function removerLinksDeGrupoDaAnalise(texto, incluirTelegram = false) {
 
 async function resolverParticipante({
   senderJid,
+  senderAlternateJids = [],
   getVerifiedGroupParticipant,
   sock,
   jid,
 }) {
   if (!senderJid || typeof getVerifiedGroupParticipant !== 'function') return null;
   try {
-    return await getVerifiedGroupParticipant(sock, jid, senderJid);
+    return await getVerifiedGroupParticipant(sock, jid, senderJid, senderAlternateJids);
   } catch {
     return null;
   }
@@ -152,7 +154,41 @@ async function processAntiLinkMessage({
     linkConviteWhatsApp ||
     spamMigracaoGrupo;
 
-  if (!dominios.length && !violacaoAntiLinkGp) return false;
+  // Diagnóstico opcional e sanitizado: não regista links, texto, valores,
+  // tokens, JIDs, IDs de mensagem ou identificadores de participantes.
+  const paymentDiagnosticsEnabled =
+    String(process.env.TICO_ANTILINK_PAYMENT_DIAGNOSTICS || '').toLowerCase() === 'true';
+  const paymentMetadataDiagnostics = getPaymentLinkMetadataDiagnostics(content);
+  const hasPaymentDiagnosticContext = mensagemPagamento ||
+    paymentMetadataDiagnostics.hasPaymentLinkMetadata ||
+    paymentMetadataDiagnostics.hasPaymentExtendedMetadata;
+  const jidDomain = value => {
+    if (typeof value !== 'string' || !value.includes('@')) return 'unknown';
+    const domain = value.split('@').pop().toLowerCase();
+    return ['s.whatsapp.net', 'lid'].includes(domain) ? domain : 'other';
+  };
+  const registrarDiagnosticoPagamento = (stage, details = {}) => {
+    if (!paymentDiagnosticsEnabled || !hasPaymentDiagnosticContext) return;
+    console.info('[AntiLink][payment-diagnostic]', JSON.stringify({
+      stage,
+      messageTypes: Object.keys(content || {}).filter(type =>
+        type.endsWith('Message') || type === 'conversation'
+      ),
+      isPaymentMessage: mensagemPagamento,
+      detectedDomainCount: dominios.length,
+      detectedGroupInvite: linkConviteWhatsApp || conviteGrupoNativo || gruposMencionadosExternos.length > 0,
+      senderDomain: jidDomain(senderJid),
+      alternateSenderDomains: [...new Set(senderAlternateJids.map(jidDomain))].sort(),
+      metadata: paymentMetadataDiagnostics,
+      ...details,
+    }));
+  };
+  registrarDiagnosticoPagamento('received_by_anti_link');
+
+  if (!dominios.length && !violacaoAntiLinkGp) {
+    registrarDiagnosticoPagamento('ignored_no_detectable_link');
+    return false;
+  }
 
   const cfg = cfgGrupo || (typeof getCachedGrupoConfig === 'function'
     ? await getCachedGrupoConfig(jid)
@@ -162,34 +198,58 @@ async function processAntiLinkMessage({
     ? antiLinkAtivo
     : cfg.antiLinkGp === true;
 
-  if (!antiLinkAtivo && !antiLinkGpAtivo) return false;
+  if (!antiLinkAtivo && !antiLinkGpAtivo) {
+    registrarDiagnosticoPagamento('skipped_filters_disabled');
+    return false;
+  }
+  registrarDiagnosticoPagamento('filters_enabled', {
+    antiLinkEnabled: antiLinkAtivo,
+    antiLinkGroupsEnabled: antiLinkGpAtivo,
+  });
 
   let ehAdmin = true;
   if (typeof isAdmin === 'function' && senderJid) {
     try {
       ehAdmin = await isAdmin(sock, jid, senderJid, senderAlternateJids);
     } catch {
+      registrarDiagnosticoPagamento('admin_check_failed');
       return false;
     }
   }
-  if (ehAdmin) return false;
+  if (ehAdmin) {
+    registrarDiagnosticoPagamento('skipped_group_admin');
+    return false;
+  }
 
   // A identidade precisa existir na metadata atual do grupo antes de qualquer punição.
-  // Se a consulta falhar ou não localizar exatamente um participante, liberamos a mensagem.
+  // PN/LID alternativos só são aceites se convergirem para o mesmo registo do grupo.
   const participanteVerificado = await resolverParticipante({
     senderJid,
+    senderAlternateJids,
     getVerifiedGroupParticipant,
     sock,
     jid,
   });
-  if (!participanteVerificado) return false;
+  if (!participanteVerificado) {
+    registrarDiagnosticoPagamento('skipped_identity_unverified', {
+      alternateIdentityCount: senderAlternateJids.length,
+    });
+    return false;
+  }
   const cargo = String(participanteVerificado.admin || '').toLowerCase();
-  if (
-    participanteVerificado.admin === true ||
+  const participanteEhAdmin = participanteVerificado.admin === true ||
     participanteVerificado.isAdmin === true ||
     cargo === 'admin' ||
-    cargo === 'superadmin'
-  ) return false;
+    cargo === 'superadmin';
+  registrarDiagnosticoPagamento('identity_verified', {
+    participantDomain: jidDomain(participanteVerificado.id),
+    participantRole: participanteEhAdmin ? 'admin' : 'member',
+    alternateIdentityCount: senderAlternateJids.length,
+  });
+  if (participanteEhAdmin) {
+    registrarDiagnosticoPagamento('skipped_verified_admin');
+    return false;
+  }
 
   const deferredRequests = [];
 
