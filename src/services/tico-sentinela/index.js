@@ -3,6 +3,8 @@
 const SENTINELA_AUTH_NAMESPACE = 'tico-sentinela:';
 const BASE_RECONNECT_DELAY_MS = 3_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
+const { isGroupStatusPost } = require('../tico-security/message-filter-moderation');
+const { isRecentGroupStatusPost } = require('../tico-messages/upsert-policy');
 
 function createTicoSentinelaRuntime({
   makeWASocket,
@@ -14,6 +16,8 @@ function createTicoSentinelaRuntime({
   antiDeleteService = null,
   antiEditService = null,
   antiLinkAudit = null,
+  groupStatusWatch = null,
+  consultRecentGroupStatusesForInvisibleMessage = null,
   QRCode,
   Boom,
   DisconnectReason,
@@ -88,24 +92,51 @@ function createTicoSentinelaRuntime({
           if (!message?.key?.remoteJid?.endsWith('@g.us')) continue;
 
           const adminSocket = getAdminSocket();
-          const elegivelPorPolitica = type === 'notify';
+          // Guarda Status recentes e compara eventos com o socket administrador.
+          // Só uma mensagem notify, recente e exclusiva da Sentinela dispara a consulta.
+          const visibilityObservation = groupStatusWatch?.registerSentinelaMessage?.(message, { type });
+          if (visibilityObservation?.shouldHandle && typeof consultRecentGroupStatusesForInvisibleMessage === 'function') {
+            visibilityObservation.promise.then(async result => {
+              if (!result?.sentinelaOnly) return null;
+              const currentAdminSocket = getAdminSocket();
+              if (!currentAdminSocket?.user) return null;
+              const lookupResult = await consultRecentGroupStatusesForInvisibleMessage(currentAdminSocket, message);
+              logger.log(
+                '[Tico Sentinela] Mensagem não recebida pelo socket administrador; Status recentes consultados=' +
+                Number(lookupResult?.consulted || 0),
+              );
+              return lookupResult;
+            }).catch(error => {
+              logger.error('[Tico Sentinela] Falha ao consultar Status após mensagem exclusiva da sessão observadora:', error?.message || error);
+            });
+          }
+          const groupStatusPost = isGroupStatusPost(message);
+          const groupStatusRecent = groupStatusPost && isRecentGroupStatusPost(message);
+          const elegivelPorPolitica = type === 'notify'
+            ? (!groupStatusPost || groupStatusRecent)
+            : type === 'append' && groupStatusRecent;
           const fromMe = message.key.fromMe === true;
           const payloadDisponivel = Boolean(message.message);
           const socketPrincipalDisponivel = Boolean(adminSocket?.user);
           const elegivelParaProcessamento =
             elegivelPorPolitica && !fromMe && payloadDisponivel && socketPrincipalDisponivel;
           const motivoElegibilidade = !elegivelPorPolitica
-            ? 'upsert-nao-notify'
+            ? (groupStatusPost
+                ? 'status-grupo-fora-da-validade'
+                : 'upsert-nao-elegivel')
             : fromMe
               ? 'mensagem-propria'
               : !payloadDisponivel
                 ? 'payload-nao-descodificado'
                 : !socketPrincipalDisponivel
                   ? 'socket-principal-indisponivel'
-                  : 'elegivel';
+                  : type === 'append' && groupStatusPost
+                    ? 'status-grupo-append'
+                    : 'elegivel';
 
           // Guarda toda a recepção de grupo antes de decidir se o evento será
-          // encaminhado. Eventos append ficam auditados, mas nunca são filtrados.
+          // encaminhado. Append histórico comum é auditado, mas só Status de grupo
+          // recente pode atravessar a política de processamento.
           const contextoAuditoria = antiLinkAudit?.registrarRecepcaoSocket?.({
             origemSocket: 'sentinela',
             tipoUpsert: type,
@@ -118,17 +149,20 @@ function createTicoSentinelaRuntime({
 
           if (!elegivelPorPolitica || fromMe || !payloadDisponivel) continue;
 
-          // Anti-Delete e Anti-Edit apenas observam/capturam. As notificações
-          // posteriores são sempre enviadas pelo socket administrativo.
-          try {
-            await antiDeleteService?.captureMessage?.(message);
-          } catch (error) {
-            logger.error('[Tico Sentinela] Falha na captura do Anti-Delete:', error?.message || error);
-          }
-          try {
-            await antiEditService?.captureMessage?.(message);
-          } catch (error) {
-            logger.error('[Tico Sentinela] Falha na captura do Anti-Edit:', error?.message || error);
+          // Status de grupo segue exclusivamente pelo pipeline de moderação.
+          // Não o armazenamos como mensagem comum no Anti-Delete/Anti-Edit.
+          // As mensagens comuns continuam apenas observadas por esses filtros.
+          if (!groupStatusPost) {
+            try {
+              await antiDeleteService?.captureMessage?.(message);
+            } catch (error) {
+              logger.error('[Tico Sentinela] Falha na captura do Anti-Delete:', error?.message || error);
+            }
+            try {
+              await antiEditService?.captureMessage?.(message);
+            } catch (error) {
+              logger.error('[Tico Sentinela] Falha na captura do Anti-Edit:', error?.message || error);
+            }
           }
 
           if (!adminSocket?.user) continue;

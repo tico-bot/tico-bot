@@ -2,7 +2,7 @@
 
 const GrupoConfig = require('../../models/GrupoConfig');
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
-const { TZ, agoraLocal } = require('../../utils/tempo');
+const { TZ, agoraLocal, adicionarDiasDataLocal } = require('../../utils/tempo');
 
 const FUSO_HORARIO = TZ;
 const INTERVALO_AGENDADOR_MS = 15_000;
@@ -19,6 +19,38 @@ function obterDataHoraLocal(data = new Date()) {
     dia: partes.iso,
     hora: String(partes.hora).padStart(2, '0') + ':' + String(partes.minuto).padStart(2, '0'),
   };
+}
+
+function obterProximaMudancaAutomatica({ acaoAtual, diaAtual, horaAtual, horaFechar, horaAbrir }) {
+  const proximaAcao = acaoAtual === 'fechar' ? 'abrir' : 'fechar';
+  const horario = proximaAcao === 'abrir' ? horaAbrir : horaFechar;
+  const horariosValidos = [horaAtual, horario].every(valor =>
+    /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(String(valor || ''))
+  );
+
+  if (!diaAtual || !horariosValidos || horaAtual === horario) return null;
+
+  const minutos = valor => {
+    const [horas, minutosAtuais] = valor.split(':').map(Number);
+    return horas * 60 + minutosAtuais;
+  };
+  const dia = minutos(horario) <= minutos(horaAtual)
+    ? adicionarDiasDataLocal(diaAtual, 1)
+    : diaAtual;
+
+  return { acao: proximaAcao, horario, dia };
+}
+
+function criarLinhasProximaMudanca(proxima) {
+  if (!proxima) return [];
+  const rotulo = proxima.acao === 'abrir'
+    ? '🔓 *Próxima abertura:*'
+    : '🔒 *Próximo fecho:*';
+
+  return [
+    `${rotulo} ${proxima.horario}`,
+    `📅 *Data prevista:* ${proxima.dia}`,
+  ];
 }
 
 function formatarCartaoAgendamento(titulo, linhas) {
@@ -49,10 +81,18 @@ async function executarAcao(sock, grupo, acao, dia, hora) {
     const descricao = fechar
       ? 'O grupo foi fechado automaticamente conforme o horário programado.'
       : 'O grupo foi aberto automaticamente conforme o horário programado.';
+    const proximaMudanca = obterProximaMudancaAutomatica({
+      acaoAtual: acao,
+      diaAtual: dia,
+      horaAtual: hora,
+      horaFechar: grupo.horaFechar,
+      horaAbrir: grupo.horaAbrir,
+    });
     const texto = formatarCartaoAgendamento(titulo, [
       fechar ? '🔒 Apenas administradores podem enviar mensagens.' : '🔓 Todos podem enviar mensagens.',
       `🕒 *Horário:* ${horario}`,
       `📅 *Data:* ${dia}`,
+      ...(proximaMudanca ? ['', ...criarLinhasProximaMudanca(proximaMudanca)] : []),
       '',
       descricao,
     ]);
@@ -128,6 +168,8 @@ function pararAgendadorAutoFechar() {
 module.exports = {
   FUSO_HORARIO,
   obterDataHoraLocal,
+  obterProximaMudancaAutomatica,
+  criarLinhasProximaMudanca,
   executarCicloAutoFechar,
   iniciarAgendadorAutoFechar,
   pararAgendadorAutoFechar,

@@ -9,7 +9,7 @@ const group = '120363333333333333@g.us';
 const admin = '5511888888888@s.whatsapp.net';
 const target = '5511999999999@s.whatsapp.net';
 
-function makeHarness({ replyToMessage = false, deletionError = null } = {}) {
+function makeHarness({ replyToMessage = false, deletionError = null, command = '/delete' } = {}) {
   global._groupMetadataCache?.delete(group);
   const calls = [];
   const replies = [];
@@ -29,7 +29,7 @@ function makeHarness({ replyToMessage = false, deletionError = null } = {}) {
   };
   const content = {
     extendedTextMessage: {
-      text: '/apagarmsg',
+      text: command,
       contextInfo: replyToMessage
         ? { stanzaId: 'quoted-message-123', participant: target, mentionedJid: [] }
         : { mentionedJid: [] },
@@ -55,19 +55,21 @@ function assertCabecalho(texto, titulo) {
   assert.equal(stringWidth(superior), stringWidth(linhas.at(-1)));
 }
 
-test('ajuda de /apagarmsg usa o cabeçalho compacto aprovado', async () => {
+test('ajuda de /delete usa o nome principal e o cabeçalho compacto aprovado', async () => {
   const h = makeHarness();
 
   await handleApagarMsg(h.sock, h.msg, h.content, group);
 
   const resposta = h.replies.at(-1).text;
+  const textoSemQuebras = resposta.split(String.fromCharCode(10)).map(linha => linha.replace(/^┋[ ]*/u, '')).join(' ');
   assertCabecalho(resposta, '🗑️ APAGAR MENSAGEM');
-  assert.match(resposta, /COMO USAR/u);
-  assert.match(resposta, /responda à mensagem desejada/u);
-  assert.match(resposta, /Tico precisa ser administrador/u);
+  assert.match(textoSemQuebras, /COMO USAR/u);
+  assert.ok(textoSemQuebras.includes('/delete (responder à mensagem)'));
+  assert.match(textoSemQuebras, /responda à mensagem desejada/u);
+  assert.match(textoSemQuebras, /Tico precisa ser administrador/u);
 });
 
-test('falha de /apagarmsg apresenta o cartão de erro compacto', async () => {
+test('falha de /delete apresenta o cartão de erro compacto', async () => {
   const h = makeHarness({
     replyToMessage: true,
     deletionError: new Error('permissão insuficiente'),
@@ -76,9 +78,10 @@ test('falha de /apagarmsg apresenta o cartão de erro compacto', async () => {
   await handleApagarMsg(h.sock, h.msg, h.content, group);
 
   const resposta = h.replies.at(-1).text;
+  const textoSemQuebras = resposta.split(String.fromCharCode(10)).map(linha => linha.replace(/^┋[ ]*/u, '')).join(' ');
   assertCabecalho(resposta, '⚠️ FALHA AO APAGAR');
-  assert.match(resposta, /Não consegui apagar a mensagem/u);
-  assert.match(resposta, /Tico Bot precisa ser administrador do grupo/u);
+  assert.match(textoSemQuebras, /Não consegui apagar a mensagem/u);
+  assert.match(textoSemQuebras, /Tico Bot precisa ser administrador do grupo/u);
   assert.deepEqual(h.calls[0].payload.delete, {
     remoteJid: group,
     fromMe: false,
@@ -87,7 +90,18 @@ test('falha de /apagarmsg apresenta o cartão de erro compacto', async () => {
   });
 });
 
-test('sucesso de /apagarmsg mantém a reação de confirmação sem enviar cartão extra', async () => {
+test('ajuda do atalho /d apresenta o comando principal /delete', async () => {
+  const h = makeHarness({ command: '/d' });
+
+  await handleApagarMsg(h.sock, h.msg, h.content, group);
+
+  const resposta = h.replies.at(-1).text;
+  const textoSemQuebras = resposta.split(String.fromCharCode(10)).map(linha => linha.replace(/^┋[ ]*/u, '')).join(' ');
+  assert.ok(textoSemQuebras.includes('/delete (responder à mensagem)'));
+  assert.equal(textoSemQuebras.includes('/apagarmsg'), false);
+});
+
+test('sucesso de /delete mantém a reação de confirmação sem enviar cartão extra', async () => {
   const h = makeHarness({ replyToMessage: true });
 
   await handleApagarMsg(h.sock, h.msg, h.content, group);

@@ -28,7 +28,7 @@ async function handleMenuAdm(sock, msg, jid, getPrefix) {
     '  ▸ ' + P + 'advertencia',
     '  ▸ ' + P + 'rmreporte',
     '  ▸ ' + P + 'limparwarns',
-    '  ▸ ' + P + 'apagarmsg',
+    '  ▸ ' + P + 'delete',
     '',
     '🚫 *FIGURINHAS BANIDAS*',
     '  ▸ ' + P + 'rmfig — respondendo à figurinha',

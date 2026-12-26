@@ -1140,7 +1140,7 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
 }
 
 // ═══════════════════════════════════════════════════════════════
-// ─── !apagarmsg ───────────────────────────────────────────────
+// ─── !delete (atalho: !d; não listado no menu) ────────────────
 // ═══════════════════════════════════════════════════════════════
 
 async function handleApagarMsg(sock, msg, content, jid) {
@@ -1148,7 +1148,7 @@ async function handleApagarMsg(sock, msg, content, jid) {
     await sock.sendMessage(jid, { text: '⚠️ Este comando só funciona em grupos.' }, { quoted: msg });
     return;
   }
-  if (!await checkAdmin(sock, msg, jid, 'apagarmsg')) return;
+  if (!await checkAdmin(sock, msg, jid, 'delete')) return;
 
   const contextInfo = content?.extendedTextMessage?.contextInfo
                    || msg?.message?.extendedTextMessage?.contextInfo;
@@ -1158,9 +1158,11 @@ async function handleApagarMsg(sock, msg, content, jid) {
 
   if (!quotedKey) {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
+    const tokenComando = textoComando.trim().split(' ')[0] || '';
+    const comandoDigitado = tokenComando.slice(1) || 'delete';
     await enviarAjudaModeracao(sock, msg, jid, {
-      comando: 'apagarmsg',
-      prefixo: prefixoDoComando(textoComando, 'apagarmsg'),
+      comando: 'delete',
+      prefixo: prefixoDoComando(textoComando, comandoDigitado),
       descricao: 'Apague uma mensagem enviada no grupo.',
       formato: '(responder à mensagem)',
       exemplos: ['responda à mensagem desejada e envie o comando'],

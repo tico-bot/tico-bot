@@ -109,6 +109,7 @@ test('regista messages.upsert, filtra cada mensagem e mantém a deduplicação',
   const socket = { ev: new EventEmitter() };
   const delivered = [];
   const auditedReceipts = [];
+  const primaryVisibilityRecords = [];
   const handledAuditContexts = [];
   const logs = [];
   const warnings = [];
@@ -130,6 +131,9 @@ test('regista messages.upsert, filtra cada mensagem e mantém a deduplicação',
     handleMessage: async (_sock, message, runtimeContext) => {
       delivered.push(message.key.id);
       handledAuditContexts.push(runtimeContext);
+    },
+    groupStatusWatch: {
+      recordPrimaryMessage: message => primaryVisibilityRecords.push(message.key.id),
     },
     antiLinkAudit: {
       registrarRecepcaoSocket: event => {
@@ -160,6 +164,7 @@ test('regista messages.upsert, filtra cada mensagem e mantém a deduplicação',
   });
 
   assert.deepEqual(delivered, ['normal']);
+  assert.deepEqual(primaryVisibilityRecords, ['normal', 'from-me', 'missing-payload', 'duplicate', 'historical', 'append-event']);
   assert.equal(handledAuditContexts.length, 1);
   assert.equal(handledAuditContexts[0].auditContext.incidenteId, 'inc-normal');
   assert.equal(typeof handledAuditContexts[0].antiLinkAudit.registrarRecepcaoSocket, 'function');

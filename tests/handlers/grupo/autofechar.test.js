@@ -74,6 +74,10 @@ test('fecha o grupo no horário programado e não repete a acção no mesmo dia'
   }]);
   assert.equal(grupos[0].autoFecharUltimoFechoDia, '2026-12-11');
   assert.match(mensagens[0].payload.text, /GRUPO FECHADO/u);
+  assert.match(mensagens[0].payload.text, /Próxima abertura/u);
+  assert.match(mensagens[0].payload.text, /08:00/u);
+  assert.match(mensagens[0].payload.text, /Data prevista/u);
+  assert.match(mensagens[0].payload.text, /2026-12-12/u);
 
   await scheduler.executarCicloAutoFechar(sock, instanteFecho);
   assert.equal(acoes.length, 1);
@@ -92,6 +96,43 @@ test('abre o grupo no horário programado e persiste a execução diária', asyn
   }]);
   assert.equal(grupos[0].autoFecharUltimaAberturaDia, '2026-12-11');
   assert.match(mensagens[0].payload.text, /GRUPO ABERTO/u);
+  assert.match(mensagens[0].payload.text, /Próximo fecho/u);
+  assert.match(mensagens[0].payload.text, /22:00/u);
+  assert.match(mensagens[0].payload.text, /Data prevista/u);
+  assert.match(mensagens[0].payload.text, /2026-12-11/u);
+});
+
+test('calcula a próxima abertura no mesmo dia quando o fecho ocorre antes dela', () => {
+  const proxima = scheduler.obterProximaMudancaAutomatica({
+    acaoAtual: 'fechar',
+    diaAtual: '2026-12-26',
+    horaAtual: '01:00',
+    horaFechar: '01:00',
+    horaAbrir: '08:00',
+  });
+  assert.deepEqual(proxima, { acao: 'abrir', horario: '08:00', dia: '2026-12-26' });
+});
+
+test('calcula a próxima abertura no dia seguinte quando o fecho ocorre depois dela', () => {
+  const proxima = scheduler.obterProximaMudancaAutomatica({
+    acaoAtual: 'fechar',
+    diaAtual: '2026-12-26',
+    horaAtual: '22:00',
+    horaFechar: '22:00',
+    horaAbrir: '08:00',
+  });
+  assert.deepEqual(proxima, { acao: 'abrir', horario: '08:00', dia: '2026-12-27' });
+});
+
+test('calcula o próximo fecho no dia seguinte quando a abertura ocorre depois da meia-noite do fecho', () => {
+  const proxima = scheduler.obterProximaMudancaAutomatica({
+    acaoAtual: 'abrir',
+    diaAtual: '2026-12-26',
+    horaAtual: '23:00',
+    horaFechar: '01:00',
+    horaAbrir: '23:00',
+  });
+  assert.deepEqual(proxima, { acao: 'fechar', horario: '01:00', dia: '2026-12-27' });
 });
 
 test('não executa horários de grupos com a automação desligada', async () => {

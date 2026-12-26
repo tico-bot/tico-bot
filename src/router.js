@@ -8,10 +8,15 @@ const {
 } = require('./services/tico-security/anti-link');
 const { avaliarResultadoRemocaoGrupo } = require('./utils/group-rate-limits');
 const antiFloodPolicy = require('./services/tico-security/anti-flood-policy');
-const { processContentModerationMessage, isGroupStatusMention } = require('./services/tico-security').messageFilters;
+const {
+  processContentModerationMessage,
+  isGroupStatusMention,
+  isGroupStatusPost,
+} = require('./services/tico-security').messageFilters;
 const { applyCombinedModerationConsequences } = require('./services/tico-security/group-message-moderation');
 const { processGroupRateLimitPipeline } = require('./services/tico-security/group-rate-limit-pipeline');
 const { createMessageProcessingMemo } = require('./utils/messaging/message-processing-memo');
+const { groupStatusWatch } = require('./services/tico-security/group-status-watch');
 const { processarMensagemGatilho } = require('./services/tico-security/gatilhos');
 
 // ─── Estado persistido (data.json — cache local; Mongo é a fonte de verdade) ─
@@ -353,6 +358,16 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
 
 const runGroupRateFiltersOnce = createMessageProcessingMemo();
 const runGroupContentFiltersOnce = createMessageProcessingMemo();
+// O Status de grupo expira após 24h. Mantemos a chave por 26h para impedir
+// que notify, append ou os dois sockets repitam consequências para a mesma publicação.
+const runGroupStatusModerationOnce = createMessageProcessingMemo({
+  ttlMs: 26 * 60 * 60 * 1000,
+  maxEntries: 20_000,
+});
+const runInvisibleStatusLookupOnce = createMessageProcessingMemo({
+  ttlMs: 26 * 60 * 60 * 1000,
+  maxEntries: 20_000,
+});
 
 async function processGroupMessageModeration(
   sock, msg, content, jid, caption, senderJid, senderAlternateJids,
@@ -408,6 +423,40 @@ async function processGroupMessageModeration(
     return applyCombinedModerationConsequences({
       sock, msg, jid, requests, resolveDisplayName, contactNames, senderAlternateJids,
     });
+  });
+}
+
+async function processGroupStatusModeration(
+  sock, msg, content, jid, caption, senderJid, senderAlternateJids, runtimeContext = {},
+) {
+  if (!jid?.endsWith('@g.us') || !isGroupStatusPost(msg)) return false;
+
+  const messageId = String(msg?.key?.id || '').trim();
+  if (!messageId) {
+    console.warn('[Anti-Status] Publicação ignorada: não há ID estável para deduplicação.');
+    return false;
+  }
+
+  return runGroupStatusModerationOnce(msg, async () => {
+    try {
+      const cfgGrupo = await getCachedGrupoConfig(jid);
+      return await processGroupMessageModeration(
+        sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo, false,
+        {
+          banOnDeleteFailure: true,
+          antiLinkAudit: runtimeContext.antiLinkAudit || null,
+          auditContext: runtimeContext.auditContext || null,
+        },
+      );
+    } catch (error) {
+      // Mantém a reserva mesmo perante uma falha parcial: o segundo socket
+      // nunca deve repetir uma exclusão/advertência/remoção potencialmente iniciada.
+      console.error(
+        '[Anti-Status] Falha ao processar a publicação; evento reservado para evitar consequências duplicadas:',
+        error?.message || error,
+      );
+      return { handled: false, failed: true, deduplicated: true };
+    }
   });
 }
 
@@ -469,12 +518,22 @@ async function processObservedMessageForFilters(adminSock, msg, runtimeContext =
     getGroupPrefix(jid),
   );
 
+  const senderJid = getSenderJid(msg);
+  const senderAlternateJids = getAlternateSenderJids(msg);
+
+  // Status de grupo não é uma mensagem comum: encaminha directamente para
+  // o pipeline de segurança, sem comandos, limites, XP ou actividade.
+  if (isGroupStatusPost(msg)) {
+    return processGroupStatusModeration(
+      adminSock, msg, content, jid,
+      caption, senderJid, senderAlternateJids, runtimeContext,
+    );
+  }
+
   // An isolated prefix must not prevent Anti-Link from inspecting structured metadata
   // that is absent from the ordinary caption/text fields.
   if (conteudoContavel && isPrefixOnly(caption)) return false;
 
-  const senderJid = getSenderJid(msg);
-  const senderAlternateJids = getAlternateSenderJids(msg);
   const possuiIdMensagem = typeof msg.key.id === 'string' && msg.key.id.trim().length > 0;
   const mensagemContavel = Boolean(
     possuiIdMensagem &&
@@ -524,6 +583,30 @@ async function processObservedMessageForFilters(adminSock, msg, runtimeContext =
   );
 }
 
+async function consultRecentGroupStatusesForInvisibleMessage(adminSock, triggerMessage) {
+  const jid = triggerMessage?.key?.remoteJid;
+  if (!adminSock?.user || !jid?.endsWith('@g.us') ||
+      triggerMessage?.key?.fromMe === true) {
+    return { consulted: 0, reason: 'contexto-invalido' };
+  }
+
+  return runInvisibleStatusLookupOnce(triggerMessage, async () => {
+    const recentStatuses = groupStatusWatch.getRecentGroupStatuses(jid);
+    let processed = 0;
+
+    // Reutiliza integralmente a entrada observadora e o memo de moderação.
+    // Se o Status já tiver sido tratado quando chegou, não haverá nova consequência.
+    for (const statusMessage of recentStatuses) {
+      await processObservedMessageForFilters(adminSock, statusMessage, {
+        statusLookupSource: 'sentinela-message-not-visible-to-admin',
+      });
+      processed += 1;
+    }
+
+    return { consulted: recentStatuses.length, processed };
+  });
+}
+
 async function handleMessage(sock, msg, runtimeContext = {}) {
   const jid = msg?.key?.remoteJid;
   if (!jid || msg?.key?.fromMe === true || isBroadcastJid(jid)) return;
@@ -535,6 +618,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
 
   const content = unwrapMessageContent(msg.message);
   const isGroupStatusMentionEvent = isGroupJid(jid) && isGroupStatusMention(msg);
+  const isGroupStatusPostEvent = isGroupJid(jid) && isGroupStatusPost(msg);
   const paymentDiagnosticsEnabled =
     String(process.env.TICO_ANTILINK_PAYMENT_DIAGNOSTICS || '').toLowerCase() === 'true';
   const isPaymentForDiagnostics =
@@ -550,7 +634,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
   }
   // Notificações de menção de status não são mensagens contabilizáveis, mas
   // precisam atravessar o roteador para que o Anti-Status possa moderá-las.
-  if (!messageIsCountable && !isGroupStatusMentionEvent) {
+  if (!messageIsCountable && !isGroupStatusMentionEvent && !isGroupStatusPostEvent) {
     if (isPaymentForDiagnostics) {
       console.info('[AntiLink][payment-diagnostic]', JSON.stringify({
         stage: 'router_filtered_before_classification',
@@ -598,7 +682,8 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
   const caption = normalizeCommandCaption(captionOriginal, getGroupPrefix(jid));
 
   // Prefixo sem nome de comando não deve activar handlers nem gerar respostas.
-  if (isPrefixOnly(caption)) return;
+  // Uma publicação de Status, mesmo que comece por "!", nunca é um comando.
+  if (isPrefixOnly(caption) && !isGroupStatusPostEvent) return;
 
   const isGroup = isGroupJid(jid);
   const isPrivate = isPrivateJid(jid);
@@ -634,12 +719,12 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
   const cmdWord = raw.split(/\s+/)[0];
   const cmd     = raw;
   console.log(
-    `[Router] Mensagem interpretada — jidType=${jidType} privado=${isPrivate} comando=${isAnyCmd(raw) ? cmdWord : 'none'} interativo=${Boolean(interactivePlayCommand)} tipos=${Object.keys(content || {}).join(',') || 'none'}`
+    `[Router] Mensagem interpretada — jidType=${jidType} privado=${isPrivate} comando=${!isGroupStatusPostEvent && isAnyCmd(raw) ? cmdWord : 'none'} interativo=${Boolean(interactivePlayCommand)} tipos=${Object.keys(content || {}).join(',') || 'none'}`
   );
 
   // Respostas de comandos usam o cartão visual do Tico. A camada apenas intercepta
   // sendMessage e mantém os demais métodos do socket intactos.
-  if (isAnyCmd(caption)) sock = envolverSocketTico(sock);
+  if (!isGroupStatusPostEvent && isAnyCmd(caption)) sock = envolverSocketTico(sock);
 
   if (isGroup) {
     registerActiveGroup(jid);
@@ -687,6 +772,16 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
       // A indisponibilidade da consulta não deve interromper o roteador inteiro.
       logError('router', error, 'Não foi possível consultar o bloqueio global do número');
     }
+  }
+
+  // Uma publicação de Status segue apenas pela moderação central. Esta reserva
+  // partilhada é feita antes da consulta de configuração e de qualquer acção,
+  // impedindo que principal e Sentinela apliquem consequências em duplicado.
+  if (isGroupStatusPostEvent) {
+    await processGroupStatusModeration(
+      sock, msg, content, jid, caption, senderJid, senderAlternateJids, runtimeContext,
+    );
+    return;
   }
 
   // A exceção individual usa o remetente normalizado e, quando aplicável,
@@ -1570,7 +1665,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
     { await grupoHandler.handleRemoverReporte(sock, msg, content, jid, contactNames, botJid); return; }
   if (matchCmd(cmdWord, 'limparwarns') || matchCmd(cmdWord, 'clearwarns') || matchCmdStart(cmd, 'limparwarns ') || matchCmdStart(cmd, 'clearwarns '))
     { await grupoHandler.handleLimparWarns(sock, msg, content, jid, botJid); return; }
-  if (matchCmd(cmdWord, 'apagarmsg'))
+  if (matchCmd(cmdWord, 'delete') || matchCmd(cmdWord, 'd'))
     { await grupoHandler.handleApagarMsg(sock, msg, content, jid); return; }
   if (matchCmd(cmdWord, 'todos') || matchCmdStart(cmd, 'todos '))
     { await grupoHandler.handleTodos(sock, msg, jid, caption); return; }
@@ -2601,6 +2696,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
 module.exports = {
   handleMessage,
   processObservedMessageForFilters,
+  consultRecentGroupStatusesForInvisibleMessage,
   setBotJid,
   getBotJid,
   contactNames, // exportado para bot.js poder popular via contacts.upsert/update

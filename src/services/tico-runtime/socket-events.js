@@ -12,6 +12,7 @@ function registerMessageUpsertEvent(sock, {
   isDuplicateMessageUpsert,
   handleMessage,
   antiLinkAudit = null,
+  groupStatusWatch = null,
   logger = console,
 } = {}) {
   if (!sock?.ev || typeof sock.ev.on !== 'function') {
@@ -36,6 +37,11 @@ function registerMessageUpsertEvent(sock, {
     const eligible = [];
     const auditContexts = new WeakMap();
     for (const message of batch) {
+      // Regista cada mensagem de grupo antes da política e da deduplicação.
+      // Assim a Sentinela consegue distinguir o que também chegou ao socket admin.
+      if (message?.key?.remoteJid?.endsWith('@g.us')) {
+        groupStatusWatch?.recordPrimaryMessage?.(message);
+      }
       const elegivelPorPolitica = Boolean(shouldProcessMessageUpsert(type, message));
       if (elegivelPorPolitica) eligible.push(message);
 

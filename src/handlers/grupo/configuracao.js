@@ -4,6 +4,11 @@ const fs   = require('fs');
 const path = require('path');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const GrupoConfig = require('../../models/GrupoConfig');
+const {
+  obterDataHoraLocal,
+  obterProximaMudancaAutomatica,
+  criarLinhasProximaMudanca,
+} = require('./autofechar');
 const { getGroupAccessStatus } = require('../../services/tico-group-access-policy');
 const {
   resolveDisplayName,
@@ -1099,18 +1104,40 @@ async function handleFecharAbrir(sock, msg, jid, fechar, args = '') {
 
   try {
     await sock.groupSettingUpdate(jid, fechar ? 'announcement' : 'not_announcement');
+
+    const linhas = [
+      fechar
+        ? 'Apenas administradores podem enviar mensagens.'
+        : 'Todos os participantes podem enviar mensagens.',
+      '',
+      'Esta alteração foi executada imediatamente.',
+    ];
+
+    // Só anuncia a próxima mudança quando a automação diária está activa.
+    try {
+      const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
+      if (cfg?.autoFecharAtivo === true) {
+        const local = obterDataHoraLocal();
+        const proximaMudanca = obterProximaMudancaAutomatica({
+          acaoAtual: fechar ? 'fechar' : 'abrir',
+          diaAtual: local.dia,
+          horaAtual: local.hora,
+          horaFechar: cfg.horaFechar,
+          horaAbrir: cfg.horaAbrir,
+        });
+        const linhasProxima = criarLinhasProximaMudanca(proximaMudanca);
+        if (linhasProxima.length) linhas.splice(2, 0, ...linhasProxima, '');
+      }
+    } catch (errorConfig) {
+      console.warn('[handleFecharAbrir] Não foi possível consultar a próxima mudança automática:', errorConfig?.message || errorConfig);
+    }
+
     await enviarCartaoAutoFechar(
       sock,
       msg,
       jid,
       fechar ? '🔒 GRUPO FECHADO' : '🔓 GRUPO ABERTO',
-      [
-        fechar
-          ? 'Apenas administradores podem enviar mensagens.'
-          : 'Todos os participantes podem enviar mensagens.',
-        '',
-        'Esta alteração foi executada imediatamente.',
-      ],
+      linhas,
     );
   } catch (err) {
     console.error('[handleFecharAbrir] Erro:', err.message);

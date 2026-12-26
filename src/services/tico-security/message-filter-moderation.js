@@ -159,6 +159,12 @@ function correspondePalavraProibida(texto, palavras = []) {
 function isGroupStatusPost(message) {
   if (!message || typeof message !== 'object') return false;
 
+  // Uma publicação pessoal ou de canal nunca vira Status de grupo apenas
+  // porque foi citada, encaminhada ou recebida dentro de uma conversa.
+  if (message.statusKind && message.statusKind !== 'group') return false;
+  const remoteJid = message.key?.remoteJid;
+  if (typeof remoteJid === 'string' && !remoteJid.endsWith('@g.us')) return false;
+
   const payload = message.message && typeof message.message === 'object'
     ? message.message
     : message;

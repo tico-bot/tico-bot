@@ -7,6 +7,7 @@ const Usuario = require('../src/models/Usuario');
 const grupoHandler = require('../src/handlers/grupo');
 const { invalidateGroupMetadataCached } = require('../src/handlers/grupo/helpers');
 const router = require('../src/router');
+const { groupStatusWatch } = require('../src/services/tico-security/group-status-watch');
 
 const group = '120363000000000000@g.us';
 const member = '5511999999999@s.whatsapp.net';
@@ -20,6 +21,7 @@ let currentConfig;
 let sentMessages;
 let participantRemovals;
 let moderationOrder;
+let statusDeleteOptions;
 
 function makeMessage(text) {
   return {
@@ -35,8 +37,11 @@ function makeSocket(groupParticipants = [{ id: member, admin: null, notify: 'Mem
     async groupMetadata() {
       return { participants: groupParticipants };
     },
-    async sendMessage(_jid, payload) {
-      if (payload?.delete) moderationOrder.push('delete');
+    async sendMessage(_jid, payload, options) {
+      if (payload?.delete) {
+        moderationOrder.push('delete');
+        statusDeleteOptions.push(options);
+      }
       sentMessages.push(payload);
       return {};
     },
@@ -53,6 +58,7 @@ test.beforeEach(() => {
   sentMessages = [];
   participantRemovals = [];
   moderationOrder = [];
+  statusDeleteOptions = [];
   GrupoConfig.findOne = () => ({
     select() { return this; },
     lean: async () => currentConfig,
@@ -579,4 +585,200 @@ test('Sentinela forwards non-countable payment metadata to Anti-Link', async () 
     /foi removido/.test(payload.text) &&
     /n?o consegui apagar/.test(payload.text)
   ));
+});
+
+
+test('Status recebido pelo principal e pela Sentinela reserva uma única moderação e uma única consequência', async () => {
+  currentConfig = {
+    botAtivo: false,
+    antiLink: false,
+    antiLinkGp: false,
+    antiStatusGrupoAtivo: true,
+    antiStatusGrupoMode: 'adv_del',
+  };
+  router.invalidateGrupoConfigCache(group);
+
+  const sock = makeSocket();
+  sock.user = { id: 'tico-admin@s.whatsapp.net' };
+  const statusMessage = () => ({
+    key: {
+      remoteJid: group,
+      participant: member,
+      id: 'group-status-cross-socket-once-20261226',
+      fromMe: false,
+    },
+    statusKind: 'group',
+    isGroupStatus: true,
+    message: {
+      groupStatusMessageV2: {
+        message: {
+          extendedTextMessage: { text: 'Publicação de Status de teste' },
+        },
+      },
+    },
+  });
+
+  await Promise.all([
+    router.handleMessage(sock, statusMessage()),
+    router.processObservedMessageForFilters(sock, statusMessage()),
+  ]);
+
+  assert.equal(
+    sentMessages.filter(payload => payload?.delete).length,
+    1,
+    'o Status deve ser apagado uma única vez',
+  );
+  assert.deepEqual(statusDeleteOptions, [{ groupStatus: true }],
+    'a exclusão deve usar o protocolo específico de Status de grupo');
+  assert.equal(
+    sentMessages.filter(payload => typeof payload?.text === 'string').length,
+    1,
+    'a advertência deve ser enviada uma única vez',
+  );
+  assert.equal(participantRemovals.length, 0,
+    'adv_del não pode remover o participante');
+  assert.equal(moderationOrder.filter(action => action === 'delete').length, 1);
+});
+
+
+test('Status duplicado no modo ban remove o autor e apaga a publicação uma única vez', async () => {
+  currentConfig = {
+    botAtivo: false,
+    antiLink: false,
+    antiLinkGp: false,
+    antiStatusGrupoAtivo: true,
+    antiStatusGrupoMode: 'ban',
+  };
+  router.invalidateGrupoConfigCache(group);
+
+  const sock = makeSocket();
+  sock.user = { id: 'tico-admin@s.whatsapp.net' };
+  const createStatus = () => ({
+    key: {
+      remoteJid: group,
+      participant: member,
+      id: 'group-status-ban-once-20261226',
+      fromMe: false,
+    },
+    statusKind: 'group',
+    isGroupStatus: true,
+    message: {
+      groupStatusMessageV2: {
+        message: { imageMessage: { caption: 'publicação de teste' } },
+      },
+    },
+  });
+
+  await Promise.all([
+    router.handleMessage(sock, createStatus()),
+    router.processObservedMessageForFilters(sock, createStatus()),
+  ]);
+
+  assert.equal(participantRemovals.length, 1, 'o autor deve ser removido uma única vez');
+  assert.equal(participantRemovals[0].action, 'remove');
+  assert.equal(sentMessages.filter(payload => payload?.delete).length, 1,
+    'o Status deve ser apagado uma única vez');
+  assert.deepEqual(statusDeleteOptions, [{ groupStatus: true }]);
+  assert.equal(sentMessages.filter(payload => typeof payload?.text === 'string').length, 1,
+    'o Tico deve anunciar a consequência uma única vez');
+});
+
+
+test('Status duplicado no modo adv gera somente uma advertência, sem apagar nem banir', async () => {
+  currentConfig = {
+    botAtivo: false,
+    antiLink: false,
+    antiLinkGp: false,
+    antiStatusGrupoAtivo: true,
+    antiStatusGrupoMode: 'adv',
+  };
+  router.invalidateGrupoConfigCache(group);
+
+  const sock = makeSocket();
+  sock.user = { id: 'tico-admin@s.whatsapp.net' };
+  const createStatus = () => ({
+    key: {
+      remoteJid: group,
+      participant: member,
+      id: 'group-status-adv-once-20261226',
+      fromMe: false,
+    },
+    statusKind: 'group',
+    isGroupStatus: true,
+    message: {
+      groupStatusMessageV2: {
+        message: { extendedTextMessage: { text: 'Status que gera advertência' } },
+      },
+    },
+  });
+
+  await Promise.all([
+    router.handleMessage(sock, createStatus()),
+    router.processObservedMessageForFilters(sock, createStatus()),
+  ]);
+
+  assert.equal(sentMessages.filter(payload => payload?.delete).length, 0);
+  assert.equal(participantRemovals.length, 0);
+  assert.equal(
+    sentMessages.filter(payload => typeof payload?.text === 'string').length,
+    1,
+    'a advertência deve ser emitida uma única vez',
+  );
+});
+
+test('consulta os Status recentes quando a Sentinela informa uma mensagem não recebida pelo socket admin', async () => {
+  groupStatusWatch.dispose();
+  currentConfig = {
+    botAtivo: false,
+    antiLink: false,
+    antiLinkGp: false,
+    antiStatusGrupoAtivo: true,
+    antiStatusGrupoMode: 'adv_del',
+  };
+  router.invalidateGrupoConfigCache(group);
+
+  const sock = makeSocket();
+  sock.user = { id: 'tico-admin@s.whatsapp.net' };
+  const now = Math.floor(Date.now() / 1000);
+  const statusMessage = {
+    key: {
+      remoteJid: group,
+      participant: member,
+      id: 'status-recovered-by-invisible-trigger',
+      fromMe: false,
+    },
+    statusKind: 'group',
+    messageTimestamp: now,
+    message: {
+      groupStatusMessageV2: {
+        message: { extendedTextMessage: { text: 'Status recuperado pela consulta local' } },
+      },
+    },
+  };
+  groupStatusWatch.recordPrimaryMessage(statusMessage);
+
+  const invisibleTrigger = {
+    key: {
+      remoteJid: group,
+      participant: member,
+      id: 'sentinela-only-trigger-router',
+      fromMe: false,
+    },
+    messageTimestamp: now,
+    message: { conversation: 'mensagem observada apenas pela Sentinela' },
+  };
+
+  const result = await router.consultRecentGroupStatusesForInvisibleMessage(sock, invisibleTrigger);
+  assert.deepEqual(result, { consulted: 1, processed: 1 });
+  assert.equal(sentMessages.filter(payload => payload?.delete).length, 1);
+  assert.deepEqual(statusDeleteOptions, [{ groupStatus: true }]);
+  assert.equal(sentMessages.filter(payload => typeof payload?.text === 'string').length, 1);
+
+  await router.consultRecentGroupStatusesForInvisibleMessage(sock, invisibleTrigger);
+  assert.equal(sentMessages.filter(payload => payload?.delete).length, 1,
+    'a consulta repetida não pode repetir a exclusão');
+  assert.equal(sentMessages.filter(payload => typeof payload?.text === 'string').length, 1,
+    'a consulta repetida não pode repetir a advertência');
+
+  groupStatusWatch.dispose();
 });

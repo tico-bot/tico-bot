@@ -79,6 +79,7 @@ const relacionamentoHandler = require('./handlers/relacionamento');
 const {
   handleMessage,
   processObservedMessageForFilters,
+  consultRecentGroupStatusesForInvisibleMessage,
   setBotJid,
   contactNames,
 } = require('./router');
@@ -105,6 +106,7 @@ const downloadsHandler                                               = require('
 const BotLog = require('./models/BotLog');
 const { createBotLogger } = require('./services/tico-logger');
 const { createAntiLinkAuditLogger } = require('./services/tico-security/anti-link-audit');
+const { groupStatusWatch } = require('./services/tico-security/group-status-watch');
 const ticoLogger = createBotLogger({ mongoose, BotLog });
 ticoLogger.install();
 const antiLinkAudit = createAntiLinkAuditLogger({
@@ -150,6 +152,8 @@ async function startTicoSentinelaRuntime() {
     clearMongoAuthState,
     getAdminSocket: () => _botSock,
     processObservedMessageForFilters,
+    consultRecentGroupStatusesForInvisibleMessage,
+    groupStatusWatch,
     antiLinkAudit,
     antiDeleteService,
     antiEditService,
@@ -506,6 +510,7 @@ async function startBot() {
     isDuplicateMessageUpsert,
     handleMessage,
     antiLinkAudit,
+    groupStatusWatch,
     logger: console,
   });
 

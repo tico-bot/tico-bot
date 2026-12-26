@@ -2,9 +2,27 @@
 
 const { unwrapMessageContent } = require('../../utils/message-content');
 const { extractInteractiveCommand } = require('./interactive-commands');
+const { isGroupStatusPost } = require('../tico-security/message-filter-moderation');
 
 const APPEND_COMMAND_MAX_AGE_SECONDS = 10 * 60;
+const APPEND_GROUP_STATUS_MAX_AGE_SECONDS = 24 * 60 * 60;
 const APPEND_COMMAND_PREFIXES = ['!', '.', '/', ',', '#'];
+
+function isRecentGroupStatusPost(message, nowSeconds = Date.now() / 1000) {
+  const remoteJid = String(message?.key?.remoteJid || '').trim();
+  if (!remoteJid.endsWith('@g.us') || !isGroupStatusPost(message)) return false;
+
+  const timestamp = Number(
+    message?.messageTimestamp?.toNumber?.() ?? message?.messageTimestamp,
+  );
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return false;
+
+  const age = nowSeconds - timestamp;
+  return age >= -60 && age <= APPEND_GROUP_STATUS_MAX_AGE_SECONDS;
+}
+
+// Mantém o nome anterior como alias para consumidores já existentes.
+const isRecentGroupStatusAppend = isRecentGroupStatusPost;
 
 function isRecentAppendMessage(message, nowSeconds = Date.now() / 1000) {
   const timestamp = Number(
@@ -46,7 +64,17 @@ function shouldProcessMessageUpsert(type, message, nowSeconds = Date.now() / 100
   if (!message || typeof message !== 'object') return false;
   if (!message.message || typeof message.message !== 'object') return false;
 
-  if (type === 'notify') return true;
+  const groupStatusPost = isGroupStatusPost(message) &&
+    String(message.key?.remoteJid || '').trim().endsWith('@g.us');
+
+  if (type === 'notify') {
+    return !groupStatusPost || isRecentGroupStatusPost(message, nowSeconds);
+  }
+
+  // Status de grupo recebido offline continua elegível enquanto a publicação
+  // ainda está dentro das 24 horas de validade. O restante do histórico append
+  // continua sujeito à política restritiva de comandos recentes.
+  if (type === 'append' && isRecentGroupStatusPost(message, nowSeconds)) return true;
 
   const isInteractive = Boolean(extractInteractiveCommand(message));
   if (type === 'replace') return isInteractive;
@@ -66,4 +94,7 @@ function shouldProcessInteractiveUpsert(type, messages, nowSeconds = Date.now() 
 module.exports = {
   shouldProcessInteractiveUpsert,
   shouldProcessMessageUpsert,
+  isRecentGroupStatusPost,
+  isRecentGroupStatusAppend,
+  APPEND_GROUP_STATUS_MAX_AGE_SECONDS,
 };

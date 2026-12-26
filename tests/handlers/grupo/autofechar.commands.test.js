@@ -121,7 +121,28 @@ test('/fechar sem horário mantém a execução manual imediata', async () => {
 
   assert.deepEqual(chamadasGrupo, [{ grupo: jid, estado: 'announcement' }]);
   assert.match(mensagens[0].text, /GRUPO FECHADO/u);
+  assert.doesNotMatch(mensagens[0].text, /Próxima abertura/u);
   assert.equal(escrita, null);
+});
+
+test('/fechar imediato informa a próxima abertura quando a automação está activa', async () => {
+  configAtual.autoFecharAtivo = true;
+  await handleFecharAbrir(criarSocket(), msg, jid, true);
+
+  assert.match(mensagens[0].text, /GRUPO FECHADO/u);
+  assert.match(mensagens[0].text, /Próxima abertura/u);
+  assert.match(mensagens[0].text, /08:00/u);
+  assert.match(mensagens[0].text, /Data prevista/u);
+});
+
+test('/abrir imediato informa o próximo fecho quando a automação está activa', async () => {
+  configAtual.autoFecharAtivo = true;
+  await handleFecharAbrir(criarSocket(), msg, jid, false);
+
+  assert.match(mensagens[0].text, /GRUPO ABERTO/u);
+  assert.match(mensagens[0].text, /Próximo fecho/u);
+  assert.match(mensagens[0].text, /22:00/u);
+  assert.match(mensagens[0].text, /Data prevista/u);
 });
 
 test('/limparhorarios apaga a programação e desactiva o sistema', async () => {
