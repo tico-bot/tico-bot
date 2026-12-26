@@ -73,6 +73,9 @@ function createAntiEditService({
 
   const entries = new Map();
   const groupEntries = new Map();
+  // A mesma edição pode chegar pelos sockets Admin e Sentinela.
+  // A assinatura inclui o texto editado para preservar edições sucessivas reais.
+  const processedUpdates = new Map();
 
   function cacheKey(groupJid, messageId) {
     return JSON.stringify([groupJid, messageId]);
@@ -211,6 +214,20 @@ function createAntiEditService({
       if (config?.antiEditAtivo !== true) {
         removeEntry(key);
         continue;
+      }
+
+      const updateSignature = JSON.stringify([groupJid, messageId, editedText]);
+      const updatedAt = now();
+      const previousUpdateAt = processedUpdates.get(updateSignature);
+      if (Number.isFinite(previousUpdateAt) && updatedAt - previousUpdateAt <= ttlMs) continue;
+      processedUpdates.set(updateSignature, updatedAt);
+      if (processedUpdates.size > maxTotal || processedUpdates.size % 128 === 0) {
+        for (const [signature, timestamp] of processedUpdates) {
+          if (updatedAt - timestamp > ttlMs || processedUpdates.size > maxTotal) {
+            processedUpdates.delete(signature);
+          }
+          if (processedUpdates.size <= maxTotal && processedUpdates.size % 128 !== 0) break;
+        }
       }
 
       const autor = entry.authorJid;

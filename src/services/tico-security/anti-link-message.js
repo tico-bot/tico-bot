@@ -1,6 +1,6 @@
 'use strict';
 
-const { unwrapMessageContent } = require('../../utils/message-content');
+const { getMessageContentLayers } = require('../../utils/message-content');
 
 // Formatação invisível pode ser inserida no meio de uma URL para escapar
 // de filtros textuais. A remoção ocorre somente na cópia usada pela análise.
@@ -53,6 +53,16 @@ const LINK_TEXT_FIELDS = new Set([
   'groupName',
   'groupSubject',
   'orderTitle',
+  'optionName',
+  'question',
+  'pollName',
+  'originalUrl',
+  'unconsentedUsersUrl',
+  'consentedUsersUrl',
+  'redirectUrl',
+  'deepLink',
+  'merchantUrl',
+  'destinationUrl',
   'paymentNoteMsgBody',
   'clientUrl',
   'qrUrl',
@@ -128,7 +138,7 @@ function parsePaymentMetadataJson(value) {
  * pagamento. Não percorre tokens, IDs, valores ou outros dados financeiros.
  */
 function inspectPaymentMetadata(messageContent) {
-  const root = unwrapMessageContent(messageContent);
+  const layers = getMessageContentLayers(messageContent);
   const payloads = [];
   const diagnostics = {
     hasPaymentLinkMetadata: false,
@@ -185,7 +195,7 @@ function inspectPaymentMetadata(messageContent) {
     }
   }
 
-  visit(root);
+  for (const layer of layers) visit(layer);
 
   const urlFieldNames = new Set();
   for (const payload of payloads) {
@@ -278,11 +288,22 @@ function getPaymentLinkMetadataDiagnostics(messageContent) {
   return inspectPaymentMetadata(messageContent).diagnostics;
 }
 
-function normalizarTextoParaDeteccaoLinks(value) {
+function normalizarTextoParaDeteccaoLinks(value, diagnostics = null) {
   if (typeof value !== 'string') return '';
 
-  let normalized = value
-    .normalize('NFKC')
+  const original = value;
+  let normalized = original.normalize('NFKC');
+  const nfkcAlterouTexto = normalized !== original;
+  const invisiblePattern = new RegExp(INVISIBLE_FORMATTING_CHARS.source, 'g');
+  const esquemasObfuscados = (normalized.match(/\bhxxps?:\/\//gi) || []).length;
+  const caracteresFormatacaoInvisivel = (normalized.match(invisiblePattern) || []).length;
+  const separadoresEntreColchetes =
+    (normalized.match(/[\[(]\s*(?:\.|dot|ponto)\s*[\])]/gi) || []).length;
+  const separadoresEntreChaves =
+    (normalized.match(/\{\s*(?:\.|dot|ponto)\s*\}/gi) || []).length;
+  let separadoresDominioObfuscados = separadoresEntreColchetes + separadoresEntreChaves;
+
+  normalized = normalized
     .replace(INVISIBLE_FORMATTING_CHARS, '')
     .replace(/\bhxxps?:\/\//gi, esquema => esquema.toLowerCase().startsWith('hxxps') ? 'https://' : 'http://')
     .replace(/[\[(]\s*(?:\.|dot|ponto)\s*[\])]/gi, '.')
@@ -290,9 +311,9 @@ function normalizarTextoParaDeteccaoLinks(value) {
 
   // "site dot subdomínio dot com" pode exigir mais de uma passagem.
   // Em português, "ponto de ônibus", "ponto da rua" e expressões semelhantes
-  // são texto comum. Não interprete "ponto" como separador de domínio quando
-  // a palavra seguinte é uma preposição/artigo seguida de outra palavra.
+  // são texto comum. Só contamos os separadores que esta rotina efectivamente converte.
   for (let tentativa = 0; tentativa < 4; tentativa += 1) {
+    let substituicoesNestaPassagem = 0;
     const next = normalized.replace(
       /([a-z0-9-])\s+(dot|ponto)\s+([a-z]{2,})(?=[\s/:?#]|$)/gi,
       (match, leftChar, separator, rightLabel, offset, source) => {
@@ -316,15 +337,48 @@ function normalizarTextoParaDeteccaoLinks(value) {
           if (PORTUGUESE_CONNECTORS_AFTER_PONTO.has(rightLabel.toLowerCase()) &&
               /^\s+[\p{L}][\p{L}\p{M}-]*/u.test(tail)) return match;
         }
+        substituicoesNestaPassagem += 1;
         return leftChar + '.' + rightLabel;
       },
     );
+    separadoresDominioObfuscados += substituicoesNestaPassagem;
     if (next === normalized) break;
     normalized = next;
   }
 
+  if (diagnostics && typeof diagnostics === 'object') {
+    diagnostics.nfkcAlterouTexto = nfkcAlterouTexto;
+    diagnostics.caracteresFormatacaoInvisivel = caracteresFormatacaoInvisivel;
+    diagnostics.esquemasObfuscados = esquemasObfuscados;
+    diagnostics.separadoresDominioObfuscados = separadoresDominioObfuscados;
+  }
   return normalized;
 }
+
+function getLinkTextNormalizationDiagnostics(originalValue, normalizedValue = null, measuredDiagnostics = null) {
+  const original = typeof originalValue === 'string' ? originalValue : '';
+  const measured = measuredDiagnostics && typeof measuredDiagnostics === 'object'
+    ? measuredDiagnostics
+    : {};
+  const normalized = typeof normalizedValue === 'string'
+    ? normalizedValue
+    : normalizarTextoParaDeteccaoLinks(original, measured);
+
+  if (!measuredDiagnostics && typeof normalizedValue === 'string') {
+    normalizarTextoParaDeteccaoLinks(original, measured);
+  }
+
+  return {
+    textoAlterado: original !== normalized,
+    nfkcAlterouTexto: Boolean(measured.nfkcAlterouTexto),
+    caracteresFormatacaoInvisivel: Number(measured.caracteresFormatacaoInvisivel || 0),
+    esquemasObfuscados: Number(measured.esquemasObfuscados || 0),
+    separadoresDominioObfuscados: Number(measured.separadoresDominioObfuscados || 0),
+    caracteresOriginais: original.length,
+    caracteresNormalizados: normalized.length,
+  };
+}
+
 function isGroupJid(value) {
   return typeof value === 'string' && /^[^@\s]+@g\.us$/i.test(value.trim());
 }
@@ -341,10 +395,12 @@ function groupJidFromMention(mention) {
  * Isso inclui noteMessage dentro de RequestPaymentMessage/SendPaymentMessage,
  * mas ignora mídia binária, metadados de protocolo e mensagens citadas.
  */
-function extractMessageTextForLinkDetection(messageContent, maxLength = 12000) {
-  const root = unwrapMessageContent(messageContent);
+function extractMessageTextForLinkDetection(messageContent, maxLength = 12000, diagnostics = null) {
+  const layers = getMessageContentLayers(messageContent);
   const chunks = [];
   const visited = new WeakSet();
+  const extractedFieldNames = new Set();
+  let extractedFieldCount = 0;
   let totalLength = 0;
   let visitedNodes = 0;
 
@@ -362,6 +418,8 @@ function extractMessageTextForLinkDetection(messageContent, maxLength = 12000) {
         const text = value.trim().slice(0, remaining);
         if (text) {
           chunks.push(text);
+          extractedFieldNames.add(key);
+          extractedFieldCount += 1;
           totalLength += text.length + 1;
         }
       }
@@ -384,21 +442,31 @@ function extractMessageTextForLinkDetection(messageContent, maxLength = 12000) {
     }
   }
 
-  visit(root);
+  for (const layer of layers) visit(layer);
 
   // ExtendedTextMessage pode transportar URLs dentro de paramsJson ou
   // messageParamsJson, sem repeti-las no texto visível da mensagem.
-  for (const url of extractPaymentMetadataUrls(root)) {
+  const paymentUrls = extractPaymentMetadataUrls(messageContent);
+  for (const url of paymentUrls) {
     if (totalLength >= maxLength) break;
     const remaining = maxLength - totalLength;
     const text = url.slice(0, remaining);
     if (text) {
       chunks.push(text);
+      extractedFieldNames.add('url-metadata-pagamento');
+      extractedFieldCount += 1;
       totalLength += text.length + 1;
     }
   }
 
-  return chunks.join(' ');
+  const extractedText = chunks.join(' ');
+  if (diagnostics && typeof diagnostics === 'object') {
+    diagnostics.camposTextoExtraidos = [...extractedFieldNames].slice(0, 40);
+    diagnostics.quantidadeCamposTexto = extractedFieldCount;
+    diagnostics.caracteresExtraidos = extractedText.length;
+    diagnostics.urlsExtraidasMetadadosPagamento = paymentUrls.length;
+  }
+  return extractedText;
 }
 
 /**
@@ -409,7 +477,7 @@ function extractMessageTextForLinkDetection(messageContent, maxLength = 12000) {
  * a uma mensagem antiga que continha uma referência externa.
  */
 function extrairGruposMencionadosExternos(messageContent, currentGroupJid) {
-  const root = unwrapMessageContent(messageContent);
+  const layers = getMessageContentLayers(messageContent);
   const current = typeof currentGroupJid === 'string' ? currentGroupJid.trim().toLowerCase() : '';
   const found = new Set();
   const visited = new WeakSet();
@@ -437,13 +505,13 @@ function extrairGruposMencionadosExternos(messageContent, currentGroupJid) {
     }
   }
 
-  visit(root);
+  for (const layer of layers) visit(layer);
   return [...found];
 }
 
 /** Cartão nativo de convite é um link mesmo quando não há URL no texto. */
 function hasNativeGroupInviteMessage(messageContent, currentGroupJid = null) {
-  const root = unwrapMessageContent(messageContent);
+  const layers = getMessageContentLayers(messageContent);
   const visited = new WeakSet();
 
   function visit(value, depth = 0) {
@@ -468,11 +536,12 @@ function hasNativeGroupInviteMessage(messageContent, currentGroupJid = null) {
     );
   }
 
-  return visit(root);
+  return layers.some(layer => visit(layer));
 }
 
 module.exports = {
   normalizarTextoParaDeteccaoLinks,
+  getLinkTextNormalizationDiagnostics,
   extractMessageTextForLinkDetection,
   getPaymentLinkMetadataDiagnostics,
   extrairGruposMencionadosExternos,

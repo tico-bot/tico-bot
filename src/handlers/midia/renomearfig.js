@@ -62,6 +62,7 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
     return false;
   }
 
+  let stickerSent = false;
   try {
     const downloader = dependencies.downloadMediaMessage || downloadMediaMessage;
     const cachedSoundSticker = getCachedSoundStickerForQuote(jid, contextInfo);
@@ -111,11 +112,41 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
       logger,
       commandLabel,
     });
+    stickerSent = true;
 
-    if (senderJid) registrarSticker(senderJid, jid, stickerCount);
-    await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
+    // A figurinha já foi enviada. Estatísticas e reacção são etapas auxiliares:
+    // uma falha nelas nunca deve ser apresentada como falha ao renomear.
+    if (senderJid) {
+      try {
+        const registerSticker = dependencies.registrarSticker || registrarSticker;
+        await registerSticker(senderJid, jid, stickerCount);
+      } catch (error) {
+        try {
+          logError('handleRenameStickerStats', error, 'A figurinha foi enviada, mas o contador não pôde ser actualizado');
+        } catch { /* logging must not change the send result */ }
+      }
+    }
+
+    try {
+      await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
+    } catch (error) {
+      try {
+        logError('handleRenameStickerReaction', error, 'A figurinha foi enviada, mas a reacção de confirmação falhou');
+      } catch { /* logging must not change the send result */ }
+    }
     return true;
   } catch (error) {
+    if (stickerSent) {
+      try {
+        logError(
+          creatorOnly ? 'handleRoubarFig' : renameOnly ? 'handleRenameSticker' : 'handleRenomearFig',
+          error,
+          'A figurinha já foi enviada; uma etapa secundária falhou',
+        );
+      } catch { /* do not report a sent sticker as a failed rename */ }
+      return true;
+    }
+
     logError(
       creatorOnly ? 'handleRoubarFig' : renameOnly ? 'handleRenameSticker' : 'handleRenomearFig',
       error,

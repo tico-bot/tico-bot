@@ -353,8 +353,21 @@ test('roteador regista a chegada de pagamentos antes da classificação e não e
   process.env.TICO_ANTILINK_PAYMENT_DIAGNOSTICS = 'true';
   console.info = (...args) => logs.push(args.join(' '));
 
+  const auditEvents = [];
+  const auditContext = {
+    incidenteId: 'incidente-router-principal',
+    correlacaoId: 'correlacao-router-principal',
+    mensagemId: msg.key.id,
+    grupoJid: group,
+    origemSocket: 'tico-principal',
+    tiposMensagem: ['extendedTextMessage', 'messageContextInfo'],
+  };
+
   try {
-    await router.handleMessage(makeSocket(), msg);
+    await router.handleMessage(makeSocket(), msg, {
+      antiLinkAudit: { registrarEtapaAntiLink: event => auditEvents.push(event) },
+      auditContext,
+    });
   } finally {
     if (previousEnv === undefined) delete process.env.TICO_ANTILINK_PAYMENT_DIAGNOSTICS;
     else process.env.TICO_ANTILINK_PAYMENT_DIAGNOSTICS = previousEnv;
@@ -365,5 +378,205 @@ test('roteador regista a chegada de pagamentos antes da classificação e não e
   assert.match(output, /router_received_payment/);
   assert.match(output, /messageCountable":true/);
   assert.match(output, /received_by_anti_link/);
+  assert.ok(auditEvents.some(event =>
+    event.etapa === 'extracao' && event.contexto?.origemSocket === 'tico-principal'
+  ));
+  assert.ok(auditEvents.some(event =>
+    event.etapa === 'identidade' && event.identidade?.estado === 'validada'
+  ));
   assert.doesNotMatch(output, /RouterSecretInvite123456|chat.whatsapp.com|5511999999999/);
+});
+
+test('Sentinela bane por identidade PN/LID validada quando o Tico principal não consegue apagar o pagamento', async () => {
+  const { proto } = require('@whiskeysockets/baileys');
+  const lid = '123456789012345@lid';
+  currentConfig = {
+    botAtivo: false,
+    antiLink: true,
+    antiLinkMode: 'adv_del',
+    antiLinkGp: false,
+    linksPermitidos: [],
+  };
+  router.invalidateGrupoConfigCache(group);
+  invalidateGroupMetadataCached(group);
+
+  const extendedText = proto.Message.ExtendedTextMessage.fromObject({
+    text: 'Payment message · Amount unavailable',
+    paymentLinkMetadata: {
+      provider: {
+        paramsJson: JSON.stringify({
+          url: 'https://site-malicioso.example/pagar',
+        }),
+      },
+    },
+  });
+  const msg = makeMessage('');
+  msg.key.id = 'sentinela-payment-delete-failure-' + require('node:crypto').randomUUID();
+  msg.key.participant = lid;
+  msg.key.participantPn = member;
+  msg.key.senderPn = member;
+  msg.key.senderLid = lid;
+  msg.key.participantLid = lid;
+  msg.message = { extendedTextMessage: extendedText };
+
+  const sock = makeSocket([
+    { id: lid, pn: member, admin: null, notify: 'Membro' },
+  ]);
+  sock.user = { id: 'bot@s.whatsapp.net' };
+  const originalSendMessage = sock.sendMessage.bind(sock);
+  const originalGroupParticipantsUpdate = sock.groupParticipantsUpdate.bind(sock);
+  const originalSlowMode = grupoHandler.verificarSlowMode;
+  grupoHandler.verificarSlowMode = async () => true;
+
+  sock.sendMessage = async (jid, payload, options) => {
+    if (payload?.delete) {
+      moderationOrder.push('delete');
+      throw new Error('a mensagem recebida pela Sentinela não está disponível no socket principal');
+    }
+    return originalSendMessage(jid, payload, options);
+  };
+  sock.groupParticipantsUpdate = async (jid, participants, action) => {
+    if (action === 'remove') moderationOrder.push('remove');
+    participantRemovals.push({ jid, participants, action });
+    return [{ jid: member, status: 200 }];
+  };
+
+  const auditEvents = [];
+  const auditContext = {
+    incidenteId: 'incidente-router-sentinela',
+    correlacaoId: 'correlacao-router-sentinela',
+    mensagemId: msg.key.id,
+    grupoJid: group,
+    origemSocket: 'sentinela',
+    tiposMensagem: ['extendedTextMessage', 'messageContextInfo'],
+  };
+
+  try {
+    const result = await router.processObservedMessageForFilters(sock, msg, {
+      antiLinkAudit: { registrarEtapaAntiLink: event => auditEvents.push(event) },
+      auditContext,
+    });
+
+    assert.ok(auditEvents.some(event =>
+      event.etapa === 'extracao' && event.contexto?.origemSocket === 'sentinela'
+    ));
+    assert.ok(auditEvents.some(event =>
+      event.etapa === 'identidade' && event.identidade?.tipoRemetente === 'lid'
+    ));
+    assert.equal(result.handled, true);
+    assert.equal(result.result.banFallbackAttempted, true);
+    assert.equal(result.result.removed, true);
+    assert.equal(result.result.deleted, false);
+    assert.deepEqual(moderationOrder, ['delete', 'remove']);
+    assert.equal(participantRemovals.length, 1);
+    assert.deepEqual(participantRemovals[0].participants, [lid]);
+    assert.ok(sentMessages.some(payload =>
+      typeof payload?.text === 'string' &&
+      /foi removido/.test(payload.text) &&
+      /não consegui apagar/.test(payload.text)
+    ));
+  } finally {
+    grupoHandler.verificarSlowMode = originalSlowMode;
+  }
+});
+
+test('evento principal seguido da Sentinela deduplica a mensagem sem perder o banimento de contingência', async () => {
+  currentConfig = {
+    botAtivo: false,
+    antiLink: true,
+    antiLinkMode: 'adv_del',
+    antiLinkGp: false,
+    linksPermitidos: [],
+    antiFloodAtivo: false,
+    slowModeAtivo: false,
+    atividadeSemanalAtiva: false,
+  };
+  router.invalidateGrupoConfigCache(group);
+  invalidateGroupMetadataCached(group);
+
+  const msg = makeMessage('https://site-malicioso.example/oferta');
+  msg.key.id = 'sentinela-after-main-' + require('node:crypto').randomUUID();
+
+  const sock = makeSocket();
+  const originalSendMessage = sock.sendMessage.bind(sock);
+  const originalSlowMode = grupoHandler.verificarSlowMode;
+  grupoHandler.verificarSlowMode = async () => true;
+  sock.sendMessage = async (jid, payload, options) => {
+    if (payload?.delete) {
+      moderationOrder.push('delete');
+      throw new Error('falha de exclusão');
+    }
+    return originalSendMessage(jid, payload, options);
+  };
+
+  try {
+    await router.handleMessage(sock, msg);
+    sock.user = { id: 'bot@s.whatsapp.net' };
+    await router.processObservedMessageForFilters(sock, msg);
+
+    assert.deepEqual(moderationOrder, ['delete', 'remove']);
+    assert.equal(participantRemovals.filter(entry => entry.action === 'remove').length, 1);
+    assert.equal(sentMessages.filter(payload =>
+      typeof payload?.text === 'string' && /foi removido/.test(payload.text)
+    ).length, 1);
+  } finally {
+    grupoHandler.verificarSlowMode = originalSlowMode;
+  }
+});
+
+
+test('Sentinela forwards non-countable payment metadata to Anti-Link', async () => {
+  currentConfig = {
+    botAtivo: false,
+    antiLink: true,
+    antiLinkMode: 'adv_del',
+    antiLinkGp: false,
+    linksPermitidos: [],
+    antiFloodAtivo: false,
+    slowModeAtivo: false,
+    atividadeSemanalAtiva: false,
+  };
+  router.invalidateGrupoConfigCache(group);
+  invalidateGroupMetadataCached(group);
+
+  const msg = makeMessage('');
+  msg.key.id = 'sentinela-non-countable-payment-' + require('node:crypto').randomUUID();
+  msg.message = {
+    paymentLinkMetadata: {
+      provider: {
+        paramsJson: JSON.stringify({
+          url: 'https://site-malicioso.example/pagar',
+        }),
+      },
+    },
+  };
+
+  const { isCountableMessageContent } = require('../src/utils/message-content');
+  assert.equal(isCountableMessageContent(msg.message), false);
+
+  const sock = makeSocket();
+  sock.user = { id: 'bot@s.whatsapp.net' };
+  const originalSendMessage = sock.sendMessage.bind(sock);
+  sock.sendMessage = async (jid, payload, options) => {
+    if (payload?.delete) {
+      moderationOrder.push('delete');
+      throw new Error('mensagem observada apenas pela Sentinela');
+    }
+    return originalSendMessage(jid, payload, options);
+  };
+
+  const result = await router.processObservedMessageForFilters(sock, msg);
+
+  assert.equal(result.handled, true);
+  assert.equal(result.result.banFallbackAttempted, true);
+  assert.equal(result.result.removed, true);
+  assert.equal(result.result.deleted, false);
+  assert.deepEqual(moderationOrder, ['delete', 'remove']);
+  assert.equal(participantRemovals.length, 1);
+  assert.deepEqual(participantRemovals[0].participants, [member]);
+  assert.ok(sentMessages.some(payload =>
+    typeof payload?.text === 'string' &&
+    /foi removido/.test(payload.text) &&
+    /n?o consegui apagar/.test(payload.text)
+  ));
 });

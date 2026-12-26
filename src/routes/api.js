@@ -21,6 +21,12 @@ const { resolveDisplayName, validarNomeExibicao } = require('../utils/identity')
 const { getCarteira, alterarGold, transferirGold, formatarSaldo } = require('../utils/carteira');
 const { mapParaObjeto, somarMap } = require('../utils/mapas');
 const authInput = require('../services/tico-security/auth-input');
+const {
+  listarIncidentesAuditoria,
+  obterEventosAuditoria,
+  parseTimelineLimit,
+  parseTimelineCursor,
+} = require('../services/tico-security/anti-link-audit-query');
 const { resolverDestinoInventarioAdmin, listarInventarioAdmin } = require('../utils/adminInventory');
 const { calcularTotalMensagens, calcularTotalAcumulado } = require('../utils/message-count');
 const { nomeExibicaoSeguro, telefoneExibicaoSeguro, dadosPublicosUsuario } = require('../utils/public-user');
@@ -2516,6 +2522,76 @@ router.delete('/admin/grupo/:jid/gold/reset', adminAuth, async (req, res) => {
   } catch (err) {
     console.error('[API] DELETE /admin/grupo/:jid/gold/reset:', err);
     return res.status(500).json({ error: 'Erro interno.' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AUDITORIA ANTI-LINK — consulta administrativa, sem mutações.
+// Os serializers devolvem apenas campos operacionais allowlisted.
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/admin/anti-link-audit/incidentes', adminAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store, private');
+  try {
+    const BotLog = require('../models/BotLog');
+    if (BotLog.db?.readyState !== 1) {
+      return res.status(503).json({ error: 'A auditoria está temporariamente indisponível.' });
+    }
+    const resultado = await listarIncidentesAuditoria(BotLog, req.query || {});
+    return res.json(resultado);
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof RangeError) {
+      return res.status(400).json({ error: error.message });
+    }
+    console.error('[API AntiLinkAudit] GET incidentes:', error?.stack || error);
+    return res.status(500).json({ error: 'Não foi possível consultar os incidentes da auditoria.' });
+  }
+});
+
+router.get('/admin/anti-link-audit/incidentes/:incidenteId', adminAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store, private');
+  try {
+    const BotLog = require('../models/BotLog');
+    if (BotLog.db?.readyState !== 1) {
+      return res.status(503).json({ error: 'A auditoria está temporariamente indisponível.' });
+    }
+    const limite = parseTimelineLimit(req.query || {});
+    const cursor = parseTimelineCursor(req.query || {});
+    const incidenteId = String(req.params.incidenteId || '');
+    const resultado = await obterEventosAuditoria(BotLog, { incidenteId, limite, cursor });
+    if (!resultado.total) {
+      return res.status(404).json({ error: 'Incidente de auditoria não encontrado.' });
+    }
+    return res.json({ incidenteId, ...resultado });
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof RangeError) {
+      return res.status(400).json({ error: error.message });
+    }
+    console.error('[API AntiLinkAudit] GET incidente:', error?.stack || error);
+    return res.status(500).json({ error: 'Não foi possível consultar a linha temporal do incidente.' });
+  }
+});
+
+router.get('/admin/anti-link-audit/correlacao/:correlacaoId', adminAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store, private');
+  try {
+    const BotLog = require('../models/BotLog');
+    if (BotLog.db?.readyState !== 1) {
+      return res.status(503).json({ error: 'A auditoria está temporariamente indisponível.' });
+    }
+    const limite = parseTimelineLimit(req.query || {});
+    const cursor = parseTimelineCursor(req.query || {});
+    const correlacaoId = String(req.params.correlacaoId || '');
+    const resultado = await obterEventosAuditoria(BotLog, { correlacaoId, limite, cursor });
+    if (!resultado.total) {
+      return res.status(404).json({ error: 'Correlação de auditoria não encontrada.' });
+    }
+    return res.json({ correlacaoId, ...resultado });
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof RangeError) {
+      return res.status(400).json({ error: error.message });
+    }
+    console.error('[API AntiLinkAudit] GET correlação:', error?.stack || error);
+    return res.status(500).json({ error: 'Não foi possível consultar a correlação da auditoria.' });
   }
 });
 

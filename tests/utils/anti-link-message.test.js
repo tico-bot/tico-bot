@@ -390,3 +390,53 @@ test('extrai metadados de pagamento dentro de linkPreviewMetadata e ignora JSON 
   assert.equal(diagnostics.providerParamsParsed, false);
   assert.equal(diagnostics.urlFieldCount, 0);
 });
+
+
+test('analisa metadados e convites que estão nos envelopes externos da mensagem', () => {
+  const outerInvite = {
+    ephemeralMessage: {
+      message: {
+        extendedTextMessage: {
+          text: 'Texto dentro do envelope',
+        },
+      },
+    },
+    paymentLinkMetadata: {
+      provider: {
+        paramsJson: JSON.stringify({
+          originalUrl: 'https://chat.whatsapp.com/OuterPaymentInvite123456',
+        }),
+      },
+    },
+  };
+
+  const extracted = extractMessageTextForLinkDetection(outerInvite);
+  assert.match(extracted, /Texto dentro do envelope/);
+  assert.equal(extracted.includes('chat.whatsapp.com/OuterPaymentInvite123456'), true);
+
+  const diagnostics = getPaymentLinkMetadataDiagnostics(outerInvite);
+  assert.equal(diagnostics.hasPaymentLinkMetadata, true);
+  assert.equal(diagnostics.providerParamsPresent, true);
+  assert.equal(diagnostics.providerParamsParsed, true);
+
+  const wrappedNativeInvite = {
+    ephemeralMessage: {
+      message: { conversation: 'Convite enviado' },
+    },
+    groupInviteMessage: {
+      inviteCode: 'OuterNativeInvite123456',
+      groupJid: OTHER,
+    },
+  };
+  assert.equal(hasNativeGroupInviteMessage(wrappedNativeInvite, CURRENT), true);
+
+  const wrappedMention = {
+    ephemeralMessage: {
+      message: { conversation: 'Veja o grupo' },
+    },
+    contextInfo: {
+      groupMentions: [{ groupJid: OTHER, groupSubject: 'Grupo externo' }],
+    },
+  };
+  assert.deepEqual(extrairGruposMencionadosExternos(wrappedMention, CURRENT), [OTHER]);
+});

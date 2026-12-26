@@ -34,6 +34,11 @@ const TICO_VIP_INCLUDED_GROUPS = Object.freeze([
     name: '𝐔𝐍𝐈𝐀̃𝐎 𝐃𝐎𝐒 𝟕',
     ownerJid: OWNER_JID,
   }),
+  Object.freeze({
+    groupId: '120363414994479898@g.us',
+    name: 'suruba goletiva',
+    ownerJid: OWNER_JID,
+  }),
 ]);
 
 function isIncludedVipGroup(groupId) {

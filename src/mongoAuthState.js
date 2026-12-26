@@ -18,6 +18,29 @@ function getAuthStorageId(id, instanceId = null) {
   return namespace + String(id || '');
 }
 
+function normalizeAuthNamespace(namespace) {
+  const value = namespace == null ? AUTH_NAMESPACE : String(namespace);
+  if (value && !/^[a-z0-9][a-z0-9:_-]{0,100}$/i.test(value)) {
+    throw new TypeError('Namespace de autenticação inválido.');
+  }
+  return value;
+}
+
+function isAuthStorageIdInNamespace(storageId, namespace) {
+  const id = String(storageId || '');
+  const prefix = normalizeAuthNamespace(namespace);
+  // Os registos antigos do número principal não têm prefixo. Os demais
+  // números usam namespaces explícitos, separados por dois-pontos.
+  return prefix ? id.startsWith(prefix) : !/^[^:]+:/.test(id);
+}
+
+function buildAuthNamespaceFilter(namespace) {
+  const prefix = normalizeAuthNamespace(namespace);
+  return prefix
+    ? { _id: { $regex: new RegExp('^' + escapeRegex(prefix)) } }
+    : { _id: { $not: /^[^:]+:/ } };
+}
+
 function escapeRegex(value) {
   const escapable = '\\^$.*+?()[]{}|';
   return Array.from(String(value || ''), character =>
@@ -114,17 +137,20 @@ async function withAuthRetry(operation, label) {
 
 // ─── useMongoAuthState ────────────────────────────────────────────────────────
 
-async function useMongoAuthState({ onStorageError } = {}) {
+async function useMongoAuthState({ onStorageError, namespace: namespaceOption } = {}) {
   // O socket nunca deve iniciar sem confirmar que este processo é o único
   // proprietário do estado criptográfico partilhado.
   await assertLockOwnership();
+
+  const authNamespace = normalizeAuthNamespace(namespaceOption);
+  const storageIdFor = id => authNamespace + String(id || '');
 
   function reportStorageError(error, operation) {
     try { onStorageError?.(error, operation); } catch {}
   }
 
   async function readJson(id) {
-    const storageId = getAuthStorageId(id);
+    const storageId = storageIdFor(id);
     const cached = keyCache.get(storageId);
     if (cached !== undefined) { stats.cacheHits++; return cached; }
     stats.cacheMiss++;
@@ -137,12 +163,12 @@ async function useMongoAuthState({ onStorageError } = {}) {
   async function readData(id) {
     const json = await readJson(id);
     if (json == null) return null;
-    return parseAuthData(getAuthStorageId(id), json);
+    return parseAuthData(storageIdFor(id), json);
   }
 
   async function writeData(id, data) {
     const json = JSON.stringify(data, BufferJSON.replacer);
-    const storageId = getAuthStorageId(id);
+    const storageId = storageIdFor(id);
     try {
       return await enqueueAuthWrite(async () => {
         await withAuthRetry(
@@ -161,9 +187,7 @@ async function useMongoAuthState({ onStorageError } = {}) {
 
   let creds = await readData('creds');
   if (!creds) {
-    const authRecordsFilter = AUTH_NAMESPACE
-      ? { _id: { $regex: new RegExp('^' + escapeRegex(AUTH_NAMESPACE)) } }
-      : {};
+    const authRecordsFilter = buildAuthNamespaceFilter(authNamespace);
     const storedRecords = await AuthData.countDocuments(authRecordsFilter);
     assertAuthStateConsistency(creds, storedRecords);
     creds = initAuthCreds();
@@ -197,7 +221,7 @@ async function useMongoAuthState({ onStorageError } = {}) {
         // O Baileys 7.2 usa listIds para eliminar todos os segredos de mensagens
         // associados a uma conversa quando o histórico é limpo ou apagado.
         async *listIds(type) {
-          const prefix = `${AUTH_NAMESPACE}${type}-`;
+          const prefix = `${authNamespace}${type}-`;
           let cursor;
           try {
             await authWriteQueue;
@@ -223,7 +247,7 @@ async function useMongoAuthState({ onStorageError } = {}) {
 
           for (const [type, ids] of Object.entries(data)) {
             for (const [id, val] of Object.entries(ids)) {
-              const docId = getAuthStorageId(`${type}-${id}`);
+              const docId = storageIdFor(`${type}-${id}`);
               if (val != null) {
                 const json = JSON.stringify(val, BufferJSON.replacer);
                 ops.push({ updateOne: { filter: { _id: docId }, update: { $set: { data: json } }, upsert: true } });
@@ -248,7 +272,7 @@ async function useMongoAuthState({ onStorageError } = {}) {
                 depois.forEach(fn => fn());
               } catch (error) {
                 for (const [type, ids] of Object.entries(data)) {
-                  for (const id of Object.keys(ids)) keyCache.delete(`${type}-${id}`);
+                  for (const id of Object.keys(ids)) keyCache.delete(storageIdFor(`${type}-${id}`));
                 }
                 throw error;
               }
@@ -264,20 +288,15 @@ async function useMongoAuthState({ onStorageError } = {}) {
   };
 }
 
-async function clearMongoAuthState() {
-  // Mesmo o fluxo de logout só pode apagar a sessão se ainda for o dono
-  // exclusivo do lock. Um processo antigo jamais pode limpar a sessão nova.
+async function clearMongoAuthState({ namespace: namespaceOption } = {}) {
+  // Cada número só pode limpar o próprio namespace. O número principal mantém
+  // as chaves legadas sem prefixo; isso impede que seu logout apague a Sentinela.
+  const authNamespace = normalizeAuthNamespace(namespaceOption);
   await enqueueAuthWrite(async () => {
-    const filter = AUTH_NAMESPACE
-      ? { _id: { $regex: new RegExp('^' + escapeRegex(AUTH_NAMESPACE)) } }
-      : {};
+    const filter = buildAuthNamespaceFilter(authNamespace);
     await withAuthRetry(() => AuthData.deleteMany(filter), 'limpar credenciais');
-    if (!AUTH_NAMESPACE) {
-      keyCache.clear();
-    } else {
-      for (const key of [...keyCache.keys()]) {
-        if (key.startsWith(AUTH_NAMESPACE)) keyCache.delete(key);
-      }
+    for (const key of [...keyCache.keys()]) {
+      if (isAuthStorageIdInNamespace(key, authNamespace)) keyCache.delete(key);
     }
   });
   console.log('🧹 Credenciais da sessão do WhatsApp limpas com sucesso no MongoDB.');
@@ -329,4 +348,7 @@ module.exports = {
   _assertAuthStateConsistency: assertAuthStateConsistency,
   _resolveAuthNamespace: resolveAuthNamespace,
   _getAuthStorageId: getAuthStorageId,
+  _normalizeAuthNamespace: normalizeAuthNamespace,
+  _buildAuthNamespaceFilter: buildAuthNamespaceFilter,
+  _isAuthStorageIdInNamespace: isAuthStorageIdInNamespace,
 };

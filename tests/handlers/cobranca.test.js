@@ -1644,7 +1644,7 @@ test('minhamensalidade orienta a obter o ID do grupo com o comando idgrupo', asy
   assert.match(message, /!renovar 120363000000000088@g\.us/);
 });
 
-test('minhamensalidade apresenta os seis grupos incluídos como VIP permanente e sem vencimento', async () => {
+test('minhamensalidade apresenta os sete grupos incluídos como VIP permanente e sem vencimento', async () => {
   const sent = [];
   const ownerJid = '5565993354137@s.whatsapp.net';
   const sock = { sendMessage: async (...args) => sent.push(args) };
@@ -1667,8 +1667,9 @@ test('minhamensalidade apresenta os seis grupos incluídos como VIP permanente e
   assert.match(message, /𝐋𝐈𝐕𝐈𝐄𝐒/);
   assert.match(message, /Chat'da resenha/);
   assert.match(message, /𝐔𝐍𝐈𝐀̃𝐎 𝐃𝐎𝐒 𝟕/);
-  assert.equal((message.match(/Sem mensalidade, renovação ou vencimento/g) || []).length, 6);
-  assert.equal((message.match(/Tico VIP permanente/g) || []).length, 6);
+  assert.match(message, /suruba goletiva/);
+  assert.equal((message.match(/Sem mensalidade, renovação ou vencimento/g) || []).length, 7);
+  assert.equal((message.match(/Tico VIP permanente/g) || []).length, 7);
   assert.match(message, /Acesso permanente/);
   assert.match(message, /!menuvip/);
 });
@@ -1683,6 +1684,8 @@ test('a manutenção de cobrança nunca expira nem remove os grupos VIP incluíd
     '120363431499204883@g.us',
     '120363428035975980@g.us',
     '120363412598798040@g.us',
+    '120363412361310676@g.us',
+    '120363414994479898@g.us',
   ];
   await billing.processBillingMaintenance({
     sendMessage: async () => { messages += 1; },

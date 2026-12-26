@@ -137,26 +137,36 @@ async function sendStickerWithSound({
   // Baileys normally returns the generated message. Lightweight socket adapters
   // and tests may omit it, so verify/cache only when that envelope is available.
   if (sentSticker?.message) {
-    const sentContent = unwrapMessageContent(sentSticker.message);
-    sentAudioMessage = sentContent?.stickerMessage?.audioMessage || null;
+    try {
+      const sentContent = unwrapMessageContent(sentSticker.message);
+      sentAudioMessage = sentContent?.stickerMessage?.audioMessage || null;
 
-    if (!sentAudioMessage) {
-      throw new Error('Baileys returned the sticker without AudioMessage in the final envelope.');
+      if (!sentAudioMessage) {
+        throw new Error('Baileys returned the sticker without AudioMessage in the final envelope.');
+      }
+      if (!sentAudioMessage.streamingSidecar?.length) {
+        throw new Error('Baileys returned the sound sticker without streamingSidecar.');
+      }
+
+      console.log(
+        '[SoundSticker] ' + commandLabel + ' sound envelope verified: ' +
+        'format=' + (sentAudioMessage.mimetype || 'unknown') +
+        ' duration=' + (sentAudioMessage.seconds || 'unknown') + 's' +
+        ' bytes=' + (sentAudioMessage.fileLength || 'unknown') +
+        ' sidecar=' + sentAudioMessage.streamingSidecar.length + ' bytes'
+      );
+
+      cacheSoundStickerMessage(sentSticker);
+      envelopeVerified = true;
+    } catch (error) {
+      // A falha de inspecção/cache acontece depois do envio. Não a propague:
+      // isso faria o handler afirmar que a figurinha não foi enviada.
+      console.warn(
+        '[SoundSticker] ' + commandLabel +
+        ' sticker was sent, but its audio envelope could not be verified: ' +
+        (error?.message || error)
+      );
     }
-    if (!sentAudioMessage.streamingSidecar?.length) {
-      throw new Error('Baileys returned the sound sticker without streamingSidecar.');
-    }
-
-    console.log(
-      '[SoundSticker] ' + commandLabel + ' sound envelope verified: ' +
-      'format=' + (sentAudioMessage.mimetype || 'unknown') +
-      ' duration=' + (sentAudioMessage.seconds || 'unknown') + 's' +
-      ' bytes=' + (sentAudioMessage.fileLength || 'unknown') +
-      ' sidecar=' + sentAudioMessage.streamingSidecar.length + ' bytes'
-    );
-
-    cacheSoundStickerMessage(sentSticker);
-    envelopeVerified = true;
   }
 
   return {

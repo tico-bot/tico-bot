@@ -9,8 +9,8 @@ const enviarBufferPeloSocket = (sock, jid, payload, opcoes) => sock.sendMessage(
 const LARGURA_ARVORE = 1080;
 const ALTURA_MAXIMA_ARVORE = 1800;
 const MAX_PARTICIPANTES_VISIVEIS = 30;
-const MAX_FOTO_BYTES = 40 * 1024;
 const MAX_TOTAL_FOTOS_BYTES = 300 * 1024;
+const MAX_FOTO_BYTES = Math.floor(MAX_TOTAL_FOTOS_BYTES / MAX_PARTICIPANTES_VISIVEIS);
 const OPCOES_RENDER = Object.freeze({
   width: LARGURA_ARVORE,
   viewportHeight: 1500,

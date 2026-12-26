@@ -230,3 +230,26 @@ test('expira entradas pelo TTL e aplica limites por grupo e no total', async () 
   assert.match(socket.sent[0].payload.text, /Terceira/u);
   assert.match(socket.sent[0].payload.text, /Alterada/u);
 });
+
+
+test('deduplica a mesma edição recebida simultaneamente pelos sockets Admin e Sentinela', async () => {
+  const service = createAntiEditService({
+    getGroupConfig: async () => {
+      await new Promise(resolve => setImmediate(resolve));
+      return { antiEditAtivo: true };
+    },
+    logger: { warn() {}, error() {} },
+  });
+  const socket = createSocket();
+  await service.captureMessage(createTextMessage('cross-session-edit', 'Texto original'));
+  const update = createEditUpdate('cross-session-edit', 'Texto editado');
+
+  await Promise.all([
+    service.handleMessagesUpdate(socket, [update]),
+    service.handleMessagesUpdate(socket, [update]),
+  ]);
+
+  assert.equal(socket.sent.length, 1);
+  assert.match(socket.sent[0].payload.text, /Texto original/u);
+  assert.match(socket.sent[0].payload.text, /Texto editado/u);
+});

@@ -309,3 +309,40 @@ test('valida datas de aniversário e calcula idade no aniversário correcto', ()
   assert.equal(formatarDataAniversario('31/02/2000', hoje), '');
   assert.equal(formatarDataAniversario('12/13/2000', hoje), '');
 });
+
+
+test('usa preview como fallback depois de esgotar as fotografias image dos aliases', async () => {
+  const chamadas = [];
+  const imagem = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZcAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const sock = {
+    async profilePictureUrl(jid, tipo) {
+      chamadas.push([jid, tipo]);
+      if (tipo === 'image') throw new Error('Imagem HD indisponível');
+      return 'https://pps.whatsapp.net/profile-preview';
+    },
+  };
+  const fetchFake = async () => ({
+    ok: true,
+    headers: { get: () => String(imagem.length) },
+    arrayBuffer: async () => imagem.buffer.slice(imagem.byteOffset, imagem.byteOffset + imagem.byteLength),
+  });
+
+  const foto = await obterFotoPerfil(
+    sock,
+    { resolvedJid: 'user@s.whatsapp.net', lidJid: 'user@lid' },
+    null,
+    fetchFake,
+    ['image', 'preview'],
+  );
+
+  assert.deepEqual(chamadas, [
+    ['user@s.whatsapp.net', 'image'],
+    ['user@lid', 'image'],
+    ['user@s.whatsapp.net', 'preview'],
+  ]);
+  assert.ok(Buffer.isBuffer(foto.buffer));
+  assert.equal(foto.mimetype, 'image/png');
+});

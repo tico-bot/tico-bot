@@ -106,6 +106,7 @@ test('preserva o acesso permanente dos grupos incluídos no Tico VIP', async () 
     '120363409568918044@g.us',
     '120363428035975980@g.us',
     '120363412598798040@g.us',
+    '120363414994479898@g.us',
   ]) {
     assert.equal(await getGroupAccessStatus(includedGroupId, { Subscription, now }), 'full');
   }

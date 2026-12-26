@@ -73,7 +73,13 @@ function detectarMimeImagem(buffer) {
 
 const MAX_PROFILE_IMAGE_BYTES = 320 * 1024;
 
-async function obterFotoPerfil(sock, userInfo = {}, alvoJid = null, fetchImpl = globalThis.fetch) {
+async function obterFotoPerfil(
+  sock,
+  userInfo = {},
+  alvoJid = null,
+  fetchImpl = globalThis.fetch,
+  tiposFoto = ['image'],
+) {
   if (typeof sock?.profilePictureUrl !== 'function' || typeof fetchImpl !== 'function') return null;
 
   const candidatos = [...new Set([
@@ -83,29 +89,38 @@ async function obterFotoPerfil(sock, userInfo = {}, alvoJid = null, fetchImpl = 
     userInfo.lidJid,
     alvoJid,
   ].filter(value => typeof value === 'string' && value.trim()))];
+  const tiposPermitidos = [...new Set(
+    (Array.isArray(tiposFoto) ? tiposFoto : ['image'])
+      .filter(tipo => tipo === 'image' || tipo === 'preview')
+  )];
+  const tipos = tiposPermitidos.length ? tiposPermitidos : ['image'];
 
-  for (const candidato of candidatos) {
-    try {
-      const urlFoto = await sock.profilePictureUrl(candidato, 'image');
-      if (typeof urlFoto !== 'string' || !urlFoto.trim()) continue;
-      const url = new URL(urlFoto);
-      if (url.protocol !== 'https:') continue;
+  // Primeiro tenta a versão de maior qualidade em todos os aliases PN/LID.
+  // O preview só é consultado depois, como fallback para contas sem imagem HD.
+  for (const tipo of tipos) {
+    for (const candidato of candidatos) {
+      try {
+        const urlFoto = await sock.profilePictureUrl(candidato, tipo);
+        if (typeof urlFoto !== 'string' || !urlFoto.trim()) continue;
+        const url = new URL(urlFoto);
+        if (url.protocol !== 'https:') continue;
 
-      const response = await fetchImpl(url.toString(), {
-        redirect: 'follow',
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!response?.ok) continue;
-      const contentLength = Number(response.headers?.get?.('content-length') || 0);
-      if (contentLength > MAX_PROFILE_IMAGE_BYTES) continue;
+        const response = await fetchImpl(url.toString(), {
+          redirect: 'follow',
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!response?.ok) continue;
+        const contentLength = Number(response.headers?.get?.('content-length') || 0);
+        if (contentLength > MAX_PROFILE_IMAGE_BYTES) continue;
 
-      const buffer = Buffer.from(await response.arrayBuffer());
-      if (!buffer.length || buffer.length > MAX_PROFILE_IMAGE_BYTES) continue;
-      const mime = detectarMimeImagem(buffer);
-      if (!mime) continue;
-      return { buffer, mimetype: mime };
-    } catch {
-      // O WhatsApp pode negar a foto para um alias; tenta o próximo PN/LID.
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (!buffer.length || buffer.length > MAX_PROFILE_IMAGE_BYTES) continue;
+        const mime = detectarMimeImagem(buffer);
+        if (!mime) continue;
+        return { buffer, mimetype: mime };
+      } catch {
+        // O WhatsApp pode negar uma variante ou um alias; tenta o próximo.
+      }
     }
   }
 

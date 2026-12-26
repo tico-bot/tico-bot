@@ -76,7 +76,13 @@ const relacionamentoHandler = require('./handlers/relacionamento');
 
 // ─── Router & Handlers ────────────────────────────────────────────────────────
 // Fix #3: Conectado ao router.js modular!
-const { handleMessage, setBotJid, contactNames } = require('./router');
+const {
+  handleMessage,
+  processObservedMessageForFilters,
+  setBotJid,
+  contactNames,
+} = require('./router');
+const { createTicoSentinelaRuntime } = require('./services/tico-sentinela');
 const republicaScheduler = require('./handlers/republica');
 const { processarBemVindo }       = require('./handlers/grupo');
 const { shouldProcessMessageUpsert } = require('./handlers/utilidade/play-interactive');
@@ -98,8 +104,14 @@ const downloadsHandler                                               = require('
 // ─── Tico Logger ─────────────────────────────────────────────────────────────
 const BotLog = require('./models/BotLog');
 const { createBotLogger } = require('./services/tico-logger');
+const { createAntiLinkAuditLogger } = require('./services/tico-security/anti-link-audit');
 const ticoLogger = createBotLogger({ mongoose, BotLog });
 ticoLogger.install();
+const antiLinkAudit = createAntiLinkAuditLogger({
+  BotLog,
+  logger: console,
+  enabled: String(process.env.TICO_ANTILINK_AUDIT_MODE || '').trim().toLowerCase() === 'investigation',
+});
 
 // Mantém os métodos originais para logs internos do runtime e do Baileys.
 const { log: _log, warn: _warn, error: _err } = ticoLogger.raw;
@@ -109,9 +121,64 @@ if (!fs.existsSync(SESSION_DIR)) fs.mkdirSync(SESSION_DIR, { recursive: true });
 const QR_CODE_FILE = path.resolve(__dirname, '..', TICO_INSTANCE_CONFIG.qrCodeFile);
 
 let _botSock = null;
+let _sentinelaRuntime = null;
 let _instanceLockLost = false;
 let _gracefulShutdownRequested = false;
 let _instanceHeartbeatTimer = null;
+
+function isSentinelaEnabled() {
+  return TICO_INSTANCE_CONFIG.role === 'primary' &&
+    String(process.env.TICO_SENTINELA_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
+}
+
+async function startTicoSentinelaRuntime() {
+  if (!isSentinelaEnabled() || _sentinelaRuntime) return false;
+
+  const sentinelaLogger = {
+    log: (...args) => console.log(...args),
+    warn: (...args) => console.warn(...args),
+    error: (...args) => console.error(...args),
+    baileys: pino({ level: 'error' }),
+  };
+  const runtime = createTicoSentinelaRuntime({
+    makeWASocket,
+    resolveWhatsAppVersion: () => resolveWhatsAppVersion({
+      fetchBaileysVersion: fetchLatestBaileysVersion,
+      excludeVersions: [..._rejectedWaVersions],
+    }),
+    useMongoAuthState,
+    clearMongoAuthState,
+    getAdminSocket: () => _botSock,
+    processObservedMessageForFilters,
+    antiLinkAudit,
+    antiDeleteService,
+    antiEditService,
+    QRCode,
+    Boom,
+    DisconnectReason,
+    logger: sentinelaLogger,
+  });
+  _sentinelaRuntime = runtime;
+  try {
+    return await runtime.start();
+  } catch (error) {
+    console.error('[Tico Sentinela] Não foi possível iniciar a sessão observadora:', error?.message || error);
+    return false;
+  }
+}
+
+async function stopTicoSentinelaRuntime() {
+  const runtime = _sentinelaRuntime;
+  _sentinelaRuntime = null;
+  if (!runtime) return false;
+  try {
+    await runtime.stop();
+    return true;
+  } catch (error) {
+    console.error('[Tico Sentinela] Falha ao encerrar a sessão observadora:', error?.message || error);
+    return false;
+  }
+}
 
 function reportInstanceHealth(connectionStatus) {
   if (TICO_INSTANCE_CONFIG.role !== 'secondary' ||
@@ -182,7 +249,10 @@ const runtimeShutdown = createFatalShutdown({
   setSocket: socket => { _botSock = socket; },
   releaseLock,
   processRef: process,
-  beforeExit: cleanupManagedCommunityRuntime,
+  beforeExit: async () => {
+    await stopTicoSentinelaRuntime();
+    await cleanupManagedCommunityRuntime();
+  },
   logger: console,
 });
 const encerrarPorFalhaDeEstado = runtimeShutdown.shutdown;
@@ -224,6 +294,7 @@ registerProcessGuards({
     try { activeSocket?.end?.(new Error('Encerramento solicitado pelo gerenciador de instâncias.')); } catch (error) {
       console.error('[Runtime] Falha ao fechar o socket WhatsApp:', error?.message || error);
     }
+    await stopTicoSentinelaRuntime();
 
     saveData();
     stopPersistence();
@@ -434,6 +505,7 @@ async function startBot() {
     shouldProcessMessageUpsert,
     isDuplicateMessageUpsert,
     handleMessage,
+    antiLinkAudit,
     logger: console,
   });
 
@@ -475,6 +547,7 @@ async function startBot() {
 
       if (code === DisconnectReason.connectionReplaced) {
         console.error('🚨 CONEXÃO SUBSTITUÍDA (440). Parando...');
+        await stopTicoSentinelaRuntime();
         await releaseLock();
         process.exit(1);
       }
@@ -489,6 +562,7 @@ async function startBot() {
         }, delay);
       } else {
         console.log('🚪 Sessão encerrada no WhatsApp (loggedOut - 401). Limpando credenciais...');
+        await stopTicoSentinelaRuntime();
         try {
           await clearMongoAuthState();
         } catch (error) {
@@ -526,6 +600,12 @@ async function startBot() {
 
       reportInstanceHealth('connected');
       console.log(`✅ Bot conectado! JID: ${bJid || 'indisponível'}\n`);
+
+      // A Sentinela abre uma sessão independente e exclusivamente observadora.
+      // Os filtros e todas as consequências continuam sob responsabilidade do Bot.
+      startTicoSentinelaRuntime().catch(error => {
+        console.error('[Tico Sentinela] Falha inesperada ao iniciar:', error?.message || error);
+      });
 
       // Actualiza o socket em cada reconexão sem criar intervalos duplicados.
       iniciarAgendadorAutoFechar(sock);

@@ -9,6 +9,7 @@ A documentação do Tico Bot está separada por área para facilitar a manutenç
 ## Segurança
 
 - [Investigação sobre mensagens de pagamento e convites](security/anti-link-payment-message-bypass.md) — hipóteses, evidências, proteções e limitações observadas no fluxo Anti-Link.
+- [Auditoria Anti-Link — consulta e operação](security/anti-link-audit-operations.md) — endpoints administrativos, paginação por cursor, privacidade, responsabilidades entre Tico e Sentinela e validação local.
 
 ## Funcionalidades
 

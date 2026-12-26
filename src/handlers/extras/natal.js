@@ -1,9 +1,14 @@
 'use strict';
 
+const sharp = require('sharp');
 const natalServicePadrao = require('../../services/natal/natal.service');
 const natalRendererPadrao = require('../../services/natal/natal.renderer');
 const presentesServicePadrao = require('../../services/natal/natal.presentes');
-const { MAX_PARTICIPANTES_VISIVEIS } = require('../../services/natal/natal.renderer');
+const {
+  MAX_PARTICIPANTES_VISIVEIS,
+  MAX_FOTO_BYTES,
+  MAX_TOTAL_FOTOS_BYTES,
+} = require('../../services/natal/natal.renderer');
 const { obterFotoPerfil } = require('../utilidade/perfil');
 const { resolvePhoneAndJid, isGroupJid } = require('../../utils/identity');
 const { isValidGroupPrefix } = require('../../utils/config/prefixos');
@@ -11,6 +16,53 @@ const { isValidGroupPrefix } = require('../../utils/config/prefixos');
 const CACHE_FOTOS_TTL_MS = 5 * 60 * 1000;
 const CACHE_FOTOS_MAX = 100;
 const CACHE_FOTOS = new Map();
+const MAX_FOTO_ORIGEM_BYTES = 320 * 1024;
+const MAX_FOTO_NATAL_BYTES = Math.min(
+  10 * 1024,
+  Math.floor(MAX_TOTAL_FOTOS_BYTES / Math.max(1, MAX_PARTICIPANTES_VISIVEIS)),
+);
+const OPCOES_COMPRESSAO_FOTO = Object.freeze([
+  { tamanho: 96, qualidade: 68 },
+  { tamanho: 80, qualidade: 60 },
+  { tamanho: 72, qualidade: 52 },
+]);
+
+async function compactarFotoNatal(buffer) {
+  if (
+    !Buffer.isBuffer(buffer) ||
+    buffer.length < 12 ||
+    buffer.length > MAX_FOTO_ORIGEM_BYTES
+  ) return null;
+
+  for (const opcao of OPCOES_COMPRESSAO_FOTO) {
+    try {
+      const compactada = await sharp(buffer, {
+        failOn: 'none',
+        limitInputPixels: 20_000_000,
+      })
+        .rotate()
+        .resize(opcao.tamanho, opcao.tamanho, {
+          fit: 'cover',
+          position: 'attention',
+          withoutEnlargement: true,
+        })
+        .flatten({ background: '#ffffff' })
+        .jpeg({ quality: opcao.qualidade, mozjpeg: true, chromaSubsampling: '4:2:0' })
+        .toBuffer();
+
+      if (
+        compactada.length > 0 &&
+        compactada.length <= MAX_FOTO_NATAL_BYTES &&
+        compactada.length <= MAX_FOTO_BYTES
+      ) return compactada;
+    } catch {
+      // Uma imagem corrompida ou não suportada continua a usar o avatar de iniciais.
+      return null;
+    }
+  }
+
+  return null;
+}
 
 function limparCacheFotos(agora = Date.now()) {
   for (const [chave, entrada] of CACHE_FOTOS) {
@@ -144,8 +196,10 @@ function criarHandlerNatal({
         ...(info && typeof info === 'object' ? info : {}),
         jid: id,
       };
-      const foto = await obterFotoPerfilFn(sock, userInfo, id);
-      if (Buffer.isBuffer(foto?.buffer)) fotoBuffer = foto.buffer;
+      const foto = await obterFotoPerfilFn(sock, userInfo, id, undefined, ['image', 'preview']);
+      if (Buffer.isBuffer(foto?.buffer)) {
+        fotoBuffer = await compactarFotoNatal(foto.buffer);
+      }
     } catch (error) {
       logger?.warn?.('[Natal] Não foi possível obter a fotografia de um participante:', error?.message || error);
     }
@@ -670,6 +724,9 @@ module.exports = {
   formatarDataUtc,
   CACHE_FOTOS_TTL_MS,
   CACHE_FOTOS_MAX,
+  MAX_FOTO_ORIGEM_BYTES,
+  MAX_FOTO_NATAL_BYTES,
+  compactarFotoNatal,
   limparCacheFotos,
   mapearComConcorrencia,
   criarHandlerNatal,

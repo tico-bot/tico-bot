@@ -596,3 +596,61 @@ test('mantém a referência do áudio em disco para figurinhas citadas após rei
   assert.equal(restored.audioMessage.directPath, audioMessage.directPath);
   restartedCache.clearSoundStickerCache({ removePersisted: true });
 });
+
+
+test('/rename mantém sucesso quando a reacção falha depois do envio', async () => {
+  const sock = makeSocket();
+  const sendMessage = sock.sendMessage.bind(sock);
+  sock.sendMessage = async function (targetJid, payload, options) {
+    if (payload?.react) throw new Error('reacção indisponível');
+    return sendMessage(targetJid, payload, options);
+  };
+
+  const result = await handleRenameSticker(
+    sock,
+    makeMessage(),
+    makeContent(true),
+    jid,
+    '/rename Nome actualizado',
+    'Fulano',
+    new Map(),
+    {
+      async downloadMediaMessage() {
+        return createSticker();
+      },
+    },
+  );
+
+  assert.equal(result, true);
+  assert.equal(sock.sent.length, 1, 'a figurinha deve ter sido enviada antes da reacção');
+  assert.ok(Buffer.isBuffer(sock.sent[0][1].sticker));
+  assert.equal(sock.sent.some(([, payload]) => /Não consegui aplicar/.test(payload?.text || '')), false);
+});
+
+test('/rename mantém sucesso e tenta a reacção quando o contador falha', async () => {
+  const sock = makeSocket();
+
+  const result = await handleRenameSticker(
+    sock,
+    makeMessage(),
+    makeContent(true),
+    jid,
+    '/rename Nome actualizado',
+    'Fulano',
+    new Map(),
+    {
+      async downloadMediaMessage() {
+        return createSticker();
+      },
+      registrarSticker() {
+        throw new Error('contador indisponível');
+      },
+    },
+  );
+
+  assert.equal(result, true);
+  assert.equal(sock.sent.length, 2, 'figurinha e reacção devem ser enviadas apesar da falha no contador');
+  assert.ok(Buffer.isBuffer(sock.sent[0][1].sticker));
+  assert.deepEqual(sock.sent[1][1].react.text, '✅');
+  assert.equal(sock.sent.some(([, payload]) => /Não consegui aplicar/.test(payload?.text || '')), false);
+});

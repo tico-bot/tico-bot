@@ -2,7 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { resolveMessageIdentity } = require('../../src/utils/identity');
+const {
+  resolveMessageIdentity,
+  resolveVerifiedGroupParticipantIdentity,
+} = require('../../src/utils/identity');
 const LidMapping = require('../../src/models/LidMapping');
 const Usuario = require('../../src/models/Usuario');
 
@@ -146,4 +149,42 @@ test('não tenta resolver uma mensagem sem remetente', async () => {
   } finally {
     stub.restaurar();
   }
+});
+
+test('resolve PN e LID do mesmo participante confirmado pela metadata do grupo', () => {
+  const identidade = resolveVerifiedGroupParticipantIdentity({
+    senderJid: LID,
+    senderAlternateJids: [PN],
+    participant: { id: LID, pn: PN, notify: 'Membro' },
+  });
+
+  assert.equal(identidade.source, 'group_metadata');
+  assert.equal(identidade.participantJid, LID);
+  assert.equal(identidade.pnJid, PN);
+  assert.equal(identidade.lidJid, LID);
+  assert.equal(identidade.canonicalUserId, PN);
+  assert.deepEqual(identidade.participantJids, [LID, PN]);
+  assert.deepEqual(identidade.matchedIdentifiers, [LID, PN]);
+});
+
+test('não resolve identidade verificada quando o evento não corresponde ao participante', () => {
+  const identidade = resolveVerifiedGroupParticipantIdentity({
+    senderJid: '5511777777777@s.whatsapp.net',
+    senderAlternateJids: [],
+    participant: { id: LID, pn: PN },
+  });
+
+  assert.equal(identidade, null);
+});
+
+test('não inventa PN quando a metadata do grupo fornece somente LID', () => {
+  const identidade = resolveVerifiedGroupParticipantIdentity({
+    senderJid: LID,
+    participant: { id: LID },
+  });
+
+  assert.equal(identidade.participantJid, LID);
+  assert.equal(identidade.pnJid, null);
+  assert.equal(identidade.lidJid, LID);
+  assert.equal(identidade.canonicalUserId, LID);
 });

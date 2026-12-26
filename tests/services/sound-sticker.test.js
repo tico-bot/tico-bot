@@ -228,3 +228,57 @@ test.after(() => {
   try { fs.rmSync(cacheFile, { force: true }); } catch { /* ignore */ }
   delete process.env.TICO_SOUND_STICKER_CACHE_FILE;
 });
+
+
+test('não transforma falha de verificação pós-envio numa falha de envio da figurinha sonora', async () => {
+  clearSoundStickerCache({ removePersisted: true });
+
+  const sentSticker = {
+    key: {
+      remoteJid: 'sent-invalid-envelope@g.us',
+      id: 'sent-but-unverified',
+      fromMe: true,
+    },
+    message: {
+      stickerMessage: {},
+    },
+  };
+  let sendCount = 0;
+  const originalWarn = console.warn;
+  console.warn = () => {};
+
+  try {
+    const result = await sendStickerWithSound({
+      sock: {
+        async sendMessage() {
+          sendCount += 1;
+          return sentSticker;
+        },
+      },
+      jid: 'sent-invalid-envelope@g.us',
+      contextInfo: {
+        stanzaId: 'quoted-sound-invalid-envelope',
+        participant: '5511999999999@s.whatsapp.net',
+      },
+      quotedContent: {
+        stickerMessage: {
+          audioMessage: { seconds: 3 },
+        },
+      },
+      stickerPayload: { sticker: Buffer.from('webp-placeholder') },
+      downloader: async () => makeOggOpusBuffer(256),
+      cachedSoundSticker: null,
+      commandLabel: '/rename',
+    });
+
+    assert.equal(sendCount, 1);
+    assert.equal(result.sentSticker, sentSticker);
+    assert.equal(result.hasSound, true);
+    assert.equal(result.envelopeVerified, false);
+    assert.equal(getCachedSoundStickerForQuote('sent-invalid-envelope@g.us', {
+      stanzaId: 'sent-but-unverified',
+    }), null);
+  } finally {
+    console.warn = originalWarn;
+  }
+});

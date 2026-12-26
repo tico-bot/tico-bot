@@ -9,6 +9,8 @@ const {
   todosLinksPermitidos,
   isGroupMigrationSpam,
   isPaymentMessageContent,
+  contemLinkConviteWhatsApp,
+  removerLinksDeGrupoDaAnalise,
 } = require('../../src/utils/links');
 
 test('normaliza domínio e remove esquema, www e caminho', () => {
@@ -143,4 +145,47 @@ test('classifica ExtendedTextMessage com metadados de link de pagamento como pag
       },
     },
   }), false);
+});
+
+
+test('reconhece convites e canais apenas nos endereços oficiais do WhatsApp', () => {
+  assert.equal(contemLinkConviteWhatsApp('https://chat.whatsapp.com/InviteCode123456'), true);
+  assert.equal(contemLinkConviteWhatsApp('https://www.chat.whatsapp.com/InviteCode123456'), true);
+  assert.equal(contemLinkConviteWhatsApp('https://www.whatsapp.com/channel/Channel123'), true);
+  assert.equal(contemLinkConviteWhatsApp('https://whatsapp.com/channel/Channel123'), true);
+
+  const lookalikes = [
+    'https://notchat.whatsapp.com/InviteCode123456',
+    'https://evilwhatsapp.com/channel/Channel123',
+    'https://chat.whatsapp.com.evil.example/InviteCode123456',
+    'https://whatsapp.com.evil.example/channel/Channel123',
+    'https://whatsapp.com/channels/Channel123',
+  ];
+  for (const link of lookalikes) {
+    assert.equal(contemLinkConviteWhatsApp(link), false, link);
+  }
+});
+
+test('remove apenas convites oficiais e preserva domínios parecidos', () => {
+  const text = [
+    'Convite: https://chat.whatsapp.com/InviteCode123456',
+    'Canal: https://whatsapp.com/channel/Channel123',
+    'Falso: https://notchat.whatsapp.com/path',
+    'Outro falso: https://evilwhatsapp.com/channel/Channel123',
+  ].join(' | ');
+
+  const remaining = removerLinksDeGrupoDaAnalise(text);
+  assert.equal(remaining.includes('chat.whatsapp.com/InviteCode123456'), false);
+  assert.equal(remaining.includes('https://whatsapp.com/channel/Channel123'), false);
+  assert.equal(remaining.includes('notchat.whatsapp.com'), true);
+  assert.equal(remaining.includes('evilwhatsapp.com'), true);
+  assert.deepEqual(extrairDominiosDeLinks(remaining), [
+    'notchat.whatsapp.com',
+    'evilwhatsapp.com',
+  ]);
+});
+
+test('domínios parecidos não activam a regra de migração de grupo', () => {
+  const text = 'Este grupo será apagado. Entrem no novo grupo: https://notchat.whatsapp.com/InviteCode123456';
+  assert.equal(isGroupMigrationSpam(text), false);
 });

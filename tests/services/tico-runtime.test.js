@@ -108,6 +108,8 @@ test('encerramento fatal fecha o socket, liberta o lock e só executa uma vez', 
 test('regista messages.upsert, filtra cada mensagem e mantém a deduplicação', async () => {
   const socket = { ev: new EventEmitter() };
   const delivered = [];
+  const auditedReceipts = [];
+  const handledAuditContexts = [];
   const logs = [];
   const warnings = [];
   const errors = [];
@@ -119,8 +121,22 @@ test('regista messages.upsert, filtra cada mensagem e mantém a deduplicação',
   const duplicateIds = new Set(['duplicate']);
   const dispose = require('../../src/services/tico-runtime').registerMessageUpsertEvent(socket, {
     shouldProcessMessageUpsert: (_type, message) => message?.eligible === true,
-    isDuplicateMessageUpsert: message => duplicateIds.has(message.key.id),
-    handleMessage: async (_sock, message) => { delivered.push(message.key.id); },
+    isDuplicateMessageUpsert: message => {
+      if (message.key.id === 'duplicate') {
+        assert.ok(auditedReceipts.some(item => item.message.key.id === 'duplicate'));
+      }
+      return duplicateIds.has(message.key.id);
+    },
+    handleMessage: async (_sock, message, runtimeContext) => {
+      delivered.push(message.key.id);
+      handledAuditContexts.push(runtimeContext);
+    },
+    antiLinkAudit: {
+      registrarRecepcaoSocket: event => {
+        auditedReceipts.push(event);
+        return { incidenteId: 'inc-' + event.message.key.id };
+      },
+    },
     logger,
   });
 
@@ -134,8 +150,27 @@ test('regista messages.upsert, filtra cada mensagem e mantém a deduplicação',
 
   const listener = socket.ev.listeners('messages.upsert')[0];
   await listener({ messages: batch, type: 'notify' });
+  await listener({
+    type: 'append',
+    messages: [{
+      eligible: false,
+      key: { id: 'append-event', remoteJid: 'grupo@g.us' },
+      message: { extendedTextMessage: { text: 'não persistir texto' } },
+    }],
+  });
 
   assert.deepEqual(delivered, ['normal']);
+  assert.equal(handledAuditContexts.length, 1);
+  assert.equal(handledAuditContexts[0].auditContext.incidenteId, 'inc-normal');
+  assert.equal(typeof handledAuditContexts[0].antiLinkAudit.registrarRecepcaoSocket, 'function');
+  assert.equal(auditedReceipts.length, 6);
+  assert.equal(auditedReceipts[5].tipoUpsert, 'append');
+  assert.equal(auditedReceipts[5].motivoElegibilidade, 'rejeitada-pela-politica-upsert');
+  assert.equal(auditedReceipts[0].origemSocket, 'tico-principal');
+  assert.equal(auditedReceipts[0].elegivelParaProcessamento, true);
+  assert.equal(auditedReceipts[1].motivoElegibilidade, 'mensagem-propria');
+  assert.equal(auditedReceipts[2].motivoElegibilidade, 'payload-nao-descodificado');
+  assert.equal(auditedReceipts[4].elegivelPorPolitica, false);
   assert.equal(warnings.length, 1);
   assert.ok(logs.some(args => String(args[0]).includes('Mensagem duplicada ignorada')));
   assert.ok(logs.some(args => String(args[0]).includes('count=5 elegíveis=4')));

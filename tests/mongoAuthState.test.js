@@ -18,6 +18,26 @@ test('mantém as chaves antigas no número principal e separa autenticação por
   assert.equal(_getAuthStorageId('session-user.1', 'community-002'), 'community-002:session-user.1');
 });
 
+
+
+test('isola armazenamento e limpeza de credenciais do Tico Sentinela', () => {
+  const {
+    _normalizeAuthNamespace,
+    _buildAuthNamespaceFilter,
+    _isAuthStorageIdInNamespace,
+  } = require('../src/mongoAuthState');
+  assert.equal(_normalizeAuthNamespace('tico-sentinela:'), 'tico-sentinela:');
+  assert.equal(_isAuthStorageIdInNamespace('tico-sentinela:creds', 'tico-sentinela:'), true);
+  assert.equal(_isAuthStorageIdInNamespace('creds', 'tico-sentinela:'), false);
+  assert.equal(_isAuthStorageIdInNamespace('creds', ''), true);
+  assert.equal(_isAuthStorageIdInNamespace('community-001:creds', ''), false);
+  assert.deepEqual(_buildAuthNamespaceFilter('tico-sentinela:'), {
+    _id: { $regex: /^tico-sentinela:/ },
+  });
+  assert.ok(_buildAuthNamespaceFilter('')._id.$not instanceof RegExp);
+  assert.throws(() => _normalizeAuthNamespace('../unsafe:'), /Namespace de autenticação inválido/);
+});
+
 test('restaura buffers do formato JSON do Baileys', () => {
   const expected = Buffer.from([1, 2, 3, 255]);
   const json = JSON.stringify({ key: expected }, BufferJSON.replacer);

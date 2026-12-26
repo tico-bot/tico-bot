@@ -9,6 +9,7 @@ const member = '5511999999999@s.whatsapp.net';
 
 function createContext(config, text) {
   const actions = [];
+  const auditEvents = [];
   const sock = {
     async sendMessage(_jid, payload) {
       actions.push(payload?.delete ? 'delete' : 'message');
@@ -41,7 +42,19 @@ function createContext(config, text) {
       contactNames: {},
       isTikTokShopOrInviteLink: () => false,
       isInstagramShopOrInviteLink: () => false,
+      antiLinkAudit: {
+        registrarEtapaAntiLink: event => auditEvents.push(event),
+      },
+      auditContext: {
+        incidenteId: 'incidente-teste-anti-link',
+        correlacaoId: 'correlacao-teste-anti-link',
+        mensagemId: 'message-1',
+        grupoJid: group,
+        origemSocket: 'sentinela',
+        tiposMensagem: ['conversation'],
+      },
     },
+    auditEvents,
   };
 }
 
@@ -307,4 +320,220 @@ test('diagnóstico de pagamento regista etapas sem expor links, conteúdo ou JID
   ]) {
     assert.equal(output.includes(sensitiveValue), false, sensitiveValue);
   }
+});
+
+
+test('domínios parecidos com WhatsApp não são tratados como convites de grupo', async () => {
+  const lookalikes = [
+    'https://notchat.whatsapp.com/InviteCode123456',
+    'https://evilwhatsapp.com/channel/Channel123',
+    'https://chat.whatsapp.com.evil.example/InviteCode123456',
+  ];
+
+  for (const text of lookalikes) {
+    const context = createContext(
+      { antiLink: false, antiLinkGp: true, antiLinkGpMode: 'del' },
+      text,
+    );
+    assert.equal(await processAntiLinkMessage(context.args), false, text);
+    assert.deepEqual(context.actions, [], text);
+  }
+});
+
+test('domínio parecido continua a ser analisado pelo Anti-Link comum', async () => {
+  const context = createContext(
+    { antiLink: true, antiLinkGp: false, antiLinkMode: 'del' },
+    'https://notchat.whatsapp.com/InviteCode123456',
+  );
+
+  assert.equal(await processAntiLinkMessage(context.args), true);
+  assert.deepEqual(context.actions, ['delete']);
+});
+
+
+test('moderação usa os metadados de pagamento do envelope original recebido do Baileys', async () => {
+  const context = createContext(
+    { antiLink: true, antiLinkGp: true, antiLinkGpMode: 'del' },
+    '',
+  );
+  const unwrappedContent = {
+    extendedTextMessage: {
+      text: 'Payment message · Amount unavailable',
+    },
+  };
+  const rawMessage = {
+    ephemeralMessage: {
+      message: unwrappedContent,
+    },
+    paymentLinkMetadata: {
+      provider: {
+        paramsJson: JSON.stringify({
+          url: 'https://chat.whatsapp.com/OuterPaymentInvite123456',
+        }),
+      },
+    },
+  };
+
+  context.args.content = unwrappedContent;
+  context.args.rawMessage = rawMessage;
+  context.args.msg.message = rawMessage;
+  context.args.caption = '';
+
+  assert.equal(await processAntiLinkMessage(context.args), true);
+  assert.deepEqual(context.actions, ['delete']);
+});
+
+test('Sentinela provoca banimento de contingência quando o Anti-Link não consegue apagar a mensagem', async () => {
+  const context = createContext(
+    { antiLink: true, antiLinkMode: 'adv_del', antiLinkGp: false },
+    'https://site-malicioso.example/oferta',
+  );
+  context.args.banOnDeleteFailure = true;
+  context.args.sock.sendMessage = async (_jid, payload) => {
+    context.actions.push(payload?.delete ? 'delete' : 'message');
+    if (payload?.delete) throw new Error('mensagem não disponível para o socket principal');
+    return {};
+  };
+
+  const result = await processAntiLinkMessage(context.args);
+
+  assert.equal(result, true);
+  assert.deepEqual(context.actions, ['delete', 'remove', 'message']);
+});
+
+test('falha ao apagar no fluxo normal não provoca banimento automático', async () => {
+  const context = createContext(
+    { antiLink: true, antiLinkMode: 'adv_del', antiLinkGp: false },
+    'https://site-malicioso.example/oferta',
+  );
+  context.args.sock.sendMessage = async (_jid, payload) => {
+    context.actions.push(payload?.delete ? 'delete' : 'message');
+    if (payload?.delete) throw new Error('mensagem não disponível');
+    return {};
+  };
+
+  const result = await processAntiLinkMessage(context.args);
+
+  assert.equal(result, true);
+  assert.deepEqual(context.actions, ['delete', 'message']);
+});
+
+test('diagnóstico de normalização não classifica expressões portuguesas comuns como obfuscação', async () => {
+  const context = createContext(
+    { antiLink: true, antiLinkMode: 'del', antiLinkGp: false },
+    'Estou no ponto de ônibus e depois sigo para casa.',
+  );
+
+  assert.equal(await processAntiLinkMessage(context.args), false);
+  const extraction = context.auditEvents.find(event => event.etapa === 'extracao');
+
+  assert.ok(extraction);
+  assert.equal(extraction.analise.separadoresDominioObfuscados, 0);
+  assert.equal(extraction.analise.esquemasObfuscados, 0);
+});
+
+test('auditoria Anti-Link detalha extração, normalização, decisão e identidade PN/LID sem guardar texto ou URL', async () => {
+  const context = createContext(
+    { antiLink: true, antiLinkMode: 'del', antiLinkGp: false },
+    'Acesse hxxps://site[.]malicioso[.]com/oferta\u200B',
+  );
+
+  assert.equal(await processAntiLinkMessage(context.args), true);
+  assert.deepEqual(context.actions, ['delete']);
+
+  const extraction = context.auditEvents.find(event => event.etapa === 'extracao');
+  const detection = context.auditEvents.find(event => event.etapa === 'deteccao');
+  const configuration = context.auditEvents.find(event => event.etapa === 'configuracao');
+  const identity = context.auditEvents.find(event => event.etapa === 'identidade');
+  const decision = context.auditEvents.find(event =>
+    event.etapa === 'decisao' && event.motivo === 'link-fora-da-lista-branca'
+  );
+
+  assert.ok(extraction);
+  assert.ok(extraction.analise.camposTextoExtraidos.includes('conversation'));
+  assert.ok(extraction.analise.caracteresExtraidos > 0);
+  assert.equal(extraction.analise.caracteresFormatacaoInvisivel, 1);
+  assert.equal(extraction.analise.esquemasObfuscados, 1);
+  assert.ok(extraction.analise.separadoresDominioObfuscados > 0);
+
+  assert.ok(detection);
+  assert.equal(detection.deteccao.tipo, 'url');
+  assert.ok(detection.deteccao.dominiosDetectados > 0);
+  assert.ok(detection.deteccao.indicadores.includes('formatacao-invisivel-removida'));
+  assert.ok(configuration);
+  assert.equal(configuration.configuracao.antiLinkAtivo, true);
+  assert.equal(configuration.configuracao.antiLinkGpAtivo, false);
+
+  assert.ok(identity);
+  assert.equal(identity.identidade.estado, 'validada');
+  assert.equal(identity.identidade.tipoRemetente, 'pn');
+  assert.equal(identity.identidade.tipoParticipante, 'pn');
+  assert.equal(identity.identidade.fonteValidacao, 'metadados-grupo');
+  assert.equal(identity.identidade.papelNoGrupo, 'membro');
+  assert.ok(decision);
+  assert.equal(decision.deteccao.linkBloqueado, true);
+
+  const serializedAudit = JSON.stringify(context.auditEvents);
+  assert.equal(serializedAudit.includes('site.malicioso.com'), false);
+  assert.equal(serializedAudit.includes('hxxps://'), false);
+  assert.equal(serializedAudit.includes('Acesse'), false);
+});
+
+test('auditoria identifica campos URL em metadados de pagamento sem guardar os valores', async () => {
+  const context = createContext(
+    { antiLink: true, antiLinkMode: 'del', antiLinkGp: false },
+    '',
+  );
+  const unwrappedContent = {
+    extendedTextMessage: { text: 'Pagamento estruturado' },
+  };
+  const rawMessage = {
+    ephemeralMessage: { message: unwrappedContent },
+    paymentLinkMetadata: {
+      provider: {
+        paramsJson: JSON.stringify({
+          redirectUrl: 'https://pagamento-secreto.example/checkout?token=segredo',
+        }),
+      },
+    },
+  };
+
+  context.args.content = unwrappedContent;
+  context.args.rawMessage = rawMessage;
+  context.args.msg.message = rawMessage;
+  context.args.caption = '';
+
+  assert.equal(await processAntiLinkMessage(context.args), true);
+
+  const extraction = context.auditEvents.find(event => event.etapa === 'extracao');
+  assert.ok(extraction);
+  assert.equal(extraction.analise.providerParamsParseados, true);
+  assert.equal(extraction.analise.metadadosPagamentoPresentes, true);
+  assert.equal(extraction.analise.quantidadeCamposUrlPagamento, 1);
+  assert.ok(extraction.analise.camposUrlPagamento.includes('redirectUrl'));
+
+  const serializedAudit = JSON.stringify(context.auditEvents);
+  assert.equal(serializedAudit.includes('pagamento-secreto.example'), false);
+  assert.equal(serializedAudit.includes('token=segredo'), false);
+});
+
+test('auditoria explica quando o Anti-Link suspende a moderação por identidade não confirmada', async () => {
+  const context = createContext(
+    { antiLink: true, antiLinkMode: 'ban', antiLinkGp: false },
+    'https://site-malicioso.example/oferta',
+  );
+  context.args.getVerifiedGroupParticipant = async () => null;
+
+  assert.equal(await processAntiLinkMessage(context.args), false);
+  assert.deepEqual(context.actions, []);
+
+  const identity = context.auditEvents.find(event => event.etapa === 'identidade');
+  const decision = context.auditEvents.find(event =>
+    event.etapa === 'decisao' && event.resultado === 'nao-confirmado'
+  );
+  assert.ok(identity);
+  assert.equal(identity.identidade.estado, 'nao-resolvida');
+  assert.equal(identity.identidade.fonteValidacao, 'nao-resolvido');
+  assert.ok(decision);
+  assert.equal(decision.motivo, 'moderacao-suspensa-por-identidade-nao-confirmada');
 });

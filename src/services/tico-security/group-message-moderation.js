@@ -3,6 +3,7 @@
 const {
   combineModerationModes,
   applyModerationConsequence,
+  sendModerationNotification,
 } = require('./moderation-consequence');
 
 function collectFilterTitles(requests) {
@@ -83,19 +84,37 @@ async function applyCombinedModerationConsequences({
         : '⚠️ *ADVERTÊNCIA:* ' + participantTag +
           '. Conteúdo proibido: *' + reason + '*.' + reasonDetails;
 
+  const antiLinkRequest = violations.find(request =>
+    request?.source === 'anti-link' && request?.auditContext
+  ) || violations.find(request => request?.auditContext) || null;
+  const antiLinkAudit = antiLinkRequest?.antiLinkAudit || null;
+  const auditContext = antiLinkRequest?.auditContext || null;
+  const filterSources = violations.flatMap(request => [
+    ...(Array.isArray(request.filterSources) ? request.filterSources : []),
+    request.source,
+  ]).filter(Boolean);
+
   const result = await applyModerationConsequence({
     sock,
     msg,
     jid,
     mode,
     participantJid,
+    participantAlternateJids: participant?.verifiedIdentity?.participantJids || [],
     warningText,
     mentions,
     failureLabel: reason,
     groupStatus: violations.some(request => request.groupStatus === true),
+    banOnDeleteFailure: violations.some(request =>
+      request.source === 'anti-link' && request.banOnDeleteFailure === true
+    ),
+    antiLinkAudit,
+    auditContext,
+    filterSources,
   });
 
-  if (mode !== 'ban') return { handled: true, mode, titles, result };
+  const banAttempted = mode === 'ban' || result.banFallbackAttempted === true;
+  if (!banAttempted) return { handled: true, mode, titles, result };
 
   let displayName = participantTag;
   if (typeof resolveDisplayName === 'function') {
@@ -116,23 +135,52 @@ async function applyCombinedModerationConsequences({
         '*. A mensagem também foi apagada.'
       : '🚫 ' + displayName + ' foi removido do grupo pelo *' + reason +
         '*, mas não consegui apagar a mensagem.';
-    await sock.sendMessage(jid, { text, mentions }, { quoted: msg }).catch(error => {
-      console.warn('[GroupModeration] Não consegui informar a remoção:', error?.message || error);
+    const notification = await sendModerationNotification({
+      send: () => sock.sendMessage(jid, { text, mentions }, { quoted: msg }),
+      antiLinkAudit,
+      auditContext,
+      mode,
+      filterSources,
+      participantJid,
+      reason: 'notificacao-de-remocao-confirmada',
     });
+    if (!notification.sent) {
+      console.warn('[GroupModeration] Não consegui informar a remoção:', notification.error?.message || notification.error);
+    }
   } else {
     const failureHandler = violations.find(request =>
       typeof request.avisarFalha === 'function'
     )?.avisarFalha;
 
     if (failureHandler) {
-      await failureHandler(sock, jid, participantJid);
+      const notification = await sendModerationNotification({
+        send: () => failureHandler(sock, jid, participantJid),
+        antiLinkAudit,
+        auditContext,
+        mode,
+        filterSources,
+        participantJid,
+        reason: 'notificacao-de-falha-na-remocao',
+      });
+      if (!notification.sent) {
+        console.warn('[GroupModeration] Não consegui informar a falha de remoção:', notification.error?.message || notification.error);
+      }
     } else {
       const text = '⚠️ Violação de *' + reason + '* por ' + participantTag +
         '. O WhatsApp não confirmou a remoção. ' +
         (result.deleted ? 'Mensagem apagada.' : 'Não foi possível apagar a mensagem.');
-      await sock.sendMessage(jid, { text, mentions }, { quoted: msg }).catch(error => {
-        console.warn('[GroupModeration] Não consegui informar a falha de remoção:', error?.message || error);
+      const notification = await sendModerationNotification({
+        send: () => sock.sendMessage(jid, { text, mentions }, { quoted: msg }),
+        antiLinkAudit,
+        auditContext,
+        mode,
+        filterSources,
+        participantJid,
+        reason: 'notificacao-de-remocao-nao-confirmada',
       });
+      if (!notification.sent) {
+        console.warn('[GroupModeration] Não consegui informar a falha de remoção:', notification.error?.message || notification.error);
+      }
     }
   }
 

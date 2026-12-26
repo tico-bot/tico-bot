@@ -11,6 +11,7 @@ function registerMessageUpsertEvent(sock, {
   shouldProcessMessageUpsert,
   isDuplicateMessageUpsert,
   handleMessage,
+  antiLinkAudit = null,
   logger = console,
 } = {}) {
   if (!sock?.ev || typeof sock.ev.on !== 'function') {
@@ -32,7 +33,40 @@ function registerMessageUpsertEvent(sock, {
       }
     }
 
-    const eligible = batch.filter(message => shouldProcessMessageUpsert(type, message));
+    const eligible = [];
+    const auditContexts = new WeakMap();
+    for (const message of batch) {
+      const elegivelPorPolitica = Boolean(shouldProcessMessageUpsert(type, message));
+      if (elegivelPorPolitica) eligible.push(message);
+
+      // Regista a recepção de grupos antes da deduplicação para comparar
+      // o socket principal com a sessão observadora.
+      if (message?.key?.remoteJid?.endsWith('@g.us')) {
+        const fromMe = message?.key?.fromMe === true;
+        const payloadDisponivel = Boolean(message?.message);
+        const elegivelParaProcessamento =
+          elegivelPorPolitica && !fromMe && payloadDisponivel;
+        const motivoElegibilidade = !elegivelPorPolitica
+          ? 'rejeitada-pela-politica-upsert'
+          : fromMe
+            ? 'mensagem-propria'
+            : !payloadDisponivel
+              ? 'payload-nao-descodificado'
+              : 'elegivel';
+
+        const auditContext = antiLinkAudit?.registrarRecepcaoSocket?.({
+          origemSocket: 'tico-principal',
+          tipoUpsert: type,
+          message,
+          elegivelPorPolitica,
+          elegivelParaProcessamento,
+          motivoElegibilidade,
+        });
+        if (auditContext && message && typeof message === 'object') {
+          auditContexts.set(message, auditContext);
+        }
+      }
+    }
     logger.log(`[Messages] upsert recebido — type=${type} count=${batch.length} elegíveis=${eligible.length}`);
 
     if (!eligible.length) {
@@ -55,7 +89,10 @@ function registerMessageUpsertEvent(sock, {
 
       logger.log(`[Messages] Encaminhando ao roteador — jidType=${message.key?.remoteJid?.split('@')[1] || 'unknown'}`);
       try {
-        await handleMessage(sock, message);
+        await handleMessage(sock, message, {
+          antiLinkAudit,
+          auditContext: auditContexts.get(message) || null,
+        });
       } catch (error) {
         logger.error('[MessageHandler] Erro no processamento da mensagem:', error?.stack || error?.message || error);
       }

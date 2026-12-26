@@ -2,19 +2,16 @@
 
 const path = require('path');
 const { unwrapMessageContent, isCountableMessageContent, isReactionMessageContent, classificarCategoriaAtividade } = require('./utils/message-content');
-const { isPaymentMessageContent } = require('./utils/messaging/links');
 const {
-  normalizarTextoParaDeteccaoLinks,
-  extractMessageTextForLinkDetection,
-  extrairGruposMencionadosExternos,
-  hasNativeGroupInviteMessage,
-} = require('./services/tico-security/anti-link-message');
+  isPaymentMessageContent,
+  processAntiLinkMessage,
+} = require('./services/tico-security/anti-link');
 const { avaliarResultadoRemocaoGrupo } = require('./utils/group-rate-limits');
 const antiFloodPolicy = require('./services/tico-security/anti-flood-policy');
 const { processContentModerationMessage, isGroupStatusMention } = require('./services/tico-security').messageFilters;
-const { processAntiLinkMessage } = require('./services/tico-security/anti-link-moderation');
 const { applyCombinedModerationConsequences } = require('./services/tico-security/group-message-moderation');
 const { processGroupRateLimitPipeline } = require('./services/tico-security/group-rate-limit-pipeline');
+const { createMessageProcessingMemo } = require('./utils/messaging/message-processing-memo');
 const { processarMensagemGatilho } = require('./services/tico-security/gatilhos');
 
 // ─── Estado persistido (data.json — cache local; Mongo é a fonte de verdade) ─
@@ -142,9 +139,9 @@ async function avisarAdminsFalhaAntiLink(sock, jid, participanteJid) {
       ? `🛡️ *Administradores:* ${tagsAdmins}\n\nRemovam esse membro manualmente e verifiquem as permissões do bot.`
       : '⚠️ Não consegui consultar a lista de administradores. Verifiquem as permissões do bot e removam o autor manualmente.');
 
-  await sock.sendMessage(jid, { text: texto }).catch(err => {
-    console.error('[AntiLink] Não consegui enviar alerta aos administradores:', err.message);
-  });
+  // A chamada propaga falhas para a camada de moderação, que regista o
+  // resultado real da notificação sem guardar o texto enviado.
+  await sock.sendMessage(jid, { text: texto });
 }
 
 const { handleRankGold, handleGive }                                 = require('./handlers/diversao/economia');
@@ -329,6 +326,7 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
     sock,
     msg,
     content,
+    rawMessage: msg?.message,
     jid,
     caption,
     senderJid,
@@ -343,6 +341,9 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
     isInstagramShopOrInviteLink,
     avisarFalha: avisarAdminsFalhaAntiLink,
     deferConsequences: options.deferConsequences === true,
+    banOnDeleteFailure: options.banOnDeleteFailure === true,
+    antiLinkAudit: options.antiLinkAudit || null,
+    auditContext: options.auditContext || null,
   });
 }
 
@@ -350,31 +351,63 @@ async function handleAntiLinkMessage(sock, msg, content, jid, caption, senderJid
 // ─── HANDLER PRINCIPAL (ROTEADOR DE COMANDOS) ──────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function processGroupMessageModeration(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo, isCommand) {
-  const requests = [];
-  const antiLinkRequest = await handleAntiLinkMessage(
-    sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo,
-    { deferConsequences: true },
-  );
-  if (Array.isArray(antiLinkRequest)) {
-    requests.push(...antiLinkRequest.filter(request => request?.handled === true));
-  } else if (antiLinkRequest && typeof antiLinkRequest === 'object') {
-    requests.push(antiLinkRequest);
-  }
+const runGroupRateFiltersOnce = createMessageProcessingMemo();
+const runGroupContentFiltersOnce = createMessageProcessingMemo();
 
-  const contentRequest = await processContentModerationMessage({
-    sock, msg, content, jid, senderJid, senderAlternateJids, cfgGrupo,
-    isCommand,
-    isAdmin: (...args) => grupoHandler.isAdmin(...args),
-    getVerifiedGroupParticipant,
-    resolveDisplayName,
-    contactNames,
-    deferConsequences: true,
-  });
-  if (contentRequest && typeof contentRequest === 'object') requests.push(contentRequest);
+async function processGroupMessageModeration(
+  sock, msg, content, jid, caption, senderJid, senderAlternateJids,
+  cfgGrupo, isCommand, options = {},
+) {
+  return runGroupContentFiltersOnce(msg, async () => {
+    const requests = [];
+    const antiLinkRequest = await handleAntiLinkMessage(
+      sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo,
+      {
+        deferConsequences: true,
+        // O fallback também precisa funcionar se o socket principal receber
+        // primeiro a mensagem e a Sentinela for deduplicada depois.
+        banOnDeleteFailure: options.banOnDeleteFailure !== false,
+        antiLinkAudit: options.antiLinkAudit || null,
+        auditContext: options.auditContext || null,
+      },
+    );
+    if (Array.isArray(antiLinkRequest)) {
+      requests.push(...antiLinkRequest.filter(request => request?.handled === true));
+    } else if (antiLinkRequest && typeof antiLinkRequest === 'object') {
+      requests.push(antiLinkRequest);
+    }
 
-  return applyCombinedModerationConsequences({
-    sock, msg, jid, requests, resolveDisplayName, contactNames, senderAlternateJids,
+    // Mensagens observadas pela Sentinela que n?o s?o classific?veis como
+    // conte?do comum seguem exclusivamente pelo Anti-Link j? existente.
+    if (options.antiLinkOnly !== true) {
+      const contentRequest = await processContentModerationMessage({
+        sock, msg, content, jid, senderJid, senderAlternateJids, cfgGrupo,
+        isCommand,
+        isAdmin: (...args) => grupoHandler.isAdmin(...args),
+        getVerifiedGroupParticipant,
+        resolveDisplayName,
+        contactNames,
+        deferConsequences: true,
+      });
+      if (contentRequest && typeof contentRequest === 'object') {
+        // Mesmo quando o Anti-Link não detecta uma violação, os demais filtros
+        // que partilham esta mensagem herdam a correlação do socket de origem.
+        if (options.antiLinkAudit && !contentRequest.antiLinkAudit) {
+          contentRequest.antiLinkAudit = options.antiLinkAudit;
+        }
+        if (options.auditContext && !contentRequest.auditContext) {
+          contentRequest.auditContext = options.auditContext;
+        }
+        if (!Array.isArray(contentRequest.filterSources)) {
+          contentRequest.filterSources = [contentRequest.source || 'content-filters'];
+        }
+        requests.push(contentRequest);
+      }
+    }
+
+    return applyCombinedModerationConsequences({
+      sock, msg, jid, requests, resolveDisplayName, contactNames, senderAlternateJids,
+    });
   });
 }
 
@@ -382,7 +415,7 @@ async function processGroupRateLimits(
   sock, msg, content, jid, senderJid, senderAlternateJids,
   botJid, author, raw, mensagemContavel, cfgGrupo,
 ) {
-  return processGroupRateLimitPipeline({
+  return runGroupRateFiltersOnce(msg, () => processGroupRateLimitPipeline({
     sock, msg, content, jid, senderJid, senderAlternateJids, botJid, author,
     isCommand: isAnyCmd(raw),
     messageCountable: mensagemContavel,
@@ -396,10 +429,102 @@ async function processGroupRateLimits(
     normalizarJid,
     avaliarResultadoRemocaoGrupo,
     logError,
-  });
+  }));
 }
 
-async function handleMessage(sock, msg) {
+/**
+ * Entrada exclusiva da Sentinela. Reutiliza os filtros reais do Tico, mas
+ * nunca chama o dispatcher de comandos, XP, boas-vindas ou funcionalidades.
+ * Todas as consequências recebem o socket administrativo do Tico principal.
+ */
+async function processObservedMessageForFilters(adminSock, msg, runtimeContext = {}) {
+  const jid = msg?.key?.remoteJid;
+  if (!adminSock?.user || !jid?.endsWith('@g.us') ||
+      msg?.key?.fromMe === true || !msg?.message) return false;
+
+  const content = unwrapMessageContent(msg.message);
+  const statusMention = isGroupStatusMention(msg);
+  const conteudoContavel = isCountableMessageContent(content);
+
+  const documentContent = content.documentWithCaptionMessage?.message;
+  const imageMsg = content.imageMessage || documentContent?.imageMessage;
+  const videoMsg = content.videoMessage || documentContent?.videoMessage;
+  const audioMsg = content.audioMessage || documentContent?.audioMessage;
+  const documentMsg = content.documentMessage || documentContent?.documentMessage;
+  const interactivePlayCommand = extractInteractiveCommand(content);
+  const textMsg = content.conversation ||
+    content.extendedTextMessage?.text ||
+    documentContent?.extendedTextMessage?.text ||
+    '';
+  const caption = normalizeCommandCaption(
+    (
+      interactivePlayCommand ||
+      imageMsg?.caption ||
+      videoMsg?.caption ||
+      audioMsg?.caption ||
+      documentMsg?.caption ||
+      textMsg ||
+      ''
+    ).trim(),
+    getGroupPrefix(jid),
+  );
+
+  // An isolated prefix must not prevent Anti-Link from inspecting structured metadata
+  // that is absent from the ordinary caption/text fields.
+  if (conteudoContavel && isPrefixOnly(caption)) return false;
+
+  const senderJid = getSenderJid(msg);
+  const senderAlternateJids = getAlternateSenderJids(msg);
+  const possuiIdMensagem = typeof msg.key.id === 'string' && msg.key.id.trim().length > 0;
+  const mensagemContavel = Boolean(
+    possuiIdMensagem &&
+    senderJid &&
+    Boolean(msg.key.participant) &&
+    conteudoContavel
+  );
+  const author = senderJid
+    ? await getSenderName(msg, adminSock, contactNames)
+    : 'participante não identificado';
+  const cfgGrupo = await getCachedGrupoConfig(jid);
+  const raw = caption.toLowerCase();
+
+  if (!statusMention && senderJid && mensagemContavel) {
+    const rateHandled = await processGroupRateLimits(
+      adminSock,
+      msg,
+      content,
+      jid,
+      senderJid,
+      senderAlternateJids,
+      getBotJid(),
+      author,
+      raw,
+      mensagemContavel,
+      cfgGrupo,
+    );
+    if (rateHandled) return true;
+  }
+
+  return processGroupMessageModeration(
+    adminSock,
+    msg,
+    content,
+    jid,
+    caption,
+    senderJid,
+    senderAlternateJids,
+    cfgGrupo,
+    isAnyCmd(raw),
+    {
+      banOnDeleteFailure: true,
+      antiLinkOnly: !conteudoContavel && !statusMention,
+      antiLinkAudit: runtimeContext.antiLinkAudit || null,
+      auditContext: runtimeContext.auditContext || null,
+    },
+  );
+}
+
+async function handleMessage(sock, msg, runtimeContext = {}) {
   const jid = msg?.key?.remoteJid;
   if (!jid || msg?.key?.fromMe === true || isBroadcastJid(jid)) return;
   const jidType = getJidDomain(jid) || 'unknown';
@@ -413,7 +538,7 @@ async function handleMessage(sock, msg) {
   const paymentDiagnosticsEnabled =
     String(process.env.TICO_ANTILINK_PAYMENT_DIAGNOSTICS || '').toLowerCase() === 'true';
   const isPaymentForDiagnostics =
-    paymentDiagnosticsEnabled && isGroupJid(jid) && isPaymentMessageContent(content);
+    paymentDiagnosticsEnabled && isGroupJid(jid) && isPaymentMessageContent(msg?.message || content);
   const messageIsCountable = isCountableMessageContent(content);
 
   if (isPaymentForDiagnostics) {
@@ -627,6 +752,10 @@ async function handleMessage(sock, msg) {
   if (isGroupStatusMentionEvent) {
     await processGroupMessageModeration(
       sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo, false,
+      {
+        antiLinkAudit: runtimeContext.antiLinkAudit || null,
+        auditContext: runtimeContext.auditContext || null,
+      },
     );
     return;
   }
@@ -824,6 +953,10 @@ async function handleMessage(sock, msg) {
     )) return;
     await processGroupMessageModeration(
       sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo, isAnyCmd(raw),
+      {
+        antiLinkAudit: runtimeContext.antiLinkAudit || null,
+        auditContext: runtimeContext.auditContext || null,
+      },
     );
     return;
   }
@@ -985,6 +1118,10 @@ async function handleMessage(sock, msg) {
   // ── Anti-Link com lista branca e bloqueio de mensagens de pagamento ──
   if (await processGroupMessageModeration(
     sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo, isAnyCmd(raw),
+    {
+      antiLinkAudit: runtimeContext.antiLinkAudit || null,
+      auditContext: runtimeContext.auditContext || null,
+    },
   )) return;
 
   // Gatilhos personalizados: apenas texto normal, depois dos filtros de moderação.
@@ -2463,6 +2600,7 @@ async function handleMessage(sock, msg) {
 
 module.exports = {
   handleMessage,
+  processObservedMessageForFilters,
   setBotJid,
   getBotJid,
   contactNames, // exportado para bot.js poder popular via contacts.upsert/update

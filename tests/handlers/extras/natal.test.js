@@ -2,16 +2,28 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { criarHandlerNatal, limparCacheFotos, parsearDataIsoComFuso } = require('../../../src/handlers/extras/natal');
+const sharp = require('sharp');
+const {
+  criarHandlerNatal,
+  limparCacheFotos,
+  parsearDataIsoComFuso,
+  compactarFotoNatal,
+  MAX_FOTO_NATAL_BYTES,
+} = require('../../../src/handlers/extras/natal');
+const {
+  MAX_PARTICIPANTES_VISIVEIS,
+  MAX_TOTAL_FOTOS_BYTES,
+  prepararParticipantes,
+} = require('../../../src/services/natal/natal.renderer');
 
 test.beforeEach(() => limparCacheFotos(Number.POSITIVE_INFINITY));
 
 const ID_GRUPO = '120363000000000000-1234567890@g.us';
 const ID_USUARIO = '5565999999999@s.whatsapp.net';
-const FOTO_PNG = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-]);
+const FOTO_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZcAAAAASUVORK5CYII=',
+  'base64',
+);
 
 function criarCenario({ obterFoto = async () => ({ buffer: FOTO_PNG, mimetype: 'image/png' }) } = {}) {
   let evento = null;
@@ -154,7 +166,11 @@ test('!enfeite regista o participante, carrega a fotografia e actualiza a árvor
   assert.equal(cenario.participantes.length, 1);
   assert.equal(cenario.chamadas.arvores.length, 1);
   assert.equal(cenario.chamadas.arvores[0].dados.totalEnfeites, 1);
-  assert.equal(cenario.chamadas.arvores[0].dadosRenderizados.participantes[0].fotoBuffer, FOTO_PNG);
+  const fotoPreparada = cenario.chamadas.arvores[0].dadosRenderizados.participantes[0].fotoBuffer;
+  assert.ok(Buffer.isBuffer(fotoPreparada));
+  assert.deepEqual(fotoPreparada.subarray(0, 3), Buffer.from([0xff, 0xd8, 0xff]));
+  assert.ok(fotoPreparada.length <= MAX_FOTO_NATAL_BYTES);
+  assert.deepEqual(cenario.chamadas.fotos[0][4], ['image', 'preview']);
   assert.match(cenario.chamadas.arvores[0].opcoes.caption, /adicionado à árvore/u);
 });
 
@@ -600,4 +616,45 @@ test('falha ao enviar anúncio mantém evento pendente para nova tentativa', asy
   assert.equal(resultado.enviados, 0);
   assert.equal(resultado.falhas, 1);
   assert.equal(marcacoes, 0);
+});
+
+
+test('compacta fotografias grandes para o tamanho de avatar e faz caber 30 no limite colectivo', async () => {
+  const largura = 256;
+  const altura = 256;
+  const canais = 3;
+  const pixels = Buffer.alloc(largura * altura * canais);
+  for (let indice = 0; indice < pixels.length; indice += 1) {
+    pixels[indice] = (indice * 73 + Math.floor(indice / 11) * 29 + 17) % 256;
+  }
+  const fotoOriginal = await sharp(pixels, {
+    raw: { width: largura, height: altura, channels: canais },
+  }).png({ compressionLevel: 0 }).toBuffer();
+
+  assert.ok(fotoOriginal.length > 40 * 1024, 'a amostra deve ultrapassar o antigo limite por foto');
+  assert.ok(fotoOriginal.length <= 320 * 1024, 'a amostra deve respeitar o limite de obtenção');
+
+  const compactada = await compactarFotoNatal(fotoOriginal);
+  assert.ok(Buffer.isBuffer(compactada));
+  assert.deepEqual(compactada.subarray(0, 3), Buffer.from([0xff, 0xd8, 0xff]));
+  assert.ok(compactada.length <= MAX_FOTO_NATAL_BYTES);
+
+  const participantes = Array.from({ length: MAX_PARTICIPANTES_VISIVEIS }, (_, indice) => ({
+    nome: 'Pessoa ' + (indice + 1),
+    fotoBuffer: compactada,
+  }));
+  const preparados = prepararParticipantes(participantes);
+  const fotosIncluidas = preparados.filter(participante => participante.fotoDataUrl);
+  const totalBytes = fotosIncluidas.reduce(
+    (total, participante) => total + Buffer.from(participante.fotoDataUrl.split(',')[1], 'base64').length,
+    0,
+  );
+
+  assert.equal(fotosIncluidas.length, MAX_PARTICIPANTES_VISIVEIS);
+  assert.ok(totalBytes <= MAX_TOTAL_FOTOS_BYTES);
+});
+
+test('descarta uma fotografia inválida sem impedir o participante de aparecer com iniciais', async () => {
+  assert.equal(await compactarFotoNatal(Buffer.from('isto não é uma imagem válida')), null);
+  assert.equal(await compactarFotoNatal(Buffer.alloc(0)), null);
 });
