@@ -12,6 +12,7 @@ const LidMapping = require('../src/models/accounts/LidMapping');
 const audioStickerHandler = require('../src/handlers/audio-sticker');
 const figurinhaHandler = require('../src/handlers/figurinha');
 const utilidadeHandler = require('../src/handlers/utilidade');
+const diversaoHandler = require('../src/handlers/diversao');
 const { invalidateGroupAccessCache } = require('../src/services/tico-group-access-policy');
 
 test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', async () => {
@@ -29,6 +30,18 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
   const originalMenuJogos = utilidadeHandler.handleMenuJogos;
   const originalPiada = utilidadeHandler.handlePiada;
   const originalLevelToggle = utilidadeHandler.handleLevelToggle;
+  const originalFazenda = diversaoHandler.handleFazenda;
+  const originalInvFazenda = diversaoHandler.handleInvFazenda;
+  assert.equal(typeof originalInvFazenda, 'function', 'a fachada de Diversão deve exportar o inventário da Fazenda');
+  const originalLojaSementes = diversaoHandler.handleLojaSementes;
+  assert.equal(typeof originalLojaSementes, 'function', 'a fachada de Diversão deve exportar a loja de sementes');
+  const originalPlantar = diversaoHandler.handlePlantar;
+  const originalColher = diversaoHandler.handleColher;
+  const fazendaCalls = [];
+  const invFazendaCalls = [];
+  const lojaSementesCalls = [];
+  const plantarCalls = [];
+  const colherCalls = [];
   const menuCalls = [];
   const menuUtilCalls = [];
   const menuJogosCalls = [];
@@ -70,6 +83,11 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
   utilidadeHandler.handleMenuJogos = async (...args) => { menuJogosCalls.push(args); };
   utilidadeHandler.handlePiada = async (...args) => { piadaCalls.push(args); };
   utilidadeHandler.handleLevelToggle = async (...args) => { levelToggleCalls.push(args); };
+  diversaoHandler.handleFazenda = async (...args) => { fazendaCalls.push(args); };
+  diversaoHandler.handleInvFazenda = async (...args) => { invFazendaCalls.push(args); };
+  diversaoHandler.handleLojaSementes = async (...args) => { lojaSementesCalls.push(args); };
+  diversaoHandler.handlePlantar = async (...args) => { plantarCalls.push(args); };
+  diversaoHandler.handleColher = async (...args) => { colherCalls.push(args); };
   global._groupMetadataCache = new Map();
 
   const makeMessage = (groupId, message, label, participant = '5511999999999@s.whatsapp.net') => ({
@@ -104,8 +122,27 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
     await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!menujogos' }, 'free-menujogos'));
     assert.equal(menuJogosCalls.length, 1, 'os grupos grátis podem consultar os submenus do menu Básico');
 
+    await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!lojasementes' }, 'free-lojasementes'));
+    await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!lojasementes pagina 2' }, 'free-lojasementes-page'));
+    await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!lojasementes cultura pitaya 2' }, 'free-lojasementes-culture'));
+    await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!fazenda' }, 'free-fazenda'));
+    await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!invfazenda' }, 'free-invfazenda'));
+    await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!plantar milho 3' }, 'free-plantar'));
+    await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!colher' }, 'free-colher'));
+    assert.equal(lojaSementesCalls.length, 3, 'abertura, paginação e seleção devem chegar ao handler nos grupos grátis');
+    assert.equal(lojaSementesCalls[0][2], groupMenu, 'a loja deve receber o grupo de origem');
+    assert.equal(lojaSementesCalls[0][4], '', 'a abertura inicial não deve receber argumentos');
+    assert.equal(lojaSementesCalls[1][4], 'pagina 2', 'a escolha Native Flow deve encaminhar a página solicitada');
+    assert.equal(lojaSementesCalls[2][4], 'cultura pitaya 2', 'a seleção de uma cultura deve encaminhar a chave e a página de retorno');
+    assert.equal(fazendaCalls.length, 1, '!fazenda deve chegar ao handler nos grupos grátis');
+    assert.equal(invFazendaCalls.length, 1, '!invfazenda deve chegar ao handler nos grupos grátis');
+    assert.equal(invFazendaCalls[0][2], groupMenu, 'o inventário deve receber o grupo de origem');
+    assert.equal(plantarCalls.length, 1, '!plantar deve chegar ao handler nos grupos grátis');
+    assert.equal(plantarCalls[0][3], 'milho 3', 'o router deve preservar a cultura e a quantidade');
+    assert.equal(colherCalls.length, 1, '!colher deve chegar ao handler nos grupos grátis');
+
     await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!piada' }, 'free-piada'));
-    assert.equal(piadaCalls.length, 1, 'um comando da lista de 60 deve chegar ao handler normalmente');
+    assert.equal(piadaCalls.length, 1, 'um comando da lista de 65 deve chegar ao handler normalmente');
 
     await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!level on' }, 'free-level-on'));
     assert.equal(levelToggleCalls.length, 1, 'level on deve chegar ao handler com a verificação de administrador');
@@ -115,7 +152,7 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
     const restrictedBefore = sent.length;
     await router.handleMessage(sock, makeMessage(groupMenu, { conversation: '!level enable' }, 'free-level-invalid'));
     assert.equal(sent.length, restrictedBefore + 1, 'argumentos inválidos de level continuam bloqueados');
-    assert.match(sent.at(-1)[1].text, /60 COMANDOS PRINCIPAIS \+ 14 AUXILIARES/u);
+    assert.match(sent.at(-1)[1].text, /65 COMANDOS PRINCIPAIS \+ 14 AUXILIARES/u);
     sent.length = 0;
 
     const groupOwner = '120363000000000105@g.us';
@@ -209,6 +246,11 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
     utilidadeHandler.handleMenuJogos = originalMenuJogos;
     utilidadeHandler.handlePiada = originalPiada;
     utilidadeHandler.handleLevelToggle = originalLevelToggle;
+    diversaoHandler.handleFazenda = originalFazenda;
+    diversaoHandler.handleInvFazenda = originalInvFazenda;
+    diversaoHandler.handleLojaSementes = originalLojaSementes;
+    diversaoHandler.handlePlantar = originalPlantar;
+    diversaoHandler.handleColher = originalColher;
     invalidateGroupAccessCache();
   }
 });

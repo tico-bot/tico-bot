@@ -89,6 +89,13 @@ function ehTransacaoIndisponivel(erro) {
     .test(String(erro?.message || ''));
 }
 
+function criarRequestIdImposto(requestId) {
+  const origem = typeof requestId === 'string' && requestId.trim()
+    ? requestId.trim()
+    : crypto.randomUUID();
+  return 'irpf:' + origem;
+}
+
 function comLock(chave, fn) {
   const anterior = locks.get(chave) || Promise.resolve();
   const atual = anterior.catch(() => {}).then(fn);
@@ -366,7 +373,9 @@ async function liquidarRenda(idWhatsApp, idGrupo, valorCredito, baseTributavel, 
 
   const taxasEfetivas = await obterTaxasEfetivas(idGrupo);
   const chave = idGrupo + ':' + idWhatsApp + ':' + diaBrasilia();
-  const requestIdImposto = 'irpf:' + crypto.randomUUID();
+  // A origem pode fornecer um ID persistente para vincular o imposto à operação.
+  // Assim, uma colheita repetida nunca cria lançamentos fiscais com IDs aleatórios.
+  const requestIdImposto = criarRequestIdImposto(options?.requestId);
 
   const processar = async session => {
     const dia = diaBrasilia();
@@ -429,5 +438,5 @@ module.exports = {
   ALOCACAO, FAIXAS_IRPF, diaBrasilia, modoAtivo, getEstado, obterTaxasEfetivas,
   arrecadar, despesa, calcularIrpfProgressivo, calcularArrecadacao,
   calcularImpostoConsumo, calcularIOF, registarImpostoConsumo,
-  liquidarRenda, aplicarMultiplicadorRecompensa,
+  liquidarRenda, aplicarMultiplicadorRecompensa, criarRequestIdImposto,
 };

@@ -62,7 +62,8 @@ const {
   handleComprar, handleVender, handleInventario, handleLojaCategoria, handleSelecionarItemLoja,
   handleConfirmarCompraInterativa, handleCancelarCompraInterativa, handlePix, handlePixMulti, handlePixDoar,
   handleApostar, handleExtrato, handleGarimpar, handleMinerios, handleSlots, handleCorrida,
-  getSaldoAtual, changeGold, ITENS_LOJA, handleRankGold
+  getSaldoAtual, changeGold, ITENS_LOJA, handleRankGold,
+  handleFazenda, handleLojaSementes, handlePlantar, handleColher, handleInvFazenda
 } = require('./economia');
 
 // Menus
@@ -199,7 +200,7 @@ module.exports = {
   handleBucetudo,
   handleWorldCup,
   handleBrasileirao,
-  // ── Economia (18 itens) ────────────────────────────────────────────────────
+  // ── Economia (22 itens) ────────────────────────────────────────────────────
   handleGold,
   handleLoja,
   handleLojaFood,
@@ -227,6 +228,11 @@ module.exports = {
   changeGold,
   ITENS_LOJA,
   handleRankGold,
+  handleFazenda,
+  handleLojaSementes,
+  handleInvFazenda,
+  handlePlantar,
+  handleColher,
 
   // ── Menus (6 funções) ──────────────────────────────────────────────────────
   handleMenuGold,

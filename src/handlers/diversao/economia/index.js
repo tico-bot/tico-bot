@@ -27,6 +27,11 @@ const { handleSlots, handleCorrida, handleApostar } = require('./cassino');
 const { handlePix, handlePixMulti, handlePixDoar, handleGive } = require('./transferencia');
 const { handleExtrato } = require('./extrato');
 const { handleRankGold } = require('./ranking');
+const { handlePlantar } = require('./fazenda');
+const { handleColher } = require('./fazenda-colheita');
+const { handleFazenda } = require('./fazenda-painel');
+const { handleLojaSementes } = require('./fazenda-loja');
+const { handleInvFazenda } = require('./fazenda-inventario');
 
 const { alterarGold } = require('../../../utils/carteira');
 
@@ -60,4 +65,9 @@ module.exports = {
   changeGold: alterarGold,
   ITENS_LOJA,
   handleRankGold,
+  handleFazenda,
+  handleLojaSementes,
+  handleInvFazenda,
+  handlePlantar,
+  handleColher,
 };

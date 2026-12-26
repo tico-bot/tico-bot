@@ -306,11 +306,17 @@ carteiraGrupoSchema.statics.incrementarMensagem = async function (idWhatsApp, id
 };
 
 // ─── incrementXp: forma RECOMENDADA de conceder XP ────────────────────────────
-carteiraGrupoSchema.statics.incrementXp = async function (idWhatsApp, idGrupo, amount) {
+carteiraGrupoSchema.statics.incrementXp = async function (idWhatsApp, idGrupo, amount, options = {}) {
   if (!idWhatsApp || !idGrupo) return null;
   if (!Number.isFinite(amount) || amount === 0) return null;
 
   const hojeISO = hojeStr();
+  const session = options?.session || null;
+  const opcoes = {
+    upsert: true,
+    returnDocument: 'after',
+    ...(session ? { session } : {}),
+  };
   const atualizado = await this.findOneAndUpdate(
     { idWhatsApp, idGrupo },
     {
@@ -320,20 +326,28 @@ carteiraGrupoSchema.statics.incrementXp = async function (idWhatsApp, idGrupo, a
         [`xpHistory.${hojeISO}`]: amount,
       },
     },
-    { upsert: true, returnDocument: 'after' }
+    opcoes
   );
 
   const xpSeguro = Math.max(0, atualizado.xp ?? 0);
   if (xpSeguro !== atualizado.xp) {
     atualizado.xp = xpSeguro;
-    await this.updateOne({ _id: atualizado._id }, { $set: { xp: xpSeguro } });
+    await this.updateOne(
+      { _id: atualizado._id },
+      { $set: { xp: xpSeguro } },
+      session ? { session } : {}
+    );
   }
 
   const levelAntigo = atualizado.level ?? 1;
   const levelNovo   = levelFromXp(xpSeguro);
 
   if (levelNovo !== levelAntigo) {
-    await this.updateOne({ _id: atualizado._id }, { $set: { level: levelNovo } });
+    await this.updateOne(
+      { _id: atualizado._id },
+      { $set: { level: levelNovo } },
+      session ? { session } : {}
+    );
     atualizado.level = levelNovo;
   }
 

@@ -27,7 +27,7 @@ const MENU_CATEGORY_IDS = new Set([
 
 const MENU_COMMANDS = new Set([
   'menufig', 'menuefeitos', 'alteradores', 'menuadm',
-  'menujogos', 'brincadeiras', 'menuppp', 'menuprata', 'menumarket',
+  'menujogos', 'brincadeiras', 'menuppp', 'menuprata', 'menumarket', 'lojasementes',
   'menuroubar', 'menusec', 'menupet', 'menumediev', 'menucasal',
   'menuaniversario', 'menufilho', 'menuutil', 'menuwork', 'menuvip',
   'meupainel', 'menubaixar', 'menufutebol',
@@ -79,6 +79,13 @@ function commandFromButtonId(value) {
 
   const menuOpen = id.match(/^tico:menu:open:([a-z0-9]+)$/);
   if (menuOpen && MENU_COMMANDS.has(menuOpen[1])) return '/' + menuOpen[1];
+
+  const fazendaPage = id.match(/^tico:fazenda:page:([12])$/);
+  if (fazendaPage) return '/lojasementes pagina ' + fazendaPage[1];
+  const fazendaCompra = id.match(/^tico:fazenda:comprar:([a-z0-9]+):([1-9][0-9]{0,1}):([12])$/);
+  if (fazendaCompra) return '/lojasementes comprar ' + fazendaCompra[1] + ' ' + fazendaCompra[2] + ' ' + fazendaCompra[3];
+  const fazendaCultura = id.match(/^tico:fazenda:cultura:([a-z0-9]+):([12])$/);
+  if (fazendaCultura) return '/lojasementes cultura ' + fazendaCultura[1] + ' ' + fazendaCultura[2];
 
   if (id === 'tico:menuppp:back') return '/menuppp';
   let match = id.match(/^tico:play:(mp4|doc):([a-f0-9]{16})$/);

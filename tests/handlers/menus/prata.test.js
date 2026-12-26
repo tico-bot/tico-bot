@@ -27,11 +27,13 @@ async function render(handler) {
 test('menuprata lista os comandos de economia por secções e sem descrições ao lado', async () => {
   const texto = await render(handleMenuPrata);
   const linhas = texto.split(/\r?\n/u);
+  const textoNormalizado = texto.replace(/┋/gu, '').replace(/\s+/gu, ' ');
 
   for (const comando of [
     '!prata', '!loja', '!buy <item>', '!vender <item>',
     '!procuraremprego', '!trabalhar', '!missao', '!missao <id>',
     '!quiz', '!garimpar', '!minerar', '!explorar', '!pesquisar',
+    '!fazenda', '!invfazenda', '!lojasementes', '!plantar <cultura> [quantidade]', '!colher',
     '!pescar', '!sellpesca <item>', '!pix', '!pixmulti',
     '!pixtodos', '!banco <valor>', '!resgatar', '!emprestimo <valor>',
     '!apostar <valor>', '!slots [valor]', '!corrida [valor]',
@@ -41,13 +43,14 @@ test('menuprata lista os comandos de economia por secções e sem descrições a
   }
 
   assert.doesNotMatch(texto, /┋⟡ .* — /u, 'as descrições não devem ficar ao lado dos comandos');
-  assert.match(texto, /💼 TRABALHO & MISSÕES/u);
-  assert.match(texto, /🐟 PESCA/u);
-  assert.match(texto, /🏦 BANCO & CRÉDITO/u);
+  assert.match(textoNormalizado, /💼 TRABALHO & MISSÕES/u);
+  assert.match(textoNormalizado, /🐟 PESCA/u);
+  assert.match(textoNormalizado, /🏦 BANCO & CRÉDITO/u);
 });
 
 test('sistemaprata explica as formas de ganhar e usar Pratas', async () => {
   const texto = await render(handleSistemaPrata);
+  const textoNormalizado = texto.replace(/┋/gu, '').replace(/\s+/gu, ' ');
 
   for (const trecho of [
     '!trabalhar',
@@ -61,13 +64,17 @@ test('sistemaprata explica as formas de ganhar e usar Pratas', async () => {
     '15 minutos',
     '!pescar',
     '!sellpesca <item>',
+    '!fazenda',
+    '!invfazenda',
+    '!lojasementes',
+    'preços das sementes',
     '!vender <item>',
     '!prata',
     '!pix',
     '!banco <valor>',
     '!menuprata',
   ]) {
-    assert.ok(texto.includes(trecho), 'informação ausente: ' + trecho);
+    assert.ok(textoNormalizado.includes(trecho), 'informação ausente: ' + trecho);
   }
 });
 

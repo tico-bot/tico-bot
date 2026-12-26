@@ -303,3 +303,65 @@ test('cartões pré-formatados preservam os formatos especiais de família e qui
   assert.equal(linhasPremiacao[0], '┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓');
   assert.equal(linhasPremiacao[2], '┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛');
 });
+
+
+test('Native Flow da Loja de Sementes converte paginação e seleção em comandos internos', () => {
+  assert.equal(
+    messages.commandFromParamsJson(JSON.stringify({ id: 'tico:fazenda:page:2' })),
+    '/lojasementes pagina 2'
+  );
+  assert.equal(
+    messages.commandFromParamsJson(JSON.stringify({ id: 'tico:fazenda:cultura:pitaya:2' })),
+    '/lojasementes cultura pitaya 2'
+  );
+  assert.equal(
+    messages.commandFromParamsJson(JSON.stringify({ id: 'tico:menu:open:lojasementes' })),
+    '/lojasementes'
+  );
+  assert.equal(
+    messages.commandFromParamsJson(JSON.stringify({ id: 'tico:fazenda:cultura:desconhecida:9' })),
+    ''
+  );
+});
+
+
+test('extractInteractiveCommand reconhece respostas Native Flow da Loja de Sementes', () => {
+  assert.equal(
+    messages.extractInteractiveCommand({
+      interactiveResponseMessage: {
+        nativeFlowResponseMessage: {
+          paramsJson: JSON.stringify({ id: 'tico:fazenda:page:2' }),
+        },
+      },
+    }),
+    '/lojasementes pagina 2'
+  );
+  assert.equal(
+    messages.extractInteractiveCommand({
+      interactiveResponseMessage: {
+        nativeFlowResponseMessage: {
+          paramsJson: JSON.stringify({ id: 'tico:fazenda:cultura:pitaya:2' }),
+        },
+      },
+    }),
+    '/lojasementes cultura pitaya 2'
+  );
+});
+
+
+test('Native Flow da Loja de Sementes converte opções de compra em comandos internos', () => {
+  assert.equal(
+    messages.commandFromParamsJson(JSON.stringify({ id: 'tico:fazenda:comprar:batata:2:1' })),
+    '/lojasementes comprar batata 2 1'
+  );
+  assert.equal(
+    messages.extractInteractiveCommand({
+      interactiveResponseMessage: {
+        nativeFlowResponseMessage: {
+          paramsJson: JSON.stringify({ id: 'tico:fazenda:comprar:batata:3:2' }),
+        },
+      },
+    }),
+    '/lojasementes comprar batata 3 2'
+  );
+});

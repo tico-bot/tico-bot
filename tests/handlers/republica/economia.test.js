@@ -7,7 +7,7 @@ const RepublicaEstado = require('../../../src/models/RepublicaEstado');
 const RepublicaLancamento = require('../../../src/models/RepublicaLancamento');
 const GrupoConfig = require('../../../src/models/GrupoConfig');
 const economia = require('../../../src/handlers/republica/economia');
-const { ALOCACAO, calcularArrecadacao, calcularIrpfProgressivo } = economia;
+const { ALOCACAO, calcularArrecadacao, calcularIrpfProgressivo, criarRequestIdImposto } = economia;
 
 test('o Tesouro divide receitas nos cinco fundos sem criar ou perder Pratas', () => {
   assert.deepEqual(calcularArrecadacao(1000), {
@@ -168,4 +168,13 @@ test('IRPF-Tico progressivo calcula apenas as faixas acima da isenção', () => 
   assert.equal(calcularIrpfProgressivo(20000), 720);
   assert.equal(calcularIrpfProgressivo(20000, -2), 360);
   assert.equal(calcularIrpfProgressivo(20000, 2), 1080);
+});
+
+
+test('liquidações fiscais aceitam um requestId estável fornecido pela operação de origem', () => {
+  assert.equal(
+    criarRequestIdImposto('fazenda-colheita:plantio-123'),
+    'irpf:fazenda-colheita:plantio-123'
+  );
+  assert.match(criarRequestIdImposto(), /^irpf:[a-f0-9-]{36}$/u);
 });

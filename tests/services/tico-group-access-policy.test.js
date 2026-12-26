@@ -122,7 +122,7 @@ test('não bloqueia comandos quando o banco está indisponível', async () => {
 
 test('monta o aviso com os comandos liberados e a orientação dos planos', () => {
   const notice = buildLimitedGroupAccessNotice('!');
-  assert.match(notice, /60 COMANDOS PRINCIPAIS \+ 14 AUXILIARES/u);
+  assert.match(notice, /65 COMANDOS PRINCIPAIS \+ 14 AUXILIARES/u);
   assert.match(notice, /!menu/u);
   assert.match(notice, /!planos/u);
   assert.doesNotMatch(notice, /!sa — Figurinha/u);
@@ -138,9 +138,9 @@ test('monta o aviso com os comandos liberados e a orientação dos planos', () =
   assert.doesNotMatch(formatted, /⋆｡𖦹°✦/u, 'não deve preservar a moldura manual antiga');
 });
 
-test('o catálogo do modo grátis contém exactamente 60 comandos públicos únicos', () => {
-  assert.equal(FREE_GROUP_COMMANDS.length, 60);
-  assert.equal(new Set(FREE_GROUP_COMMANDS).size, 60);
+test('o catálogo do modo grátis contém exactamente 65 comandos públicos únicos', () => {
+  assert.equal(FREE_GROUP_COMMANDS.length, 65);
+  assert.equal(new Set(FREE_GROUP_COMMANDS).size, 65);
   assert.equal(isFreeGroupCommandAllowed('/msg'), false);
 });
 
@@ -160,6 +160,7 @@ test('libera comandos gratuitos, aliases oficiais e navegação de menus', () =>
     '!menu', '!menu categoria admin', '/menujogos', '!menuadm', '!menuvip', '!lojafamilia',
     '!menubaixar', '!planos', '!lojafood', '!lojapet', '!lojatec', '!lojacasal',
     '!pescar', '!varas', '!lojavara', '!iscas', '!lojaisca', '!buypesca Vara de Bambu',
+    '!fazenda', '!invfazenda', '!lojasementes', '!plantar milho 3', '!colher',
     '!inventariopesca', '!invpesca', '!sellpesca peixe', '!givepesca',
     '!rankingpesca', '!statspesca', '!level on', '/level off',
   ]) {

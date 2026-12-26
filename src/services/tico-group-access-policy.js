@@ -156,9 +156,10 @@ const FREE_GROUP_COMMANDS = Object.freeze([
   'gerarnome', 'morse', 'demorse', 'perfil', 'bio', 'level', 'ranklevel',
   'qrcode', 'piada', 'fato',
 
-  // Economia: 12
+  // Economia: 17
   'prata', 'loja', 'inventario', 'buy', 'vender', 'garimpar', 'minerar',
   'explorar', 'pesquisar', 'minerios', 'missao', 'rankprata',
+  'fazenda', 'invfazenda', 'lojasementes', 'plantar', 'colher',
 
   // Jogos e continuacoes necessarias para completar partidas: 24
   'quiz', 'quizhelp', 'quizfut', 'quizgeo', 'quizhis', 'quizmat', 'quizctec',
@@ -325,7 +326,7 @@ function buildLimitedGroupAccessNotice(prefix = '!') {
     '',
     'Este grupo utiliza o acesso gratuito do Tico.',
     '',
-    '60 COMANDOS PRINCIPAIS + 14 AUXILIARES',
+    '65 COMANDOS PRINCIPAIS + 14 AUXILIARES',
     'Use ' + commandPrefix + 'menu para consultar o cat\u00E1logo completo do Tico B\u00E1sico.',
     'Os auxiliares completam os jogos, as categorias da loja e o sistema de pesca.',
     'Os demais comandos e recursos continuam bloqueados neste plano.',

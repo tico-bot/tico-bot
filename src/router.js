@@ -1775,6 +1775,30 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
   if (matchCmd(cmdWord, 'prata') || matchCmd(cmdWord, 'reais') || matchCmd(cmdWord, 'real') || matchCmd(cmdWord, 'gold'))
     { await diversaoHandler.handleGold(sock, msg, jid, getPrefix, contactNames); return; }
   const interfaceOptions = { modoInterface: modoInterfaceAtual };
+  if (matchCmd(cmdWord, 'lojasementes')) {
+    const argumentosLojaSementes = caption.trim().split(/\s+/u).slice(1).join(' ');
+    await diversaoHandler.handleLojaSementes(
+      sock, msg, jid, getPrefix(jid), argumentosLojaSementes
+    );
+    return;
+  }
+  if (matchCmd(cmdWord, 'fazenda')) {
+    await diversaoHandler.handleFazenda(sock, msg, jid, getPrefix(jid));
+    return;
+  }
+  if (matchCmd(cmdWord, 'invfazenda')) {
+    await diversaoHandler.handleInvFazenda(sock, msg, jid, getPrefix(jid));
+    return;
+  }
+  if (matchCmd(cmdWord, 'plantar') || matchCmdStart(cmd, 'plantar ')) {
+    const argumentosPlantio = caption.trim().split(/\s+/u).slice(1).join(' ');
+    await diversaoHandler.handlePlantar(sock, msg, jid, argumentosPlantio, getPrefix(jid));
+    return;
+  }
+  if (matchCmd(cmdWord, 'colher')) {
+    await diversaoHandler.handleColher(sock, msg, jid, getPrefix(jid));
+    return;
+  }
   if (matchCmd(cmdWord, 'ticoloja-categoria')) {
     const [, categoria, paginaRaw] = caption.trim().split(/\s+/);
     await diversaoHandler.handleLojaCategoria(

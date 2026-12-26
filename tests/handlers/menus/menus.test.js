@@ -592,6 +592,7 @@ test('menus de economia e jogos preservam os comandos centrais e opções', asyn
     '!pixtodos', '!givepesca', '!doarprata', '!garimpar', '!minerar',
     '!explorar', '!pesquisar', '!emprestimo <valor>', '!divida',
     '!historicobanco', '!pescar', '!rankingpesca',
+    '!fazenda', '!plantar <cultura> [quantidade]', '!colher',
   ]) assert.ok(prata.includes(comando), 'menuprata should include ' + comando);
   assert.doesNotMatch(prata, /@|marque uma pessoa|marque duas pessoas/iu);
 

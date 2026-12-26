@@ -43,6 +43,7 @@ const CATEGORIAS = Object.freeze([
     menus: [
       { titulo: 'Economia em Prata', comando: 'menuprata' },
       { titulo: 'Marketplace', comando: 'menumarket' },
+      { titulo: '🌱 Loja de Sementes', comando: 'lojasementes' },
       { titulo: 'Sistema de roubo', comando: 'menuroubar' },
       { titulo: 'Sistema de segurança', comando: 'menusec' },
     ],
