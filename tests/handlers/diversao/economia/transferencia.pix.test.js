@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const stringWidth = require('string-width');
+const { formatarSaidaTico } = require('../../../../src/services/tico-messages/socket');
 const { criarMensagemAjudaPix, criarMensagemConfirmacaoPix, criarMensagemConfirmacaoDoacao, criarMensagemResumoPixMulti } = require('../../../../src/handlers/diversao/economia/transferencia');
 
 test('confirmação do PIX usa cabeçalho próprio dentro da moldura Tico', () => {
@@ -107,6 +108,26 @@ test('ajuda do PIX usa cabeçalho compacto e mantém as três formas de uso', ()
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
 });
 
+test('confirmação do PIX passa pelo compactador geral do Tico', () => {
+  const mensagem = criarMensagemConfirmacaoPix({
+    quantia: 666,
+    resultado: { de: { gold: 2783 } },
+    targetJid: '5511999999999@s.whatsapp.net',
+    userId: '5511888888888@s.whatsapp.net',
+  });
+  const compactada = formatarSaidaTico(mensagem.text);
+  const linhas = compactada.split(/\r?\n/u);
+
+  assert.notEqual(compactada, mensagem.text);
+  assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓');
+  assert.equal(linhas[1], '┋✦ ✅ TRANSFERÊNCIA REALIZADA ✅ ✦');
+  assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛');
+  assert.ok(linhas[3].startsWith('┋• 💸 *Valor:*'));
+  assert.ok(linhas[4].startsWith('┋• 👤 *Destinatário:*'));
+  assert.ok(linhas[5].startsWith('┋• 💰 *Novo saldo:*'));
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+});
+
 test('confirmação do PIX tolera saldo ausente e destinatário sem JID', () => {
   const mensagem = criarMensagemConfirmacaoPix({
     quantia: 20,
@@ -119,4 +140,70 @@ test('confirmação do PIX tolera saldo ausente e destinatário sem JID', () => 
   assert.match(mensagem.text, /0 prata/u);
   assert.doesNotMatch(mensagem.text, /undefined|null/u);
   assert.deepEqual(mensagem.mentions, []);
+});
+
+
+test('todas as respostas principais do PIX passam pelo socket com formatação global', async () => {
+  const { envolverSocketTico } = require('../../../../src/services/tico-messages/socket');
+  const enviados = [];
+  const socketOriginal = {
+    async sendMessage(...args) {
+      enviados.push(args);
+      return { ok: true };
+    },
+  };
+  const sock = envolverSocketTico(socketOriginal);
+  const destinatario = '5511999999999@s.whatsapp.net';
+  const remetente = '5511888888888@s.whatsapp.net';
+  const opcoes = { quoted: { key: { id: 'mensagem-original' } } };
+
+  const pix = criarMensagemConfirmacaoPix({
+    quantia: 666,
+    resultado: { de: { gold: 2783 } },
+    targetJid: destinatario,
+    userId: remetente,
+  });
+  const doacao = criarMensagemConfirmacaoDoacao({
+    quantia: 100,
+    resultado: { de: { gold: 900 } },
+    destinatarioJid: destinatario,
+  });
+  const resumo = criarMensagemResumoPixMulti({
+    enviados: 2,
+    falhas: 1,
+    transferenciasRestritas: true,
+    quantiaPorPessoa: 50,
+    carteiraFinal: { gold: 800 },
+  });
+  const ajuda = criarMensagemAjudaPix();
+  const aviso = '⚠️ Você não pode fazer PIX para si mesmo!';
+
+  await sock.sendMessage('grupo@g.us', pix, opcoes);
+  await sock.sendMessage('grupo@g.us', doacao, opcoes);
+  await sock.sendMessage('grupo@g.us', { text: resumo, mentions: [remetente, destinatario] }, opcoes);
+  await sock.sendMessage('grupo@g.us', { text: ajuda }, opcoes);
+  await sock.sendMessage('grupo@g.us', { text: aviso }, opcoes);
+
+  assert.equal(enviados.length, 5);
+
+  const molduraSuperior = '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓';
+  const molduraInferior = '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛';
+  for (const indice of [0, 1, 2]) {
+    const payload = enviados[indice][1];
+    const linhas = payload.text.split(/\r?\n/u);
+    assert.equal(linhas[0], molduraSuperior);
+    assert.equal(linhas[2], molduraInferior);
+    assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+    assert.notEqual(payload.text, [pix.text, doacao.text, resumo][indice]);
+    assert.equal(enviados[indice][2], opcoes);
+  }
+
+  assert.deepEqual(enviados[0][1].mentions, [destinatario, remetente]);
+  assert.deepEqual(enviados[1][1].mentions, [destinatario]);
+  assert.deepEqual(enviados[2][1].mentions, [remetente, destinatario]);
+  assert.equal(enviados[3][1].text, ajuda);
+  assert.ok(enviados[3][1].text.startsWith('┏━ ⚠️ COMO USAR O PIX ━┓'));
+  assert.ok(enviados[4][1].text.startsWith('┋! '));
+  assert.ok(enviados[4][1].text.includes('Você não pode fazer PIX'));
+  assert.ok(enviados[4][1].text.includes('para si mesmo!'));
 });

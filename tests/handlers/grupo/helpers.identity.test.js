@@ -2,7 +2,13 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isAdmin, isBotJid } = require('../../../src/handlers/grupo/helpers');
+const {
+  isAdmin,
+  isBotJid,
+  getVerifiedGroupParticipant,
+  resolveTargetJid,
+  clearGroupMetadataCache,
+} = require('../../../src/handlers/grupo/helpers');
 const { isOwnerJid, isOwnerIdentity } = require('../../../src/handlers/extras/_shared');
 
 test('isBotJid não interpreta um bot LID numérico sem domínio como PN', () => {
@@ -93,6 +99,34 @@ test('ADM+ é reconhecido pelo PN da metadata mesmo quando o remetente só chega
   }
 });
 
+test('verificação administrativa forçada ignora metadata em cache após rebaixamento', async () => {
+  clearGroupMetadataCache();
+  const group = '120363000000000009@g.us';
+  const adminJid = '5511222233333@s.whatsapp.net';
+  const cache = global._groupMetadataCache || (global._groupMetadataCache = new Map());
+  const previous = cache.get(group);
+  cache.set(group, {
+    meta: { participants: [{ id: adminJid, admin: 'admin' }] },
+    fetchedAt: Date.now(),
+  });
+  let calls = 0;
+  const sock = {
+    async groupMetadata() {
+      calls += 1;
+      return { participants: [{ id: adminJid, admin: null }] };
+    },
+  };
+
+  try {
+    assert.equal(await isAdmin(sock, group, adminJid, [], { forceRefresh: true }), false);
+    assert.equal(calls, 1, 'a autorização deve consultar a metadata actual em vez de reutilizar o cache');
+  } finally {
+    if (previous) cache.set(group, previous);
+    else cache.delete(group);
+    clearGroupMetadataCache();
+  }
+});
+
 test('não confunde PN e LID que só têm os mesmos dígitos, sem par confirmado', async () => {
   const LidMapping = require('../../../src/models/LidMapping');
   const originalFind = LidMapping.find;
@@ -132,5 +166,143 @@ test('ADM supremo não é confundido com um LID que tenha os mesmos dígitos do 
   } finally {
     LidMapping.findOne = originalFindOne;
     LidMapping.find = originalFind;
+  }
+});
+
+
+test('resolve participante PN/LID apenas quando os aliases convergem para um único registo actual', async () => {
+  clearGroupMetadataCache();
+  const group = '120363000000000002@g.us';
+  const lid = '123456789012345@lid';
+  const pn = '5565993354137@s.whatsapp.net';
+  const participant = { id: lid, pn, admin: null };
+  const sock = {
+    async groupMetadata() {
+      return { participants: [participant] };
+    },
+  };
+
+  try {
+    const resolved = await getVerifiedGroupParticipant(sock, group, lid, [pn]);
+    assert.equal(resolved, participant);
+  } finally {
+    clearGroupMetadataCache();
+  }
+});
+
+test('rejeita identidade PN/LID ambígua mesmo depois de actualizar a metadata', async () => {
+  clearGroupMetadataCache();
+  const group = '120363000000000003@g.us';
+  const lid = '123456789012345@lid';
+  const pn = '5565993354137@s.whatsapp.net';
+  let calls = 0;
+  const sock = {
+    async groupMetadata() {
+      calls += 1;
+      return {
+        participants: [
+          { id: lid, admin: null },
+          { id: pn, admin: null },
+        ],
+      };
+    },
+  };
+
+  try {
+    const resolved = await getVerifiedGroupParticipant(sock, group, lid, [pn]);
+    assert.equal(resolved, null);
+    assert.equal(calls, 2, 'deve tentar uma consulta forçada e continuar a rejeitar a ambiguidade');
+  } finally {
+    clearGroupMetadataCache();
+  }
+});
+
+test('não valida participantes para destinos que não sejam grupos', async () => {
+  assert.equal(
+    await getVerifiedGroupParticipant(
+      { async groupMetadata() { throw new Error('não deveria consultar'); } },
+      '5511999999999@s.whatsapp.net',
+      '5511999999999@s.whatsapp.net',
+    ),
+    null,
+  );
+});
+
+
+test('resolveTargetJid estrito preserva LID quando o PN correspondente é partilhado', async () => {
+  clearGroupMetadataCache();
+  const group = '120363000000000010@g.us';
+  const lid = '123456789012345@lid';
+  const otherLid = '123456789012346@lid';
+  const sharedPn = '5511222233333@s.whatsapp.net';
+  const sock = {
+    async groupMetadata() {
+      return {
+        participants: [
+          { id: lid, pn: sharedPn, admin: null },
+          { id: otherLid, pn: sharedPn, admin: null },
+        ],
+      };
+    },
+  };
+  const msg = { key: { remoteJid: group } };
+  const content = {
+    extendedTextMessage: {
+      contextInfo: { mentionedJid: [lid] },
+    },
+  };
+
+  try {
+    const target = await resolveTargetJid(
+      sock,
+      msg,
+      content,
+      group,
+      { resolveStoredLidMapping: false },
+    );
+    assert.equal(target, lid);
+  } finally {
+    clearGroupMetadataCache();
+  }
+});
+
+test('resolveTargetJid em modo estrito não usa um vínculo PN/LID histórico para substituir o alvo', async () => {
+  const LidMapping = require('../../../src/models/LidMapping');
+  const originalFind = LidMapping.find;
+  const group = '120363000000000004@g.us';
+  const lid = '123456789012345@lid';
+  let mappingQueries = 0;
+  LidMapping.find = () => {
+    mappingQueries += 1;
+    throw new Error('A consulta histórica não deve ser chamada no modo estrito.');
+  };
+  clearGroupMetadataCache();
+
+  try {
+    const sock = {
+      async groupMetadata() {
+        return { participants: [{ id: lid, admin: null }] };
+      },
+    };
+    const msg = { key: { remoteJid: group } };
+    const content = {
+      extendedTextMessage: {
+        contextInfo: { mentionedJid: [lid] },
+      },
+    };
+
+    const target = await resolveTargetJid(
+      sock,
+      msg,
+      content,
+      group,
+      { resolveStoredLidMapping: false },
+    );
+
+    assert.equal(target, lid);
+    assert.equal(mappingQueries, 0);
+  } finally {
+    LidMapping.find = originalFind;
+    clearGroupMetadataCache();
   }
 });

@@ -1,6 +1,6 @@
 'use strict';
 
-const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, resolveIdentityAliases, resolveIdentityMappings, resolvePhoneAndJid } = require('../../utils/identity');
+const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, resolveIdentityAliases, resolveIdentityMappings, resolvePhoneAndJid, isGroupJid } = require('../../utils/identity');
 const { getAlternateSenderJids, getParticipantJids, sameWhatsAppIdentity } = require('../../utils/identity');
 const { isOwnerJid } = require('../extras/_shared');
 
@@ -74,6 +74,46 @@ async function getGroupMetadataCached(sock, groupJid, forceRefresh = false) {
     () => sock.groupMetadata(groupJid),
     { forceRefresh }
   );
+}
+
+/**
+ * Resolve um identificador de mensagem para exactamente um participante da
+ * metadata actual do grupo. PN/LID alternativos ajudam a localizar o registo,
+ * mas qualquer conflito entre participantes faz a resolução falhar.
+ */
+async function getVerifiedGroupParticipant(sock, groupJid, senderJid, senderAlternateJids = []) {
+  if (!isGroupJid(groupJid) || typeof senderJid !== 'string') return null;
+  const primaryJid = normalizarJidUsuario(senderJid);
+  if (!primaryJid) return null;
+
+  const candidateJids = new Set([
+    primaryJid,
+    ...(Array.isArray(senderAlternateJids) ? senderAlternateJids : [senderAlternateJids]),
+  ].map(normalizarJidUsuario).filter(Boolean));
+
+  const findMatchingParticipants = participants => {
+    if (!Array.isArray(participants)) return [];
+    return participants.filter(participant =>
+      getParticipantJids(participant).some(candidate => candidateJids.has(candidate))
+    );
+  };
+
+  try {
+    let metadata = await getGroupMetadataCached(sock, groupJid);
+    if (!Array.isArray(metadata?.participants)) return null;
+
+    let matches = findMatchingParticipants(metadata.participants);
+    if (matches.length !== 1) {
+      metadata = await getGroupMetadataCached(sock, groupJid, true);
+      if (!Array.isArray(metadata?.participants)) return null;
+      matches = findMatchingParticipants(metadata.participants);
+    }
+
+    return matches.length === 1 ? matches[0] : null;
+  } catch (error) {
+    console.warn('[getVerifiedGroupParticipant] Não foi possível validar a identidade:', error?.message || error);
+    return null;
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -183,7 +223,7 @@ function isBotJid(jid, botJid, alternateJids = []) {
  * Prioridade: menção (@tag) → reply (participant do quoted).
  * Tenta resolver @lid para @s.whatsapp.net quando possível.
  */
-async function resolveTargetJid(sock, msg, content, jid) {
+async function resolveTargetJid(sock, msg, content, jid, options = {}) {
   // Em mensagens normais o comando /ban chega como extendedTextMessage.
   // Mantém fallbacks para envelopes de mídia/documento e para a mensagem original.
   const documentContent = content?.documentWithCaptionMessage?.message;
@@ -210,17 +250,45 @@ async function resolveTargetJid(sock, msg, content, jid) {
   let rawJid = normalizarJidUsuario(mentionedJid[0] || quotedCandidates[0]);
   if (!rawJid) return null;
 
-  // Resolve @lid → @s.whatsapp.net usando primeiro a lista atual do grupo,
-  // e depois o vínculo persistido, tanto para menções quanto para respostas.
+  // O modo estrito impede que um vínculo PN/LID histórico do Mongo substitua
+  // a identidade escolhida. A gestão de cargos valida o alvo directamente
+  // contra a metadata actual do grupo antes de alterar permissões.
   if (rawJid.endsWith('@lid') && jid.endsWith('@g.us')) {
     try {
       const meta = await getGroupMetadataCached(sock, jid);
-      const part = meta?.participants?.find(p => getParticipantJids(p).includes(rawJid));
-      const pnMetadata = getParticipantJids(part).find(value => value.endsWith('@s.whatsapp.net'));
-      if (pnMetadata?.endsWith('@s.whatsapp.net')) rawJid = pnMetadata;
-      else {
-        const resolved = await resolvePhoneAndJid(rawJid, sock);
-        if (resolved.pnJid?.endsWith('@s.whatsapp.net')) rawJid = resolved.pnJid;
+
+      if (options.resolveStoredLidMapping === false) {
+        const matches = (meta?.participants || []).filter(participant =>
+          getParticipantJids(participant).includes(rawJid)
+        );
+        if (matches.length === 1) {
+          const pnMetadata = getParticipantJids(matches[0]).find(value =>
+            value.endsWith('@s.whatsapp.net')
+          );
+          if (pnMetadata) {
+            const pnMatches = (meta?.participants || []).filter(participant =>
+              getParticipantJids(participant).includes(pnMetadata)
+            );
+            // Não transforma um LID unívoco num PN partilhado por pessoas
+            // diferentes. Mantém o LID para a validação estrita do chamador.
+            if (pnMatches.length === 1) return pnMetadata;
+          }
+        }
+        // Sem correspondência única na metadata, preserva o LID original.
+        // O chamador pode rejeitá-lo sem recorrer a um vínculo histórico.
+      } else {
+        // Mantém o comportamento de compatibilidade dos handlers existentes.
+        const participant = meta?.participants?.find(item =>
+          getParticipantJids(item).includes(rawJid)
+        );
+        const pnMetadata = getParticipantJids(participant).find(value =>
+          value.endsWith('@s.whatsapp.net')
+        );
+        if (pnMetadata?.endsWith('@s.whatsapp.net')) rawJid = pnMetadata;
+        else {
+          const resolved = await resolvePhoneAndJid(rawJid, sock);
+          if (resolved.pnJid?.endsWith('@s.whatsapp.net')) rawJid = resolved.pnJid;
+        }
       }
     } catch (err) {
       console.error('[resolveTargetJid] Erro ao resolver @lid:', err.message);
@@ -358,6 +426,7 @@ module.exports = {
   getGroupMetadataCached,
   invalidateGroupMetadataCached,
   clearGroupMetadataCache,
+  getVerifiedGroupParticipant,
   isAdmin,
   getGroupOwner,
   normalizeJidBase,

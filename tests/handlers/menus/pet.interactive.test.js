@@ -27,17 +27,18 @@ test('menu principal de Pets apresenta as quatro secções em lista Native Flow'
 
   assert.equal(sock.eventos.length, 1);
   const evento = sock.eventos[0];
-  assert.equal(evento.tipo, 'relayMessage');
-  const interactive = evento.message.interactiveMessage;
-  const native = interactive.nativeFlowMessage.buttons[0];
-  assert.equal(native.name, 'single_select');
-  assert.match(interactive.body.text, /O QUE É O TICO PETS/);
-  assert.match(interactive.body.text, /CAPTURA & COLECÇÃO/);
-  assert.match(interactive.body.text, /treinar durante 20 minutos/);
-  assert.match(interactive.body.text, /duelos e corridas/);
-  assert.match(interactive.body.text, /lista completa de comandos/);
-  const params = JSON.parse(native.buttonParamsJson);
-  assert.deepEqual(params.sections[0].rows.map(row => row.id), [
+  // Em grupos, o Baileys transporta Native Flow pelo payload interactivo de sendMessage.
+  assert.equal(evento.tipo, 'sendMessage');
+  const interactive = evento.payload.interactive;
+  assert.ok(interactive, 'o menu de Pets deve continuar a ser Native Flow');
+  const native = interactive.nativeFlow.buttons[0];
+  assert.equal(native.type, 'single_select');
+  assert.match(interactive.body, /O QUE É O TICO PETS/);
+  assert.match(interactive.body, /CAPTURA & COLECÇÃO/);
+  assert.match(interactive.body, /treinar durante 20 minutos/);
+  assert.match(interactive.body, /duelos e corridas/);
+  assert.match(interactive.body, /lista completa de comandos/);
+  assert.deepEqual(native.sections[0].rows.map(row => row.id), [
     'tico:pet:menu:1',
     'tico:pet:menu:2',
     'tico:pet:menu:3',
@@ -52,14 +53,15 @@ test('submenu de treinamento inclui comando e botão para voltar', async () => {
   });
 
   const evento = sock.eventos[0];
-  assert.equal(evento.tipo, 'relayMessage');
-  const interactive = evento.message.interactiveMessage;
-  assert.match(interactive.body.text, /COMO UTILIZAR/);
-  assert.match(interactive.body.text, /enviartreino/);
-  assert.match(interactive.body.text, /treinoativo/);
-  const button = interactive.nativeFlowMessage.buttons[0];
-  assert.equal(button.name, 'quick_reply');
-  assert.equal(JSON.parse(button.buttonParamsJson).id, 'tico:pet:menu:back');
+  assert.equal(evento.tipo, 'sendMessage');
+  const interactive = evento.payload.interactive;
+  assert.ok(interactive, 'o submenu deve continuar a ser Native Flow');
+  assert.match(interactive.body, /COMO UTILIZAR/);
+  assert.match(interactive.body, /enviartreino/);
+  assert.match(interactive.body, /treinoativo/);
+  const button = interactive.nativeFlow.buttons[0];
+  assert.equal(button.type, 'quick_reply');
+  assert.equal(button.id, 'tico:pet:menu:back');
 });
 
 test('preferência legada tradicional é ignorada e Pets continua interativo', async () => {
@@ -69,10 +71,11 @@ test('preferência legada tradicional é ignorada e Pets continua interativo', a
   });
 
   assert.equal(sock.eventos.length, 1);
-  assert.equal(sock.eventos[0].tipo, 'relayMessage');
-  const interactive = sock.eventos[0].message.interactiveMessage;
-  assert.match(interactive.body.text, /O QUE É O TICO PETS/);
-  assert.equal(interactive.nativeFlowMessage.buttons[0].name, 'single_select');
+  assert.equal(sock.eventos[0].tipo, 'sendMessage');
+  const interactive = sock.eventos[0].payload.interactive;
+  assert.ok(interactive, 'a preferência legada não deve trocar o Native Flow');
+  assert.match(interactive.body, /O QUE É O TICO PETS/);
+  assert.equal(interactive.nativeFlow.buttons[0].type, 'single_select');
 });
 
 
@@ -101,8 +104,10 @@ test('submenu interativo de desafios apresenta apenas os nomes dos comandos', as
   });
 
   const evento = sock.eventos[0];
-  assert.equal(evento.tipo, 'relayMessage');
-  const body = evento.message.interactiveMessage.body.text;
+  assert.equal(evento.tipo, 'sendMessage');
+  const interactive = evento.payload.interactive;
+  assert.ok(interactive, 'o submenu de desafios deve continuar a ser Native Flow');
+  const body = interactive.body;
   assert.match(body, /desafiapet/u);
   assert.match(body, /corridapet/u);
   assert.doesNotMatch(body, /@|marque uma pessoa|marque duas pessoas/iu);

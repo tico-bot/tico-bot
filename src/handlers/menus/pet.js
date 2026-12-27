@@ -1,6 +1,6 @@
 'use strict';
 
-const { obterPrefixo, decorarMenuTico } = require('./helpers');
+const { obterPrefixo, enviarMenu } = require('./helpers');
 
 const { sendNativeFlowMenu, sendNativeFlowList } = require('../utilidade/play-interactive');
 
@@ -190,8 +190,7 @@ async function handleSistemaPet(sock, msg, jid, getPrefix) {
     'Use ' + P + 'menupet para consultar todos os comandos.'
   ].join('\n');
 
-  const texto = decorarMenuTico(menu, '📘 COMO FUNCIONA O TICO PETS');
-  await sock.sendMessage(jid, { text: texto }, msg ? { quoted: msg } : {});
+  await enviarMenu(sock, msg, jid, menu, '📘 COMO FUNCIONA O TICO PETS');
 }
 
 module.exports = { handleMenuPet, handleSistemaPet };

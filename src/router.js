@@ -163,7 +163,11 @@ const { obterModoInterfaceConversa, salvarModoInterface, formatarCartaoModoInter
 
 // Fix #1: unmuteUser agora é corretamente re-exportado por handlers/grupo/index.js!
 const { isMuted, unmuteUser } = require('./handlers/grupo');
-const { getGroupMetadataCached, normalizeJidBase } = require('./handlers/grupo/helpers');
+const {
+  getGroupMetadataCached,
+  getVerifiedGroupParticipant,
+  normalizeJidBase,
+} = require('./handlers/grupo/helpers');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── Tico Router: estado partilhado e interpretação de comandos ─
@@ -216,50 +220,6 @@ async function getSenderName(msg, sock, names = contactNames) {
     preferredName: msg.pushName,
     fallback: 'Usuário',
   });
-}
-
-/**
- * Obtém o registro PN/LID do participante diretamente da metadata actual do grupo.
- * Os aliases PN/LID vindos do evento só são aceites quando convergem para um único
- * registo de participante. Conflitos entre pessoas diferentes falham fechados.
- */
-async function getVerifiedGroupParticipant(sock, groupJid, senderJid, senderAlternateJids = []) {
-  if (!isGroupJid(groupJid) || typeof senderJid !== 'string') return null;
-  const primaryJid = normalizarJidUsuario(senderJid);
-  if (!primaryJid) return null;
-
-  const candidateJids = new Set([
-    primaryJid,
-    ...(Array.isArray(senderAlternateJids) ? senderAlternateJids : [senderAlternateJids]),
-  ].map(normalizarJidUsuario).filter(Boolean));
-
-  function findMatchingParticipants(participants) {
-    if (!Array.isArray(participants)) return [];
-    return participants.filter(participant =>
-      getParticipantJids(participant).some(jid => candidateJids.has(jid))
-    );
-  }
-
-  try {
-    let metadata = await getGroupMetadataCached(sock, groupJid);
-    if (!Array.isArray(metadata?.participants)) return null;
-
-    let matches = findMatchingParticipants(metadata.participants);
-
-    // Cache sem correspondência ou com aliases ambíguos pode estar desactualizado.
-    // Uma única leitura actualizada tenta resolver o caso; conflitos persistentes
-    // continuam a falhar fechados.
-    if (matches.length !== 1) {
-      metadata = await getGroupMetadataCached(sock, groupJid, true);
-      if (!Array.isArray(metadata?.participants)) return null;
-      matches = findMatchingParticipants(metadata.participants);
-    }
-
-    return matches.length === 1 ? matches[0] : null;
-  } catch (error) {
-    logError('router', error, 'Não foi possível validar o participante pela metadata do grupo');
-    return null;
-  }
 }
 
 // Identifica Instagram Shop, convites/recompensas e o redirecionador externo l.instagram.com.
@@ -1645,6 +1605,12 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
     { await grupoHandler.handleMute(sock, msg, content, jid, botJid, contactNames); return; }
   if (matchCmd(cmdWord, 'desmute') || matchCmdStart(cmd, 'desmute '))
     { await grupoHandler.handleDesmute(sock, msg, content, jid, botJid, contactNames); return; }
+  if (matchCmd(cmdWord, 'promovermoderador') || matchCmdStart(cmd, 'promovermoderador '))
+    { await grupoHandler.handlePromoverModerador(sock, msg, content, jid, botJid, contactNames); return; }
+  if (matchCmd(cmdWord, 'rebaixarmoderador') || matchCmdStart(cmd, 'rebaixarmoderador '))
+    { await grupoHandler.handleRebaixarModerador(sock, msg, content, jid, botJid, contactNames); return; }
+  if (matchCmd(cmdWord, 'moderadores'))
+    { await grupoHandler.handleModeradores(sock, msg, jid, contactNames); return; }
   if (matchCmd(cmdWord, 'promover') || matchCmdStart(cmd, 'promover '))
     { await grupoHandler.handlePromoverRebaixar(sock, msg, content, jid, 'promote', botJid, contactNames); return; }
   if (matchCmd(cmdWord, 'rebaixar') || matchCmdStart(cmd, 'rebaixar '))

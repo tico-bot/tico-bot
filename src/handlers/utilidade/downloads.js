@@ -19,6 +19,8 @@ const {
   formatarCartaoTicoOrnamentado,
   compactarCabecalhoCartaoTico,
 } = require('../../utils/mensagens');
+const { getCachedSoundStickerForQuote } = require('../../services/tico-media/sound-sticker');
+const { unwrapMessageContent } = require('../../utils/messaging/message-content');
 const { createTicoStickerMessage } = require('../../services/tico-media/sticker-metadata');
 const { embedMp3Metadata, buildTicoDocumentFileName } = require('../../services/tico-media/audio-metadata');
 const { VIDEO_INPUT_MAX_SECONDS } = require('../../services/tico-media/video-policy');
@@ -203,7 +205,7 @@ async function aceitarLinkDownload(sock, msg, jid, link, {
     const texto = `⚠️ ${error.message || 'Não foi possível validar o destino desse link.'}`;
     await sock.sendMessage(jid, {
       text: formatoAudioCompacto
-        ? formatarMensagemAudioCompacta(texto)
+        ? formatarMensagemAudio(texto)
         : formatoCompacto ? formatarMensagemDownloadCompacta(texto) : texto,
     }, { quoted: msg });
     return null;
@@ -1230,8 +1232,9 @@ function formatarMensagemDownloadCompacta(texto) {
   ].join('\n');
 }
 
-function formatarMensagemAudioCompacta(texto) {
-  return compactarCabecalhoCartaoTico(formatarMensagemDownloadCompacta(texto));
+function formatarMensagemAudio(texto) {
+  // Deixa o socket global do Tico aplicar o cabeçalho visual padrão.
+  return String(texto ?? '');
 }
 
 function buildPlayMp4Caption(meta, pending, fileSizeBytes) {
@@ -2236,16 +2239,8 @@ async function handleTiktok(sock, msg, jid, caption, getPrefix) {
 
 // Extrai o áudio de um vídeo citado no comando /audio.
 function unwrapQuotedMessage(message) {
-  let current = message;
-  for (let i = 0; i < 6 && current; i++) {
-    if (current.ephemeralMessage?.message) current = current.ephemeralMessage.message;
-    else if (current.viewOnceMessage?.message) current = current.viewOnceMessage.message;
-    else if (current.viewOnceMessageV2?.message) current = current.viewOnceMessageV2.message;
-    else if (current.viewOnceMessageV2Extension?.message) current = current.viewOnceMessageV2Extension.message;
-    else if (current.documentWithCaptionMessage?.message) current = current.documentWithCaptionMessage.message;
-    else break;
-  }
-  return current;
+  // Reutiliza a normalização central do Baileys, incluindo audioStickerMessage.
+  return unwrapMessageContent(message);
 }
 
 function getQuotedStickerContext(msg, jid) {
@@ -2265,17 +2260,22 @@ function getQuotedStickerContext(msg, jid) {
   if (!stickerMessage) return null;
 
   const stanzaId = contextInfo.stanzaId;
-  const key = stanzaId ? {
+  // O WhatsApp pode retirar AudioMessage da cópia citada. Recupera a referência
+  // original guardada quando o Tico enviou a figurinha sonora.
+  const cachedSoundSticker = stanzaId
+    ? getCachedSoundStickerForQuote(jid, contextInfo)
+    : null;
+  const key = cachedSoundSticker?.key || (stanzaId ? {
     remoteJid: msg?.key?.remoteJid || jid,
     id: stanzaId,
     fromMe: Boolean(contextInfo.fromMe),
     ...(contextInfo.participant ? { participant: contextInfo.participant } : {}),
-  } : null;
+  } : null);
 
   return {
     key,
     message: quotedContent,
-    audioMessage: stickerMessage.audioMessage || null,
+    audioMessage: stickerMessage.audioMessage || cachedSoundSticker?.audioMessage || null,
   };
 }
 
@@ -2308,7 +2308,7 @@ function getQuotedVideoContext(msg, jid) {
 }
 
 async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker, comandoAudio = '/audio') {
-  const formatarMensagemDownloadCompacta = formatarMensagemAudioCompacta;
+  const formatarMensagemDownloadCompacta = formatarMensagemAudio;
   const { randomUUID } = require('crypto');
   const id = randomUUID();
   const inputPath = tmpPath(id, '_quoted_sticker_audio.bin');
@@ -2402,7 +2402,7 @@ async function handleQuotedStickerAudio(sock, msg, jid, quotedSticker, comandoAu
 }
 
 async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo, comandoAudio = '/audio') {
-  const formatarMensagemDownloadCompacta = formatarMensagemAudioCompacta;
+  const formatarMensagemDownloadCompacta = formatarMensagemAudio;
   if (!quotedVideo.key) {
     await sock.sendMessage(jid, {
       text: formatarMensagemDownloadCompacta('❌ *NÃO CONSEGUI IDENTIFICAR O VÍDEO*\nResponda ao vídeo novamente com ' + comandoAudio + ' e tente outra vez.'),
@@ -2501,7 +2501,7 @@ async function handleQuotedVideoAudio(sock, msg, jid, quotedVideo, comandoAudio 
 
 // !audio
 async function handleAudioDownload(sock, msg, jid, caption) {
-  const formatarMensagemDownloadCompacta = formatarMensagemAudioCompacta;
+  const formatarMensagemDownloadCompacta = formatarMensagemAudio;
   const comandoAudio = String(caption || '').trim().split(/\s+/)[0] || '/audio';
   const quotedSticker = getQuotedStickerContext(msg, jid);
   if (quotedSticker) {
@@ -3404,7 +3404,7 @@ function safeHandler(fn) {
           jid,
           {
             text: fn.name === 'handleAudioDownload'
-              ? formatarMensagemAudioCompacta('❌ *ERRO AO PROCESSAR O DOWNLOAD*\nNão consegui concluir esse pedido agora. Confira o link e tente novamente em instantes.')
+              ? formatarMensagemAudio('❌ *ERRO AO PROCESSAR O DOWNLOAD*\nNão consegui concluir esse pedido agora. Confira o link e tente novamente em instantes.')
               : ['handleSave', 'handleTiktok'].includes(fn.name)
                 ? formatarMensagemDownloadCompacta('❌ *ERRO AO PROCESSAR O DOWNLOAD*\nNão consegui concluir esse pedido agora. Confira o link e tente novamente em instantes.')
                 : '❌ *ERRO AO PROCESSAR O DOWNLOAD*\nNão consegui concluir esse pedido agora. Confira o link e tente novamente em instantes.',

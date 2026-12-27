@@ -327,6 +327,10 @@ function compactarMolduraCabecalhoOrnamentadaCartaoTico(texto) {
 
   linhas[0] = '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓';
   linhas[2] = '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛';
+  const ultimaLinha = linhas.length - 1;
+  if (/^┋━+$/u.test((linhas[ultimaLinha] || '').trim())) {
+    linhas[ultimaLinha] = `┋${'━'.repeat(Math.max(1, stringWidth(linhas[0]) - 1))}`;
+  }
   return linhas.join('\n');
 }
 

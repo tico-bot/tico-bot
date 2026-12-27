@@ -76,5 +76,5 @@ test('ADM+ consegue executar /ban sem erro de variável de identidade e não pod
   msg.message.extendedTextMessage.contextInfo.mentionedJid = [owner];
   await handleBan(sock, msg, msg.message, group, '5511777777777@s.whatsapp.net', {});
   assert.deepEqual(updates, []);
-  assert.match(replies.at(-1).text, /Você não pode banir a si mesmo/);
+  assert.match(replies.at(-1).text.replace(/┋/gu, ' ').replace(/\s+/gu, ' '), /Você não pode banir a si mesmo/);
 });

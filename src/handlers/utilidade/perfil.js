@@ -4,12 +4,15 @@ const path = require('path');
 const fs   = require('fs');
 const Usuario = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
+const PetSpawn = require(path.join(__dirname, '..', '..', 'models', 'PetSpawn'));
 const { ACESSORIOS_CASAL } = require('../diversao/acessoriosCasal');
 
-const { resolveUsuarioInfo, normalizarJid, resolveIdentityAliases } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
+const { resolveUsuarioInfo, resolveDisplayName, normalizarJid, resolveIdentityAliases, resolveIdentityMappings } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { calcularMensagensPerfil, calcularMensagensGrupoPerfil, somarContagensIdentidades } = require(path.join(__dirname, '..', '..', 'utils', 'message-count'));
-const { countGroupCounter, listGroupCounters } = require(path.join(__dirname, '..', '..', 'utils', 'group-activity'));
+const { countGroupCounter, listGroupCounters, agruparContadoresPorIdentidade } = require(path.join(__dirname, '..', '..', 'utils', 'group-activity'));
 const { formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
+const { levelFromXpGlobal } = require(path.join(__dirname, '..', '..', 'utils', 'economy', 'xp'));
+const { BANCO_CONFIG } = require(path.join(__dirname, '..', '..', 'config', 'banco'));
 const { logError } = require(path.join(__dirname, '..', '..', 'utils', 'logging'));
 const { formatarCartaoTicoOrnamentado } = require(path.join(__dirname, '..', '..', 'utils', 'mensagens'));
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
@@ -21,18 +24,46 @@ const PET_EMOJIS = {
   coruja: '🦉', fenix: '🔥', feneco: '🦝', leao_marinho: '🦭',
 };
 
-function extractNumber(jidStr) {
-  if (!jidStr) return '';
-  return jidStr.split('@')[0].split(':')[0];
-}
-
-function isLidJid(jidStr) {
-  return typeof jidStr === 'string' && jidStr.endsWith('@lid');
-}
-
 function numeroSeguro(value, fallback = 0) {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function obterSaldoPerfil({ perfilPorGrupo = false, walletInfo = null, usuariosEquivalentes = [] } = {}) {
+  if (perfilPorGrupo) return numeroSeguro(walletInfo?.gold);
+  return Math.max(0, ...(Array.isArray(usuariosEquivalentes) ? usuariosEquivalentes : [])
+    .map(usuario => numeroSeguro(usuario?.gold)));
+}
+
+function obterXpPerfil({ perfilPorGrupo = false, walletInfo = null, usuariosEquivalentes = [] } = {}) {
+  if (perfilPorGrupo) return numeroSeguro(walletInfo?.xp);
+  return Math.max(0, ...(Array.isArray(usuariosEquivalentes) ? usuariosEquivalentes : [])
+    .map(usuario => numeroSeguro(usuario?.xp)));
+}
+
+function montarTextoPetPerfil(petPerfil, spawnAtivo = false) {
+  const nomePet = textoPerfilSeguro(petPerfil?.name ?? petPerfil?.nome, 40);
+  if (!nomePet) return spawnAtivo === true ? '❌ Sem pet' : '';
+
+  const emoji = PET_EMOJIS[petPerfil.type] ?? '🐾';
+  const felicidade = numeroSeguro(petPerfil.happiness, 60);
+  const mood = felicidade >= 80 ? '😄' : felicidade >= 50 ? '😊' : '😔';
+  return `${emoji} *${nomePet}*  Lvl ${numeroSeguro(petPerfil.level, 1) || 1}  ${mood} ${felicidade}%`;
+}
+
+function formatarStatusRelacionamento(tipo, nomeParceiro) {
+  const nome = textoPerfilSeguro(nomeParceiro, 80) || 'Participante';
+  return tipo === 'casamento'
+    ? `💍 Casado(a) com *${nome}*`
+    : `❤️ Namorando com *${nome}*`;
+}
+
+async function obterSpawnAtivoGrupo(idGrupo) {
+  if (typeof idGrupo !== 'string' || !idGrupo.endsWith('@g.us')) return false;
+  const configuracaoPet = await PetSpawn.findOne({ idGrupo })
+    .select('spawnAtivo')
+    .lean();
+  return configuracaoPet?.spawnAtivo === true;
 }
 
 function formatarCabecalhoPerfil(linhas = []) {
@@ -159,9 +190,6 @@ function gerarCartaoPerfilHtml(dados = {}) {
   const detalheHtml = detalhes.map(([titulo, valor]) =>
     '<div class="detail"><span>' + h(titulo) + '</span><strong>' + h(valor) + '</strong></div>'
   ).join('');
-  const missao = dados.missoes
-    ? '<div class="detail"><span>Missões</span><strong>' + h(dados.missoes) + '</strong></div>'
-    : '';
   const aniversario = dados.aniversario
     ? '<section class="section"><h2>🎂 ANIVERSÁRIO</h2><div class="highlight">' + h(dados.aniversario) + '</div></section>'
     : '';
@@ -222,13 +250,12 @@ function gerarCartaoPerfilHtml(dados = {}) {
     '<div class="stat"><strong>' + h(Number(dados.comandos || 0).toLocaleString('pt-BR')) + '</strong><span>Comandos</span></div>',
     '<div class="stat"><strong>' + h(Number(dados.figurinhas || 0).toLocaleString('pt-BR')) + '</strong><span>Figurinhas</span></div>',
     '<div class="stat"><strong>' + h(Number(dados.total || 0).toLocaleString('pt-BR')) + '</strong><span>Total</span></div>',
-    '</div><div class="status">' + h(dados.atividade || '') + h(dados.rank || '') + '</div></section>',
+    '</div><div class="status">' + h(dados.rank || '') + '</div></section>',
     '<section class="section"><h2>⚡ PROGRESSO</h2>',
     '<div class="progress-meta"><strong>🏅 Nível ' + h(dados.level || 1) + '</strong><span>' +
       h(Number(dados.xp || 0).toLocaleString('pt-BR')) + ' / ' +
       h(Number(dados.xpNext || 100).toLocaleString('pt-BR')) + ' XP (' + percentagem + '%)</span></div>',
-    '<div class="bar"><div class="bar-fill" style="width:' + percentagem + '%"></div></div>' +
-    (missao ? '<div class="muted">' + missao + '</div>' : '') + '</section>',
+    '<div class="bar"><div class="bar-fill" style="width:' + percentagem + '%"></div></div></section>',
     '<section class="section"><h2>💰 ECONOMIA</h2><div class="details">',
     '<div class="detail"><span>Carteira</span><strong>' + h(dados.saldo || '0') + '</strong></div>',
     '<div class="detail"><span>Banco</span><strong>' + h(dados.banco || 'Sem investimento ativo') + '</strong></div>',
@@ -367,52 +394,68 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
 
   const mentionsList = [];
 
+  const perfilPorGrupo = jid.endsWith('@g.us');
   const identities = jidEquivalentes(userInfo, alvoJid);
+  try {
+    // Expande aliases apenas por vínculos PN/LID validados por metadata de grupo.
+    const aliasesValidados = await resolveIdentityAliases([...identities], { verifiedOnly: true });
+    for (const alias of aliasesValidados) identities.add(alias);
+  } catch (error) {
+    logError('handlePerfil', error, 'Falha ao expandir aliases verificados da identidade');
+  }
+
   const findCount = (map, field = null) => somarContagensIdentidades(
     map, identities, normalizarJid, field,
   );
 
   let userGold = 0;
   let walletInfo = null;
-  let bankText = '❌ Sem investimento ativo';
-  try {
-    // Leitura pura: não chama getCarteira(), que pode consolidar e apagar
-    // documentos PN/LID durante uma simples consulta ao perfil.
-    const carteiras = await CarteiraGrupo.find({
-      idWhatsApp: { $in: [...identities] },
-      idGrupo: jid,
-    }).select('idWhatsApp gold banco pet xp').sort({ gold: -1, xp: -1 }).lean();
+  let bankText = perfilPorGrupo ? '❌ Sem investimento ativo' : 'Disponível apenas em grupos';
+  if (perfilPorGrupo) {
+    try {
+      // Leitura pura: não chama getCarteira(), que pode consolidar e apagar
+      // documentos PN/LID durante uma simples consulta ao perfil.
+      const carteiras = await CarteiraGrupo.find({
+        idWhatsApp: { $in: [...identities] },
+        idGrupo: jid,
+      }).select('idWhatsApp gold banco pet xp').sort({ gold: -1, xp: -1 }).lean();
 
-    walletInfo = combinarCarteirasPerfil(carteiras);
-    userGold = numeroSeguro(walletInfo?.gold);
+      walletInfo = combinarCarteirasPerfil(carteiras);
 
-    const banco = walletInfo?.banco;
-    const valorBanco = numeroSeguro(banco?.amount);
-    if (valorBanco > 0) {
-      const inicio = new Date(banco.startDate).getTime();
-      const msLeft = Number.isFinite(inicio)
-        ? Math.max(0, inicio + 3 * 60 * 60 * 1000 - Date.now())
-        : null;
-      const status = msLeft === null
-        ? '⚠️ Prazo indisponível'
-        : msLeft > 0
-          ? `⏳ Faltam ${Math.ceil(msLeft / 60000)}min`
-          : '✅ Pronto para resgatar!';
-      bankText = `💳 ${formatarSaldo(valorBanco, walletInfo)} investido (${numeroSeguro(banco.interest)}% juros)  ${status}`;
+      const banco = walletInfo?.banco;
+      const valorBanco = numeroSeguro(banco?.amount);
+      if (valorBanco > 0) {
+        const inicio = new Date(banco.startDate).getTime();
+        const msLeft = Number.isFinite(inicio)
+          ? Math.max(0, inicio + BANCO_CONFIG.PRAZO_MS - Date.now())
+          : null;
+        const status = msLeft === null
+          ? '⚠️ Prazo indisponível'
+          : msLeft > 0
+            ? `⏳ Faltam ${Math.ceil(msLeft / 60000)}min`
+            : '✅ Pronto para resgatar!';
+        bankText = `💳 ${formatarSaldo(valorBanco, walletInfo)} investido (${numeroSeguro(banco.interest)}% juros)  ${status}`;
+      }
+    } catch (error) {
+      logError('handlePerfil', error, 'Falha ao consultar carteira e saldo');
     }
-  } catch (error) {
-    logError('handlePerfil', error, 'Falha ao consultar carteira e saldo');
   }
 
-  let usuariosEquivalentes = userData ? [userData] : [];
+  let usuariosEquivalentes = userData?.idWhatsApp &&
+    identities.has(normalizarJid(userData.idWhatsApp) || userData.idWhatsApp)
+    ? [userData]
+    : [];
   try {
     const docs = await Usuario.find({ idWhatsApp: { $in: [...identities] } })
-      .select('idWhatsApp mensagens mostrarTelefonePublico').lean();
+      .select('idWhatsApp mensagens mostrarTelefonePublico xp gold').lean();
     if (Array.isArray(docs) && docs.length) usuariosEquivalentes = docs;
   } catch (err) {
-    console.warn('⚠️ Não foi possível consolidar mensagens PN/LID no perfil:', err.message);
+    console.warn('⚠️ Não foi possível consolidar dados PN/LID do perfil:', err.message);
   }
-  const perfilPorGrupo = jid.endsWith('@g.us');
+
+  // Em conversas privadas, gold e XP pertencem ao perfil global do usuário.
+  // Dentro de grupos, ambos continuam a vir exclusivamente da CarteiraGrupo local.
+  userGold = obterSaldoPerfil({ perfilPorGrupo, walletInfo, usuariosEquivalentes });
   // O contador local dá resposta imediata; a carteira Mongo recupera mensagens
   // mesmo depois de reinicializações, sem misturar a atividade de outros grupos.
   const mensagensGrupoLocais = perfilPorGrupo
@@ -422,7 +465,7 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     ? mensagensGrupoLocais
     : calcularMensagensPerfil({
         usuarios: usuariosEquivalentes,
-        fallback: userData?.mensagens,
+        fallback: Math.max(0, ...usuariosEquivalentes.map(usuario => numeroSeguro(usuario?.mensagens))),
         contadorLocal: findCount(msgCount, 'count'),
       });
 
@@ -447,18 +490,20 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   const sticks = perfilPorGrupo
     ? countGroupCounter(groupStickerCount, jid, identities, normalizarJid)
     : findCount(stickerCount);
-  const total   = msgsRec + cmdsRec + sticks;
-  const activity =
-    total > 1000 ? '🔥 Hiperativo' :
-    total > 500  ? '⚡ Ativo'      :
-    total > 100  ? '😊 Participativo' : '📉 Calmo';
-
+  const total = msgsRec + cmdsRec + sticks;
   let rankText = '';
   if (perfilPorGrupo) {
     try {
-      const ranks = listGroupCounters(groupMsgCount, jid, normalizarJid)
-        .sort((a, b) => b[1] - a[1]);
+      const mapeamentos = await resolveIdentityMappings([...identities], { verifiedOnly: true });
+      const ranks = agruparContadoresPorIdentidade(
+        listGroupCounters(groupMsgCount, jid, normalizarJid),
+        mapeamentos,
+      ).sort((a, b) => b[1] - a[1]);
       const alvoNormalizado = new Set([...identities].map(id => normalizarJid(id) || id));
+      for (const mapping of mapeamentos) {
+        alvoNormalizado.add(mapping.pn);
+        alvoNormalizado.add(mapping.lid);
+      }
       const idx = ranks.findIndex(([key]) => alvoNormalizado.has(key));
       if (idx >= 0) rankText = `  ·  #${idx + 1} no grupo`;
     } catch (error) {
@@ -466,14 +511,14 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     }
   }
 
-  let xp = numeroSeguro(walletInfo?.xp);
+  let xp = obterXpPerfil({ perfilPorGrupo, walletInfo, usuariosEquivalentes });
   let level = 1;
   let xpNext = 100;
   let xpPct = 0;
   let xpBar = '░'.repeat(10);
 
   try {
-    level = Math.max(1, CarteiraGrupo.levelFromXp(xp));
+    level = Math.max(1, levelFromXpGlobal(xp));
     const xpAnterior = CarteiraGrupo.xpParaLevel(level);
     const xpProximo = CarteiraGrupo.xpParaLevel(level + 1);
     xpNext = Math.max(1, xpProximo - xpAnterior);
@@ -501,44 +546,34 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     }
   }
 
-  let missaoText = '';
-  try {
-    const { dailyMissionDefinitions, getTodayStr } = require('../diversao/missoes');
-    const dm    = userData?.dailyMissions;
-    const today = getTodayStr();
-    if (dm && dm.date === today) {
-      const concluidas = dailyMissionDefinitions.filter(m =>
-        (dm.progress?.[m.id] || 0) >= m.target || dm.completed?.[m.id]
-      ).length;
-      const resgatadas = dailyMissionDefinitions.filter(m => dm.claimed?.[m.id]).length;
-      missaoText = `${concluidas}/${dailyMissionDefinitions.length} concluídas  ·  ${resgatadas} resgatadas`;
-    }
-  } catch (error) {
-    logError('handlePerfil', error, 'Falha ao montar resumo de missões');
-  }
-
-  let petText = '❌ Sem pet';
+  let petText = '';
   try {
     // Pets são persistidos por grupo em CarteiraGrupo. A leitura agregada acima
     // já combina aliases PN/LID sem alterar os documentos originais.
     const petPerfil = walletInfo?.pet && (walletInfo.pet.name || walletInfo.pet.nome)
       ? walletInfo.pet
-      : (jid?.endsWith('@g.us') ? null : userData?.pet);
-    const nomePet = textoPerfilSeguro(petPerfil?.name ?? petPerfil?.nome, 40);
-    if (nomePet) {
-      const emoji = PET_EMOJIS[petPerfil.type] ?? '🐾';
-      const hap   = petPerfil.happiness ?? 60;
-      const mood  = hap >= 80 ? '😄' : hap >= 50 ? '😊' : '😔';
-      petText = `${emoji} *${nomePet}*  Lvl ${petPerfil.level || 1}  ${mood} ${hap}%`;
+      : (perfilPorGrupo ? null : userData?.pet);
+
+    let spawnAtivo = false;
+    if (!petPerfil && perfilPorGrupo) {
+      try {
+        // Consulta somente a preferência existente; não cria nem altera registos.
+        spawnAtivo = await obterSpawnAtivoGrupo(jid);
+      } catch (error) {
+        logError('handlePerfil', error, 'Falha ao consultar estado do spawn de pets');
+      }
     }
-  } catch {}
+
+    petText = montarTextoPetPerfil(petPerfil, spawnAtivo);
+  } catch (error) {
+    logError('handlePerfil', error, 'Falha ao montar secção de pet');
+  }
 
   let birthdayText = '';
   const birthday = obterAniversarioIdentidades(identities);
   if (birthday) birthdayText = formatarDataAniversario(birthday);
 
-  let relStatus   = '💔 Solteiro(a)';
-  let parceiroJid = null;
+  let relStatus = '💔 Solteiro(a)';
   try {
     if (relacionamentos && typeof relacionamentos[Symbol.iterator] === 'function') {
       const idsAlvo = identities;
@@ -548,36 +583,23 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
         const ehB = idsAlvo.has(rel.jidB);
         if (ehA === ehB) continue;
 
-        parceiroJid = ehA ? rel.jidB : rel.jidA;
-        let parceiroNumero = isLidJid(parceiroJid) ? '' : extractNumber(parceiroJid);
-        let parceiroPn = parceiroJid?.endsWith('@s.whatsapp.net') ? parceiroJid : null;
-        let parceiroPodeSerMencionado = false;
+        const parceiroJid = ehA ? rel.jidB : rel.jidA;
+        const nomeParceiroRegistado = ehA ? rel.nomeB : rel.nomeA;
+        let nomeParceiro = textoPerfilSeguro(nomeParceiroRegistado, 80) || 'Participante';
 
         try {
-          const parceiroInfo = await resolveUsuarioInfo(parceiroJid, sock, contactNames);
-          parceiroPn = parceiroInfo.pnJid ||
-            (parceiroInfo.resolvedJid?.endsWith('@s.whatsapp.net') ? parceiroInfo.resolvedJid : null);
-          parceiroPodeSerMencionado = parceiroInfo.userData?.mostrarTelefonePublico !== false;
-          parceiroNumero = parceiroPodeSerMencionado && parceiroInfo.number !== 'N/D'
-            ? parceiroInfo.number
-            : '';
+          nomeParceiro = await resolveDisplayName(
+            parceiroJid,
+            sock,
+            contactNames,
+            { preferredName: nomeParceiroRegistado, fallback: 'Participante' },
+          );
+          nomeParceiro = textoPerfilSeguro(nomeParceiro, 80) || 'Participante';
         } catch (error) {
-          // Sem identidade PN confirmada, não transforma dígitos de LID numa menção.
-          if (!parceiroPn) parceiroNumero = '';
-          console.warn('⚠️ Não foi possível resolver o parceiro do perfil:', error.message);
+          console.warn('⚠️ Não foi possível resolver o nome do parceiro do perfil:', error.message);
         }
 
-        const tipo = rel.tipo === 'casamento' ? 'casamento' : 'namoro';
-        const mencaoParceiro = parceiroPn && parceiroPodeSerMencionado && parceiroNumero
-          ? ` com @${parceiroNumero}`
-          : '';
-        relStatus = tipo === 'casamento'
-          ? `💍 Casado(a)${mencaoParceiro}`
-          : `❤️ Namorando${mencaoParceiro}`;
-
-        if (parceiroPn && parceiroPodeSerMencionado && parceiroNumero && !mentionsList.includes(parceiroPn)) {
-          mentionsList.push(parceiroPn);
-        }
+        relStatus = formatarStatusRelacionamento(rel.tipo, nomeParceiro);
         break;
       }
     }
@@ -585,8 +607,6 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     // O Map de relacionamentos ativos é a fonte de verdade para o perfil.
     // Não usar Usuario.casadoCom como fallback: dados persistidos antigos/inconsistentes
     // podem continuar exibindo "casado" depois que o casal terminou.
-
-    // Não anexar directamente o JID original: a menção exige PN resolvido e autorização pública.
   } catch (error) {
     logError('handlePerfil', error, 'Falha ao consultar relacionamento');
   }
@@ -641,14 +661,13 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     `💬 Mensagens: *${msgsRec.toLocaleString('pt-BR')}*${rankText}`,
     `🤖 Comandos: *${cmdsRec.toLocaleString('pt-BR')}*`,
     `😄 Figurinhas: *${sticks.toLocaleString('pt-BR')}*`,
-    `🔁 Total: *${total.toLocaleString('pt-BR')}*  ${activity}`,
+    `🔁 Total: *${total.toLocaleString('pt-BR')}*`,
   ]);
 
   adicionarSecao('⚡ PROGRESSO', [
     `🏅 Level: *${level}*`,
     `✨ XP: ${xp.toLocaleString('pt-BR')} / ${xpNext.toLocaleString('pt-BR')} (${Math.round(xpPct)}%)`,
     `[${xpBar}]`,
-    missaoText ? `🎯 Missões: ${missaoText}` : null,
   ]);
 
   adicionarSecao('💰 ECONOMIA', [
@@ -733,6 +752,8 @@ module.exports = {
   handleBio,
   formatarDataAniversario,
   numeroSeguro,
+  obterSaldoPerfil,
+  obterXpPerfil,
   textoPerfilSeguro,
   combinarCarteirasPerfil,
   obterAniversarioIdentidades,
@@ -743,5 +764,8 @@ module.exports = {
   detectarMimeImagem,
   obterFotoPerfil,
   enviarPerfilComFoto,
+  montarTextoPetPerfil,
+  formatarStatusRelacionamento,
+  obterSpawnAtivoGrupo,
   gerarCartaoPerfilHtml,
 };

@@ -15,10 +15,11 @@ const aniversario = require('../../../src/handlers/aniversario');
 const medieval = require('../../../src/handlers/medieval');
 const futebol = require('../../../src/handlers/futebol-api');
 const menus = require('../../../src/handlers/menus/index');
-const { decorarMenuComandos, enviarMenu } = require('../../../src/handlers/menus/helpers');
+const { decorarMenuComandos, decorarMenuTico, enviarMenu } = require('../../../src/handlers/menus/helpers');
 const { formatarCabecalhoMenu, formatarMensagemGeral } = require('../../../src/services/tico-messages/formatting');
 const { envolverSocketTico } = require('../../../src/handlers/diversao/tico-ui');
 const { extractInteractiveCommand } = require('../../../src/handlers/utilidade/play-interactive');
+const { prefixMap } = require('../../../src/utils/persistence');
 
 const jid = 'menus-test@g.us';
 const msg = { key: { remoteJid: jid }, message: {} };
@@ -105,6 +106,46 @@ test('o formatador aplica a moldura oficial, mantém a lateral e remove descriç
   assert.ok(menu.includes('┋⟡ !cinematel'));
   assert.ok(menu.includes('┋• Informação preservada'));
   assert.doesNotMatch(menu, /iniciar um desafio|consultar pontuação/u);
+});
+
+test('menus antigos com barra lateral preservam todas as secções e comandos', async () => {
+  const legado = [
+    '┏━ 🎂 MENU DE ANIVERSÁRIOS ━┓',
+    '┋• 📝 *REGISTRO*',
+    '┋  ▸ !reganiversario <DD/MM/AAAA>',
+    '┋  ▸ !excluiraniversario',
+    '┋• 📊 *CONSULTAS*',
+    '┋  ▸ !meuaniversario',
+    '┋  ▸ !listaniversarios',
+    '┋• ⚙️ *SISTEMA*',
+    '┋  ▸ !sistemaniversario',
+    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+  ].join('\n');
+  const comandosEsperados = [
+    '!reganiversario <DD/MM/AAAA>',
+    '!excluiraniversario',
+    '!meuaniversario',
+    '!listaniversarios',
+    '!sistemaniversario',
+  ];
+
+  const compacto = decorarMenuComandos(legado);
+  const generico = decorarMenuTico(legado);
+  assertFormatoOficial(compacto, 'menu legado');
+  assertFormatoOficial(generico, 'menu legado genérico');
+  for (const comando of comandosEsperados) {
+    assert.ok(compacto.includes('┋⟡ ' + comando), 'compactador perdeu ' + comando);
+    assert.ok(generico.includes(comando), 'formatador genérico perdeu ' + comando);
+  }
+  assert.ok(compacto.includes('┋✦ 📝 REGISTRO ✦'));
+  assert.ok(compacto.includes('┋✦ 📊 CONSULTAS ✦'));
+  assert.ok(compacto.includes('┋✦ ⚙️ SISTEMA ✦'));
+
+  const aniversarioMenu = await renderMenu('aniversários com moldura antiga', () =>
+    aniversario.handleMenuAniversario(sock, msg, jid, getPrefix));
+  for (const comando of comandosEsperados) {
+    assert.ok(aniversarioMenu.includes(comando), 'menuaniversario perdeu ' + comando);
+  }
 });
 
 test('molduras de menus e secções permanecem compactas e títulos longos quebram linhas', () => {
@@ -583,6 +624,79 @@ test('/menuwork apresenta os comandos atuais do Tico CLT no formato oficial', as
     routerSource.includes('grupoHandler.handleRecusar'), 'o comando /recusar geral continua com o handler de grupos');
 });
 
+test('/menuwork usa o prefixo central configurado para o grupo', async () => {
+  const prefixoAnterior = prefixMap.get(jid);
+  const tinhaPrefixoAnterior = prefixMap.has(jid);
+
+  try {
+    for (const prefixo of ['?', '•', '*', String.fromCodePoint(0x1F539)]) {
+      prefixMap.set(jid, prefixo);
+      const menu = await renderMenu('empregos prefixo personalizado', () =>
+        diversao.handleMenuWork(sock, msg, jid, () => prefixo));
+      assertFormatoOficial(menu, 'menuwork');
+
+      for (const comando of [
+        prefixo + 'empresa criar <nome>',
+        prefixo + 'empresa equipe',
+        prefixo + 'empregos',
+        prefixo + 'vaga @pessoa | cargo | salário | mensagem',
+        prefixo + 'contrato',
+        prefixo + 'work',
+        prefixo + 'bolsa solicitar',
+        prefixo + 'clt',
+      ]) {
+        assert.ok(menu.replace(/\r?\n┋  /gu, ' ').includes(comando),
+          'menuwork deve preservar o comando com prefixo personalizado: ' + comando);
+      }
+      assert.ok(menu.includes('┋⟡ ' + prefixo),
+        'menuwork deve classificar o prefixo personalizado como comando');
+    }
+  } finally {
+    if (tinhaPrefixoAnterior) prefixMap.set(jid, prefixoAnterior);
+    else prefixMap.delete(jid);
+  }
+});
+
+test('todos os menus textuais usam a resolução centralizada do prefixo do grupo', async () => {
+  const prefixoAnterior = prefixMap.get(jid);
+  const tinhaPrefixoAnterior = prefixMap.has(jid);
+  const prefixoPersonalizado = '?';
+  const getPrefixPersonalizado = () => prefixoPersonalizado;
+
+  const casos = [
+    ['utilidades', () => utilidade.handleMenuUtil(sock, msg, jid, getPrefixPersonalizado)],
+    ['jogos', () => utilidade.handleMenuJogos(sock, msg, jid, getPrefixPersonalizado)],
+    ['administração', () => grupo.handleMenuAdm(sock, msg, jid, getPrefixPersonalizado)],
+    ['Tico VIP', () => menus.handleMenuVip(sock, msg, jid, getPrefixPersonalizado)],
+    ['figurinhas', () => figurinha.handleMenuFig(sock, msg, jid, getPrefixPersonalizado)],
+    ['aniversários', () => aniversario.handleMenuAniversario(sock, msg, jid, getPrefixPersonalizado)],
+    ['sistema Pets', () => menus.handleSistemaPet(sock, msg, jid, getPrefixPersonalizado)],
+    ['Prata', () => diversao.handleMenuPrata(sock, msg, jid, getPrefixPersonalizado)],
+    ['marketplace', () => diversao.handleMenuMarket(sock, msg, jid, getPrefixPersonalizado)],
+    ['medieval', () => medieval.handleMenuMedieval(sock, msg, jid, getPrefixPersonalizado)],
+    ['empregos', () => diversao.handleMenuWork(sock, msg, jid, getPrefixPersonalizado)],
+    ['roubo', () => diversao.handleMenuRoubo(sock, msg, jid, getPrefixPersonalizado)],
+    ['segurança', () => diversao.handleMenuSec(sock, msg, jid, getPrefixPersonalizado)],
+  ];
+
+  try {
+    prefixMap.set(jid, prefixoPersonalizado);
+    for (const [nome, executar] of casos) {
+      const menu = await renderMenu(nome + ' com prefixo personalizado', executar);
+      assert.ok(menu.includes('┋⟡ ?'), nome + ' não utilizou o prefixo configurado centralmente');
+    }
+
+    await renderMenu('menu genérico com prefixo personalizado', () =>
+      enviarMenu(sock, msg, jid, '*SEÇÃO*\n?comando', 'MENU GENÉRICO'));
+    const menuGenerico = sentTexts[sentTexts.length - 1];
+    assert.ok(menuGenerico.includes('┋⟡ ?comando'),
+      'enviarMenu também deve usar a resolução centralizada do prefixo');
+  } finally {
+    if (tinhaPrefixoAnterior) prefixMap.set(jid, prefixoAnterior);
+    else prefixMap.delete(jid);
+  }
+});
+
 test('menus de economia e jogos preservam os comandos centrais e opções', async () => {
   const prata = await renderMenu('Prata', () =>
     diversao.handleMenuPrata(sock, msg, jid, getPrefix));
@@ -654,6 +768,8 @@ test('menu VIP inclui o Tico VIP Comunidade e os comandos integrados', async () 
   const vipMenu = await renderMenu('Tico VIP atualizado', () =>
     menus.handleMenuVip(sock, msg, jid, getPrefix));
   assertFormatoOficial(vipMenu, 'menuvip');
+  // Títulos longos podem quebrar em mais de uma linha dentro da moldura fixa.
+  const vipMenuSemQuebras = vipMenu.replace(/\r?\n┋\s+/gu, ' ');
   for (const value of [
     'TICO VIP COMUNIDADE',
     '!comunidade',
@@ -662,11 +778,30 @@ test('menu VIP inclui o Tico VIP Comunidade e os comandos integrados', async () 
     '!msgadd 08:00',
     'acesso antecipado',
     'prioridade na fila de downloads',
-  ]) assert.ok(vipMenu.toLowerCase().includes(value.toLowerCase()), 'menuvip should include ' + value);
+  ]) assert.ok(vipMenuSemQuebras.toLowerCase().includes(value.toLowerCase()), 'menuvip should include ' + value);
 
   const adminMenu = await renderMenu('administração atualizada', () =>
     grupo.handleMenuAdm(sock, msg, jid, getPrefix));
   assert.ok(adminMenu.includes('!vipnovidade <mensagem>'));
+  const adminMenuSemQuebras = adminMenu.replace(/\r?\n┋\s+/gu, ' ');
+  for (const comando of [
+    '!promovermoderador',
+    '!rebaixarmoderador',
+    '!moderadores',
+    '!ban',
+    '!mute',
+    '!desmute',
+    '!mutados',
+    '!reportar',
+    '!rmreporte',
+    '!delete',
+    '!filtros',
+  ]) {
+    assert.ok(
+      adminMenuSemQuebras.toLowerCase().includes(comando.toLowerCase()),
+      'menu administrativo deve documentar ' + comando
+    );
+  }
 });
 
 test('menus de marketplace, pets e sistema medieval preservam os parâmetros', async () => {
@@ -720,9 +855,14 @@ test('menu de segurança mantém itens, preços, chaves e comandos', async () =>
 test('menus de aniversário e downloads mantêm argumentos e prefixos', async () => {
   const aniversarioMenu = await renderMenu('aniversários', () =>
     aniversario.handleMenuAniversario(sock, msg, jid, getPrefix));
-  assert.ok(aniversarioMenu.includes('!reganiversario <DD/MM/AAAA>'));
-  assert.ok(aniversarioMenu.includes('!excluiraniversario'));
-  assert.ok(aniversarioMenu.includes('!sistemaniversario'));
+  assertFormatoOficial(aniversarioMenu, 'menuaniversario');
+  for (const comando of [
+    '!reganiversario <DD/MM/AAAA>',
+    '!excluiraniversario',
+    '!meuaniversario',
+    '!listaniversarios',
+    '!sistemaniversario',
+  ]) assert.ok(aniversarioMenu.includes(comando), 'menuaniversario should include ' + comando);
 
   const downloads = await renderMenu('downloads', () =>
     utilidade.handleMenuBaixar(sock, msg, jid, getPrefix));
@@ -754,7 +894,11 @@ test('helpText de futebol mantém os aliases reconhecidos pelo roteador', () => 
     code: 'WC', action: 'standings',
   });
 
+  const footballDispatcherSource = fs.readFileSync(
+    path.resolve(__dirname, '../../../src/services/tico-router/dispatch/football.js'),
+    'utf8'
+  );
   const routerSource = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
-  assert.match(routerSource, /matchCmd\(cmdWord, 'campeonato'\).*handleCompetition/u);
+  assert.match(footballDispatcherSource, /matchCmd\(cmdWord, 'campeonato'\)[\s\S]{0,220}handleCompetition/u);
   assert.match(routerSource, /filter\(name => name !== 'cinema'\)/u);
 });

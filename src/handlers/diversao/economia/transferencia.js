@@ -10,7 +10,6 @@ const Usuario = require(path.join(__dirname, '..', '..', '..', 'models', 'Usuari
 const { resolverItemKey } = require('./_shared');
 const { ITENS_LOJA } = require(path.join(__dirname, '..', '..', '..', 'config', 'economia'));
 const { logError } = require(path.join(__dirname, '..', '..', '..', 'utils', 'logging'));
-const { enviarMensagemSemCartao } = require('../tico-ui');
 
 function criarMensagemAjudaPix() {
   const titulo = '┏━ ⚠️ COMO USAR O PIX ━┓';
@@ -271,7 +270,8 @@ async function handlePix(sock, msg, jid, caption) {
     userId,
   });
 
-  await enviarMensagemSemCartao(sock, jid, mensagemConfirmacao, { quoted: msg });
+  // Usa o socket decorado para que o compactador global aplique o padrão do Tico.
+  await sock.sendMessage(jid, mensagemConfirmacao, { quoted: msg });
 }
 
 // !pixmulti @alvo1 @alvo2 quantia

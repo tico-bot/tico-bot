@@ -8,6 +8,11 @@ const path = require('node:path');
 const {
   formatarDataAniversario,
   numeroSeguro,
+  obterSaldoPerfil,
+  obterXpPerfil,
+  montarTextoPetPerfil,
+  formatarStatusRelacionamento,
+  obterSpawnAtivoGrupo,
   textoPerfilSeguro,
   combinarCarteirasPerfil,
   obterAniversarioIdentidades,
@@ -21,6 +26,7 @@ const {
   gerarCartaoPerfilHtml,
 } = require('../../../src/handlers/utilidade/perfil');
 const { envolverSocketTico, enviarMensagemSemCartao } = require('../../../src/handlers/diversao/tico-ui');
+const PetSpawn = require('../../../src/models/PetSpawn');
 
 test('perfil utiliza cabeçalho ornamentado compacto, laterais contínuas e divisórias entre secções', () => {
   const secoes = [];
@@ -57,6 +63,7 @@ test('escapa conteúdo dinâmico antes de inserir valores no HTML do perfil', ()
     xpNext: 100,
     xpPct: 75,
     atividade: '😊 Participativo',
+    missoes: '2/3 concluídas',
   });
 
   assert.match(html, /Ana &lt;script&gt;alert\(1\)&lt;\/script&gt;/u);
@@ -67,6 +74,8 @@ test('escapa conteúdo dinâmico antes de inserir valores no HTML do perfil', ()
   assert.match(html, /Segoe UI Emoji/u);
   assert.doesNotMatch(html, /<script>alert\(/u);
   assert.doesNotMatch(html, /https?:\/\//u);
+  assert.doesNotMatch(html, /Participativo|Hiperativo|Calmo|Ativo/u);
+  assert.doesNotMatch(html, /<span>Missões<\/span>/u);
 });
 
 test('identifica os formatos de imagem aceites para incorporar a fotografia do perfil', () => {
@@ -209,6 +218,91 @@ test('normaliza valores numéricos sem aceitar negativos ou NaN', () => {
   assert.equal(numeroSeguro(Number.NaN), 0);
   assert.equal(numeroSeguro(-5, 9), 9);
   assert.equal(numeroSeguro(Infinity), 0);
+});
+
+test('perfil privado usa o saldo e o XP globais sem somar documentos PN/LID duplicados', () => {
+  const usuariosEquivalentes = [
+    { idWhatsApp: 'pn@s.whatsapp.net', gold: 80, xp: 1450 },
+    { idWhatsApp: 'lid@lid', gold: 70, xp: 1300 },
+  ];
+
+  assert.equal(obterSaldoPerfil({ usuariosEquivalentes }), 80);
+  assert.equal(obterXpPerfil({ usuariosEquivalentes }), 1450);
+});
+
+test('perfil de grupo usa apenas a carteira do grupo, sem herdar saldo ou XP globais', () => {
+  const usuariosEquivalentes = [
+    { idWhatsApp: 'pn@s.whatsapp.net', gold: 800, xp: 14500 },
+  ];
+  const walletInfo = { gold: 25, xp: 60 };
+
+  assert.equal(obterSaldoPerfil({ perfilPorGrupo: true, walletInfo, usuariosEquivalentes }), 25);
+  assert.equal(obterXpPerfil({ perfilPorGrupo: true, walletInfo, usuariosEquivalentes }), 60);
+});
+
+test('perfil privado sem registro global mantém saldo e XP em zero', () => {
+  assert.equal(obterSaldoPerfil({ usuariosEquivalentes: [] }), 0);
+  assert.equal(obterXpPerfil({ usuariosEquivalentes: [] }), 0);
+});
+
+test('oculta a indicação sem pet quando o spawn do grupo está desligado', () => {
+  assert.equal(montarTextoPetPerfil(null, false), '');
+  assert.equal(montarTextoPetPerfil({}, false), '');
+});
+
+test('mostra sem pet apenas quando o spawn do grupo está ligado', () => {
+  assert.equal(montarTextoPetPerfil(null, true), '❌ Sem pet');
+});
+
+test('mantém o pet existente visível independentemente do estado do spawn', () => {
+  const pet = { name: 'Falcão', type: 'falcao', level: 4, happiness: 90 };
+  const esperado = '🦅 *Falcão*  Lvl 4  😄 90%';
+  assert.equal(montarTextoPetPerfil(pet, false), esperado);
+  assert.equal(montarTextoPetPerfil(pet, true), esperado);
+});
+
+test('consulta spawnAtivo somente para um grupo e não cria configurações', async t => {
+  const originalFindOne = PetSpawn.findOne;
+  const chamadas = [];
+  PetSpawn.findOne = query => {
+    chamadas.push(query);
+    return {
+      select(campo) {
+        assert.equal(campo, 'spawnAtivo');
+        return this;
+      },
+      async lean() {
+        return { spawnAtivo: true };
+      },
+    };
+  };
+  t.after(() => { PetSpawn.findOne = originalFindOne; });
+
+  assert.equal(await obterSpawnAtivoGrupo('120363000000000000@g.us'), true);
+  assert.deepEqual(chamadas, [{ idGrupo: '120363000000000000@g.us' }]);
+  assert.equal(await obterSpawnAtivoGrupo('5511999999999@s.whatsapp.net'), false);
+  assert.equal(chamadas.length, 1, 'conversa privada não consulta a configuração de grupo');
+});
+
+test('só considera spawn ativo quando o campo persistido é boolean true', async t => {
+  const originalFindOne = PetSpawn.findOne;
+  PetSpawn.findOne = () => ({
+    select() { return this; },
+    async lean() { return { spawnAtivo: 'true' }; },
+  });
+  t.after(() => { PetSpawn.findOne = originalFindOne; });
+
+  assert.equal(await obterSpawnAtivoGrupo('120363000000000000@g.us'), false);
+});
+
+test('relacionamento mostra o nome do parceiro sem criar uma menção', () => {
+  const namoro = formatarStatusRelacionamento('namoro', 'Maria Silva');
+  const casamento = formatarStatusRelacionamento('casamento', 'João Costa');
+
+  assert.equal(namoro, '❤️ Namorando com *Maria Silva*');
+  assert.equal(casamento, '💍 Casado(a) com *João Costa*');
+  assert.doesNotMatch(namoro, /@\d+/u);
+  assert.doesNotMatch(casamento, /@\d+/u);
 });
 
 test('limpa quebras de linha e neutraliza formatação inserida em campos do perfil', () => {

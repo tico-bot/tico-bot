@@ -9,6 +9,7 @@ const {
   resolvePhoneAndJid,
   resolveDisplayName,
   getParticipantJids,
+  getAlternateSenderJids,
   resolveIdentityMappings,
 } = require('../../utils/identity');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
@@ -18,6 +19,8 @@ const {
   agruparAtividadesPorIdentidade,
 } = require('../../utils/group-activity');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+const { getGroupCommandPermissionStatus } = require('../../services/tico-group-moderators');
+const { registrarAuditoriaModerador } = require('../../services/tico-group-moderator-audit');
 const { obterEstadoFiltro } = require('./moderacao-filtros');
 const { CONTENT_FILTERS } = require('../../services/tico-security/message-filter-moderation');
 const {
@@ -779,17 +782,72 @@ async function handleFiltros(sock, msg, jid) {
     await sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg });
     return;
   }
-  if (!await checkAdmin(sock, msg, jid, 'filtros')) return;
+  const remetente = msg?.key?.participant || msg?.key?.remoteJid;
+  const alternateJids = getAlternateSenderJids(msg);
+  const permissionStatus = await getGroupCommandPermissionStatus({
+    sock,
+    groupJid: jid,
+    userJid: remetente,
+    alternateJids,
+    command: 'filtros',
+    operation: 'read',
+  });
+  const moderadorTico = permissionStatus.isModerator;
+  const permitido = permissionStatus.allowed;
+  if (moderadorTico) {
+    await registrarAuditoriaModerador({
+      evento: 'permissao-utilizada',
+      grupoJid: jid,
+      atorJid: remetente,
+      papelAtor: 'moderador',
+      comando: 'filtros',
+      operacao: 'read',
+      resultado: permitido ? 'autorizada' : 'negada',
+      motivo: permitido ? 'permissao-de-consulta-validada' : 'consulta-nao-autorizada',
+    });
+  }
+  if (!permitido) {
+    await sock.sendMessage(jid, {
+      text: '🔒 Apenas administradores ou moderadores autorizados podem consultar os filtros.',
+    }, { quoted: msg });
+    return;
+  }
 
   let cfg;
   try {
     cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
   } catch (error) {
+    if (moderadorTico) {
+      await registrarAuditoriaModerador({
+        evento: 'permissao-utilizada',
+        grupoJid: jid,
+        atorJid: remetente,
+        papelAtor: 'moderador',
+        fase: 'execucao',
+        comando: 'filtros',
+        operacao: 'read',
+        resultado: 'falha',
+        motivo: 'erro-ao-consultar-configuracao-dos-filtros',
+      });
+    }
     console.error('[handleFiltros] Erro ao consultar filtros:', error?.message || error);
     await sock.sendMessage(jid, {
       text: '❌ Não consegui consultar os filtros deste grupo.',
     }, { quoted: msg });
     return;
+  }
+  if (moderadorTico) {
+    await registrarAuditoriaModerador({
+      evento: 'permissao-utilizada',
+      grupoJid: jid,
+      atorJid: remetente,
+      papelAtor: 'moderador',
+      fase: 'execucao',
+      comando: 'filtros',
+      operacao: 'read',
+      resultado: 'sucesso',
+      motivo: 'consulta-do-estado-dos-filtros-concluida',
+    });
   }
 
   const entradas = [];

@@ -111,33 +111,22 @@ test('o menu principal privado LID também usa o mesmo cartão ilustrado com doi
   ]);
 });
 
-test('modo grátis reutiliza o cartão principal, mas expõe apenas /sa e /s', async () => {
+test('flags legadas de interface não removem as categorias Native Flow', async () => {
   chamadas.length = 0;
 
   await principal.handleMenu(
     sock, msg, GROUP, '/menu categorias', getPrefix, null,
-    { modoInterface: 'interativo', modoGratis: true }
+    { modoInterface: 'tradicional', modoGratis: true }
   );
 
   assert.equal(chamadas.length, 1);
-  assert.equal(chamadas[0].tipo, 'menu');
+  assert.equal(chamadas[0].tipo, 'lista');
   const options = chamadas[0].options;
-  assert.equal(options.title, '🔥 TICO BOT 🔥');
-  assert.match(options.subtitle, /Modo gratuito/u);
-  assert.match(options.bodyText, /MODO GRÁTIS/u);
-  assert.ok(options.bodyText.includes('/sa — Figurinha em áudio'));
-  assert.ok(options.bodyText.includes('/s — Figurinha'));
-  assert.doesNotMatch(options.bodyText, /MENU PRINCIPAL|Selecione uma categoria|Categorias disponíveis/u);
-  assert.deepEqual(options.buttons.map(button => button.id), [
-    'tico:menu:free:sa',
-    'tico:menu:free:s',
-  ]);
-  assert.deepEqual(options.buttons.map(button => button.label), [
-    '/sa · Áudio',
-    '/s · Figurinha',
-  ]);
-  assert.equal(extractInteractiveCommand({ buttonsResponseMessage: { selectedButtonId: 'tico:menu:free:sa' } }), '/sa');
-  assert.equal(extractInteractiveCommand({ buttonsResponseMessage: { selectedButtonId: 'tico:menu:free:s' } }), '/s');
+  assert.equal(options.title, '📋 CATEGORIAS DO TICO');
+  const rows = options.sections[0].rows;
+  assert.ok(rows.some(row => row.id === 'tico:menu:category:economy'));
+  assert.ok(rows.some(row => row.id === 'tico:menu:category:stickers'));
+  assert.equal(rows.at(-1).id, 'tico:menu:home');
 });
 
 test('Categorias abre uma lista com os nove grupos e o retorno ao menu principal', async () => {
@@ -199,10 +188,22 @@ test('uma categoria abre apenas os menus associados a ela e oferece retorno', as
   assert.deepEqual(options.sections[0].rows.map(row => row.id), [
     'tico:menu:open:menuprata',
     'tico:menu:open:menumarket',
+    'tico:menu:open:lojasementes',
     'tico:menu:open:menuroubar',
     'tico:menu:open:menusec',
     'tico:menu:categories',
   ]);
+  const respostaLojaSementes = {
+    listResponseMessage: {
+      singleSelectReply: { selectedRowId: 'tico:menu:open:lojasementes' },
+    },
+  };
+  assert.equal(extractInteractiveCommand(respostaLojaSementes), '/lojasementes');
+
+  const routerSource = fs.readFileSync(require('node:path').resolve(
+    __dirname, '../../../src/router.js'
+  ), 'utf8');
+  assert.match(routerSource, /matchCmd\(cmdWord, 'lojasementes'\)[\s\S]{0,240}handleLojaSementes/u);
 });
 
 

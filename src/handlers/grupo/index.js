@@ -13,6 +13,12 @@ const {
 } = require('./moderacao');
 
 const {
+  handlePromoverModerador,
+  handleRebaixarModerador,
+  handleModeradores,
+} = require('./moderadores');
+
+const {
   handleLegendaBan,
   handleFundoBan,
   handleBanConfig,
@@ -115,6 +121,9 @@ module.exports = {
   handleDesmute,
   handleReportar,
   handlePromoverRebaixar,
+  handlePromoverModerador,
+  handleRebaixarModerador,
+  handleModeradores,
   handleLimparWarns,
 
   // Informação, estatísticas e listas  handleMinhaAtividade,  handleRankingAtividade,

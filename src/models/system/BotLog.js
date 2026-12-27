@@ -326,6 +326,46 @@ auditoriaAntiLinkSchema.pre('validate', function validarConfirmacaoDeRemocao() {
   }
 });
 
+const auditoriaModeradorSchema = new Schema({
+  versao: { type: Number, default: 1, min: 1, max: 1 },
+  evento: {
+    type: String,
+    required: true,
+    enum: ['cargo-concedido', 'cargo-removido', 'permissao-utilizada'],
+  },
+  papelAtor: {
+    type: String,
+    required: true,
+    enum: ['administrador', 'moderador'],
+  },
+  fase: {
+    type: String,
+    enum: ['autorizacao', 'execucao'],
+    default: 'autorizacao',
+  },
+  comando: { type: String, default: null, trim: true, maxlength: 80 },
+  operacao: {
+    type: String,
+    required: true,
+    enum: ['individual', 'mass', 'read', 'quoted', 'manage'],
+  },
+  resultado: {
+    type: String,
+    required: true,
+    enum: ['sucesso', 'autorizada', 'negada', 'ignorada', 'falha'],
+  },
+  motivo: { type: String, default: null, trim: true, maxlength: 300 },
+  atorJid: { type: String, required: true, trim: true, maxlength: 120 },
+  alvosJids: {
+    type: [{ type: String, trim: true, maxlength: 120 }],
+    default: undefined,
+    validate: {
+      validator: valores => !Array.isArray(valores) || valores.length <= 10,
+      message: 'A auditoria de moderadores aceita no máximo dez alvos por evento.',
+    },
+  },
+}, { _id: false, minimize: true });
+
 const BotLogSchema = new mongoose.Schema({
   tipo: {
     type: String,
@@ -340,9 +380,9 @@ const BotLogSchema = new mongoose.Schema({
   grupo: { type: String, default: null, maxlength: 120 },
   origem: { type: String, default: 'bot', maxlength: 40 },
   timestamp: { type: Date, default: Date.now },
-  // Opcional para preservar integralmente os logs gerais e documentos legados.
-  // Os lotes seguintes preencherão este bloco através do Anti-Link existente.
+  // Blocos opcionais e específicos de domínio preservam os logs gerais legados.
   auditoriaAntiLink: { type: auditoriaAntiLinkSchema, default: undefined },
+  auditoriaModerador: { type: auditoriaModeradorSchema, default: undefined },
 }, {
   versionKey: false,
   minimize: true,
@@ -350,6 +390,13 @@ const BotLogSchema = new mongoose.Schema({
 
 BotLogSchema.index({ timestamp: -1, tipo: 1 });
 BotLogSchema.index({ timestamp: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 30 });
+BotLogSchema.index(
+  { grupo: 1, 'auditoriaModerador.evento': 1, timestamp: -1 },
+  {
+    name: 'botlog_moderadores_grupo_evento_data',
+    partialFilterExpression: { 'auditoriaModerador.evento': { $exists: true } },
+  }
+);
 BotLogSchema.index(
   { 'auditoriaAntiLink.incidenteId': 1, timestamp: 1 },
   {

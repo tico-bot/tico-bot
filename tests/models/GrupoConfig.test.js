@@ -134,3 +134,22 @@ test('o Anti-Palavrão persiste apenas uma lista de palavras por grupo', () => {
   assert.deepEqual(config.antiPalavrasProibidas, ['palavrao', 'ofensa']);
   assert.equal(config.validateSync(), undefined);
 });
+
+
+test('moderadores do Tico começam vazios e guardam PN/LID separadamente', () => {
+  const config = new GrupoConfig({ idGrupo: '120363000000000000@g.us' });
+  assert.deepEqual(config.moderadores, []);
+
+  const comModeradores = new GrupoConfig({
+    idGrupo: '120363000000000000@g.us',
+    moderadores: [
+      '5511999999999@s.whatsapp.net',
+      '123456789012345@lid',
+    ],
+  });
+  assert.deepEqual(comModeradores.moderadores, [
+    '5511999999999@s.whatsapp.net',
+    '123456789012345@lid',
+  ]);
+  assert.equal(comModeradores.validateSync(), undefined);
+});

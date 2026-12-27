@@ -52,6 +52,8 @@ const grupoConfigSchema = new mongoose.Schema(
     antiStatusGrupoMode: { type: String, enum: ['del', 'adv', 'ban', 'adv_del'], default: 'adv_del' },
     linksPermitidos:   { type: [String], default: [] },
     admsPermissao:     { type: [String], default: [] },
+    // Identificadores PN/LID validados dos moderadores próprios do Tico neste grupo.
+    moderadores:       { type: [String], default: [] },
     autoSticker:       { type: Boolean, default: false },
     figurinhaBanidaAtiva: { type: Boolean, default: true },
     figurinhaBanidaConsequencia: { type: String, enum: ['advertencia', 'banimento'], default: 'advertencia' },

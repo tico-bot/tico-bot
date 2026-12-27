@@ -52,7 +52,7 @@ test('!mutados lista mutes manuais e restrições Anti-Flood ativas por grupo', 
     assert.match(messages[0].text, /PARTICIPANTES MUTADOS/);
     assert.match(messages[0].text, /Mute manual/);
     assert.match(messages[0].text, /Anti-Flood/);
-    assert.match(messages[0].text, /Total de participantes mutados: \*2\*/);
+    assert.match(messages[0].text.replace(/┋/gu, ' ').replace(/\s+/gu, ' '), /Total de participantes mutados: \*2\*/);
     assert.deepEqual(messages[0].mentions?.sort(), [manualUser, restrictedUser].sort());
   } finally {
     unmuteUser(group, manualUser);

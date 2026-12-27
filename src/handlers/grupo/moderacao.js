@@ -21,8 +21,14 @@ const {
   clearMuted,
   getMutedSet,
   getGroupMetadataCached,
+  getVerifiedGroupParticipant,
 } = require('./helpers');
 const { getAlternateSenderJids } = require('../../utils/identity');
+const {
+  getGroupCommandPermissionStatus,
+  getModeratorRoleStatusForJids,
+} = require('../../services/tico-group-moderators');
+const { registrarAuditoriaModerador } = require('../../services/tico-group-moderator-audit');
 const antiFloodPolicy = require('../../services/tico-security').antiFlood;
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
@@ -195,6 +201,85 @@ function getSenderIdentity(msg) {
   return { senderJids, senderBases };
 }
 
+function participanteEhAdministrador(participant) {
+  const cargo = String(participant?.admin || '').toLowerCase();
+  return participant?.admin === true || participant?.isAdmin === true ||
+    cargo === 'admin' || cargo === 'superadmin';
+}
+
+async function resolverAlvoModeracao(sock, msg, content, jid, options = {}) {
+  const senderJid = msg?.key?.participant || msg?.key?.remoteJid;
+  const senderAlternateJids = getAlternateSenderJids(msg);
+  const actorIsAdmin = await isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false);
+
+  let contentForResolution = content;
+  if (options.quotedOnly === true) {
+    const quotedContext = content?.extendedTextMessage?.contextInfo
+      || msg?.message?.extendedTextMessage?.contextInfo
+      || null;
+    contentForResolution = quotedContext
+      ? { extendedTextMessage: { contextInfo: { ...quotedContext, mentionedJid: [] } } }
+      : {};
+  }
+
+  const targetJid = await resolveTargetJid(
+    sock,
+    msg,
+    contentForResolution,
+    jid,
+    actorIsAdmin ? {} : { resolveStoredLidMapping: false },
+  );
+
+  if (!targetJid) return { status: 'missing', actorIsAdmin };
+  if (actorIsAdmin) return { status: 'ok', actorIsAdmin, targetJid, participant: null };
+
+  const participant = await getVerifiedGroupParticipant(sock, jid, targetJid);
+  if (!participant) return { status: 'unverified', actorIsAdmin, targetJid };
+
+  const identifiers = getParticipantJids(participant);
+  if (participanteEhAdministrador(participant)) {
+    return { status: 'admin', actorIsAdmin, targetJid, participant, identifiers };
+  }
+  const moderatorRoleStatus = await getModeratorRoleStatusForJids(jid, identifiers, sock);
+  if (moderatorRoleStatus === 'active') {
+    return { status: 'moderator', actorIsAdmin, targetJid, participant, identifiers };
+  }
+  if (moderatorRoleStatus === 'ambiguous' || moderatorRoleStatus === 'unverified') {
+    return { status: 'unverified', actorIsAdmin, targetJid, participant, identifiers };
+  }
+
+  const canonicalJid = identifiers.find(value => value.endsWith('@s.whatsapp.net'))
+    || normalizarJidUsuario(participant.id)
+    || identifiers[0]
+    || targetJid;
+  return {
+    status: 'ok',
+    actorIsAdmin,
+    targetJid: canonicalJid,
+    participant,
+    identifiers,
+  };
+}
+
+async function informarAlvoModeracaoBloqueado(sock, msg, jid, result) {
+  if (result?.status === 'admin') {
+    await enviarCartaoModeracao(sock, jid, msg, '🛡️ ADMINISTRADOR PROTEGIDO', [
+      'Moderadores do Tico não podem moderar administradores do grupo.',
+    ]);
+    return;
+  }
+  if (result?.status === 'moderator') {
+    await enviarCartaoModeracao(sock, jid, msg, '🔰 MODERADOR PROTEGIDO', [
+      'Moderadores do Tico não podem moderar outros moderadores nem a si próprios.',
+    ]);
+    return;
+  }
+  await enviarCartaoModeracao(sock, jid, msg, '⚠️ ALVO NÃO CONFIRMADO', [
+    'Não consegui confirmar esse participante na metadata actual do grupo.',
+    'A acção foi cancelada para evitar moderar a pessoa errada.',
+  ]);
+}
+
 // ═══════════════════════════════════════════════════════════════
 // ─── !ban ──────────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
@@ -206,12 +291,11 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
     ]);
     return;
   }
-  if (!await checkAdminModeracao(sock, msg, jid, '/ban')) return;
-
   const senderJid  = msg.key.participant || msg.key.remoteJid;
   const senderBases = new Set([senderJid, ...getAlternateSenderJids(msg)].map(normalizarJidUsuario).filter(Boolean));
   const textCmd    = (content.conversation || content.extendedTextMessage?.text || '').toLowerCase();
   const isAll      = /@all/.test(textCmd);
+  if (!await checkAdminModeracao(sock, msg, jid, 'ban', isAll ? 'mass' : 'individual', content)) return;
 
   // ── Ban em massa (@all) — Proteção aos admins do grupo ────────
   if (isAll) {
@@ -340,8 +424,8 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
   }
 
   // ── Ban individual ─────────────────────────────────────────
-  const targetJid = await resolveTargetJid(sock, msg, content, jid);
-  if (!targetJid) {
+  const targetValidation = await resolverAlvoModeracao(sock, msg, content, jid);
+  if (targetValidation.status === 'missing') {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
     await enviarAjudaModeracao(sock, msg, jid, {
       comando: 'ban',
@@ -360,6 +444,11 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
     }, '🔨 REMOVER UM PARTICIPANTE');
     return;
   }
+  if (targetValidation.status !== 'ok') {
+    await informarAlvoModeracaoBloqueado(sock, msg, jid, targetValidation);
+    return;
+  }
+  const targetJid = targetValidation.targetJid;
 
   if (await sameGroupParticipant(sock, jid, senderJid, targetJid, getAlternateSenderJids(msg))) {
     await enviarCartaoModeracao(sock, jid, msg, '🚫 AÇÃO NÃO PERMITIDA', [
@@ -381,6 +470,10 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
     const resposta = await sock.groupParticipantsUpdate(jid, [targetJid], 'remove');
     const [resultado] = avaliarResultadoRemocao(resposta, [targetJid]);
     if (!resultado?.ok) {
+      await registrarResultadoModeracao(
+        sock, msg, jid, 'ban', 'individual', 'falha',
+        'whatsapp-nao-confirmou-a-remocao', [targetJid], content,
+      );
       console.warn(
         '[handleBan] WhatsApp não confirmou a remoção:',
         targetJid,
@@ -393,6 +486,10 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
       ], { mentions: [targetJid] });
     }
   } catch (err) {
+    await registrarResultadoModeracao(
+      sock, msg, jid, 'ban', 'individual', 'falha',
+      'erro-ao-executar-remocao-no-whatsapp', [targetJid], content,
+    );
     console.error('[handleBan] Erro ao remover:', err?.stack || err?.message || err);
     const status = String(err?.statusCode || err?.status || '');
     const detalhe = status
@@ -405,6 +502,10 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
   }
 
   // O servidor confirmou a remoção. Limpeza e resposta não dependem do envio de mídia.
+  await registrarResultadoModeracao(
+    sock, msg, jid, 'ban', 'individual', 'sucesso',
+    'whatsapp-confirmou-status-200-para-o-participante-validado', [targetJid], content,
+  );
   unmuteUser(jid, targetJid, getContextTargetJids(content));
   // A personalização é consultada depois da remoção, para nunca atrasar a ação de moderação.
   void (async () => {
@@ -458,12 +559,11 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
     ]);
     return;
   }
-  if (!await checkAdminModeracao(sock, msg, jid, '/mute')) return;
-
   const senderJid  = msg.key.participant || msg.key.remoteJid;
   const senderBases = new Set([senderJid, ...getAlternateSenderJids(msg)].map(normalizarJidUsuario).filter(Boolean));
   const textCmd    = (content.conversation || content.extendedTextMessage?.text || '').toLowerCase();
   const isAll      = /@all/.test(textCmd);
+  if (!await checkAdminModeracao(sock, msg, jid, 'mute', isAll ? 'mass' : 'individual', content)) return;
 
   // ── Mute em massa (@all) — Proteção aos admins do grupo ──────
   if (isAll) {
@@ -515,8 +615,8 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
   }
 
   // ── Mute individual ────────────────────────────────────────
-  const targetJid = await resolveTargetJid(sock, msg, content, jid);
-  if (!targetJid) {
+  const targetValidation = await resolverAlvoModeracao(sock, msg, content, jid);
+  if (targetValidation.status === 'missing') {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
     await enviarAjudaModeracao(sock, msg, jid, {
       comando: 'mute',
@@ -530,6 +630,11 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
     }, '🔇 SILENCIAR PARTICIPANTES');
     return;
   }
+  if (targetValidation.status !== 'ok') {
+    await informarAlvoModeracaoBloqueado(sock, msg, jid, targetValidation);
+    return;
+  }
+  const targetJid = targetValidation.targetJid;
 
   if (isBotJid(targetJid, botJid)) {
     await enviarCartaoModeracao(sock, jid, msg, '🤖 BOT PROTEGIDO', [
@@ -541,6 +646,10 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
   const nomeAlvo = await resolveDisplayName(targetJid, sock, contactNames, { fallback: 'Participante' });
 
   if (isMuted(jid, targetJid)) {
+    await registrarResultadoModeracao(
+      sock, msg, jid, 'mute', 'individual', 'ignorada',
+      'participante-ja-estava-silenciado', [targetJid], content,
+    );
     await enviarCartaoModeracao(sock, jid, msg, 'ℹ️ PARTICIPANTE JÁ SILENCIADO', [
       `${nomeAlvo} já está silenciado(a) neste grupo.`,
     ]);
@@ -548,6 +657,10 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
   }
 
   muteUser(jid, targetJid);
+  await registrarResultadoModeracao(
+    sock, msg, jid, 'mute', 'individual', 'sucesso',
+    'participante-adicionado-a-lista-de-mute-do-grupo', [targetJid], content,
+  );
 
   await enviarCartaoModeracao(sock, jid, msg, '🔇 PARTICIPANTE SILENCIADO', [
     `${nomeAlvo} foi silenciado(a) neste grupo.`,
@@ -567,7 +680,7 @@ async function handleMutados(sock, msg, jid, contactNames = {}) {
     ]);
     return;
   }
-  if (!await checkAdminModeracao(sock, msg, jid, 'mutados')) return;
+  if (!await checkAdminModeracao(sock, msg, jid, 'mutados', 'read')) return;
 
   let metadata;
   try {
@@ -576,6 +689,10 @@ async function handleMutados(sock, msg, jid, contactNames = {}) {
     console.error('[handleMutados] Não consegui consultar participantes:', error?.message || error);
   }
   if (!Array.isArray(metadata?.participants)) {
+    await registrarResultadoModeracao(
+      sock, msg, jid, 'mutados', 'read', 'falha',
+      'metadata-actual-de-participantes-indisponivel', [], null,
+    );
     await enviarCartaoModeracao(sock, jid, msg, '⚠️ LISTA INDISPONÍVEL', [
       'Não consegui consultar os participantes atuais do grupo.',
     ]);
@@ -620,6 +737,10 @@ async function handleMutados(sock, msg, jid, contactNames = {}) {
   }
 
   if (!entries.length) {
+    await registrarResultadoModeracao(
+      sock, msg, jid, 'mutados', 'read', 'sucesso',
+      'consulta-concluida-sem-participantes-silenciados', [], null,
+    );
     await enviarCartaoModeracao(sock, jid, msg, '🔊 NINGUÉM ESTÁ MUTADO', [
       'Não há participantes com mute manual ou restrição temporária ativa neste grupo.',
       'Total: *0*',
@@ -637,6 +758,10 @@ async function handleMutados(sock, msg, jid, contactNames = {}) {
   }
   lines.push('', 'Total de participantes mutados: *' + entries.length + '*');
 
+  await registrarResultadoModeracao(
+    sock, msg, jid, 'mutados', 'read', 'sucesso',
+    'consulta-concluida-com-lista-de-participantes-silenciados', displayed.map(entry => entry.jid),
+  );
   await enviarCartaoModeracao(sock, jid, msg, '🔇 PARTICIPANTES MUTADOS', lines, {
     mentions: displayed.map(entry => entry.jid),
   });
@@ -653,15 +778,18 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
     ]);
     return;
   }
-  if (!await checkAdminModeracao(sock, msg, jid, '/desmute')) return;
-
   const textCmd = (content.conversation || content.extendedTextMessage?.text || '').toLowerCase();
   const isAll   = /@all/.test(textCmd);
+  if (!await checkAdminModeracao(sock, msg, jid, 'desmute', isAll ? 'mass' : 'individual', content)) return;
 
   // ── Desmute em massa (@all) ────────────────────────────────
   if (isAll) {
     const count = mutedCount(jid);
     if (count === 0) {
+      await registrarResultadoModeracao(
+        sock, msg, jid, 'desmute', 'mass', 'ignorada',
+        'nenhum-participante-estava-silenciado', [], content,
+      );
       await enviarCartaoModeracao(sock, jid, msg, 'ℹ️ NINGUÉM ESTÁ SILENCIADO', [
         'Não há participantes mutados neste grupo.',
       ]);
@@ -680,6 +808,10 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
     }
 
     clearMuted(jid);
+    await registrarResultadoModeracao(
+      sock, msg, jid, 'desmute', 'mass', 'sucesso',
+      'lista-de-mutes-do-grupo-limpa', [], content,
+    );
     await enviarCartaoModeracao(sock, jid, msg, '🔊 PARTICIPANTES LIBERADOS', [
       `${count} participante(s) foram desmutados.`,
       'Todos já podem voltar a falar! 🎤',
@@ -688,8 +820,8 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
   }
 
   // ── Desmute individual ─────────────────────────────────────
-  const targetJid = await resolveTargetJid(sock, msg, content, jid);
-  if (!targetJid) {
+  const targetValidation = await resolverAlvoModeracao(sock, msg, content, jid);
+  if (targetValidation.status === 'missing') {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
     await enviarAjudaModeracao(sock, msg, jid, {
       comando: 'desmute',
@@ -702,10 +834,19 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
     }, '🔊 LIBERAR PARTICIPANTES');
     return;
   }
+  if (targetValidation.status !== 'ok') {
+    await informarAlvoModeracaoBloqueado(sock, msg, jid, targetValidation);
+    return;
+  }
+  const targetJid = targetValidation.targetJid;
 
-  const nome = await resolveDisplayName(targetJid, sock, contactNames, { candidateJids: getContextTargetJids(content) });
+  const nome = await resolveDisplayName(targetJid, sock, contactNames, { candidateJids: targetValidation.identifiers || getContextTargetJids(content) });
 
   if (!unmuteUser(jid, targetJid)) {
+    await registrarResultadoModeracao(
+      sock, msg, jid, 'desmute', 'individual', 'ignorada',
+      'participante-nao-estava-silenciado', [targetJid], content,
+    );
     await enviarCartaoModeracao(sock, jid, msg, 'ℹ️ PARTICIPANTE NÃO SILENCIADO', [
       `${nome} não está mutado(a) neste grupo.`,
     ]);
@@ -721,6 +862,10 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
     }
   }
 
+  await registrarResultadoModeracao(
+    sock, msg, jid, 'desmute', 'individual', 'sucesso',
+    'participante-removido-da-lista-de-mute-do-grupo', [targetJid], content,
+  );
   await enviarCartaoModeracao(sock, jid, msg, '🔊 PARTICIPANTE LIBERADO', [
     `${nome} foi desmutado(a) e já pode voltar a falar! 🎤`,
   ], { mentions: [targetJid] });
@@ -919,14 +1064,92 @@ async function enviarCartaoModeracao(sock, jid, msg, titulo, linhas = [], metada
   return texto;
 }
 
-async function checkAdminModeracao(sock, msg, jid, comando) {
+async function checkAdminModeracao(sock, msg, jid, comando, operation = 'individual', content = null) {
   const remetente = msg?.key?.participant || msg?.key?.remoteJid;
-  if (await isAdmin(sock, jid, remetente, getAlternateSenderJids(msg))) return true;
+  const alternateJids = getAlternateSenderJids(msg);
+  const permissionStatus = await getGroupCommandPermissionStatus({
+    sock,
+    groupJid: jid,
+    userJid: remetente,
+    alternateJids,
+    command: comando,
+    operation,
+  });
+  const administradorReal = permissionStatus.isAdmin;
+  const moderadorTico = permissionStatus.isModerator;
+  const permitido = permissionStatus.allowed;
 
+  // Regista apenas utilizações feitas por moderadores Tico, sem transformar
+  // esta verificação numa autorização para administradores do WhatsApp.
+  if (moderadorTico) {
+    await registrarAuditoriaModerador({
+      evento: 'permissao-utilizada',
+      grupoJid: jid,
+      atorJid: remetente,
+      papelAtor: 'moderador',
+      alvoJids: getContextTargetJids(content || msg?.message || {}),
+      comando,
+      operacao: operation,
+      resultado: permitido ? 'autorizada' : 'negada',
+      motivo: permitido
+        ? 'permissao-do-cargo-validada'
+        : operation === 'mass'
+          ? 'operacao-em-massa-exclusiva-de-administradores'
+          : 'comando-ou-operacao-fora-da-matriz-de-permissoes',
+    });
+  }
+
+  if (permitido) return true;
+
+  const somenteAdmin = operation === 'mass';
   await enviarCartaoModeracao(sock, jid, msg, '🔒 ACESSO RESTRITO', [
-    `Apenas administradores podem usar ${comando}.`,
+    somenteAdmin
+      ? 'Operações em massa continuam exclusivas dos administradores.'
+      : `Apenas administradores ou moderadores autorizados podem usar ${comando}.`,
   ]);
   return false;
+}
+
+async function registrarResultadoModeracao(
+  sock,
+  msg,
+  jid,
+  comando,
+  operation,
+  resultado,
+  motivo,
+  alvoJids = [],
+  content = null,
+) {
+  const atorJid = msg?.key?.participant || msg?.key?.remoteJid;
+  if (!atorJid) return false;
+
+  const alternateJids = getAlternateSenderJids(msg);
+  const permissionStatus = await getGroupCommandPermissionStatus({
+    sock,
+    groupJid: jid,
+    userJid: atorJid,
+    alternateJids,
+    command: comando,
+    operation,
+  });
+  if (!permissionStatus.isModerator) return false;
+
+  return registrarAuditoriaModerador({
+    evento: 'permissao-utilizada',
+    grupoJid: jid,
+    atorJid,
+    papelAtor: 'moderador',
+    fase: 'execucao',
+    alvoJids: [
+      ...getContextTargetJids(content || msg?.message || {}),
+      ...(Array.isArray(alvoJids) ? alvoJids : [alvoJids]),
+    ],
+    comando,
+    operacao: operation,
+    resultado,
+    motivo,
+  });
 }
 
 async function enviarAjudaModeracao(sock, msg, jid, opcoes, tituloCartao) {
@@ -967,9 +1190,12 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
   if (!somenteGrupo(jid)) {
     await sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg }); return;
   }
-  if (!await checkAdmin(sock, msg, jid, 'reportar')) return;
+  if (!await checkAdminModeracao(sock, msg, jid, 'reportar', 'individual', content)) return;
 
-  const reportedJidRaw = await resolveTargetJid(sock, msg, content, jid);
+  const targetValidation = await resolverAlvoModeracao(sock, msg, content, jid);
+  const reportedJidRaw = targetValidation.status === 'ok'
+    ? targetValidation.targetJid
+    : targetValidation.status === 'missing' ? null : targetValidation.targetJid;
 
   if (!reportedJidRaw) {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
@@ -984,9 +1210,23 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
     }, '⚠️ ADVERTIR PARTICIPANTE');
     return;
   }
+  if (targetValidation.status !== 'ok') {
+    await informarAlvoModeracaoBloqueado(sock, msg, jid, targetValidation);
+    return;
+  }
 
-  const { resolvedJid, userData } = await resolveUsuarioInfo(reportedJidRaw, sock);
-  const reportedJid = userData?.idWhatsApp || resolvedJid || reportedJidRaw;
+  const { resolvedJid, userData: resolvedUserData } = await resolveUsuarioInfo(reportedJidRaw, sock);
+  const verifiedTargetIds = new Set(targetValidation.identifiers || []);
+  const resolvedStoredJid = normalizarJidUsuario(resolvedUserData?.idWhatsApp);
+  const userData = targetValidation.actorIsAdmin ||
+    (resolvedStoredJid && verifiedTargetIds.has(resolvedStoredJid))
+    ? resolvedUserData
+    : null;
+  const reportedJid = targetValidation.actorIsAdmin
+    ? (resolvedUserData?.idWhatsApp || resolvedJid || reportedJidRaw)
+    : (resolvedStoredJid && verifiedTargetIds.has(resolvedStoredJid)
+      ? resolvedStoredJid
+      : reportedJidRaw || resolvedJid);
   const reportedBase = normalizeJidBase(reportedJid);
 
   const { senderBases } = getSenderIdentity(msg);
@@ -1008,11 +1248,19 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
   );
 
   const current = usuario?.warnings?.get?.(groupKey) ?? usuario?.warnings?.[groupKey] ?? 0;
+  await registrarResultadoModeracao(
+    sock, msg, jid, 'reportar', 'individual', 'sucesso',
+    'advertencia-adicionada-ao-registo-do-grupo', [reportedJid], content,
+  );
   const nome    = await resolveDisplayName(reportedJid, sock, contactNames, { candidateJids: getContextTargetJids(content) });
 
   if (current >= 3) {
     try {
       await sock.groupParticipantsUpdate(jid, [reportedJid], 'remove');
+      await registrarResultadoModeracao(
+        sock, msg, jid, 'reportar', 'individual', 'sucesso',
+        'limite-de-tres-advertencias-atingido-e-remocao-solicitada-sem-erro', [reportedJid], content,
+      );
 
       await Usuario.updateOne(
         { idWhatsApp: reportedJid },
@@ -1027,6 +1275,10 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
         mentions: [reportedJid],
       });
     } catch (err) {
+      await registrarResultadoModeracao(
+        sock, msg, jid, 'reportar', 'individual', 'falha',
+        'erro-ao-remover-participante-apos-tres-advertencias', [reportedJid], content,
+      );
       console.error('[handleReportar] Erro ao remover:', err.message);
       await enviarMensagemSemCartao(sock, jid, {
         text: formatarCartaoModeracaoCompacto('⚠️ FALHA NA REMOÇÃO', [
@@ -1061,11 +1313,14 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
     return sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg });
   }
 
-  if (!await checkAdmin(sock, msg, jid, 'rmreporte')) return;
+  if (!await checkAdminModeracao(sock, msg, jid, 'rmreporte', 'individual', content)) return;
 
   const { senderBases } = getSenderIdentity(msg);
 
-  const targetJidRaw = await resolveTargetJid(sock, msg, content, jid);
+  const targetValidation = await resolverAlvoModeracao(sock, msg, content, jid);
+  const targetJidRaw = targetValidation.status === 'ok'
+    ? targetValidation.targetJid
+    : targetValidation.status === 'missing' ? null : targetValidation.targetJid;
 
   if (!targetJidRaw) {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
@@ -1079,9 +1334,23 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
       cabecalhoCompacto: true,
     }, '↩️ REMOVER ADVERTÊNCIA');
   }
+  if (targetValidation.status !== 'ok') {
+    await informarAlvoModeracaoBloqueado(sock, msg, jid, targetValidation);
+    return;
+  }
 
-  const { resolvedJid, userData } = await resolveUsuarioInfo(targetJidRaw, sock);
-  const targetJid  = userData?.idWhatsApp || resolvedJid || targetJidRaw;
+  const { resolvedJid, userData: resolvedUserData } = await resolveUsuarioInfo(targetJidRaw, sock);
+  const verifiedTargetIds = new Set(targetValidation.identifiers || []);
+  const resolvedStoredJid = normalizarJidUsuario(resolvedUserData?.idWhatsApp);
+  const userData = targetValidation.actorIsAdmin ||
+    (resolvedStoredJid && verifiedTargetIds.has(resolvedStoredJid))
+    ? resolvedUserData
+    : null;
+  const targetJid = targetValidation.actorIsAdmin
+    ? (resolvedUserData?.idWhatsApp || resolvedJid || targetJidRaw)
+    : (resolvedStoredJid && verifiedTargetIds.has(resolvedStoredJid)
+      ? resolvedStoredJid
+      : targetJidRaw || resolvedJid);
   const targetBase = normalizeJidBase(targetJid);
 
   if (senderBases.has(normalizarJidUsuario(targetJid))) {
@@ -1102,6 +1371,10 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
   const atual = Number(userData?.warnings?.[groupKey] ?? 0);
 
   if (!userData || atual <= 0) {
+    await registrarResultadoModeracao(
+      sock, msg, jid, 'rmreporte', 'individual', 'ignorada',
+      'participante-nao-tem-advertencias-registadas-neste-grupo', [targetJid], content,
+    );
     return enviarMensagemSemCartao(sock, jid, {
       text: formatarCartaoModeracaoCompacto('✅ SEM ADVERTÊNCIAS', [
         `*${nome}* não possui advertências neste grupo.`,
@@ -1123,6 +1396,11 @@ async function handleRemoverReporte(sock, msg, content, jid, contactNames, botJi
       { $set: { [`warnings.${groupKey}`]: novoValor } },
     );
   }
+
+  await registrarResultadoModeracao(
+    sock, msg, jid, 'rmreporte', 'individual', 'sucesso',
+    'uma-advertencia-retirada-do-registo-do-grupo', [targetJid], content,
+  );
 
   const nivelEmoji  = novoValor === 0 ? '🟢' : novoValor === 1 ? '🟡' : '🟠';
   const textoStatus = novoValor === 0
@@ -1148,7 +1426,7 @@ async function handleApagarMsg(sock, msg, content, jid) {
     await sock.sendMessage(jid, { text: '⚠️ Este comando só funciona em grupos.' }, { quoted: msg });
     return;
   }
-  if (!await checkAdmin(sock, msg, jid, 'delete')) return;
+  if (!await checkAdminModeracao(sock, msg, jid, 'delete', 'quoted', content)) return;
 
   const contextInfo = content?.extendedTextMessage?.contextInfo
                    || msg?.message?.extendedTextMessage?.contextInfo;
@@ -1171,6 +1449,19 @@ async function handleApagarMsg(sock, msg, content, jid) {
     return;
   }
 
+  const targetValidation = await resolverAlvoModeracao(
+    sock,
+    msg,
+    content,
+    jid,
+    { quotedOnly: true },
+  );
+  if (!targetValidation.actorIsAdmin && targetValidation.status !== 'ok') {
+    await informarAlvoModeracaoBloqueado(sock, msg, jid, targetValidation);
+    return;
+  }
+
+  let pedidoEliminacaoEnviado = false;
   try {
     await sock.sendMessage(jid, {
       delete: {
@@ -1180,8 +1471,19 @@ async function handleApagarMsg(sock, msg, content, jid) {
         participant: quotedUser,
       },
     });
+    pedidoEliminacaoEnviado = true;
+    await registrarResultadoModeracao(
+      sock, msg, jid, 'delete', 'quoted', 'sucesso',
+      'pedido-de-eliminacao-enviado-ao-whatsapp-sem-erro', [targetValidation.targetJid], content,
+    );
     await sock.sendMessage(jid, { react: { text: '✅', key: msg.key } });
   } catch (err) {
+    if (!pedidoEliminacaoEnviado) {
+      await registrarResultadoModeracao(
+        sock, msg, jid, 'delete', 'quoted', 'falha',
+        'whatsapp-recusou-ou-falhou-ao-processar-a-eliminacao', [targetValidation.targetJid], content,
+      );
+    }
     console.error('[handleApagarMsg] Erro ao apagar mensagem:', err.message);
     await enviarMensagemSemCartao(sock, jid, {
       text: formatarCartaoModeracao('⚠️ FALHA AO APAGAR', [
