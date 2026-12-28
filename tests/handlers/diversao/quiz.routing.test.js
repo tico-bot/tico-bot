@@ -42,6 +42,7 @@ test('quiz ativo continua reconhecendo o participante quando o WhatsApp alterna 
       { letra: 'D', texto: 'Alemanha' },
     ],
     resolvedJid: pn,
+    idGrupo: '120363000000000000@g.us',
     timeout: setTimeout(() => {}, 60_000),
   };
   quizState.set(pn, state);
@@ -56,6 +57,7 @@ test('quiz ativo continua reconhecendo o participante quando o WhatsApp alterna 
 
   try {
     assert.equal(hasActiveQuizForMessage(msg, lid), true);
+    assert.equal(hasActiveQuizForMessage({ ...msg, key: { ...msg.key, remoteJid: '120363000000000001@g.us' } }, lid), false);
   } finally {
     clearTimeout(state.timeout);
     quizState.delete(pn);

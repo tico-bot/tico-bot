@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const schema = new mongoose.Schema({
   idGrupo:    { type: String, required: true, trim: true },
   nome:       { type: String, required: true, trim: true, lowercase: true, maxlength: 20 },
+  categoria:  { type: String, trim: true, lowercase: true, maxlength: 20 },
   webp:       { type: Buffer, required: true },
   criadoPor:  { type: String, default: null },
 }, { timestamps: true, collection: 'sticker_packs' });

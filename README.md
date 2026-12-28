@@ -359,6 +359,10 @@ Consoante os recursos ativados, podem ser necessárias credenciais como:
 
 Os provedores e as variáveis específicas podem diferir entre módulos. Consulte o handler ou serviço correspondente antes de configurar uma integração.
 
+### Remoção de fundo
+
+O comando `/sfundo` tenta remover o fundo primeiro com o modelo local instalado pelo postinstall. Se o recurso local falhar e `REMOVEBG_KEY` estiver configurada, utiliza o provedor externo de remoção de fundo. Nesse caso, a imagem é enviada ao provedor. O último recurso é o processamento local por cor uniforme, com limite de 8 megapixels e uma remoção por vez. O comando aceita imagens de até 20 MB. Nenhuma imagem original é reenviada como se fosse um resultado editado.
+
 ### Cookies de plataformas de mídia
 
 Os fluxos compatíveis podem reconhecer:

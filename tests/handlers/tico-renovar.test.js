@@ -8,6 +8,8 @@ const billing = require('../../src/handlers/cobranca');
 const OWNER = '5511999999999@s.whatsapp.net';
 const GROUP = '120363000000000001@g.us';
 const COMMUNITY = 'COM-AB12CD34';
+const PARENT = '120363000000009999@g.us';
+const DEST = '120363000000000008@g.us';
 
 function createFixture({
   groupSubscriptions = [],
@@ -16,6 +18,8 @@ function createFixture({
   pending = null,
   transferReservation = { reserved: true },
   dedicatedJid = OWNER,
+  wrongDestination = false,
+  completeFailure = false,
 } = {}) {
   const sent = [];
   const payments = [];
@@ -32,22 +36,38 @@ function createFixture({
     Payment: {
       findOne: async () => pending,
       create: async values => {
+        values._id = 'payment-' + payments.length;
         payments.push(values);
         return values;
+      },
+      findOneAndUpdate: async (filter, update) => {
+        const row = payments.find(p => p.requestId === filter.requestId && p.status === filter.status);
+        if (!row) return null;
+        Object.assign(row, update.$set);
+        return row;
+      },
+      updateOne: async (filter, update) => {
+        const row = payments.find(p => p._id === filter._id && p.status === filter.status);
+        if (row) Object.assign(row, update.$set);
+        return { matchedCount: row ? 1 : 0 };
       },
     },
   };
   const communityRuntime = {
-    getCommunitySubscription: async () => null,
+    getCommunitySubscription: async id => communitySubscriptions.find(c => c.communityId === id),
     activateCommunitySubscription: async () => null,
     listCommunitySubscriptionsForOwner: async () => communitySubscriptions,
     reserveFreeGroupTransfer: async values => {
       transferCalls.push({ operation: 'reserve', values });
+      if (transferReservation.reserved) {
+        const community = communitySubscriptions.find(c => c.communityId === values.communityId);
+        if (community) community.freeGroupTransferPendingRequestId = values.requestId;
+      }
       return transferReservation;
     },
     completeFreeGroupTransfer: async values => {
       transferCalls.push({ operation: 'complete', values });
-      return { completed: true };
+      return { completed: !completeFailure };
     },
     releaseFreeGroupTransferReservation: async values => {
       transferCalls.push({ operation: 'release', values });
@@ -56,6 +76,11 @@ function createFixture({
   };
   const sock = {
     user: { id: dedicatedJid },
+    groupGetInviteInfo: async () => ({ id: DEST, subject: 'Novo grupo', linkedParent: wrongDestination ? '123@g.us' : PARENT }),
+    groupMetadata: async id => id === PARENT ? { id, isCommunity: true } : { id, subject: 'Novo grupo', linkedParent: PARENT },
+    groupFetchAllParticipating: async () => ({ [GROUP]: {} }),
+    groupAcceptInvite: async () => DEST,
+    groupLeave: async () => {},
     sendMessage: async (...args) => {
       sent.push(args);
       return { key: { id: 'sent-' + sent.length } };
@@ -71,6 +96,7 @@ function createFixture({
       prefixes: ['!'],
       models,
       communityRuntime,
+      communityGroupManager: { async transferCommunityGroup(values) { transferCalls.push({ operation: 'transfer', values }); return { ok: true }; } },
     });
   }
 
@@ -292,7 +318,7 @@ test('nova contratação Básica por três meses aplica 15% e mantém o valor me
   assert.match(fixture.sent[0][1].text, /R\$\s*12,70/);
 });
 
-test('Tico VIP Comunidade recebe uma transferência gratuita com reserva semanal', async () => {
+test('Tico VIP Comunidade conclui automaticamente transferência gratuita com reserva semanal', async () => {
   const community = {
     communityId: COMMUNITY,
     instanceId: 'community-ab12cd34',
@@ -313,9 +339,11 @@ test('Tico VIP Comunidade recebe uma transferência gratuita com reserva semanal
   assert.equal(fixture.payments[0].amountCents, 0);
   assert.equal(fixture.payments[0].freeTransfer, true);
   assert.equal(fixture.payments[0].freeTransferCommunityId, COMMUNITY);
-  assert.equal(fixture.payments[0].status, 'pending_review');
+  assert.equal(fixture.payments[0].status, 'approved');
+  assert.equal(fixture.payments[0].fulfillmentStatus, 'completed');
+  assert.equal(fixture.payments[0].reviewedBy, 'automatic_free_transfer');
   assert.equal(fixture.payments[0].inviteCode, 'AbCdEf_123456');
-  assert.equal(fixture.transferCalls[0].operation, 'reserve');
+  assert.deepEqual(fixture.transferCalls.map(call => call.operation), ['reserve', 'transfer', 'complete']);
   assert.match(fixture.sent[0][1].text, /transferência de grupo gratuita/);
   assert.match(fixture.sent[0][1].text, /Não faça PIX/);
 });
@@ -354,4 +382,17 @@ test('!renovar continua restrito ao privado', async () => {
   await fixture.run('!renovar 2m', { isPrivate: false });
   assert.equal(fixture.payments.length, 0);
   assert.match(fixture.sent[0][1].text, /ATENDIMENTO NO PRIVADO/);
+});
+
+ test('destino fora da comunidade não cria pedido nem reserva gratuita', async () => {
+   const community = { communityId: COMMUNITY, instanceId: 'community-ab12cd34', ownerJid: OWNER, ownerAliases: [OWNER], dedicatedJid: OWNER, whatsappCommunityId: PARENT, status: 'active', expiresAt: new Date(Date.now()+86400000), groups: [{ groupId: GROUP }] };
+   const f = createFixture({ communitySubscriptions: [community], wrongDestination: true });
+   await f.run('!transferirgrupo ' + GROUP + ' https://chat.whatsapp.com/AbCdEf_123456');
+   assert.equal(f.payments.length, 0); assert.equal(f.transferCalls.length, 0); assert.match(f.sent[0][1].text, /DESTINO N.O CONFIRMADO/);
+ });
+
+test('transferência gratuita com mutação parcial não libera reserva nem repete mudança', async () => {
+  const community={communityId:COMMUNITY,instanceId:'community-ab12cd34',ownerJid:OWNER,ownerAliases:[OWNER],dedicatedJid:OWNER,whatsappCommunityId:PARENT,status:'active',expiresAt:new Date(Date.now()+86400000),groups:[{groupId:GROUP}]};
+  const f=createFixture({communitySubscriptions:[community],completeFailure:true});await f.run('!transferirgrupo '+GROUP+' https://chat.whatsapp.com/AbCdEf_123456');
+  assert.equal(f.payments.length,1);assert.equal(f.payments[0].status,'approved');assert.equal(f.payments[0].fulfillmentStatus,'processing');assert.equal(f.payments[0].fulfillmentBlocked,true);assert.equal(f.payments[0].fulfillmentRetryAllowed,false);assert.deepEqual(f.transferCalls.map(c=>c.operation),['reserve','transfer','complete']);
 });

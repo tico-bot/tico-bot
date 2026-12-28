@@ -2,7 +2,7 @@
 
 const { sameWhatsAppIdentity, gerarVariantesTelefone } = require('../../../utils/identity/identity');
 
-const { ADMIN_PHONE, ADMIN_JID, ADMIN_COMMANDS, USER_COMMANDS } = require('./config');
+const { ADMIN_PHONE, ADMIN_JID, ADMIN_COMMANDS, USER_COMMANDS, SUPPORT_COMMANDS } = require('./config');
 const { parseCommand, buildIdentity, getModelSet } = require('./utilidades');
 const { sendText, sendBillingCard, plansResponse } = require('./mensagens');
 const { handleInviteMessage } = require('./convites');
@@ -101,10 +101,10 @@ async function handleBillingMessage(sock, msg, options = {}) {
     await handleRenewal(sock, msg, jid, identity, models, command, options.communityRuntime);
     return true;
   }
-  if (command.name === 'suportevip') {
+  if (SUPPORT_COMMANDS.has(command.name)) {
     await require('../tico-vip').handlePrivateSupport(
-      sock, msg, jid, identity, command.rawArgs, command.prefix,
-      { billing: models, vip: vipModelOverrides }
+      sock, msg, jid, { ...identity, ownerJid: senderJid || jid }, command.rawArgs, command.prefix,
+      { billing: models, vip: vipModelOverrides, category: command.name, communityRuntime: options.communityRuntime }
     );
     return true;
   }
@@ -125,7 +125,7 @@ async function handleBillingMessage(sock, msg, options = {}) {
     return true;
   }
   if (command.name === 'transferirgrupo') {
-    await handleTransferRequest(sock, msg, jid, identity, models, command, options.communityRuntime);
+    await handleTransferRequest(sock, msg, jid, identity, models, command, options.communityRuntime, options.communityGroupManager);
     return true;
   }
   return false;

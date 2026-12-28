@@ -153,3 +153,19 @@ test('a ponte confirma remoção por PN/LID e rejeita resposta de outro particip
   response = [{ jid: '5511000000043@s.whatsapp.net', status: '200' }];
   assert.equal((await post(instance, path, body, signedHeaders(path, body))).status, 502);
 });
+
+test('economy bridge rejects unsigned or replayed request and forwards only signed payload', async t => {
+  const { adminEconomy } = require('../../src/services/tico-admin-economy');
+  const instance = await createServer();
+  t.after(instance.close);
+  const route = '/internal/bot/economy/correction';
+  const body = { actorId: '5511999999999@s.whatsapp.net', action: 'remove', payload: { valor: 7 } };
+  const calls = [];
+  t.mock.method(adminEconomy, 'execute', async (...args) => { calls.push(args); return { ok: true }; });
+  assert.equal((await post(instance, route, body)).status, 401);
+  const headers = signedHeaders(route, body);
+  assert.equal((await post(instance, route, body, headers)).status, 200);
+  assert.deepEqual(calls, [[body.actorId, body.action, body.payload]]);
+  assert.equal((await post(instance, route, body, headers)).status, 401);
+  assert.equal(calls.length, 1);
+});

@@ -6,8 +6,8 @@ const sharp = require('sharp');
 const {
   contarPixelsTransparentes,
   validarImagemComFundoRemovido,
-  removerFundoComIA,
   removerFundoCorSolida,
+  removerFundoComIA,
 } = require('../../src/utils/background-removal');
 
 test('remove uma cor uniforme ligada às bordas e gera PNG transparente', async () => {
@@ -57,6 +57,77 @@ test('rejeita imagem opaca que não recebeu transparência', async () => {
   }).png().toBuffer();
 
   await assert.rejects(validarImagemComFundoRemovido(source), /não removeu uma área suficiente|não é um PNG com transparência/);
+});
+
+test('nao apaga uma imagem monocromatica inteira', async () => {
+  const source = await sharp({
+    create: { width: 64, height: 64, channels: 3, background: '#888888' },
+  }).png().toBuffer();
+  assert.equal(await removerFundoCorSolida(source), null);
+});
+
+test('preserva objeto e pixels de mesma cor separados das bordas', async () => {
+  const subject = await sharp({
+    create: { width: 32, height: 32, channels: 3, background: '#e02424' },
+  }).png().toBuffer();
+  const center = await sharp({
+    create: { width: 6, height: 6, channels: 3, background: '#ffffff' },
+  }).png().toBuffer();
+  const source = await sharp({
+    create: { width: 80, height: 80, channels: 3, background: '#ffffff' },
+  }).composite([{ input: subject, left: 24, top: 24 }, { input: center, left: 37, top: 37 }])
+    .png().toBuffer();
+  const result = await removerFundoCorSolida(source);
+  assert.ok(result);
+  const { data, info } = await sharp(result).raw().toBuffer({ resolveWithObject: true });
+  const alpha = (x, y) => data[(y * info.width + x) * info.channels + 3];
+  assert.equal(alpha(0, 0), 0);
+  assert.equal(alpha(25, 25), 255);
+  assert.equal(alpha(39, 39), 255);
+});
+
+test('recusa cantos distintos e imagem invalida', async () => {
+  const bg = await sharp({
+    create: { width: 80, height: 80, channels: 3, background: '#ffffff' },
+  }).png().toBuffer();
+  const patch = color => sharp({
+    create: { width: 12, height: 12, channels: 3, background: color },
+  }).png().toBuffer();
+  const source = await sharp(bg).composite([
+    { input: await patch('#ff0000'), top: 0, left: 0 },
+    { input: await patch('#0000ff'), top: 0, left: 68 },
+  ]).png().toBuffer();
+  assert.equal(await removerFundoCorSolida(source), null);
+  await assert.rejects(removerFundoCorSolida(Buffer.from('bad data')));
+});
+
+test('nao contabiliza transparencia antiga como nova remocao', async () => {
+  const source = await sharp({
+    create: { width: 80, height: 80, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  }).png().toBuffer();
+  assert.equal(await removerFundoCorSolida(source), null);
+});
+
+test('rejeita imagem comprimida pequena com mais de 8 megapixels e libera processamento', async () => {
+  const oversized = await sharp({
+    create: { width: 3000, height: 3000, channels: 3, background: '#ffffff' },
+  }).png().toBuffer();
+  assert.ok(oversized.length < 20 * 1024 * 1024);
+  await assert.rejects(removerFundoCorSolida(oversized), error => error.code === 'EBACKGROUND_PIXELS');
+  const normal = await sharp({
+    create: { width: 64, height: 64, channels: 3, background: '#ffffff' },
+  }).png().toBuffer();
+  assert.equal(await removerFundoCorSolida(normal), null);
+});
+
+test('limita a uma decodificacao concorrente, sem deixar fila de imagens em memoria', async () => {
+  const source = await sharp({
+    create: { width: 64, height: 64, channels: 3, background: '#ffffff' },
+  }).png().toBuffer();
+  const processing = removerFundoCorSolida(source);
+  await assert.rejects(removerFundoCorSolida(source), error => error.code === 'EBACKGROUND_BUSY');
+  assert.equal(await processing, null);
+  assert.equal(await removerFundoCorSolida(source), null);
 });
 
 test('informa claramente quando o runtime rembg não está instalado', async () => {

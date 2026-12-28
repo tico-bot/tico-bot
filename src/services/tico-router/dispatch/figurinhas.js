@@ -1,5 +1,7 @@
 'use strict';
 
+const figpack = require('../../../handlers/extras/figpack');
+
 module.exports = async function dispatchFigurinhasCommands(context, {
   stickerCount,
   getPrefix,
@@ -11,6 +13,25 @@ module.exports = async function dispatchFigurinhasCommands(context, {
   matchCmdStart,
 }) {
   const { sock, msg, jid, content, imageMsg, videoMsg, caption, author, cmdWord, cmd } = context;
+
+  const packArgs = String(caption || '').trim().replace(/^\S+\s*/, '');
+  const prefix = () => getPrefix(jid);
+  if (matchCmd(cmdWord, 'figlista')) {
+    await figpack.handleFigLista(sock, msg, jid, prefix(), packArgs);
+    return true;
+  }
+  if (matchCmd(cmdWord, 'figenviar')) {
+    await figpack.handleFigEnviar(sock, msg, jid, packArgs, prefix());
+    return true;
+  }
+  if (matchCmd(cmdWord, 'figsalvar')) {
+    await figpack.handleFigSalvar(sock, msg, content, jid, context.senderJid, packArgs, prefix());
+    return true;
+  }
+  if (matchCmd(cmdWord, 'figremover')) {
+    await figpack.handleFigRemover(sock, msg, jid, context.senderJid, packArgs, prefix());
+    return true;
+  }
 
   // ── FIGURINHAS COM ÁUDIO ──────────────────────────────────────
   if (matchCmd(cmdWord, 'sa25')) {

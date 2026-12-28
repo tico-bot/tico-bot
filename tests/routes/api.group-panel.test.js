@@ -44,7 +44,7 @@ async function serve(t, f) {
   };
   app.use('/api/group-panel', createGroupPanelRouter({ auth, getBotSock: () => f.sock,
     models: f.models, Usuario: f.Usuario, getJwtSecret: () => 'test-secret',
-    helpers: { getGroupAccessStatus: async () => f.plan || 'full', config: { savePrefix: async (jid, value) => { f.cfg[jid].prefixo = value; }, invalidate: () => {},
+    helpers: { triggers: f.triggers, scheduleManager: f.scheduleManager, getGroupAccessStatus: async () => f.plan || 'full', config: { savePrefix: async (jid, value) => { f.cfg[jid].prefixo = value; }, invalidate: () => {},
       resetRateLimits: () => {}, syncActivity: async () => {} } } }));
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
@@ -159,4 +159,60 @@ test('timeline filters by group in find AND count even with a known incident id'
   await obterEventosAuditoria(logs, { grupo: A, incidenteId: incident });
   assert.equal(filters.length, 2);
   assert.ok(filters.every(filter => filter.grupo === A));
+});
+
+test('automation uses existing config and requires fresh group and plan access', async t => {
+  const f = fixture(); const calls = [];
+  f.triggers = { list: async jid => { calls.push(jid); return [{ frase: 'Bom dia', resposta: 'Olá', criadoPor: a }]; },
+    change: async (jid, data) => { calls.push([jid, data]); return { ok: true }; } };
+  f.scheduleManager = () => null;
+  const req = await serve(t, f);
+  const path = '/groups/' + A;
+  const result = await req(path + '/automation');
+  assert.equal(result.status, 200); assert.deepEqual(result.data.triggers, [{ phrase: 'Bom dia', response: 'Olá' }]);
+  assert.equal(result.data.scheduled.available, false);
+  assert.equal((await req(path + '/config', { method: 'PATCH', body: { autoFecharAtivo: true, horaAbrir: '08:00', horaFechar: '08:00' } })).status, 400);
+  const saved = await req(path + '/config', { method: 'PATCH', body: { autoFecharAtivo: true, horaAbrir: '08:00', horaFechar: '23:00' } });
+  assert.equal(saved.status, 200); assert.equal(f.cfg[A].horaFechar, '23:00');
+  const trigger = await req(path + '/triggers', { method: 'POST', body: { action: 'add', phrase: 'oi', response: 'olá' } });
+  assert.equal(trigger.status, 200); assert.equal(calls[1][0], A); assert.equal(calls[1][1].actor, a);
+  assert.equal((await req('/groups/' + B + '/triggers', { method: 'POST', body: { action: 'remove', previous: 'oi' } })).status, 403);
+  f.plan = 'limited';
+  assert.equal((await req(path + '/triggers', { method: 'POST', body: { action: 'remove', previous: 'oi' } })).status, 403);
+  f.plan = 'full'; f.current[A].participants[0].admin = null; f.cfg[A].moderadores = [a];
+  assert.equal((await req(path + '/automation')).status, 403);
+});
+test('scheduled messages use verified identity with existing subscription manager, never a client group or owner', async t => {
+  const f = fixture(), calls = [];
+  f.triggers = { list: async () => [] };
+  const lid = '123456789012@lid'; f.current[A].participants[0] = { id: lid, phoneNumber: a, admin: 'admin' };
+  f.scheduleManager = jid => {
+    assert.equal(jid, A);
+    return {
+      listSchedules: async data => { calls.push(data); return { ok: true, schedules: [{ scheduleId: 'MSG-12345678', message: 'Olá', time: '08:00', weekdays: [1], status: 'active', ownerJid: a }] }; },
+      createSchedule: async data => { calls.push(data); return { ok: false, reason: 'NOT_OWNER' }; }
+    };
+  };
+  const req = await serve(t, f), path = '/groups/' + A;
+  const res = await req(path + '/automation'); assert.equal(res.status, 200);
+  assert.equal(res.data.scheduled.items[0].id, 'MSG-12345678'); assert.equal(res.data.scheduled.items[0].ownerJid, undefined);
+  assert.deepEqual(new Set(calls[0].identity.aliases), new Set([a, lid]));
+  assert.equal((await req(path + '/schedules', { method: 'POST', body: { action: 'add', time: '08:00', weekdays: [], message: 'Olá', groupId: B } })).status, 400);
+  const denied = await req(path + '/schedules', { method: 'POST', body: { action: 'add', time: '08:00', weekdays: [], message: 'Olá' } });
+  assert.equal(denied.status, 403); assert.equal(calls[1].groupId, A); assert.equal(calls[1].createdBy, a);
+});
+test('web mute and unmute reuse group-scoped runtime and protect elevated targets', async t => {
+  const f = fixture(), req = await serve(t, f);
+  const { isMuted, unmuteUser } = require('../../src/handlers/grupo/helpers');
+  t.after(() => unmuteUser(A, member));
+  const members = await req('/groups/' + A + '/members');
+  const target = members.data.members.find(item => item.name === 'Pessoa Teste');
+  const url = '/groups/' + A + '/members/' + target.ref + '/moderate';
+  assert.equal(target.canMute, true);
+  assert.equal((await req(url, { method: 'POST', body: { action: 'mute' } })).status, 200);
+  assert.equal(isMuted(A, member), true); assert.equal(isMuted(B, member), false);
+  assert.equal((await req(url, { method: 'POST', body: { action: 'unmute' } })).status, 200);
+  assert.equal(isMuted(A, member), false);
+  f.current[A].participants[2].admin = 'admin';
+  assert.equal((await req(url, { method: 'POST', body: { action: 'mute' } })).status, 403);
 });

@@ -21,6 +21,31 @@ const {
 const groupJid = '120363000000000000@g.us';
 const dataPremiacao = '2026-11-13';
 
+const LidMapping = require('../../src/models/LidMapping');
+const groupConfig = require('../../src/services/tico-router/group-config-cache');
+test.beforeEach(t => t.mock.method(groupConfig, 'getCachedGrupoConfig', async () => ({ botAtivo: true })));
+test.beforeEach(t => t.mock.method(LidMapping, 'find', () => ({
+  select() { return this; },
+  async lean() { return []; },
+})));
+
+function rankingQuery(rows) {
+  return {
+    select() { return this; }, sort() { return this; }, lean() { return this; },
+    cursor() {
+      let i = 0;
+      return { async next() { return rows[i++] || null; }, async close() {} };
+    },
+  };
+}
+
+function applyEventStatus(events, filter, update) {
+  const current = events.get(filter._id);
+  if (filter['value.status'] && current?.status !== filter['value.status']) return { modifiedCount: 0 };
+  if (update.$set?.['value.status']) current.status = update.$set['value.status'];
+  return { modifiedCount: 1 };
+}
+
 test('aviso diário anuncia os novos prémios e o bônus de participação', async t => {
   t.mock.method(groupAccessPolicy, 'getGroupAccessStatus', async () => 'full');
   const sent = [];
@@ -71,13 +96,9 @@ test('premiação diária multiplica os prêmios por dez, registra o pagamento e
     const atual = eventos.get(filtro._id);
     if (update.$setOnInsert && !atual) eventos.set(filtro._id, update.$setOnInsert.value);
     if (update.$set?.value) eventos.set(filtro._id, update.$set.value);
-    return { modifiedCount: 1 };
+    return applyEventStatus(eventos, filtro, update);
   });
-  t.mock.method(CarteiraGrupo, 'find', () => ({
-    sort() { return this; },
-    limit() { return this; },
-    async lean() { return top3; },
-  }));
+  t.mock.method(CarteiraGrupo, 'find', () => rankingQuery(top3));
   t.mock.method(CarteiraGrupo, 'updateOne', async (...args) => {
     pagamentos.push(args);
     return { modifiedCount: 1 };
@@ -100,7 +121,7 @@ test('premiação diária multiplica os prêmios por dez, registra o pagamento e
   assert.equal(pagamentos.length, 3);
   for (let i = 0; i < pagamentos.length; i++) {
     const [filtro, update] = pagamentos[i];
-    assert.equal(filtro.quizPrizeDate.$ne, dataPremiacao);
+    assert.deepEqual(filtro.$or, [{ quizPrizeDate: null }, { quizPrizeDate: { $lt: dataPremiacao } }]);
     assert.equal(update.$inc.gold, PREMIOS_PRATA[i]);
     assert.equal(update.$set.quizPrizeDate, dataPremiacao);
     assert.equal(update.$set.quizPoints, 0);
@@ -110,8 +131,9 @@ test('premiação diária multiplica os prêmios por dez, registra o pagamento e
   }
 
   assert.equal(resets.length, 1);
-  assert.deepEqual(resets[0][0], { idGrupo: groupJid, quizPoints: { $gt: 0 } });
-  assert.deepEqual(resets[0][1], { $set: { quizPoints: 0 } });
+  assert.deepEqual(resets[0][0], { idGrupo: groupJid, quizPoints: { $gt: 0 },
+    $or: [{ quizResetDate: null }, { quizResetDate: { $lt: dataPremiacao } }] });
+  assert.deepEqual(resets[0][1], { $set: { quizPoints: 0, quizResetDate: dataPremiacao } });
   assert.equal(mensagens.length, 1);
   assertOrnamentadoCompacto(mensagens[0].payload.text, '🏆 PREMIAÇÃO DIÁRIA DE QUIZ!');
   assert.match(mensagens[0].payload.text, /\+10\.000 Prata/);
@@ -165,13 +187,9 @@ test('grupo gratis recebe creditos, mas nao recebe o anuncio diario', async t =>
     const current = events.get(filter._id);
     if (update.$setOnInsert && !current) events.set(filter._id, update.$setOnInsert.value);
     if (update.$set?.value) events.set(filter._id, update.$set.value);
-    return { modifiedCount: 1 };
+    return applyEventStatus(events, filter, update);
   });
-  t.mock.method(CarteiraGrupo, 'find', () => ({
-    sort() { return this; },
-    limit() { return this; },
-    async lean() { return top3; },
-  }));
+  t.mock.method(CarteiraGrupo, 'find', () => rankingQuery(top3));
   t.mock.method(CarteiraGrupo, 'updateOne', async (...args) => {
     payments.push(args);
     return { modifiedCount: 1 };
@@ -280,13 +298,9 @@ test('a apuração de um grupo não bloqueia a de outro, mesmo com estado global
       eventos.set(filtro._id, update.$setOnInsert.value);
     }
     if (update.$set?.value) eventos.set(filtro._id, update.$set.value);
-    return { modifiedCount: 1 };
+    return applyEventStatus(eventos, filtro, update);
   });
-  t.mock.method(CarteiraGrupo, 'find', () => ({
-    sort() { return this; },
-    limit() { return this; },
-    async lean() { return []; },
-  }));
+  t.mock.method(CarteiraGrupo, 'find', () => rankingQuery([]));
 
   const grupoA = '120363000000000011@g.us';
   const grupoB = '120363000000000012@g.us';
@@ -313,4 +327,47 @@ test('próxima premiação respeita o horário reservado entre 13h e 23h de Bras
   assert.equal(depois.data, '2026-11-14');
   assert.equal(depois.horario.texto, '18h00');
   assert.equal(depois.instante.toISOString(), '2026-11-14T21:00:00.000Z');
+});
+
+test('ranking preserva ordem e só classifica uma carteira por vínculo PN/LID confirmado', async t => {
+  const { consultarRankingQuiz } = require('../../src/handlers/quizRanking');
+  const lid = '10101010101010@lid';
+  const pn = '5511000000000@s.whatsapp.net';
+  const other = '5511000000001@s.whatsapp.net';
+  t.mock.method(LidMapping, 'find', () => ({
+    select() { return this; },
+    async lean() { return [{ lid, pn, source: 'group_metadata' }]; },
+  }));
+  t.mock.method(CarteiraGrupo, 'find', () => rankingQuery([
+    { idWhatsApp: lid, quizPoints: 50 },
+    { idWhatsApp: pn, quizPoints: 40 },
+    { idWhatsApp: other, quizPoints: 30 },
+  ]));
+  assert.deepEqual((await consultarRankingQuiz(groupJid, 2)).map(row => row.idWhatsApp), [lid, other]);
+});
+
+test('grupo com bot desativado não consulta vencedores nem envia avisos', async t => {
+  t.mock.method(groupConfig, 'getCachedGrupoConfig', async () => ({ botAtivo: false }));
+  t.mock.method(ExtraState, 'findById', () => assert.fail('premiação indevida'));
+  const sock = { sendMessage() { assert.fail('aviso indevido'); } };
+  await executarPremiacao(sock, [groupJid], dataPremiacao);
+  await enviarAviso(sock, [groupJid], '60min');
+});
+
+test('execuções concorrentes de um evento pago anunciam um único resultado', async t => {
+  const winner = { idWhatsApp: '5511000000000@s.whatsapp.net', pontos: 20, colocacao: 1, premio: 10000 };
+  const event = { status: 'paid', vencedores: [winner] };
+  let sends = 0;
+  t.mock.method(groupAccessPolicy, 'getGroupAccessStatus', async () => 'full');
+  t.mock.method(ExtraState, 'findById', () => ({ async lean() { return { value: { ...event } }; } }));
+  t.mock.method(ExtraState, 'updateOne', async (filter, update) => {
+    if (event.status !== filter['value.status']) return { modifiedCount: 0 };
+    event.status = update.$set['value.status'];
+    return { modifiedCount: 1 };
+  });
+  const sock = { async sendMessage() { sends++; } };
+  await Promise.all([executarPremiacao(sock, [groupJid], dataPremiacao),
+    executarPremiacao(sock, [groupJid], dataPremiacao)]);
+  assert.equal(sends, 1);
+  assert.equal(event.status, 'completed');
 });

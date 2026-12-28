@@ -2,23 +2,21 @@
 
 const {
   normalizarJidUsuario,
-  getParticipantJids,
   resolveDisplayName,
   resolveIdentityMappings,
 } = require('../../utils/identity');
 const {
   countGroupActivityCounter,
-  listGroupActivityCounters,
-  agruparAtividadesPorIdentidade,
   normalizarContagemAtividade,
   totalizarAtividades,
   GROUP_ACTIVITY_CATEGORIES,
 } = require('../../utils/group-activity');
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+const { obterRankingAtividadeGrupo } = require('../../services/tico-group-activity-ranking');
 
 const CATEGORIAS_VISIVEIS = Object.freeze([
-  ['messages', '💬', 'Mensagens'],
+  ['messages', '💬', 'Mensagens de texto'],
   ['commands', '🤖', 'Comandos'],
   ['stickers', '😄', 'Figurinhas'],
   ['images', '📷', 'Imagens'],
@@ -29,7 +27,7 @@ const CATEGORIAS_VISIVEIS = Object.freeze([
   ['other', '✨', 'Outras atividades'],
 ]);
 
-function criarTextoMinhaAtividade(nome, contagens, posicao = null) {
+function criarTextoMinhaAtividade(nome, contagens, posicao = null, mensagensRanking = null) {
   const total = totalizarAtividades(contagens);
   const posicaoTexto = Number.isInteger(posicao) && posicao > 0
     ? `*${posicao}º lugar*`
@@ -37,6 +35,7 @@ function criarTextoMinhaAtividade(nome, contagens, posicao = null) {
   const linhas = [
     `👤 *${nome}*`,
     `📊 Total de atividades: *${total}*`,
+    `Mensagens no ranking web: *${mensagensRanking == null ? 'Indisponível' : mensagensRanking}*`,
     `🏅 Posição no ranking: ${posicaoTexto}`,
     '',
     '📈 DISTRIBUIÇÃO',
@@ -56,71 +55,6 @@ function criarTextoMinhaAtividade(nome, contagens, posicao = null) {
     '_Estatísticas individuais deste grupo, sem misturar dados de outras comunidades._',
   );
   return formatarCartaoTicoOrnamentado('📊 SUA ATIVIDADE', linhas);
-}
-
-function identidadeEhDeUsuario(id) {
-  return typeof id === 'string' &&
-    (id.endsWith('@s.whatsapp.net') || id.endsWith('@c.us') || id.endsWith('@lid'));
-}
-
-function canonizarIdentidadeAtividade(id, mapeamentos) {
-  return agruparAtividadesPorIdentidade([[id, { messages: 1 }]], mapeamentos)[0]?.[0] || id;
-}
-
-async function calcularPosicaoRankingAtividade(sock, jid, activityCount, identidadePrincipal) {
-  const contadoresDoGrupo = listGroupActivityCounters(activityCount, jid, normalizarJidUsuario)
-    .filter(([id]) => identidadeEhDeUsuario(id));
-  if (!contadoresDoGrupo.length) return null;
-
-  const metadata = await sock.groupMetadata(jid);
-  if (!Array.isArray(metadata?.participants)) {
-    throw new Error('Não foi possível confirmar os participantes atuais do grupo.');
-  }
-  if (global._groupMetadataCache instanceof Map) {
-    global._groupMetadataCache.set(jid, { meta: metadata, fetchedAt: Date.now() });
-  }
-
-  const participantesAtivos = metadata.participants;
-  const idsAtivos = [...new Set(
-    participantesAtivos.flatMap(getParticipantJids)
-      .map(normalizarJidUsuario)
-      .filter(Boolean)
-  )];
-  const lidsParaResolver = [...new Set([
-    ...idsAtivos,
-    ...contadoresDoGrupo.map(([id]) => id),
-  ])].filter(id => id.endsWith('@lid'));
-
-  const mapeamentosSalvos = lidsParaResolver.length
-    ? await resolveIdentityMappings(lidsParaResolver)
-    : [];
-  const mapeamentosDaMetadata = participantesAtivos.flatMap(participante => {
-    const identidades = getParticipantJids(participante);
-    const lids = identidades.filter(id => id.endsWith('@lid'));
-    const pns = identidades.filter(id => id.endsWith('@s.whatsapp.net'));
-    return lids.length === 1 && pns.length === 1
-      ? [{ lid: lids[0], pn: pns[0] }]
-      : [];
-  });
-  const mapeamentos = [...mapeamentosSalvos, ...mapeamentosDaMetadata];
-  const identidadesAtivas = new Set(idsAtivos.map(id =>
-    canonizarIdentidadeAtividade(id, mapeamentos)
-  ));
-  const contadoresAtivos = contadoresDoGrupo.filter(([id]) =>
-    identidadesAtivas.has(canonizarIdentidadeAtividade(id, mapeamentos))
-  );
-
-  const entradas = agruparAtividadesPorIdentidade(contadoresAtivos, mapeamentos)
-    .map(([idWhatsApp, contagens]) => ({
-      idWhatsApp,
-      total: totalizarAtividades(contagens),
-    }))
-    .filter(item => item.total > 0)
-    .sort((a, b) => b.total - a.total || a.idWhatsApp.localeCompare(b.idWhatsApp));
-
-  const identidadeCanonica = canonizarIdentidadeAtividade(identidadePrincipal, mapeamentos);
-  const indice = entradas.findIndex(item => item.idWhatsApp === identidadeCanonica);
-  return indice >= 0 ? indice + 1 : null;
 }
 
 async function handleMinhaAtividade(
@@ -178,9 +112,12 @@ async function handleMinhaAtividade(
       );
     }
     const contagens = normalizarContagemAtividade(contagensBrutas);
-    let posicao = null;
+    let posicao = null, mensagensRanking = null;
     try {
-      posicao = await calcularPosicaoRankingAtividade(sock, jid, activityCount, identidadePrincipal);
+      const ranking = await obterRankingAtividadeGrupo(sock, jid, activityCount);
+      const indice = ranking.entradas.findIndex(item => item.idWhatsApp === ranking.canonical(identidadePrincipal));
+      mensagensRanking = indice >= 0 ? ranking.entradas[indice].mensagens : 0;
+      posicao = indice >= 0 ? indice + 1 : null;
     } catch (rankingError) {
       console.error('[Grupo] Não foi possível calcular a posição no ranking:', rankingError?.message || rankingError);
     }
@@ -190,7 +127,7 @@ async function handleMinhaAtividade(
     });
 
     await enviarMensagemSemCartao(sock, jid, {
-      text: criarTextoMinhaAtividade(nome, contagens, posicao),
+      text: criarTextoMinhaAtividade(nome, contagens, posicao, mensagensRanking),
     }, { quoted: msg });
   } catch (error) {
     console.error('[Grupo] handleMinhaAtividade:', error?.message || error);

@@ -88,6 +88,7 @@ module.exports = function registrarNotificacoes(router, {
         : [];
       const actorsById = new Map(actors.map(actor => [actor.idWhatsApp, actor]));
       const definitions = {
+        support_update: { title: 'Atualização de chamado', message: () => 'Consulte a resposta na central de suporte.', action: 'none' },
         follow_request: {
           title: 'Novo pedido para seguir voc\u00ea',
           message: name => name + ' quer acompanhar seu perfil.',

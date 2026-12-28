@@ -73,7 +73,7 @@ CarteiraGrupo.aggregate = async pipeline => {
   if (match.idGrupo?.$regex) {
     const group = pipeline.find(stage => stage.$group)?.$group || {};
     if (group._id === '$idWhatsApp') {
-      return rankingRows || [{ _id: walletJid, xp: 9150, gold: 59516006427, mensagens: 0 }];
+      return (rankingRows || [{ _id: walletJid, xp: 9150, gold: 59516006427, mensagens: 0 }]).map(row => ({ _id: row._id, carteiras: row.carteiras || [{ idGrupo, xp: row.xp, gold: row.gold, mensagens: row.mensagens }] }));
     }
     return [{
       _id: null,
@@ -96,6 +96,7 @@ CarteiraGrupo.find = query => {
     return {
       sort() { return this; },
       async lean() {
+        if (rankingRows?.some(row => Array.isArray(row.carteiras))) return rankingRows.flatMap(row => (row.carteiras || []).filter(wallet => wallet.idGrupo === query.idGrupo).map(wallet => ({ ...wallet, idWhatsApp: row._id })));
         return [{ idWhatsApp: walletJid, idGrupo, xp: 9150, level: 30, gold: 59516006427, mensagens: 0 }];
       },
     };
@@ -124,12 +125,12 @@ test.after(async () => {
   if (server) await new Promise(resolve => server.close(resolve));
 });
 
-test('ranking global usa mensagens do Usuario quando as carteiras antigas têm zero', async () => {
+test('ranking global não importa mensagens do usuário quando as carteiras de grupo têm zero', async () => {
   const response = await fetch(baseUrl + '/user/ranking?limit=10');
   assert.equal(response.status, 200);
   const data = await response.json();
-  assert.equal(data.ranking[0].mensagens, mensagensGlobais);
-  assert.equal(data.totalMensagens, mensagensGlobais);
+  assert.equal(data.ranking[0].mensagens, 0);
+  assert.equal(data.totalMensagens, 0);
 });
 
 test('cada critério produz uma classificação global ordenada com os contadores consolidados', async () => {
@@ -157,9 +158,10 @@ test('cada critério produz uma classificação global ordenada com os contadore
 
     assert.deepEqual(xpData.ranking.map(user => user.nome), ['Bruno', 'Alice', 'Carla']);
     assert.deepEqual(goldData.ranking.map(user => user.nome), ['Carla', 'Bruno', 'Alice']);
-    assert.deepEqual(messagesData.ranking.map(user => user.nome), ['Alice', 'Bruno', 'Carla']);
+    assert.deepEqual(messagesData.ranking.map(user => user.nome), ['Bruno', 'Carla', 'Alice']);
     assert.deepEqual(messagesData.ranking.map(user => user.posicao), [1, 2, 3]);
-    assert.equal(messagesData.ranking[0].mensagens, 120);
+    assert.equal(messagesData.ranking[0].mensagens, 50);
+    assert.equal(messagesData.totalMensagens, 72);
     assert.equal(typeof xpData.ranking[0].xpProgresso, 'number');
     assert.equal(Object.hasOwn(xpData.ranking[0], 'idWhatsApp'), false);
   } finally {
@@ -272,4 +274,38 @@ test('ranking de grupos mostra nomeGrupo salvo, não o JID numérico', async () 
   const data = await response.json();
   assert.equal(data.grupos[0].nome, nomeGrupo);
   assert.equal(data.grupos[0].nome, 'Resenha obscura');
+});
+
+test('ranking conta PN/LID uma vez no mesmo grupo e soma grupos distintos', async () => {
+  resolverAliasPn = true;
+  rankingRows = [
+    { _id: idWhatsApp, carteiras: [{ idGrupo, xp: 100, gold: 5, mensagens: 20 }] },
+    { _id: pnJidTeste, carteiras: [
+      { idGrupo, xp: 80, gold: 7, mensagens: 18 },
+      { idGrupo: '120363000000000002@g.us', xp: 30, gold: 3, mensagens: 11 },
+    ] },
+  ];
+  rankingUsers = [
+    { idWhatsApp, nome: 'Legado', mensagens: 9999, mostrarTelefonePublico: false },
+    { idWhatsApp: pnJidTeste, username:'fixture', displayName:'Conta única', mensagens: 7777, mostrarTelefonePublico: false },
+  ];
+  try {
+    const response = await fetch(baseUrl + '/user/ranking?sort=mensagens&limit=10');
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.total, 1);
+    assert.equal(data.ranking.length, 1);
+    assert.equal(data.ranking[0].mensagens, 31);
+    assert.equal(data.totalMensagens, 31);
+    assert.equal(data.ranking[0].username, 'fixture');
+    assert.equal(data.ranking[0].xp, 130);
+    assert.equal(data.ranking[0].gold, 10);
+    const local = await (await fetch(baseUrl + '/user/ranking/grupo?jid=' + encodeURIComponent(idGrupo))).json();
+    assert.equal(local.total, 1);
+    assert.equal(local.ranking[0].mensagens, 20, 'mesma contagem do grupo que aparece no comando');
+  } finally {
+    resolverAliasPn = false;
+    rankingRows = null;
+    rankingUsers = null;
+  }
 });

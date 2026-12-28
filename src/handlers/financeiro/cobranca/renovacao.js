@@ -9,6 +9,7 @@ const { isInviteExpirationPast, findInviteIntent, findOwnerSubscriptions } = req
 const { getCommunityRuntime, isCommunityDatabaseConfigured, paymentStatusLabel } = require('./utilidades');
 const { sendBillingCard, sendIncludedVipGroupNotice } = require('./mensagens');
 const { createPayment } = require('./pagamento');
+const { collectOwnerSubscriptions, isSubscriptionActive, renewalValues } = require('../../../services/tico-billing/subscriptions');
 
 async function handleRenewal(sock, msg, jid, identity, models, command, communityRuntimeOverride = null) {
   const parsed = parseRenewalArguments(command.args);
@@ -32,20 +33,15 @@ async function handleRenewal(sock, msg, jid, identity, models, command, communit
   }
 
   const now = new Date();
-  const groupSubscriptions = await findOwnerSubscriptions(models.Subscription, identity);
-  let communitySubscriptions = [];
-  if (isCommunityDatabaseConfigured(communityRuntimeOverride)) {
-    try {
-      communitySubscriptions = await getCommunityRuntime(communityRuntimeOverride)
-        .listCommunitySubscriptionsForOwner(identity);
-    } catch (error) {
-      console.error('[Tico VIP Comunidade] Falha ao consultar assinaturas para renovação:', error.message);
-      await sendBillingCard(sock, jid, 'RENOVAÇÃO INDISPONÍVEL', [
-        'Não consegui consultar suas assinaturas comunitárias neste momento.',
-        'Tente novamente mais tarde ou fale com o suporte do Tico.',
-      ], msg, '⚠️');
-      return;
-    }
+  const owned = await collectOwnerSubscriptions(models, identity, communityRuntimeOverride);
+  const groupSubscriptions = owned.groups;
+  const communitySubscriptions = owned.communities;
+  if (owned.communityLookupFailed) {
+    await sendBillingCard(sock, jid, 'RENOVA\u00c7\u00c3O INDISPON\u00cdVEL', [
+      'N\u00e3o consegui consultar suas assinaturas comunit\u00e1rias neste momento.',
+      'Tente novamente mais tarde ou fale com o suporte do Tico.',
+    ], msg, '\u26a0\ufe0f');
+    return;
   }
 
   const candidates = [
@@ -150,24 +146,12 @@ async function handleRenewal(sock, msg, jid, identity, models, command, communit
       return;
     }
 
-    await createPayment(sock, msg, jid, identity, models, {
-      kind: 'community',
-      plan: 'community',
-      communityId: community.communityId,
-      instanceId: community.instanceId,
-      durationMonths,
-      amountCents: pricing.amountCents,
-      baseAmountCents: pricing.baseAmountCents,
-      discountPercent: pricing.discountPercent,
-      discountAmountCents: pricing.discountAmountCents,
-      originalAmountCents,
-      campaign: TICO_VIP_COMUNIDADE.campaign.code,
-    }, command.prefix);
+    await createPayment(sock, msg, jid, identity, models, renewalValues(selected, durationMonths, null, now), command.prefix);
     return;
   }
 
   const subscription = selected.subscription;
-  const isCurrent = subscription.status === 'active' && new Date(subscription.expiresAt) > now;
+  const isCurrent = isSubscriptionActive(subscription, now);
   const pending = await models.Payment.findOne({
     groupId: subscription.groupId,
     kind: { $in: ['new', 'renewal'] },
@@ -186,16 +170,7 @@ async function handleRenewal(sock, msg, jid, identity, models, command, communit
   }
 
   if (isCurrent) {
-    await createPayment(sock, msg, jid, identity, models, {
-      kind: 'renewal',
-      plan,
-      groupId: subscription.groupId,
-      durationMonths,
-      amountCents: pricing.amountCents,
-      baseAmountCents: pricing.baseAmountCents,
-      discountPercent: pricing.discountPercent,
-      discountAmountCents: pricing.discountAmountCents,
-    }, command.prefix);
+    await createPayment(sock, msg, jid, identity, models, renewalValues(selected, durationMonths, null, now), command.prefix);
     return;
   }
 
@@ -217,19 +192,7 @@ async function handleRenewal(sock, msg, jid, identity, models, command, communit
     return;
   }
 
-  const created = await createPayment(sock, msg, jid, identity, models, {
-    kind: 'new',
-    plan,
-    durationMonths,
-    amountCents: pricing.amountCents,
-    baseAmountCents: pricing.baseAmountCents,
-    discountPercent: pricing.discountPercent,
-    discountAmountCents: pricing.discountAmountCents,
-    inviteCode: invite.inviteCode,
-    inviteLink: invite.inviteLink,
-    inviteExpiresAt: invite.inviteExpiresAt || null,
-    groupId: subscription.groupId,
-  }, command.prefix);
+  const created = await createPayment(sock, msg, jid, identity, models, renewalValues(selected, durationMonths, invite, now), command.prefix);
   if (created) {
     await models.InviteIntent.updateOne(
       { _id: invite._id },

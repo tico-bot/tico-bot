@@ -6,6 +6,8 @@ const { invalidateGrupoConfigCache } = require('./tico-router/group-config-cache
 const { GroupPanelError, validGroupId } = require('./tico-group-panel-access');
 const { getWelcomeMode, buildWelcomeModePatch } = require('./tico-group-welcome-config');
 
+const { normalizarHora } = require('./tico-vip-comunidade/mensagens-programadas-utils');
+
 const MODES = Object.freeze(['del', 'adv', 'ban', 'adv_del']);
 const BASE_FILTERS = Object.freeze([
   { command: 'antilink', title: 'Anti-Link', activeField: 'antiLink', modeField: 'antiLinkMode', defaultMode: 'adv_del' },
@@ -15,14 +17,14 @@ const BASE_FILTERS = Object.freeze([
 const BOOLEAN = new Set([
   ...BASE_FILTERS.map(item => item.activeField),
   'xpAtivo', 'slowModeAtivo',
-  'antiFloodAtivo',
+  'antiFloodAtivo', 'gatilhosAtivo', 'autoFecharAtivo',
 ]);
 const MODE_FIELDS = new Set(BASE_FILTERS.map(item => item.modeField));
 const TEXT = new Set(['regras', 'boasVindasTextoMensagem', 'boasVindasFotoMensagem']);
 const NUMBER = Object.freeze({ slowModeSegundos: [1, 3600], antiFloodLimite: [5, 50],
   antiFloodJanelaMs: [5000, 60000], atividadeMinimaSemanal: [1, 10000] });
 const SAFE_FIELDS = new Set([...BOOLEAN, ...MODE_FIELDS, ...TEXT, ...Object.keys(NUMBER),
-  'prefixo', 'antiPalavrasProibidas', 'atividadeSemanalAtiva', 'boasVindasModo']);
+  'horaAbrir', 'horaFechar', 'prefixo', 'antiPalavrasProibidas', 'atividadeSemanalAtiva', 'boasVindasModo']);
 
 function parseConfigPatch(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length) {
@@ -36,6 +38,9 @@ function parseConfigPatch(body) {
       if (typeof value !== 'boolean') throw new GroupPanelError(400, 'Valor inválido para ' + key);
     } else if (MODE_FIELDS.has(key)) {
       if (!MODES.includes(value)) throw new GroupPanelError(400, 'Consequência de moderação inválida.');
+    } else if (key === 'horaAbrir' || key === 'horaFechar') {
+      if (typeof value !== 'string' || (value !== '' && !normalizarHora(value))) throw new GroupPanelError(400, 'Horário inválido. Use HH:MM.');
+      normalized = normalizarHora(value);
     } else if (TEXT.has(key)) {
       if (typeof value !== 'string' || value.length > 5000) throw new GroupPanelError(400, 'O texto deve conter até 5.000 caracteres.');
       normalized = value.trim() || null;
@@ -56,6 +61,14 @@ function parseConfigPatch(body) {
     }
     result[key] = normalized;
   }
+  const scheduleFields = ['autoFecharAtivo', 'horaAbrir', 'horaFechar'];
+  if (scheduleFields.some(key => Object.hasOwn(result, key))) {
+    if (!scheduleFields.every(key => Object.hasOwn(result, key))) throw new GroupPanelError(400, 'Informe estado, abertura e fechamento juntos.');
+    if ((result.autoFecharAtivo && (!result.horaAbrir || !result.horaFechar)) ||
+        (result.horaAbrir && result.horaAbrir === result.horaFechar)) {
+      throw new GroupPanelError(400, 'Configure dois horários diferentes antes de ativar.');
+    }
+  }
   // Prefix has a separate authoritative persistence/cache operation.
   if ('prefixo' in result && Object.keys(result).length !== 1) {
     throw new GroupPanelError(400, 'Salve o prefixo separadamente das outras configurações.');
@@ -65,6 +78,8 @@ function parseConfigPatch(body) {
 
 function publicConfig(config = {}) {
   const result = {
+    horaAbrir: config?.horaAbrir || '',
+    horaFechar: config?.horaFechar || '',
     prefixo: config?.prefixo || '!',
     boasVindasModo: getWelcomeMode(config),
     regras: config?.regras || '',
@@ -91,6 +106,7 @@ function createGroupPanelConfig({ GrupoConfig, CarteiraGrupo, savePrefix = setGr
   async function update(access, body) {
     if (!access?.canConfigure || !validGroupId(access.jid)) throw new GroupPanelError(403, 'Acesso negado.');
     const patch = parseConfigPatch(body);
+    if (patch.autoFecharAtivo === true && !access.botAdmin) throw new GroupPanelError(409, 'O Tico precisa ser administrador para abrir e fechar o grupo.');
     const jid = access.jid;
     if ('prefixo' in patch) {
       await savePrefix(jid, patch.prefixo);

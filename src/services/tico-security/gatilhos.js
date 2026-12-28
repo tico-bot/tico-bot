@@ -143,7 +143,59 @@ async function processarMensagemGatilho({
   }
 }
 
+const MAX_GATILHOS_POR_GRUPO = 30;
+const MAX_FRASE = 80;
+const MAX_RESPOSTA = 500;
+
+// The WhatsApp command and group panel edit the same document. Optimistic
+// concurrency, including initial unique-index conflicts, prevents lost edits.
+function createGatilhoManager({ Model = GatilhoGrupo, invalidate = invalidarCacheGatilhos } = {}) {
+  const normal = item => normalizarGatilho(item.fraseNormalizada || item.frase);
+  function validate(frase, resposta) {
+    if (typeof frase !== 'string' || typeof resposta !== 'string') return null;
+    frase = frase.trim(); resposta = resposta.trim();
+    const fraseNormalizada = normalizarGatilho(frase);
+    if (!fraseNormalizada || frase.length > MAX_FRASE || fraseNormalizada.length > MAX_FRASE ||
+        !resposta || resposta.length > MAX_RESPOSTA) return null;
+    return { frase, fraseNormalizada, resposta };
+  }
+  async function list(idGrupo) {
+    const result = await Model.findOne({ idGrupo }).lean();
+    return Array.isArray(result?.gatilhos) ? result.gatilhos : [];
+  }
+  async function change(idGrupo, { action, frase, resposta, previous, actor } = {}) {
+    if (!isGroupJid(idGrupo) || !['add', 'edit', 'remove'].includes(action)) return { ok: false, reason: 'invalid' };
+    const data = action === 'remove' ? null : validate(frase, resposta);
+    const old = typeof previous === 'string' ? normalizarGatilho(previous) : '';
+    if ((action !== 'remove' && !data) || (action !== 'add' && !old)) return { ok: false, reason: 'invalid' };
+    for (let attempt = 0; attempt < 4; attempt++) {
+      let config = await Model.findOne({ idGrupo });
+      if (!config) config = new Model({ idGrupo, gatilhos: [] });
+      const items = config.gatilhos;
+      const index = items.findIndex(item => normal(item) === old);
+      if (action !== 'add' && index < 0) return { ok: false, reason: 'missing' };
+      if (data && items.some((item, i) => (action === 'add' || i !== index) && normal(item) === data.fraseNormalizada)) {
+        return { ok: false, reason: 'duplicate' };
+      }
+      if (action === 'add' && items.length >= MAX_GATILHOS_POR_GRUPO) return { ok: false, reason: 'limit' };
+      if (action === 'add') items.push({ ...data, criadoPor: normalizarJidUsuario(actor) || null });
+      else if (action === 'edit') Object.assign(items[index], data);
+      else items.splice(index, 1);
+      try {
+        await config.save();
+        invalidate(idGrupo);
+        return { ok: true, total: items.length };
+      } catch (error) {
+        if (error?.name !== 'VersionError' && error?.code !== 11000) throw error;
+      }
+    }
+    return { ok: false, reason: 'conflict' };
+  }
+  return { list, change };
+}
+
 module.exports = {
+  createGatilhoManager, MAX_GATILHOS_POR_GRUPO, MAX_FRASE, MAX_RESPOSTA,
   GATILHOS_CACHE_TTL_MS,
   getGatilhosGrupo,
   invalidarCacheGatilhos,

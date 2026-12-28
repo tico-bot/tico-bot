@@ -186,7 +186,7 @@ async function alterarGold(idWhatsApp, idGrupo, valor, descricao = 'sistema', op
   assertJid(idWhatsApp, 'idWhatsApp');
   assertJid(idGrupo,    'idGrupo');
 
-  const jidsBusca = await resolverJidsEquivalentes(idWhatsApp);
+  const jidsBusca = opts.exactWallet ? [idWhatsApp] : await resolverJidsEquivalentes(idWhatsApp);
 
   if (typeof valor !== 'number' || isNaN(valor)) {
     throw new TypeError('carteira/prata.alterarGold: "valor" deve ser um número.');
@@ -203,6 +203,16 @@ async function alterarGold(idWhatsApp, idGrupo, valor, descricao = 'sistema', op
       },
     },
   };
+
+  if (opts.exactWallet) {
+    if (!Number.isSafeInteger(valor) || valor === 0) throw new RangeError('Valor de correcao invalido.');
+    const filter = { idWhatsApp, idGrupo, ...(valor < 0 ? { gold: { $gte: absValor } } : {}) };
+    const wallet = await CarteiraGrupo.findOneAndUpdate(filter,
+      { $inc: { gold: valor }, ...pushGoldHistory },
+      { returnDocument: 'after', ...(opts.session ? { session: opts.session } : {}) });
+    if (!wallet) throw new RangeError('Saldo insuficiente ou carteira indisponivel.');
+    return wallet;
+  }
 
   if (valor >= 0) {
     const res = await CarteiraGrupo.updateMany(

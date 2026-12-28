@@ -10,6 +10,7 @@ const paymentSchema = new mongoose.Schema({
   ownerName: { type: String, default: 'Usuário', trim: true },
   kind: { type: String, enum: ['new', 'renewal', 'transfer', 'community'], required: true },
   plan: { type: String, enum: ['basic', 'support', 'transfer', 'community'], required: true },
+  purpose: { type: String, enum: ['renewal'] },
   amountCents: {
     type: Number,
     required: true,
@@ -25,6 +26,7 @@ const paymentSchema = new mongoose.Schema({
   originalAmountCents: { type: Number, default: null, min: 1 },
   durationMonths: { type: Number, default: null, min: 1 },
   freeTransfer: { type: Boolean, default: false },
+  automaticFreeTransfer: { type: Boolean, default: false },
   freeTransferCommunityId: { type: String, default: null, trim: true },
   campaign: { type: String, default: null, trim: true },
   communityId: { type: String, default: null, trim: true },
@@ -42,16 +44,29 @@ const paymentSchema = new mongoose.Schema({
     index: true,
   },
   groupId: { type: String, default: null, trim: true },
+  groupName: { type: String, default: null, trim: true },
+  checkoutKey: { type: String },
+  destinationGroupId: { type: String, trim: true },
+  destinationGroupName: { type: String, trim: true },
+  checkoutScope: { type: [String], default: undefined },
+  checkoutFingerprint: { type: String },
   inviteCode: { type: String, default: null, trim: true },
   inviteLink: { type: String, default: null, trim: true },
   inviteExpiresAt: { type: Date, default: null },
   paymentReportedAt: { type: Date, default: null },
   reviewedAt: { type: Date, default: null },
+  fulfillmentBlocked: { type: Boolean, default: false },
+  fulfillmentRetryAllowed: { type: Boolean, default: false },
+  fulfillmentRetryAt: { type: Date, default: null },
+  fulfillmentAttempts: { type: Number, default: 0, min: 0 },
   reviewedBy: { type: String, default: null },
   rejectionReason: { type: String, default: null, maxlength: 300 },
   cancelledAt: { type: Date, default: null },
 }, { timestamps: true, collection: 'ticobillingpayments' });
 
+// Sparse idempotency key keeps legacy records untouched. New purchases reserve their scope while awaiting manual review.
+paymentSchema.index({ checkoutKey: 1 }, { unique: true, sparse: true });
+paymentSchema.index({ checkoutScope: 1 }, { unique: true, partialFilterExpression: { checkoutScope: { $type: 'string' }, $or: [{ status: { $in: ['awaiting_payment', 'pending_review', 'processing'] } }, { status: 'approved', fulfillmentStatus: { $in: ['awaiting_invite', 'processing'] } }] } });
 paymentSchema.index({ ownerJid: 1, status: 1, createdAt: -1 });
 paymentSchema.index({ ownerAliases: 1, status: 1, createdAt: -1 });
 paymentSchema.index({ communityId: 1, status: 1, createdAt: -1 });

@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const LidMapping = require('../../../src/models/LidMapping');
+const CarteiraGrupo = require('../../../src/models/CarteiraGrupo');
 const {
   handleMinhaAtividade,
   criarTextoMinhaAtividade,
@@ -16,6 +17,7 @@ test('/atividade consulta as categorias da própria identidade sem misturar grup
   const lid = '123456789012345@lid';
   const otherPn = '5511888888888@s.whatsapp.net';
   const originalFind = LidMapping.find;
+  const originalWalletFind = CarteiraGrupo.find;
   const sent = [];
   const activity = new Map([
     [group + '|' + pn, {
@@ -38,6 +40,11 @@ test('/atividade consulta as categorias da própria identidade sem misturar grup
     lean: async () => [{ lid, pn, source: 'group_metadata' }],
   });
 
+  CarteiraGrupo.find = ({ idGrupo }) => ({ select() { return this; }, lean: async () => [
+    { idWhatsApp: pn, idGrupo, mensagens: 100 },
+    { idWhatsApp: lid, idGrupo, mensagens: 90 },
+    { idWhatsApp: otherPn, idGrupo, mensagens: 120 },
+  ] });
   try {
     await handleMinhaAtividade(
       {
@@ -53,6 +60,7 @@ test('/atividade consulta as categorias da própria identidade sem misturar grup
     );
   } finally {
     LidMapping.find = originalFind;
+    CarteiraGrupo.find = originalWalletFind;
   }
 
   assert.equal(sent.length, 1);
@@ -60,8 +68,9 @@ test('/atividade consulta as categorias da própria identidade sem misturar grup
   assert.match(juntarContinuacoesVisuais(texto), /┏┉.*┓/u);
   assert.ok(juntarContinuacoesVisuais(texto).includes('┋✦ 📊 SUA ATIVIDADE ✦'));
   assert.ok(juntarContinuacoesVisuais(texto).includes('Total de atividades: *25*'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Mensagens no ranking web: *100*'));
   assert.ok(juntarContinuacoesVisuais(texto).includes('Posição no ranking: *2º lugar*'));
-  assert.ok(juntarContinuacoesVisuais(texto).includes('Mensagens: *12*'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Mensagens de texto: *12*'));
   assert.ok(juntarContinuacoesVisuais(texto).includes('Comandos: *5*'));
   assert.ok(juntarContinuacoesVisuais(texto).includes('Figurinhas: *5*'));
   assert.doesNotMatch(juntarContinuacoesVisuais(texto), /999/u);

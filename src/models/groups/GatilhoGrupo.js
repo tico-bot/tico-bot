@@ -14,6 +14,7 @@ const gatilhoGrupoSchema = new mongoose.Schema({
   gatilhos: { type: [gatilhoItemSchema], default: [] },
 }, {
   timestamps: true,
+  optimisticConcurrency: true,
   collection: 'gatilhos_grupo',
 });
 

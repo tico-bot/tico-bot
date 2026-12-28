@@ -13,7 +13,7 @@ const {
 const communityVipBenefits = require('../../services/tico-vip-comunidade/beneficios-vip');
 const { listEarlyAccessRecipients } = require('../../services/tico-vip-comunidade/acesso-antecipado');
 
-const ADMIN_JID = '5565993354137@s.whatsapp.net';
+const { ADMIN_JID } = require('./cobranca/config');
 const PREFIXES = ['!', '.', '/', ',', '#'];
 const MAX_BACKUPS_PER_GROUP = 5;
 const AUTO_BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -375,28 +375,8 @@ function makeTicketId() {
   return 'VIP-' + crypto.randomBytes(4).toString('hex').toUpperCase();
 }
 
-async function handlePrivateSupport(sock, msg, jid, identity, rawArgs, prefix, overrides = {}) {
-  const message = String(rawArgs || '').trim();
-  if (message.length < 10 || message.length > 2000) {
-    await sock.sendMessage(jid, {
-      text: billingCard('SUPORTE PRIORITÁRIO VIP', [
-        'Descreva o problema e informe qual ajuda ou ajuste você precisa.',
-        '',
-        'FORMATO',
-        '*' + prefix + 'suportevip <mensagem>*',
-        '',
-        'EXEMPLO',
-        '*' + prefix + 'suportevip Quero ajuda para configurar as boas-vindas do meu grupo.*',
-        '',
-        'ATENDIMENTO',
-        'Sua solicitação será encaminhada ao responsável do Tico e entrará na fila prioritária.',
-      ]),
-    }, { quoted: msg });
-    return true;
-  }
-
+async function supportGroups(identityAliases, overrides = {}) {
   const { Subscription } = billingModels(overrides);
-  const identityAliases = [...new Set([...(identity.aliases || []), identity.ownerJid].filter(Boolean))];
   const subscriptions = await Subscription.find({
     $or: [
       { ownerJid: { $in: identityAliases } },
@@ -425,90 +405,62 @@ async function handlePrivateSupport(sock, msg, jid, identity, rawArgs, prefix, o
         identityAliases,
         runtime: overrides.communityRuntime,
       });
-    } catch (error) {
-      console.error('[TicoVIP] Não foi possível consultar as comunidades do responsável para o suporte:', error.message);
+    } catch {
+      console.warn('[TicoVIP] Consulta de comunidades indisponível.');
     }
   }
-  const active = [...activeByGroup.values()];
-  if (!active.length) {
-    await sock.sendMessage(jid, {
-      text: billingCard('RECURSO EXCLUSIVO DO TICO VIP', [
-        'O suporte prioritário é exclusivo do Tico VIP e está disponível para responsáveis por grupos com uma assinatura ativa.',
-        '',
-        'BENEFÍCIOS E LIMITES',
-        'Consulte as informações em *' + prefix + 'menuvip*.',
-        '',
-        'PLANOS',
-        'Compare as opções em *' + prefix + 'planos*.',
-      ]),
-    }, { quoted: msg });
-    return true;
-  }
+  return [...activeByGroup.values()];
+}
 
-  const { Ticket } = vipModels(overrides);
-  const existing = await Ticket.findOne({
-    $or: [
-      { ownerJid: { $in: identityAliases } },
-      { ownerAliases: { $in: identityAliases } },
-    ],
-    status: 'open',
-  });
-  if (existing) {
-    await sock.sendMessage(jid, {
-      text: billingCard('SEU CHAMADO JÁ ESTÁ ABERTO', [
-        'Seu pedido continua aberto e mantém a prioridade de atendimento.',
-        '',
-        'ACOMPANHAMENTO',
-        'Código do chamado: *' + existing.ticketId + '*.',
-        '',
-        'PRÓXIMO PASSO',
-        'Aguarde a resposta ou a conclusão deste atendimento antes de abrir outra solicitação.',
-      ]),
-    }, { quoted: msg });
+async function handlePrivateSupport(sock, msg, jid, identity, rawArgs, prefix, overrides = {}) {
+  const support = require('../../services/tico-support');
+  const command = overrides.category || 'suportevip';
+  const args = String(rawArgs || '').trim();
+  const [first, ...rest] = args.split(/\s+/);
+  const send = async (title, lines) => {
+    await sock.sendMessage(jid, { text: billingCard(title, lines) }, { quoted: msg });
     return true;
+  };
+  try {
+    const person = overrides.vip?.Ticket
+      ? { ...identity, name: msg.pushName, aliases: identity.aliases || [identity.ownerJid] }
+      : await support.identity(identity.ownerJid, msg.pushName);
+    if (command === 'meuschamados') {
+      const result = await support.list(person, { page: args || 1 });
+      const lines = result.rows.map(row => row.ticketId + ' · ' + support.states[row.status] + ' · ' + row.subject.slice(0, 40));
+      if (result.total > result.page * result.limit) lines.push(prefix + 'meuschamados ' + (result.page + 1));
+      return send('MEUS CHAMADOS', lines.length ? lines : ['Nenhum protocolo nesta página.']);
+    }
+    if (command === 'responderchamado') {
+      const ticket = await support.change(person, first.toUpperCase(), { action: 'reply', message: rest.join(' ') });
+      return send('RESPOSTA REGISTRADA', [ticket.ticketId, support.states[ticket.status]]);
+    }
+    if (['chamado', 'protocolo'].includes(command)) {
+      const ticket = await support.detail(person, args.toUpperCase());
+      const lines = [ticket.ticketId, support.states[ticket.status], ticket.message.slice(0, 500)];
+      for (const event of ticket.history.slice(-4)) {
+        lines.push((event.role === 'customer' ? 'Você' : 'Tico') + ': ' + (event.message || support.states[event.status]).slice(0, 600));
+      }
+      return send('HISTÓRICO DO CHAMADO', lines);
+    }
+    const category = ({ sugerir: 'sugestao', avaliar: 'avaliacao', suportevip: 'suporte' })[command] || command;
+    const input = category === 'avaliacao'
+      ? { category, rating: /^[1-5]$/.test(first) ? Number(first) : 0, message: rest.join(' ') }
+      : { category, message: args };
+    const { ticket, repeated, eligible } = await support.open(person, input, { ...overrides, vipOnly: command === 'suportevip' });
+    const vip = ticket.priority === 'vip';
+    if (!repeated) {
+      try {
+        await sock.sendMessage(ADMIN_JID, { text: billingCard(vip ? 'NOVO CHAMADO — PRIORIDADE VIP' : 'NOVO CHAMADO',
+          [ticket.ticketId, ticket.ownerName, support.categories[category], ticket.message, ...eligible.map(group => group.groupName || group.groupId), prefix + 'vipresolver ' + ticket.ticketId]) });
+      } catch { /* O protocolo já está salvo. */ }
+    }
+    return send(repeated ? 'CHAMADO JÁ REGISTRADO' : vip ? 'CHAMADO VIP REGISTRADO' : 'CHAMADO REGISTRADO',
+      [ticket.ticketId, support.categories[category], support.states[ticket.status], vip ? 'Prioridade VIP' : 'Prioridade normal',
+        prefix + 'chamado ' + ticket.ticketId]);
+  } catch (error) {
+    return send('SUPORTE', [error.supportStatus ? error.message : 'Serviço indisponível. Tente novamente.']);
   }
-
-  const ticket = await Ticket.create({
-    ticketId: makeTicketId(),
-    ownerJid: identity.ownerJid,
-    ownerAliases: identityAliases,
-    ownerPhone: identity.phone || null,
-    ownerName: msg.pushName || 'Cliente VIP',
-    groupIds: active.map(item => item.groupId),
-    message,
-    status: 'open',
-  });
-  const adminText = billingCard('NOVO CHAMADO — PRIORIDADE VIP', [
-    'CHAMADO',
-    'Código: *' + ticket.ticketId + '*',
-    '',
-    'CLIENTE',
-    'Nome: *' + (ticket.ownerName || 'Cliente VIP') + '*',
-    'Telefone: *' + (ticket.ownerPhone || 'Não informado') + '*',
-    '',
-    'GRUPOS VINCULADOS',
-    ...active.map(item => '• ' + (item.groupName
-      ? item.groupName + ' (' + item.groupId + ')'
-      : item.groupId)),
-    '',
-    'SOLICITAÇÃO',
-    ticket.message,
-    '',
-    'AÇÕES',
-    'Consultar chamados: *' + prefix + 'vipchamados*',
-    'Concluir este chamado: *' + prefix + 'vipresolver ' + ticket.ticketId + '*',
-  ]);
-  await sock.sendMessage(ADMIN_JID, { text: adminText });
-  await sock.sendMessage(jid, {
-    text: billingCard('CHAMADO VIP REGISTRADO', [
-      '✅ Sua solicitação foi registrada e encaminhada ao responsável do Tico com prioridade VIP.',
-      '',
-      'ACOMPANHAMENTO',
-      'Código do chamado: *' + ticket.ticketId + '*.',
-      'O atendimento permanecerá aberto até a conclusão.',
-    ]),
-  }, { quoted: msg });
-  return true;
 }
 
 async function handleEarlyAccessAnnouncement(sock, msg, jid, command, overrides = {}) {
@@ -592,10 +544,8 @@ async function handleAdminCommand(sock, msg, jid, command, overrides = {}) {
   const { Ticket } = vipModels(overrides);
   const prefix = command.prefix || '/';
   if (command.name === 'vipchamados') {
-    const rows = await Ticket.find({ status: 'open' });
-    const tickets = (Array.isArray(rows) ? rows : [])
-      .sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0))
-      .slice(0, 25);
+    const support = require('../../services/tico-support');
+    const tickets = await support.vipQueue(Ticket);
     if (!tickets.length) {
       await sock.sendMessage(jid, {
         text: billingCard('CHAMADOS VIP', [
@@ -643,11 +593,12 @@ async function handleAdminCommand(sock, msg, jid, command, overrides = {}) {
       }, { quoted: msg });
       return true;
     }
-    const ticket = await Ticket.findOneAndUpdate(
-      { ticketId, status: 'open' },
-      { $set: { status: 'resolved', resolvedAt: new Date(), resolvedBy: ADMIN_JID } },
-      { returnDocument: 'after' }
-    );
+    const ticket = await require('../../services/tico-support').change(
+      { ownerJid: ADMIN_JID }, ticketId, { action: 'resolved' }, true, Ticket
+    ).catch(error => {
+      if (error.supportStatus === 409) return null;
+      throw error;
+    });
     if (!ticket) {
       await sock.sendMessage(jid, {
         text: billingCard('CHAMADO NÃO ENCONTRADO', [
@@ -664,13 +615,13 @@ async function handleAdminCommand(sock, msg, jid, command, overrides = {}) {
         '✅ O chamado *' + ticket.ticketId + '* foi concluído pelo responsável do Tico.',
         '',
         'PRECISA DE NOVO ATENDIMENTO?',
-        'Envie uma nova solicitação com *' + prefix + 'suportevip <mensagem>*.',
+        'Envie uma nova solicitação com *' + prefix + 'suporte <mensagem>*.',
       ]),
     }).catch(() => {});
     await sock.sendMessage(jid, {
       text: billingCard('CHAMADO CONCLUÍDO', [
         '✅ O chamado *' + ticket.ticketId + '* foi encerrado.',
-        'O cliente foi notificado sobre a conclusão do atendimento.',
+        'A conclusão está disponível no histórico.',
       ]),
     }, { quoted: msg });
     return true;
@@ -686,7 +637,7 @@ module.exports = {
   isVipGroupActive,
   invalidateVipSubscriptionCache,
   handleGroupCommand,
-  handlePrivateSupport,
+  handlePrivateSupport, supportGroups, makeTicketId,
   handleAdminCommand,
   handleEarlyAccessAnnouncement,
   processVipBackupMaintenance,

@@ -14,6 +14,7 @@ const notificationSchema = new mongoose.Schema({
       'follow_rejected',
       'ppp_interest',
       'ppp_match',
+      'support_update',
       'note_reply',
       'note_mention',
     ],

@@ -6,6 +6,7 @@ const { TICO_VIP_COMUNIDADE } = require('../../../config/tico-vip-comunidade');
 const { parseRenewalArguments, calculatePackagePrice } = require('../../../services/tico-billing/renovacao');
 
 const { ADMIN_JID, PIX_KEY_DISPLAY, PLANS } = require('./config');
+const { isAllowedBillingOrder } = require('../../../config/tico-billing-plans');
 const {
   formatMoney,
   getConfiguredPixKey,
@@ -15,11 +16,27 @@ const {
   getOwnerQuery,
   planFromInput,
   paymentStatusLabel,
+  purchaseScope,
+  purchaseScopes,
+  withPurchaseLock,
+  findConflictingPurchase,
 } = require('./utilidades');
 const { sendText, billingCard, sendBillingCard, sendIncludedVipGroupNotice } = require('./mensagens');
 const { findInviteIntent, findOwnerSubscriptions } = require('./convites');
 
-async function createPayment(sock, msg, jid, identity, models, values, prefix) {
+async function generateCommunityOrderIds() {
+  const communityId = 'COM-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+  return { communityId, instanceId: 'community-' + communityId.slice(4).toLowerCase() };
+}
+
+function buildPaymentRecord(identity, ownerName, values) {
+  // Aceita apenas os serviços de grupo do catálogo comercial (nunca moeda virtual).
+  if (!isAllowedBillingOrder(values.kind, values.plan)) {
+    throw new TypeError('Serviço de cobrança inválido.');
+  }
+  if (values.freeTransfer === true && (values.plan !== 'transfer' || !values.freeTransferCommunityId)) {
+    throw new TypeError('Transferência gratuita inválida.');
+  }
   const config = PLANS[values.plan];
   const durationMonths = config.monthly
     ? (values.durationMonths ?? config.durationMonths ?? 1)
@@ -27,28 +44,24 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
   const pricing = config.monthly
     ? calculatePackagePrice(config.amountCents, durationMonths)
     : null;
-  const amountCents = values.amountCents ?? pricing?.amountCents ?? config.amountCents;
-  const baseAmountCents = values.baseAmountCents ?? pricing?.baseAmountCents ?? null;
-  const discountPercent = values.discountPercent ?? pricing?.discountPercent ?? 0;
-  const discountAmountCents = values.discountAmountCents ?? pricing?.discountAmountCents ?? 0;
   const isFreeTransfer = values.freeTransfer === true;
+  // O valor vem exclusivamente do catálogo e da tabela de descontos central.
+  const amountCents = isFreeTransfer ? 0 : pricing?.amountCents ?? config.amountCents;
+  const baseAmountCents = pricing?.baseAmountCents ?? null;
+  const discountPercent = pricing?.discountPercent ?? 0;
+  const discountAmountCents = pricing?.discountAmountCents ?? 0;
   const pix = isFreeTransfer ? { key: null } : getConfiguredPixKey(values.plan);
-  if (!isFreeTransfer && !pix.key) {
-    await sendBillingCard(sock, jid, 'PIX INDISPONÍVEL', [
-      'Não foi possível identificar a chave Pix para esta solicitação.',
-      'Confira o plano escolhido e fale com o responsável.',
-    ], msg, '⚠️');
-    return false;
-  }
+  if (!isFreeTransfer && !pix.key) return null;
 
   const requestId = values.requestId || newRequestId();
-  await models.Payment.create({
+  const record = {
     requestId,
     ownerJid: identity.ownerJid,
     ownerAliases: identity.aliases,
     ownerPhone: identity.phone,
-    ownerName: msg.pushName || 'Usuário',
+    ownerName: ownerName || 'Usuário',
     kind: values.kind,
+    ...(values.purpose ? { purpose: values.purpose } : {}),
     plan: values.plan,
     amountCents,
     baseAmountCents,
@@ -61,6 +74,7 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
     ),
     durationMonths,
     freeTransfer: isFreeTransfer,
+    ...(isFreeTransfer ? { automaticFreeTransfer: true } : {}),
     freeTransferCommunityId: values.freeTransferCommunityId || null,
     campaign: values.campaign ?? config.campaign ?? null,
     communityId: values.communityId || null,
@@ -68,40 +82,73 @@ async function createPayment(sock, msg, jid, identity, models, values, prefix) {
     status: isFreeTransfer ? 'pending_review' : 'awaiting_payment',
     paymentReportedAt: isFreeTransfer ? new Date() : null,
     groupId: values.groupId || null,
+    groupName: values.groupName || null,
+    ...(values.destinationGroupId ? { destinationGroupId: values.destinationGroupId, destinationGroupName: values.destinationGroupName || null } : {}),
+    ...(purchaseScopes(identity, values).length ? { checkoutScope: purchaseScopes(identity, values) } : {}),
+    ...(values.checkoutKey ? { checkoutKey: values.checkoutKey, checkoutFingerprint: values.checkoutFingerprint } : {}),
     inviteCode: values.inviteCode || null,
     inviteLink: values.inviteLink || null,
     inviteExpiresAt: values.inviteExpiresAt || null,
-  });
+  };
+
+  return { record, pix, config };
+}
+
+async function persistPayment(models, identity, ownerName, values) {
+  const built = buildPaymentRecord(identity, ownerName, values);
+  if (!built) return null;
+  const payment = await models.Payment.create(built.record);
+  return { ...built, payment };
+}
+
+async function createPayment(sock, msg, jid, identity, models, values, prefix, options = {}) {
+  let created;
+  let duplicate = false;
+  try {
+    created = await withPurchaseLock(identity, async () => {
+      // A contratação comunitária já consulta o pedido pendente no fluxo específico.
+      if (values.kind !== 'community' && await findConflictingPurchase(models, identity, values)) {
+        duplicate = true;
+        return null;
+      }
+      return persistPayment(models, identity, msg.pushName, values);
+    });
+  } catch (error) {
+    if (error?.code !== 11000 || !error?.keyPattern?.checkoutScope) throw error;
+    duplicate = true;
+  }
+  if (duplicate) {
+    await sendBillingCard(sock, jid, 'COBRAN\u00c7A EM ABERTO', [
+      'J\u00e1 existe uma solicita\u00e7\u00e3o em andamento para esta contrata\u00e7\u00e3o.',
+      'Consulte seus pedidos com *' + prefix + 'statuspagamento*.',
+    ], msg, '\u26a0\ufe0f');
+    return false;
+  }
+  if (!created) {
+    await sendBillingCard(sock, jid, 'PIX INDISPON\u00cdVEL', [
+      'N\u00e3o foi poss\u00edvel identificar a chave Pix para esta solicita\u00e7\u00e3o.',
+      'Confira o plano escolhido e fale com o respons\u00e1vel.',
+    ], msg, '\u26a0\ufe0f');
+    return false;
+  }
+  const { record, pix, config } = created;
+  const { requestId, durationMonths, amountCents, baseAmountCents, discountPercent, discountAmountCents, freeTransfer: isFreeTransfer } = record;
 
   if (isFreeTransfer) {
-    const details = [
-      '🆓 *BENEFÍCIO TICO VIP COMUNIDADE*',
-      'Você ganhou uma transferência de grupo gratuita, dentro do limite de uma a cada 7 dias.',
-      'Origem: *' + values.groupId + '*.',
-      'Destino: *' + values.inviteLink + '*.',
-      '',
-      'O pedido *' + requestId + '* foi enviado para conferência administrativa.',
-      'Não faça PIX e não envie comprovante. A transferência será concluída após a aprovação.',
-    ];
+    await sendBillingCard(sock, jid, 'TRANSFERÊNCIA GRATUITA INICIADA', [
+      'Você tem direito a uma transferência de grupo gratuita.',
+      'Pedido: *' + requestId + '*.',
+      'Não faça PIX. O Tico vai validar e concluir a transferência automaticamente, sem conferência bancária.',
+    ], msg, '\u2705').catch(() => {});
     try {
-      await sendBillingCard(sock, jid, 'TRANSFERÊNCIA GRATUITA SOLICITADA', details, msg, '🎁');
-    } catch (error) {
-      console.error('[cobranca] Não foi possível enviar a confirmação da transferência gratuita ao cliente:', error.message);
+      await require('./administracao').fulfillReservedFreeTransfer(sock, models, identity, requestId,
+        options.communityRuntimeOverride, options.communityGroupManagerOverride);
+    } catch {
+      // O registro e a reserva já existem. Não libere a reserva em caso de execução incerta.
+      await sendBillingCard(sock, jid, 'TRANSFERÊNCIA PENDENTE', [
+        'Não foi possível confirmar a conclusão. Consulte o pedido ou fale com o responsável. Não faça PIX.',
+      ], msg, '\u26a0\ufe0f').catch(() => {});
     }
-    await sock.sendMessage(ADMIN_JID, {
-      text: billingCard('TRANSFERÊNCIA GRATUITA — AGUARDANDO APROVAÇÃO', [
-        '🧾 Solicitação: *' + requestId + '*',
-        '👤 Cliente: *' + (msg.pushName || identity.ownerJid) + '*',
-        '📱 Remetente: ' + identity.ownerJid,
-        '🆔 Comunidade: *' + values.freeTransferCommunityId + '*',
-        '👥 Origem: ' + values.groupId,
-        '🔗 Destino: ' + values.inviteLink,
-        '💰 Valor: *GRATUITO — benefício semanal*',
-        '',
-        'Aprovar: */confirmarpagamento ' + requestId + '*',
-        'Recusar: */recusarpagamento ' + requestId + '*',
-      ], '🎁', { admin: true }),
-    }).catch(error => console.error('[cobranca] Não foi possível notificar a transferência gratuita:', error.message));
     return true;
   }
 
@@ -248,8 +295,7 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command, co
       return;
     }
 
-    const communityId = 'COM-' + crypto.randomBytes(4).toString('hex').toUpperCase();
-    const instanceId = 'community-' + communityId.slice(4).toLowerCase();
+    const { communityId, instanceId } = await generateCommunityOrderIds();
     const pending = await models.Payment.findOne({
       ...getOwnerQuery(identity),
       kind: 'community',
@@ -283,19 +329,19 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command, co
 
   if (plan !== 'basic' && plan !== 'support') {
     await sendBillingCard(sock, jid, 'ESCOLHA UM SERVIÇO', [
-      '🟦 *PLANO BÁSICO* — R$ 4,99 por mês, por grupo.',
+      '🟦 *PLANO BÁSICO* — ' + formatMoney(PLANS.basic.amountCents, { plainSpace: true }) + ' por mês, por grupo.',
       'Contratar: *' + command.prefix + 'pagamento basico*',
       '',
-      '👑 *TICO VIP* — R$ 6,99 por mês, por grupo.',
+      '👑 *TICO VIP* — ' + formatMoney(PLANS.support.amountCents, { plainSpace: true }) + ' por mês, por grupo.',
       'Contratar: *' + command.prefix + 'pagamento vip*',
       '',
-      '💎 *TICO VIP COMUNIDADE* — R$ 11,90 por mês, até 2 grupos.',
-      '⭐ Plano recomendado — Promoção especial de Natal (de R$ 19,90).',
+      '💎 *TICO VIP COMUNIDADE* — ' + formatMoney(PLANS.community.amountCents, { plainSpace: true }) + ' por mês, até ' + PLANS.community.maxGroups + ' grupos.',
+      '⭐ Plano recomendado — Promoção especial de Natal (de ' + formatMoney(PLANS.community.originalAmountCents, { plainSpace: true }) + ').',
       'Contratar: *' + command.prefix + 'pagamento comunidade*',
       '',
       '🔁 Para renovar qualquer plano, use *' + command.prefix + 'renovar*.',
       '',
-      '🔁 *TRANSFERÊNCIA DE GRUPO* — R$ 1,99, pagamento único.',
+      '🔁 *TRANSFERÊNCIA DE GRUPO* — ' + formatMoney(PLANS.transfer.amountCents, { plainSpace: true }) + ', pagamento único.',
       'Solicitar: *' + command.prefix + 'transferirgrupo LINK_DO_NOVO_GRUPO*',
       '',
       'Consulte todos os detalhes em *' + command.prefix + 'planos*.',
@@ -358,6 +404,8 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command, co
       baseAmountCents: pricing.baseAmountCents,
       discountPercent: pricing.discountPercent,
       discountAmountCents: pricing.discountAmountCents,
+      groupId: intent.groupId || null,
+      groupName: intent.groupName || null,
       inviteCode: intent.inviteCode,
       inviteLink: intent.inviteLink,
       inviteExpiresAt: intent.inviteExpiresAt || null,
@@ -397,6 +445,50 @@ async function handlePaymentChoice(sock, msg, jid, identity, models, command, co
   }, command.prefix);
 }
 
+async function reportPayment(models, identity, payment, sock, prefix = '/', notificationTimeoutMs = null) {
+  const updated = await models.Payment.findOneAndUpdate(
+    { _id: payment._id, ...getOwnerQuery(identity), status: 'awaiting_payment' },
+    { $set: { status: 'pending_review', paymentReportedAt: new Date() } },
+    { returnDocument: 'after' }
+  );
+  if (!updated) return null;
+  const notification = notifyReportedPayment(sock, updated, prefix);
+  if (notificationTimeoutMs) {
+    let timer;
+    try { await Promise.race([notification, new Promise(resolve => { timer = setTimeout(resolve, notificationTimeoutMs); })]); }
+    finally { clearTimeout(timer); }
+  } else await notification;
+  return updated;
+}
+
+async function notifyReportedPayment(sock, updated, prefix) {
+  const adminText = billingCard('PAGAMENTO INFORMADO', [
+    '🧾 Pedido: *' + updated.requestId + '*',
+    '👤 Cliente: *' + (updated.ownerName || 'Usuário') + '*',
+    '📱 Telefone: *' + (updated.ownerPhone || 'Não disponível') + '*',
+    '📦 Plano/serviço: *' + PLANS[updated.plan].label + '*',
+    '💰 Valor: *' + formatMoney(updated.amountCents) + '*',
+    ...(updated.durationMonths ? ['📅 Duração: ' + formatMonthDuration(updated.durationMonths)] : []),
+    ...(updated.plan === 'community' ? [
+      '🏷️ Preço original: ' + formatMoney(updated.originalAmountCents || PLANS.community.originalAmountCents),
+
+      '🆔 Comunidade: ' + updated.communityId,
+    ] : [
+      '🗂️ Grupo: ' + (updated.groupId || updated.inviteLink || 'Convite ainda não informado'),
+    ]),
+    '',
+    '━━━━━━━━━━━━━━━━━━━━━━━━',
+    '🔎 *PRÓXIMAS AÇÕES*',
+    'Consultar: *' + prefix + 'consultarpagamento ' + updated.requestId + '*',
+    'Aprovar: *' + prefix + 'confirmarpagamento ' + updated.requestId + '*',
+    'Recusar: *' + prefix + 'recusarpagamento ' + updated.requestId + '*',
+  ], '🔔', { admin: true });
+  if (typeof sock?.sendMessage !== 'function') return false;
+  try { await sock.sendMessage(ADMIN_JID, { text: adminText }); return true; }
+  catch { console.warn('[cobranca] Notificacao administrativa indisponivel; pedido permanece na fila.'); return false; }
+
+}
+
 async function handlePaidNotice(sock, msg, jid, identity, models, command) {
   const supplied = String(command.args[0] || '').toUpperCase();
   let payment = null;
@@ -406,6 +498,13 @@ async function handlePaidNotice(sock, msg, jid, identity, models, command) {
     });
   } else {
     const plan = planFromInput(supplied);
+    if (supplied && !plan) {
+      await sendBillingCard(sock, jid, 'SOLICITA\u00c7\u00c3O N\u00c3O ENCONTRADA', [
+        'Informe o c\u00f3digo da solicita\u00e7\u00e3o de pagamento (TK-XXXXXXXX).',
+        'Consulte seus pedidos com *' + command.prefix + 'statuspagamento*.',
+      ], msg);
+      return;
+    }
     const found = await models.Payment.find({
       ...getOwnerQuery(identity),
       status: 'awaiting_payment',
@@ -431,11 +530,7 @@ async function handlePaidNotice(sock, msg, jid, identity, models, command) {
     return;
   }
 
-  const updated = await models.Payment.findOneAndUpdate(
-    { _id: payment._id, status: 'awaiting_payment' },
-    { $set: { status: 'pending_review', paymentReportedAt: new Date() } },
-    { returnDocument: 'after' }
-  );
+  const updated = await reportPayment(models, identity, payment, sock, command.prefix);
   if (!updated) {
     await sendBillingCard(sock, jid, 'SOLICITAÇÃO JÁ ENCAMINHADA', [
       'Este pedido já foi encaminhado para análise ou avançou para outra etapa.',
@@ -443,31 +538,6 @@ async function handlePaidNotice(sock, msg, jid, identity, models, command) {
     ], msg, 'ℹ️');
     return;
   }
-
-  const adminText = billingCard('PAGAMENTO INFORMADO', [
-    '🧾 Pedido: *' + updated.requestId + '*',
-    '👤 Cliente: *' + (updated.ownerName || 'Usuário') + '*',
-    '📱 Telefone: *' + (updated.ownerPhone || 'Não disponível') + '*',
-    '📦 Plano/serviço: *' + PLANS[updated.plan].label + '*',
-    '💰 Valor: *' + formatMoney(updated.amountCents) + '*',
-    ...(updated.durationMonths ? ['📅 Duração: ' + formatMonthDuration(updated.durationMonths)] : []),
-    ...(updated.plan === 'community' ? [
-      '🏷️ Preço original: ' + formatMoney(updated.originalAmountCents || PLANS.community.originalAmountCents),
-
-      '🆔 Comunidade: ' + updated.communityId,
-    ] : [
-      '🗂️ Grupo: ' + (updated.groupId || updated.inviteLink || 'Convite ainda não informado'),
-    ]),
-    '',
-    '━━━━━━━━━━━━━━━━━━━━━━━━',
-    '🔎 *PRÓXIMAS AÇÕES*',
-    'Consultar: *' + command.prefix + 'consultarpagamento ' + updated.requestId + '*',
-    'Aprovar: *' + command.prefix + 'confirmarpagamento ' + updated.requestId + '*',
-    'Recusar: *' + command.prefix + 'recusarpagamento ' + updated.requestId + '*',
-  ], '🔔', { admin: true });
-  await sock.sendMessage(ADMIN_JID, { text: adminText }).catch(error => {
-    console.error('[cobranca] Não foi possível notificar o responsável:', error.message);
-  });
 
   await sendBillingCard(sock, jid, 'PAGAMENTO INFORMADO COM SUCESSO', [
     '✅ O pedido *' + updated.requestId + '* foi enviado para a fila de conferência.',
@@ -479,6 +549,15 @@ async function handlePaidNotice(sock, msg, jid, identity, models, command) {
     '',
     '📋 Acompanhe o andamento com *' + command.prefix + 'statuspagamento ' + updated.requestId + '*.',
   ], msg, '✅');
+}
+
+async function cancelPendingPayment(models, identity, requestId) {
+  return models.Payment.findOneAndUpdate(
+    { requestId, ...getOwnerQuery(identity), status: 'awaiting_payment' },
+    { $set: { status: 'cancelled', cancelledAt: new Date(), rejectionReason: 'Cancelado pelo próprio solicitante.' } },
+    { returnDocument: 'after' }
+  );
+
 }
 
 async function handleCancelPayment(sock, msg, jid, identity, models, command) {
@@ -493,12 +572,7 @@ async function handleCancelPayment(sock, msg, jid, identity, models, command) {
     return;
   }
 
-  const cancelled = await models.Payment.findOneAndUpdate(
-    { requestId, ...getOwnerQuery(identity), status: 'awaiting_payment' },
-    { $set: { status: 'cancelled', cancelledAt: new Date(), rejectionReason: 'Cancelado pelo próprio solicitante.' } },
-    { returnDocument: 'after' }
-  );
-
+  const cancelled = await cancelPendingPayment(models, identity, requestId);
   if (cancelled) {
     await sendBillingCard(sock, jid, 'PEDIDO CANCELADO', [
       '✅ A solicitação *' + requestId + '* foi cancelada.',
@@ -534,4 +608,4 @@ async function handleCancelPayment(sock, msg, jid, identity, models, command) {
   ], msg, '⚠️');
 }
 
-module.exports = { createPayment, handlePaymentChoice, handlePaidNotice, handleCancelPayment };
+module.exports = { createPayment, buildPaymentRecord, purchaseScope, generateCommunityOrderIds, persistPayment, reportPayment, cancelPendingPayment, handlePaymentChoice, handlePaidNotice, handleCancelPayment };

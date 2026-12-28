@@ -121,59 +121,111 @@ function parseTabelaCBFMarkdown(markdown) {
   return tabelas;
 }
 
-async function buscarTabelaCBF(divisao, temporada = new Date().getFullYear(), fetchImpl = globalThis.fetch) {
-  const rota = ROTAS_CBF[divisao];
-  if (!rota) return null;
-  const urlConfigurada = process.env[rota.env];
-  const url = urlConfigurada || rota.url;
-  const anoUrl = url.match(/\/(20\d{2})\//)?.[1];
-  if (!urlConfigurada && Number(temporada) !== Number(anoUrl)) {
-    throw new Error(`Fallback oficial da CBF ainda não configurado para a temporada ${temporada}`);
-  }
+const STATUS_REDIRECIONAMENTO = new Set([301, 302, 303, 307, 308]);
+const LIMITE_REDIRECIONAMENTOS = 3;
 
-  let tabelas = [];
-  let erroDireto = null;
-
+function validarUrlCBF(valor) {
+  let url;
   try {
-    const resposta = await fetchImpl(url, {
+    url = new URL(valor);
+  } catch {
+    throw new Error('A fonte configurada da CBF não é uma URL válida');
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+      !(url.hostname === 'cbf.com.br' || url.hostname.endsWith('.cbf.com.br'))) {
+    throw new Error('A fonte da CBF deve usar HTTPS em um domínio oficial');
+  }
+  url.hash = '';
+  return url;
+}
+
+function erroRedirecionamentoCBF() {
+  const erro = new Error('A CBF retornou redirecionamentos inválidos ou excessivos; a fonte deve usar HTTPS em um domínio oficial');
+  erro.code = 'CBF_REDIRECT_INVALID';
+  return erro;
+}
+
+async function buscarHtmlCBF(url, fetchImpl) {
+  let atual = validarUrlCBF(url);
+  const signal = AbortSignal.timeout(12000);
+  for (let redirects = 0; ; redirects++) {
+    const resposta = await fetchImpl(atual.href, {
       headers: {
         Accept: 'text/html,application/xhtml+xml',
         'User-Agent': 'Mozilla/5.0 (compatible; TicoBot/1.0; tabela de futebol)',
       },
-      signal: AbortSignal.timeout(12000),
+      redirect: 'manual',
+      signal,
     });
+    if (STATUS_REDIRECIONAMENTO.has(resposta.status)) {
+      const destino = resposta.headers?.get('location');
+      if (!destino || redirects >= LIMITE_REDIRECIONAMENTOS) {
+        throw erroRedirecionamentoCBF();
+      }
+      try {
+        atual = validarUrlCBF(new URL(destino, atual).href);
+      } catch {
+        throw erroRedirecionamentoCBF();
+      }
+      continue;
+    }
     if (!resposta.ok) throw new Error(`CBF respondeu HTTP ${resposta.status}`);
-    tabelas = parseTabelaCBF(await resposta.text());
-  } catch (err) {
-    erroDireto = err;
+    return { html: await resposta.text(), url: atual.href };
+  }
+}
+
+async function buscarTabelaNoLeitorCBF(fonte, fetchImpl) {
+  // Exceção autorizada: Reader somente como fallback para classificações públicas da CBF.
+  // Não transmitir parâmetros de consulta (que podem conter informações particulares).
+  const urlCBF = validarUrlCBF(fonte.href);
+  if (urlCBF.search) {
+    throw new Error('O leitor externo só aceita fontes públicas sem parâmetros de consulta');
+  }
+  const resposta = await fetchImpl('https://r.jina.ai/' + urlCBF.href, {
+    headers: {
+      Accept: 'text/plain',
+      'User-Agent': 'Mozilla/5.0 (compatible; TicoBot/1.0; tabela de futebol)',
+    },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!resposta.ok) throw new Error(`Leitor de página respondeu HTTP ${resposta.status}`);
+  const tabelas = parseTabelaCBFMarkdown(await resposta.text());
+  if (!tabelas.length) throw new Error('O leitor não trouxe tabelas reconhecíveis da CBF');
+  return tabelas;
+}
+
+async function buscarTabelaCBF(divisao, temporada = new Date().getFullYear(), fetchImpl = globalThis.fetch) {
+  const rota = ROTAS_CBF[divisao];
+  if (!rota) return null;
+  const urlConfigurada = process.env[rota.env];
+  const fonte = validarUrlCBF(urlConfigurada || rota.url);
+  const anoUrl = fonte.pathname.match(/\/(20\d{2})\//)?.[1];
+  if (!urlConfigurada && Number(temporada) !== Number(anoUrl)) {
+    throw new Error(`Fallback oficial da CBF ainda não configurado para a temporada ${temporada}`);
   }
 
-  if (!tabelas.length) {
-    // A CBF pode apresentar uma cadeia TLS incompleta em alguns ambientes Node.
-    // O fallback usa um leitor HTTP externo sem desativar a validação HTTPS do bot.
-    const urlCBF = new URL(url);
-    if (!(urlCBF.hostname === 'cbf.com.br' || urlCBF.hostname.endsWith('.cbf.com.br'))) {
-      throw erroDireto || new Error('A fonte configurada não é um domínio oficial da CBF');
-    }
-
-    const urlLeitor = `https://r.jina.ai/http://${urlCBF.host}${urlCBF.pathname}${urlCBF.search}`;
+  let tabelas;
+  let url = fonte.href;
+  let erroDireto;
+  try {
+    const consulta = await buscarHtmlCBF(fonte.href, fetchImpl);
+    tabelas = parseTabelaCBF(consulta.html);
+    url = consulta.url;
+    if (!tabelas.length) throw new Error('A página oficial da CBF não trouxe tabelas reconhecíveis');
+  } catch (erro) {
+    // Uma tentativa de redirecionar para fonte não autorizada é falha definitiva.
+    if (erro.code === 'CBF_REDIRECT_INVALID') throw erro;
+    erroDireto = erro;
+  }
+  if (erroDireto) {
     try {
-      const respostaLeitor = await fetchImpl(urlLeitor, {
-        headers: {
-          Accept: 'text/plain',
-          'User-Agent': 'Mozilla/5.0 (compatible; TicoBot/1.0; tabela de futebol)',
-        },
-        signal: AbortSignal.timeout(20000),
-      });
-      if (!respostaLeitor.ok) throw new Error(`Leitor de página respondeu HTTP ${respostaLeitor.status}`);
-      tabelas = parseTabelaCBFMarkdown(await respostaLeitor.text());
-    } catch (errLeitor) {
-      const motivo = erroDireto?.message || 'a CBF não retornou tabelas reconhecíveis';
-      throw new Error(`Falha na CBF (${motivo}) e no fallback de leitura (${errLeitor.message})`);
+      tabelas = await buscarTabelaNoLeitorCBF(fonte, fetchImpl);
+      url = fonte.href;
+    } catch (erroLeitor) {
+      throw new Error(`Falha na CBF (${erroDireto.message}) e no fallback de leitura (${erroLeitor.message})`);
     }
   }
-
-  if (!tabelas.length) throw new Error('A página oficial da CBF não trouxe tabelas reconhecíveis');
 
   return {
     temporada: Number(anoUrl) || Number(temporada),

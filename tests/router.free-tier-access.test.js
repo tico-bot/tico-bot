@@ -8,6 +8,8 @@ const router = require('../src/router');
 const { Subscription } = require('../src/models/billing/TicoBilling');
 const GrupoConfig = require('../src/models/GrupoConfig');
 const Usuario = require('../src/models/Usuario');
+const CarteiraGrupo = require('../src/models/groups/CarteiraGrupo');
+const { juntarContinuacoesVisuais } = require('./helpers/texto-formatado');
 const LidMapping = require('../src/models/accounts/LidMapping');
 const audioStickerHandler = require('../src/handlers/audio-sticker');
 const figurinhaHandler = require('../src/handlers/figurinha');
@@ -20,6 +22,8 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
   const originalConfigFindOne = GrupoConfig.findOne;
   const originalUserFindOne = Usuario.findOne;
   const originalUserUpdateOne = Usuario.updateOne;
+  const originalUserFindOneAndUpdate = Usuario.findOneAndUpdate;
+  const originalGroupMessageIncrement = CarteiraGrupo.incrementarMensagem;
   const originalLidMappingFind = LidMapping.find;
   const originalLidMappingUpdateOne = LidMapping.updateOne;
   const originalSoundSticker = audioStickerHandler.handleVideoSoundSticker;
@@ -70,6 +74,9 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
   };
   Usuario.findOne = () => ({ select() { return this; }, lean: async () => null });
   Usuario.updateOne = async () => ({});
+  // Contagem e XP podem ser gravados em paralelo; nunca acessar Mongo real.
+  Usuario.findOneAndUpdate = async () => null;
+  CarteiraGrupo.incrementarMensagem = async () => null;
   // Simula que a persistência PN/LID ainda não está disponível: a autorização
   // deve usar a metadata validada desta própria mensagem, sem esperar releitura.
   LidMapping.find = () => ({ select() { return this; }, lean: async () => [] });
@@ -231,11 +238,47 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
     assert.equal(deniedSoundImageCalls.length, 1, 'a concessão vitalícia deve permitir o recurso premium');
     assert.equal(sent.length, noticesBefore + 1, 'o grupo comunitário vitalício não deve receber aviso de modo grátis');
     assert.equal(subscriptionLookups, lookupsBeforeLifetimeGrant, 'a concessão não deve consultar o banco de assinaturas pagas');
+    // Private PN/LID chats retain all ordinary utilities without a paid plan.
+    const lookupsBeforePrivate = subscriptionLookups;
+    const menuUtilBeforePrivate = menuUtilCalls.length;
+    const soundBeforePrivate = deniedSoundImageCalls.length;
+    const sentBeforePrivate = sent.length;
+    for (const [index, privateJid] of ['5511888888888@s.whatsapp.net', '123456789043210@lid'].entries()) {
+      const privateMessage = (conversation, label) => ({
+        key: { remoteJid: privateJid, fromMe: false, id: 'private-free-' + index + '-' + label },
+        message: { conversation },
+        pushName: 'Teste',
+      });
+      // A normal submenu and a media command outside the free group catalogue.
+      await router.handleMessage(sock, privateMessage('/menuutil', 'menu'));
+      await router.handleMessage(sock, privateMessage('/saudio', 'audio'));
+      assert.equal(menuUtilCalls.at(-1)[2], privateJid);
+      assert.equal(deniedSoundImageCalls.at(-1)[3], privateJid);
+    }
+    assert.equal(menuUtilCalls.length, menuUtilBeforePrivate + 2);
+    assert.equal(deniedSoundImageCalls.length, soundBeforePrivate + 2);
+    assert.equal(sent.length, sentBeforePrivate, 'no commercial notice in private');
+    assert.equal(subscriptionLookups, lookupsBeforePrivate, 'PN/LID private chats must not query group subscription');
+
+    // Free private access never turns a group-only moderation command into
+    // an authorized action; the production ban handler must reject this chat.
+    const privateBan = '5511888888888@s.whatsapp.net';
+    await router.handleMessage(sock, {
+      key: { remoteJid: privateBan, fromMe: false, id: 'private-free-ban' },
+      message: { conversation: '/ban @all' },
+      pushName: 'Teste',
+    });
+    assert.equal(sent.length, sentBeforePrivate + 1);
+    assert.equal(sent.at(-1)[0], privateBan);
+    assert.match(juntarContinuacoesVisuais(sent.at(-1)[1].text), /APENAS EM GRUPOS|banimento s\u00f3 pode ser usado em grupos/iu);
+    assert.equal(subscriptionLookups, lookupsBeforePrivate);
   } finally {
     Subscription.findOne = originalSubscriptionFindOne;
     GrupoConfig.findOne = originalConfigFindOne;
     Usuario.findOne = originalUserFindOne;
     Usuario.updateOne = originalUserUpdateOne;
+    Usuario.findOneAndUpdate = originalUserFindOneAndUpdate;
+    CarteiraGrupo.incrementarMensagem = originalGroupMessageIncrement;
     LidMapping.find = originalLidMappingFind;
     LidMapping.updateOne = originalLidMappingUpdateOne;
     audioStickerHandler.handleVideoSoundSticker = originalSoundSticker;

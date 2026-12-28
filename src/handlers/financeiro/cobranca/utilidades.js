@@ -6,12 +6,13 @@ const { addCalendarMonths } = require('../../../services/tico-vip-comunidade/cal
 
 const { ADMIN_PHONE, PIX_RANDOM_KEY, PLANS } = require('./config');
 
-function formatMoney(cents) {
-  return (Number(cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+function formatMoney(cents, { plainSpace = false } = {}) {
+  const value = (Number(cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  return plainSpace ? value.replace(/\u00a0/g, ' ') : value;
 }
 
 function getConfiguredPixKey(plan) {
-  if (!PLANS[plan]) return { key: null, reason: 'PLANO_INVALIDO' };
+  if (!Object.hasOwn(PLANS, plan)) return { key: null, reason: 'PLANO_INVALIDO' };
   return { key: PIX_RANDOM_KEY, reason: null };
 }
 
@@ -68,11 +69,11 @@ function isCommunityDatabaseConfigured(runtimeOverride = null) {
   return Boolean(runtimeOverride || String(process.env.TICO_SECONDARY_MONGO_URI || '').trim());
 }
 
-function isCommunityOwner(subscription, identity) {
-  if (!subscription || !identity) return false;
+function isBillingRecordOwner(record, identity) {
+  if (!record || !identity) return false;
   const aliases = new Set(identity.aliases || []);
-  if (subscription.ownerJid && aliases.has(subscription.ownerJid)) return true;
-  return (subscription.ownerAliases || []).some(alias => aliases.has(alias));
+  if (record.ownerJid && aliases.has(record.ownerJid)) return true;
+  return (record.ownerAliases || []).some(alias => aliases.has(alias));
 }
 
 function getOwnerQuery(identity) {
@@ -80,6 +81,56 @@ function getOwnerQuery(identity) {
     { ownerJid: { $in: identity.aliases || [] } },
     { ownerAliases: { $in: identity.aliases || [] } },
   ] };
+}
+
+const OPEN_PURCHASE_FILTER = {
+  $or: [
+    { status: { $in: ['awaiting_payment', 'pending_review', 'processing'] } },
+    { status: 'approved', fulfillmentStatus: { $in: ['awaiting_invite', 'processing'] } },
+  ],
+};
+const NEW_PURCHASE_FILTER = { kind: { $in: ['new', 'community'] }, plan: { $in: ['basic', 'support', 'community'] } };
+const ALL_PURCHASE_FILTER = { kind: { $in: ['new', 'renewal', 'transfer', 'community'] }, plan: { $in: ['basic', 'support', 'transfer', 'community'] } };
+
+// Serializa duas contratações simultâneas do mesmo titular no processo do bot/API.
+// O índice único de escopo também protege pedidos de destino equivalente entre processos.
+const purchaseLocks = new Map();
+async function withPurchaseLock(identity, work) {
+  const keys = [...new Set([identity.ownerJid, ...(identity.aliases || [])].filter(Boolean))];
+  const previous = keys.map(key => purchaseLocks.get(key)).filter(Boolean);
+  let release;
+  const lock = new Promise(resolve => { release = resolve; });
+  for (const key of keys) purchaseLocks.set(key, lock);
+  try { await Promise.all(previous); return await work(); }
+  finally {
+    release();
+    for (const key of keys) if (purchaseLocks.get(key) === lock) purchaseLocks.delete(key);
+  }
+}
+
+function purchaseScope(identity, kind, groupId) {
+  if (!['new', 'community', 'renewal', 'transfer'].includes(kind) || (['renewal', 'transfer'].includes(kind) && !groupId)) return null;
+  const parts = kind === 'community' ? ['community', identity.ownerJid] : groupId ? ['group', groupId] : ['new', identity.ownerJid];
+  return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+}
+
+function purchaseScopes(identity, { kind, groupId, destinationGroupId }) {
+  const source = purchaseScope(identity, kind, groupId);
+  if (!source) return [];
+  return [...new Set([source, ...(kind === 'transfer' && destinationGroupId ? [purchaseScope(identity, 'new', destinationGroupId)] : [])])];
+}
+
+async function findConflictingPurchase(models, identity, values) {
+  const { kind, groupId, inviteCode, destinationGroupId } = values;
+  const scopes = purchaseScopes(identity, values);
+  if (!scopes.length || typeof models.Payment?.findOne !== 'function') return null;
+  const criteria = scopes.map(checkoutScope => ({ checkoutScope }));
+  for (const id of [groupId, destinationGroupId].filter(Boolean)) criteria.push({ groupId: id }, { destinationGroupId: id });
+  if (inviteCode) criteria.push({ inviteCode });
+  if (kind === 'new' || kind === 'community') {
+    criteria.push({ kind, ...getOwnerQuery(identity), ...(kind === 'new' && groupId ? { groupId: null } : {}) });
+  }
+  return models.Payment.findOne({ $and: [ALL_PURCHASE_FILTER, OPEN_PURCHASE_FILTER, { $or: criteria }] });
 }
 
 function planFromInput(value) {
@@ -91,9 +142,13 @@ function planFromInput(value) {
   return null;
 }
 
-function paymentStatusLabel(status, fulfillmentStatus, plan = null) {
+function paymentStatusLabel(status, fulfillmentStatus, plan = null, fulfillmentBlocked = false, freeTransfer = false) {
+  if (fulfillmentBlocked) return freeTransfer ? 'Transferência gratuita pendente de conclusão' : 'Pagamento confirmado - ativação pendente';
   if (plan === 'community' && status === 'approved' && fulfillmentStatus === 'completed') {
     return 'Pagamento confirmado — comunidade ativa';
+  }
+  if (plan === 'community' && status === 'approved' && fulfillmentStatus === 'processing') {
+    return 'Pagamento confirmado - aguardando ativa\u00e7\u00e3o da inst\u00e2ncia dedicada';
   }
   if (plan === 'community' && status === 'processing') {
     return 'Pagamento em processamento — ativação comunitária';
@@ -127,6 +182,14 @@ module.exports = {
   getCommunityRuntime,
   isCommunityDatabaseConfigured,
   getOwnerQuery,
+  isBillingRecordOwner,
+  purchaseScope,
+  purchaseScopes,
+  withPurchaseLock,
+  findConflictingPurchase,
+  OPEN_PURCHASE_FILTER,
+  NEW_PURCHASE_FILTER,
+  ALL_PURCHASE_FILTER,
   planFromInput,
   paymentStatusLabel,
 };

@@ -6,12 +6,10 @@ const { somenteGrupo, checkAdmin } = require('./helpers');
 const { getSenderJid, normalizarJid, normalizarJidUsuario } = require('../../utils/identity');
 const {
   normalizarGatilho,
-  invalidarCacheGatilhos,
+  createGatilhoManager, MAX_GATILHOS_POR_GRUPO, MAX_FRASE, MAX_RESPOSTA,
 } = require('../../services/tico-security/gatilhos');
 
-const MAX_GATILHOS_POR_GRUPO = 30;
-const MAX_FRASE = 80;
-const MAX_RESPOSTA = 500;
+const gatilhoManager = createGatilhoManager();
 
 function invalidarCacheGrupo(jid) {
   try {
@@ -128,32 +126,16 @@ async function handleGatilhos(sock, msg, content, jid, argumentos = '', prefixo 
         return;
       }
 
-      let config = await GatilhoGrupo.findOne({ idGrupo });
-      if (!config) config = new GatilhoGrupo({ idGrupo, gatilhos: [] });
-      const lista = Array.isArray(config.gatilhos) ? config.gatilhos : [];
-
-      if (lista.some(item => normalizarGatilho(item.fraseNormalizada || item.frase) === fraseNormalizada)) {
-        await enviar(sock, jid, msg, 'ℹ️ Esse gatilho já está cadastrado neste grupo.');
+      const result = await gatilhoManager.change(idGrupo, { action: 'add', ...dados, actor: normalizarJidUsuario(getSenderJid(msg) || msg?.key?.participant) });
+      if (!result.ok) {
+        const errors = { duplicate: 'ℹ️ Esse gatilho já está cadastrado neste grupo.', limit: '⚠️ O limite de ' + MAX_GATILHOS_POR_GRUPO + ' gatilhos por grupo foi atingido.' };
+        await enviar(sock, jid, msg, errors[result.reason] || '⚠️ Não consegui salvar o gatilho. Confira os dados e tente novamente.');
         return;
       }
-      if (lista.length >= MAX_GATILHOS_POR_GRUPO) {
-        await enviar(sock, jid, msg, '⚠️ O limite de ' + MAX_GATILHOS_POR_GRUPO + ' gatilhos por grupo foi atingido.');
-        return;
-      }
-
-      const criador = normalizarJidUsuario(getSenderJid(msg) || msg?.key?.participant);
-      config.gatilhos.push({
-        frase: dados.frase,
-        fraseNormalizada,
-        resposta: dados.resposta,
-        criadoPor: criador,
-      });
-      await config.save();
-      invalidarCacheGatilhos(idGrupo);
 
       await enviar(sock, jid, msg,
         '✅ Gatilho adicionado!\nFrase: *' + dados.frase + '*\nResposta: ' + dados.resposta +
-        '\nTotal: *' + config.gatilhos.length + '/' + MAX_GATILHOS_POR_GRUPO + '*'
+        '\nTotal: *' + result.total + '/' + MAX_GATILHOS_POR_GRUPO + '*'
       );
       return;
     }
@@ -166,23 +148,11 @@ async function handleGatilhos(sock, msg, content, jid, argumentos = '', prefixo 
         return;
       }
 
-      const config = await GatilhoGrupo.findOne({ idGrupo });
-      if (!config?.gatilhos?.length) {
-        await enviar(sock, jid, msg, 'ℹ️ Este grupo ainda não possui gatilhos cadastrados.');
+      const result = await gatilhoManager.change(idGrupo, { action: 'remove', previous: frase });
+      if (!result.ok) {
+        await enviar(sock, jid, msg, result.reason === 'missing' ? 'ℹ️ Não encontrei esse gatilho.' : '⚠️ Não consegui remover o gatilho. Tente novamente.');
         return;
       }
-
-      const quantidadeAntes = config.gatilhos.length;
-      config.gatilhos = config.gatilhos.filter(item =>
-        normalizarGatilho(item.fraseNormalizada || item.frase) !== fraseNormalizada
-      );
-      if (config.gatilhos.length === quantidadeAntes) {
-        await enviar(sock, jid, msg, 'ℹ️ Não encontrei esse gatilho.');
-        return;
-      }
-
-      await config.save();
-      invalidarCacheGatilhos(idGrupo);
       await enviar(sock, jid, msg, '✅ Gatilho *' + frase + '* removido.');
       return;
     }

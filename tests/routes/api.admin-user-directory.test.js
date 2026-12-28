@@ -290,7 +290,7 @@ test('nível por JID canônico válido seleciona a carteira representante da mes
 test('bloqueia ajuste econômico legado quando existe carteira de alias não verificado', async () => {
   const antes = mutations.length;
   const res = await fetch(base + '/admin/usuario/' + encodeURIComponent(UNVERIFIED_PN) + '/gold', {
-    method: 'PATCH', headers: auth(ADMIN), body: JSON.stringify({ idGrupo: G1, valor: 10, operacao: 'dar' }),
+    method: 'PATCH', headers: auth(ADMIN), body: JSON.stringify({ idGrupo: G1, valor: 10, operacao: 'remover', motivo: 'Correcao de saldo por duplicidade' }),
   });
   assert.equal(res.status, 409);
   assert.equal(mutations.length, antes);

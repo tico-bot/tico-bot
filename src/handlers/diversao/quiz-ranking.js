@@ -2,9 +2,11 @@
 
 const CarteiraGrupo = require('../../models/groups/CarteiraGrupo');
 const ExtraState = require('../../models/games/ExtraState');
-const { resolveDisplayName, normalizarJidUsuario } = require('../../utils/identity/identity');
+const { resolveDisplayName, normalizarJidUsuario, resolveIdentityMappings } = require('../../utils/identity/identity');
 const { TZ, agoraLocal, criarDataNoFuso, adicionarDiasDataLocal } = require('../../utils/config/tempo');
 const { enviarMensagemTico } = require('./tico-ui');
+const { getGroupPrefix } = require('../../utils/config/prefixos');
+const groupConfig = require('../../services/tico-router/group-config-cache');
 const groupAccessPolicy = require('../../services/tico-group-access-policy');
 
 const PREMIOS_PRATA = [10000, 5000, 3500];
@@ -24,6 +26,7 @@ let sincronizacaoEmAndamento = false;
 
 async function grupoPodeReceberAvisosPremiacao(groupJid) {
   try {
+    if ((await groupConfig.getCachedGrupoConfig(groupJid))?.botAtivo === false) return false;
     // Only groups with an active paid plan receive prize communications.
     return (await groupAccessPolicy.getGroupAccessStatus(groupJid)) === 'full';
   } catch (error) {
@@ -226,15 +229,46 @@ function chaveEvento(groupJid, data) {
   return `quiz_premiacao_diaria:${data}:${encodeURIComponent(groupJid)}`;
 }
 
+async function consultarRankingQuiz(groupJid, limit) {
+  const cursor = CarteiraGrupo.find({ idGrupo: groupJid, quizPoints: { $gt: 0 } })
+    .select('idWhatsApp quizPoints createdAt')
+    .sort({ quizPoints: -1, createdAt: 1, idWhatsApp: 1 })
+    .lean().cursor({ batchSize: 32 });
+  const classificados = [];
+  const vistos = new Set();
+  try {
+    for (;;) {
+      const batch = [];
+      for (let i = 0; i < 32; i++) {
+        const row = await cursor.next();
+        if (!row) break;
+        batch.push(row);
+      }
+      if (!batch.length) break;
+      const mappings = await resolveIdentityMappings(batch.map(row => row.idWhatsApp), { verifiedOnly: true });
+      const pns = new Map(mappings.map(({ lid, pn }) => [lid, pn]));
+      for (const row of batch) {
+        const id = normalizarJidUsuario(row.idWhatsApp);
+        if (!id) continue;
+        const identity = pns.get(id) || id;
+        if (vistos.has(identity)) continue;
+        vistos.add(identity);
+        classificados.push(row);
+        if (classificados.length === limit) return classificados;
+      }
+    }
+    return classificados;
+  } finally {
+    await cursor.close();
+  }
+}
+
 async function obterEvento(groupJid, data) {
   const eventId = chaveEvento(groupJid, data);
   let documento = await ExtraState.findById(eventId).lean();
   if (documento?.value) return { eventId, evento: documento.value };
 
-  const top3 = await CarteiraGrupo.find({ idGrupo: groupJid, quizPoints: { $gt: 0 } })
-    .sort({ quizPoints: -1, createdAt: 1, idWhatsApp: 1 })
-    .limit(3)
-    .lean();
+  const top3 = await consultarRankingQuiz(groupJid, 3);
   const vencedores = top3
     .map((usuario, indice) => ({
       idWhatsApp: usuario?.idWhatsApp,
@@ -247,6 +281,8 @@ async function obterEvento(groupJid, data) {
   // Mesmo sem participantes, fecha o ciclo desse grupo no horário definido.
   const eventoInicial = {
     data,
+    groupJid,
+    apuradoEm: new Date(),
     status: vencedores.length ? 'processing' : 'completed',
     vencedores,
   };
@@ -267,6 +303,7 @@ async function executarPremiacao(sock, gruposAtivos, data = agoraLocal().iso, ho
   for (const groupJid of grupos) {
     if (!groupJid) continue;
     try {
+      if ((await groupConfig.getCachedGrupoConfig(groupJid))?.botAtivo === false) continue;
       const { eventId, evento } = await obterEvento(groupJid, data);
       if (!evento || evento.status === 'completed') continue;
 
@@ -274,10 +311,11 @@ async function executarPremiacao(sock, gruposAtivos, data = agoraLocal().iso, ho
         for (const vencedor of evento.vencedores) {
           const jid = normalizarJidUsuario(vencedor.idWhatsApp);
           await CarteiraGrupo.updateOne(
-            { idWhatsApp: vencedor.idWhatsApp, idGrupo: groupJid, quizPrizeDate: { $ne: data } },
+            { idWhatsApp: vencedor.idWhatsApp, idGrupo: groupJid,
+              $or: [{ quizPrizeDate: null }, { quizPrizeDate: { $lt: data } }] },
             {
               $inc: { gold: vencedor.premio },
-              $set: { quizPrizeDate: data, quizPoints: 0 },
+              $set: { quizPrizeDate: data, quizResetDate: data, quizPoints: 0 },
               $push: {
                 goldHistory: {
                   $each: [{
@@ -295,15 +333,19 @@ async function executarPremiacao(sock, gruposAtivos, data = agoraLocal().iso, ho
         }
 
         await CarteiraGrupo.updateMany(
-          { idGrupo: groupJid, quizPoints: { $gt: 0 } },
-          { $set: { quizPoints: 0 } }
+          { idGrupo: groupJid, quizPoints: { $gt: 0 },
+            $or: [{ quizResetDate: null }, { quizResetDate: { $lt: data } }] },
+          { $set: { quizPoints: 0, quizResetDate: data } }
         );
 
-        evento.status = 'paid';
-        await ExtraState.updateOne({ _id: eventId }, { $set: { value: evento } }, { upsert: true });
+        await ExtraState.updateOne({ _id: eventId, 'value.status': 'processing' },
+          { $set: { 'value.status': 'paid' } });
       }
 
-      if (evento.status === 'paid') {
+      if (['processing', 'paid'].includes(evento.status)) {
+        const claimed = await ExtraState.updateOne({ _id: eventId, 'value.status': 'paid' },
+          { $set: { 'value.status': 'completed', 'value.concluidoEm': new Date() } });
+        if (claimed.modifiedCount !== 1) continue;
         if (await grupoPodeReceberAvisosPremiacao(groupJid)) {
           let texto = '🏆 *PREMIAÇÃO DIÁRIA DE QUIZ!* 🏆\n\n';
           texto += 'Parabéns aos campeões de hoje!\n\n';
@@ -317,13 +359,11 @@ async function executarPremiacao(sock, gruposAtivos, data = agoraLocal().iso, ho
             texto += MEDALS[vencedor.colocacao - 1] + ' *' + nome + '* — ' + vencedor.pontos + ' pts → *+' + vencedor.premio.toLocaleString('pt-BR') + ' Prata!*\n';
           }
           texto += '\n_O placar diário foi zerado. Amanhã haverá uma nova disputa às ' + formatarHorario(horario.hora, horario.minuto) + '!_ 🍀\n';
-          texto += '_Use */quiz* para participar e conquistar o bônus diário de 500 Pratas ao acertar 3 perguntas!_';
+          texto += '_Use *' + getGroupPrefix(groupJid) + 'quiz* para participar._';
 
           await enviarMensagemTico(sock, groupJid, { text: texto });
         }
 
-        evento.status = 'completed';
-        await ExtraState.updateOne({ _id: eventId }, { $set: { value: evento } }, { upsert: true });
         console.log('[QuizRanking] Daily prize cycle completed for ' + groupJid);
       }
     } catch (erro) {
@@ -358,7 +398,7 @@ async function enviarAviso(sock, gruposAtivos, tipo, horariosPorGrupo = null) {
         ? (horariosPorGrupo.get(groupJid) || obterHorarioGrupo(0))
         : (horariosPorGrupo || obterHorarioGrupo(0));
       const texto = criarTextoAviso(tipo, horario);
-      if (texto) await enviarMensagemTico(sock, groupJid, { text: texto });
+      if (texto) await enviarMensagemTico(sock, groupJid, { text: texto.replaceAll('*/', '*' + getGroupPrefix(groupJid)) });
     } catch (erro) {
       console.error('[QuizRanking] Erro ao enviar aviso ' + tipo + ' para ' + groupJid + ':', erro && erro.message || erro);
     }
@@ -382,11 +422,7 @@ function agendarPremiacaoGrupo(sock, groupJid, indiceGrupo, horarioReservado = n
   const timers = [];
   const horariosPorGrupo = new Map([[groupJid, horario]]);
 
-  for (const aviso of [
-    { tipo: '60min', antes: 60 * 60 * 1000 },
-    { tipo: '10min', antes: 10 * 60 * 1000 },
-    { tipo: '5min', antes: 5 * 60 * 1000 },
-  ]) {
+  for (const aviso of [{ tipo: '60min', antes: 60 * 60 * 1000 }]) {
     const atraso = instante.getTime() - aviso.antes - agoraMs;
     if (atraso <= 0) continue;
     timers.push(setTimeout(() => {
@@ -435,7 +471,6 @@ async function agendarProximasPremiacoes(sock, gruposAtivos) {
     }
 
     for (const groupJid of grupos) {
-      if (timersPorGrupo.has(groupJid)) continue;
       const indiceGrupo = atribuicoes.get(groupJid) || 0;
       const horario = horarios.get(groupJid) || obterHorarioGrupo(indiceGrupo);
       const instanteDeHoje = converterHorarioLocalParaDate(local.iso, horario.hora, horario.minuto);
@@ -476,6 +511,7 @@ function initQuizRankingScheduler(sock, gruposAtivos) {
 module.exports = {
   initQuizRankingScheduler,
   executarPremiacao,
+  consultarRankingQuiz,
   enviarAviso,
   PREMIOS_PRATA,
   PARTICIPATION_TARGET,

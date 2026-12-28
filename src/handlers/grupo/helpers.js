@@ -404,6 +404,15 @@ function unmuteUser(groupJid, userJid, alternateJids = []) {
     }
   }
   if (s.size === 0) mutedUsers.delete(groupJid);
+  // Cancel pending removals for every verified alias, including PN/LID.
+  if (global._muteTimers instanceof Map) {
+    const prefix = 'mute:' + groupJid + ':';
+    for (const [key, timer] of global._muteTimers) {
+      if (key.startsWith(prefix) && candidates.has(normalizarJidUsuario(key.slice(prefix.length)))) {
+        clearTimeout(timer); global._muteTimers.delete(key);
+      }
+    }
+  }
   return removed;
 }
 

@@ -1,5 +1,7 @@
 'use strict';
 
+const { adminEconomyRoute } = require('../../services/tico-admin-economy');
+
 module.exports = function registrarAdminGrupos(router, {
   Usuario,
   CarteiraGrupo,
@@ -218,23 +220,6 @@ module.exports = function registrarAdminGrupos(router, {
   // DELETE /api/admin/grupo/:jid/gold/reset
   // Zera o gold de TODOS os membros de um grupo.
   // ─────────────────────────────────────────────────────────────────────────────
-  router.delete('/admin/grupo/:jid/gold/reset', adminAuth, async (req, res) => {
-    try {
-      const jid = decodeURIComponent(req.params.jid);
-      if (!jid || jid.length > 200) return res.status(400).json({ error: 'JID inválido.' });
-
-      const resultado = await CarteiraGrupo.updateMany(
-        { idGrupo: jid },
-        { $set: { gold: 0 } }
-      );
-
-      if (!resultado.matchedCount)
-        return res.status(404).json({ error: 'Nenhum membro encontrado nesse grupo.' });
-
-      return res.json({ ok: true, membrosAtualizados: resultado.modifiedCount });
-    } catch (err) {
-      console.error('[API] DELETE /admin/grupo/:jid/gold/reset:', err);
-      return res.status(500).json({ error: 'Erro interno.' });
-    }
-  });
+  router.delete('/admin/grupo/:jid/gold/reset', adminAuth,
+    adminEconomyRoute('reset-group', req => ({ ...req.body, idGrupo: req.params.jid })));
 };

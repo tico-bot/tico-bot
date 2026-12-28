@@ -57,3 +57,22 @@ test('admin gold adjustment rejects opaque hexadecimal PN IDs before touching th
   const body = await response.json();
   assert.match(body.error, /Identificador inválido/);
 });
+
+test('admin API blocks default, direct and set credit before wallet access', async () => {
+  for (const operacao of [undefined, 'dar', 'definir', 'set']) {
+    const response = await fetch(baseUrl + '/admin/usuario/' + encodeURIComponent(adminJid) + '/gold', {
+      method: 'PATCH',
+      headers: { authorization: 'Bearer ' + adminToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ idGrupo: '120363000000000000@g.us', valor: 100, operacao, motivo: 'Ajuste ficticio para testar politica' }),
+    });
+    assert.equal(response.status, 403);
+  }
+});
+
+test('admin API requires reason on debit and denies regular member without admin session', async () => {
+  const url = baseUrl + '/admin/usuario/' + encodeURIComponent(adminJid) + '/gold';
+  const body = JSON.stringify({ idGrupo: '120363000000000000@g.us', valor: 100, operacao: 'remover' });
+  const headers = { authorization: 'Bearer ' + adminToken, 'content-type': 'application/json' };
+  assert.equal((await fetch(url, { method: 'PATCH', headers, body })).status, 400);
+  assert.equal((await fetch(url, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body })).status, 401);
+});

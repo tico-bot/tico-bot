@@ -135,6 +135,7 @@ const carteiraGrupoSchema = new mongoose.Schema(
     // ── Economia local do grupo ──────────────────────────────────
     gold:       { type: Number, default: 0, min: 0 },
     quizPoints: { type: Number, default: 0, min: 0 },
+    quizResetDate: { type: String, default: null },
     quizPrizeDate: { type: String, default: null },
     quizDailyCorrectDate: { type: String, default: null },
     quizDailyCorrect: { type: Number, default: 0, min: 0 },
@@ -259,6 +260,7 @@ const carteiraGrupoSchema = new mongoose.Schema(
 
 // ─── Índices ──────────────────────────────────────────────────────────────────
 
+carteiraGrupoSchema.index({ idGrupo: 1, quizPoints: -1, createdAt: 1, idWhatsApp: 1 });
 carteiraGrupoSchema.index({ idWhatsApp: 1, idGrupo: 1 }, { unique: true });
 carteiraGrupoSchema.index({ idGrupo: 1, gold: -1 });
 carteiraGrupoSchema.index({ idGrupo: 1, xp: -1 });

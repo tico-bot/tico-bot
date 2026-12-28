@@ -8,7 +8,7 @@ const LidMapping = require('../../../src/models/LidMapping');
 const carteiraService = require('../../../src/utils/carteira');
 const { getTodayStr } = require('../../../src/handlers/diversao/missoes');
 const { hojeStr } = require('../../../src/utils/tempo');
-const { registrarAcertoDiarioQuiz, changeGold } = require('../../../src/handlers/diversao/quiz');
+const { registrarAcertoDiarioQuiz, changeGold, handleQuiz, quizState } = require('../../../src/handlers/diversao/quiz');
 
 const jogador = '5511999999999@s.whatsapp.net';
 const grupo = '120363000000000000@g.us';
@@ -69,4 +69,30 @@ test('changeGold devolve apenas o saldo numérico da carteira', async t => {
 
   assert.equal(saldo, 345);
   assert.equal(typeof saldo, 'number');
+});
+
+test('duas entregas simultâneas da resposta consomem a rodada uma única vez', async t => {
+  t.mock.method(LidMapping, 'findOne', () => ({ lean: async () => null }));
+  t.mock.method(LidMapping, 'find', () => ({ select() { return this; }, lean: async () => [] }));
+  t.mock.method(carteiraService, 'alterarGold', async () => ({ gold: 15 }));
+  t.mock.method(carteiraService, 'getCarteira', async () => ({ gold: 15 }));
+  t.mock.method(Usuario, 'findOneAndUpdate', async () => ({}));
+  t.mock.method(Usuario, 'findOne', () => ({
+    lean: async () => ({ quizPoints: 0, dailyMissions: { date: getTodayStr() } }),
+  }));
+  t.mock.method(CarteiraGrupo, 'findOneAndUpdate', async () => ({ quizDailyCorrect: 1 }));
+  const timeout = setTimeout(() => {}, 30_000);
+  quizState.set(jogador, { r: 'Azul', idGrupo: grupo, resolvedJid: jogador, timeout });
+  const messages = [];
+  const sock = { async sendMessage(_, payload) { messages.push(payload); } };
+  const msg = { key: { id: 'quiz-answer-test', remoteJid: grupo, participant: jogador } };
+  try {
+    await Promise.all([handleQuiz(sock, msg, grupo, 'Teste', jogador, 'Azul'),
+      handleQuiz(sock, msg, grupo, 'Teste', jogador, 'Azul')]);
+    assert.equal(carteiraService.alterarGold.mock.callCount(), 1);
+    assert.equal(messages.length, 1);
+  } finally {
+    clearTimeout(timeout);
+    quizState.delete(jogador);
+  }
 });

@@ -325,6 +325,8 @@ function contasAuth(req, res, next) {
 
 // ─── CORS ────────────────────────────────────────────────────────────────────
 router.use(require('../utils/cors').corsMiddleware);
+router.use('/public', require('./api.public.plans').createPublicPlansRouter());
+router.use('/public', require('./api.public.commands').createPublicCommandsRouter());
 router.use(require('./ranking'));
 
 // ─── RATE LIMIT de login admin ────────────────────────────────────────────────
@@ -474,6 +476,7 @@ require('./api/perfil')(router, {
   resolverIdentidadesUsuario,
   auth,
 });
+require('./api/suporte')(router, { auth, accountAuth, adminAuth, adminDirectory });
 require('./api/preferencias')(router, { Usuario, resolveIdentityAliases, authInput, auth });
 require('./api/social')(router, {
   Usuario,
@@ -675,5 +678,7 @@ router.use('/ppp', auth, createPppRouter({
 // ─── OBRIGATÓRIO: Mantém a exportação do router como a última linha ───────────
 const { createGroupPanelRouter } = require('./api/group-panel');
 router.use('/group-panel', createGroupPanelRouter({ auth, getBotSock, Usuario, getJwtSecret }));
+const { createCheckoutRouter } = require('./api/checkout');
+router.use('/checkout', createCheckoutRouter({ auth, accountAuth, getBotSock, Usuario }));
 
 module.exports = router;

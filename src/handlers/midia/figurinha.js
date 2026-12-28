@@ -10,6 +10,7 @@
  *           !estourar
  */
 
+const { downloadWhatsappMedia, MediaInputError, withVideoConversion, MAX_IMAGE_BYTES } = require('../../services/tico-media/whatsapp-media');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const sharp     = require('sharp');
 const path      = require('path');
@@ -179,7 +180,11 @@ function detectExt(buffer) {
  * @param {(duration:number)=>Promise<void>|void} [onDurationDetected]
  * @returns {Promise<Buffer|null>} WebP animado, ou null em caso de falha.
  */
-async function videoToStickerBuffer(inputBuffer, inputExt = 'mp4', durationHint = 0, maxStickerSeconds = VIDEO_STICKER_MAX_SECONDS, onDurationDetected = null, options = {}) {
+function videoToStickerBuffer(...args) {
+  return withVideoConversion(() => convertVideoFrames(...args));
+}
+
+async function convertVideoFrames(inputBuffer, inputExt = 'mp4', durationHint = 0, maxStickerSeconds = VIDEO_STICKER_MAX_SECONDS, onDurationDetected = null, options = {}) {
   const ffmpegBin = resolveFfmpegBin();
   const tmpId     = crypto.randomUUID();
   const tmpDir    = os.tmpdir();
@@ -441,13 +446,14 @@ async function processMedia(sock, msg, content, jid, author, stickerCount) {
 
   let buffer;
   try {
-    buffer = await downloadMediaMessage(
-      msg, 'buffer', {},
-      { logger, reuploadRequest: sock.updateMediaMessage }
-    );
+    buffer = await downloadWhatsappMedia(msg, {
+      media: imageMsg || videoMsg,
+      maxBytes: imageMsg ? MAX_IMAGE_BYTES : undefined,
+      context: { logger, reuploadRequest: sock.updateMediaMessage },
+    });
   } catch (error) {
     logError('processMedia', error, 'Falha ao baixar mídia do WhatsApp');
-    await sock.sendMessage(jid, { text: '❌ Não consegui baixar a mídia. Tente reenviar.' }, { quoted: msg });
+    await sock.sendMessage(jid, { text: '❌ ' + (error instanceof MediaInputError ? error.message : 'Não consegui baixar a mídia. Tente reenviar.') }, { quoted: msg });
     return;
   }
 
@@ -455,7 +461,7 @@ async function processMedia(sock, msg, content, jid, author, stickerCount) {
     await sock.sendMessage(jid, { text: '❌ Mídia vazia. Tente reenviar.' }, { quoted: msg });
     return;
   }
-  if (imageMsg && (buffer.length > 25 * 1024 * 1024 || !isSupportedRasterImage(buffer))) {
+  if (imageMsg && (!isSupportedRasterImage(buffer))) {
     await sock.sendMessage(jid, {
       text: '⚠️ Imagem não suportada. Envie JPEG, PNG, GIF ou WebP de até 25 MB.',
     }, { quoted: msg });
@@ -484,6 +490,10 @@ async function processMedia(sock, msg, content, jid, author, stickerCount) {
         sticker = await convertVideoToSticker(buffer, durSec);
       }
     } catch (e) {
+      if (e instanceof MediaInputError) {
+        await sock.sendMessage(jid, { text: '⏳ ' + e.message }, { quoted: msg });
+        return;
+      }
       logError('processMedia', e, 'Falha na conversão inicial de vídeo');
       if (e.code === 'VIDEO_TOO_LONG' || e.message?.startsWith('VIDEO_TOO_LONG:')) {
         await sock.sendMessage(jid, {
@@ -1753,7 +1763,7 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
 ╚══════════════════════╝
 
 🖼️ *CRIAR*
-  ▸ ${P}s — imagem/vídeo → sticker
+  ▸ ${P}s — envie uma imagem ou vídeo com o comando na legenda, ou responda à mídia
   ▸ ${P}f — alias do ${P}s
   ▸ ${P}roubarfig — responde a uma figurinha e coloca seu nome em *Feito por:*
   ▸ ${P}rename <texto> — destaca o texto nos metadados e deixa *Tico Bot* como autor
@@ -1788,6 +1798,9 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
   ▸ ${P}estourar — amplificar áudio de uma mídia
 
 🔎 *PACOTES & BUSCA*
+  ▸ ${P}figlista reacao — busca no pacote do grupo
+  ▸ ${P}figenviar sorriso — envia uma figurinha salva
+  ▸ Admins: responda à figurinha com ${P}figsalvar sorriso reacao
   ▸ ${P}fig <tema> — buscar figurinhas por categoria
   ▸ ${P}figemoji
   ▸ ${P}figroblox

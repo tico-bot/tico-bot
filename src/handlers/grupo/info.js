@@ -10,14 +10,10 @@ const {
   resolveDisplayName,
   getParticipantJids,
   getAlternateSenderJids,
-  resolveIdentityMappings,
 } = require('../../utils/identity');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('../../utils/mensagens');
-const {
-  listGroupActivityCounters,
-  agruparAtividadesPorIdentidade,
-} = require('../../utils/group-activity');
+const { obterRankingAtividadeGrupo } = require('../../services/tico-group-activity-ranking');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 const { getGroupCommandPermissionStatus } = require('../../services/tico-group-moderators');
 const { registrarAuditoriaModerador } = require('../../services/tico-group-moderator-audit');
@@ -447,16 +443,6 @@ function formatarCartaoRankingAtividade(linhas = []) {
   });
 }
 
-function identidadeEhDeUsuario(id) {
-  return typeof id === 'string' &&
-    (id.endsWith('@s.whatsapp.net') || id.endsWith('@c.us') || id.endsWith('@lid'));
-}
-
-function canonizarIdentidadeAtividade(id, mapeamentos) {
-  const contagemDemonstrativa = { messages: 1 };
-  return agruparAtividadesPorIdentidade([[id, contagemDemonstrativa]], mapeamentos)[0]?.[0] || id;
-}
-
 async function handleRankingAtividade(sock, msg, jid, activityCount = new Map(), contactNames = {}) {
   if (!jid?.endsWith('@g.us')) {
     await enviarMensagemSemCartao(sock, jid, {
@@ -468,70 +454,8 @@ async function handleRankingAtividade(sock, msg, jid, activityCount = new Map(),
   }
 
   try {
-    const contadoresDoGrupo = listGroupActivityCounters(activityCount, jid, normalizarJidUsuario)
-      .filter(([id]) => identidadeEhDeUsuario(id));
-
-    if (!contadoresDoGrupo.length) {
-      await enviarMensagemSemCartao(sock, jid, {
-        text: formatarCartaoRankingAtividade([
-          '📭 Ainda não existem atividades registradas neste grupo.',
-          '_As estatísticas começam a ser acumuladas após a implantação do novo sistema._',
-        ]),
-      }, { quoted: msg });
-      return;
-    }
-
-    // Confirma os participantes atuais: ex-membros não aparecem no ranking.
-    const metadata = await sock.groupMetadata(jid);
-    if (!Array.isArray(metadata?.participants)) {
-      throw new Error('Não foi possível confirmar os participantes atuais do grupo.');
-    }
-    if (global._groupMetadataCache instanceof Map) {
-      global._groupMetadataCache.set(jid, { meta: metadata, fetchedAt: Date.now() });
-    }
-
-    const participantesAtivos = metadata.participants;
-    const idsAtivos = [...new Set(
-      participantesAtivos.flatMap(getParticipantJids)
-        .map(normalizarJidUsuario)
-        .filter(Boolean)
-    )];
-
-    // PN/LID são consolidados somente com vínculo oficial e unívoco.
-    const lidsParaResolver = [...new Set([
-      ...idsAtivos,
-      ...contadoresDoGrupo.map(([id]) => id),
-    ])].filter(id => id.endsWith('@lid'));
-
-    const mapeamentosSalvos = lidsParaResolver.length
-      ? await resolveIdentityMappings(lidsParaResolver)
-      : [];
-    const mapeamentosDaMetadata = participantesAtivos.flatMap(participante => {
-      const identidades = getParticipantJids(participante);
-      const lids = identidades.filter(id => id.endsWith('@lid'));
-      const pns = identidades.filter(id => id.endsWith('@s.whatsapp.net'));
-      return lids.length === 1 && pns.length === 1
-        ? [{ lid: lids[0], pn: pns[0] }]
-        : [];
-    });
-    const mapeamentos = [...mapeamentosSalvos, ...mapeamentosDaMetadata];
-
-    const identidadesAtivas = new Set(idsAtivos.map(id =>
-      canonizarIdentidadeAtividade(id, mapeamentos)
-    ));
-    const contadoresAtivos = contadoresDoGrupo.filter(([id]) =>
-      identidadesAtivas.has(canonizarIdentidadeAtividade(id, mapeamentos))
-    );
-
-    const entradas = agruparAtividadesPorIdentidade(contadoresAtivos, mapeamentos)
-      .map(([idWhatsApp, contagens]) => ({
-        idWhatsApp,
-        contagens,
-        total: Number(contagens?.total) || 0,
-      }))
-      .filter(item => item.total > 0)
-      .sort((a, b) => b.total - a.total || a.idWhatsApp.localeCompare(b.idWhatsApp))
-      .slice(0, 10);
+    const { entradas: ranking } = await obterRankingAtividadeGrupo(sock, jid, activityCount);
+    const entradas = ranking.slice(0, 10);
 
     if (!entradas.length) {
       await enviarMensagemSemCartao(sock, jid, {
@@ -542,10 +466,10 @@ async function handleRankingAtividade(sock, msg, jid, activityCount = new Map(),
       return;
     }
 
-    const maximo = entradas[0].total || 1;
+    const maximo = entradas[0].mensagens || 1;
     const medalhas = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
     const detalhesCategorias = [
-      ['messages', '💬', 'msg'],
+      ['messages', '💬', 'texto'],
       ['commands', '🤖', 'cmd'],
       ['stickers', '😄', 'fig'],
       ['images', '📷', 'img'],
@@ -558,20 +482,21 @@ async function handleRankingAtividade(sock, msg, jid, activityCount = new Map(),
 
     const linhas = await Promise.all(entradas.map(async (entrada, indice) => {
       const nome = await resolveDisplayName(entrada.idWhatsApp, sock, contactNames);
-      const barra = barraProgresso(entrada.total, maximo);
+      const barra = barraProgresso(entrada.mensagens, maximo);
       const detalhes = detalhesCategorias
         .filter(([categoria]) => Number(entrada.contagens?.[categoria]) > 0)
         .map(([categoria, emoji, rotulo]) => `${emoji} ${entrada.contagens[categoria]} ${rotulo}`)
         .join(' · ');
       return [
         `${medalhas[indice]} *${nome}*`,
-        `${barra} ${entrada.total} atividades`,
-        detalhes || '_Sem detalhamento disponível_',
+        `${barra} *${entrada.mensagens} mensagens*`,
+        `Atividades detalhadas: ${entrada.total}`,
+        detalhes || '_Sem detalhamento disponível nesta instância_',
         '┋━━━━━━━━━━━━━━━━━━━━━━━━',
       ].join('\n');
     }));
 
-    const totalVisivel = entradas.reduce((soma, entrada) => soma + entrada.total, 0);
+    const totalVisivel = entradas.reduce((soma, entrada) => soma + entrada.mensagens, 0);
     const mentions = entradas.map(entrada => entrada.idWhatsApp);
 
     await enviarMensagemSemCartao(sock, jid, {
@@ -579,9 +504,9 @@ async function handleRankingAtividade(sock, msg, jid, activityCount = new Map(),
         ...linhas,
         '',
         '📈 RESUMO DOS 10 PRIMEIROS',
-        `📊 Atividades contabilizadas: *${totalVisivel}*`,
+        `📊 Mensagens contabilizadas: *${totalVisivel}*`,
         `👥 Participantes no ranking: *${entradas.length}*`,
-        '_O ranking reúne mensagens, comandos, mídias e outras interações._',
+        '_Mensagens: mesma contagem do site, restrita a este grupo. O detalhamento de tipos de atividade é local._',
       ]),
       mentions,
     }, { quoted: msg });

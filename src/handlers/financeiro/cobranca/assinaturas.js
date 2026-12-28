@@ -17,6 +17,7 @@ const {
 const { extractGroupInviteCode, findOwnerSubscriptions } = require('./convites');
 const { sendText, sendBillingCard, buildIncludedVipNotice } = require('./mensagens');
 const { createPayment } = require('./pagamento');
+const { collectOwnerSubscriptions, isSubscriptionActive, transferValues, verifyFreeTransferDestination } = require('../../../services/tico-billing/subscriptions');
 
 async function handlePaymentStatus(sock, msg, jid, identity, models, command) {
   const id = String(command.args[0] || '').toUpperCase();
@@ -36,7 +37,7 @@ async function handlePaymentStatus(sock, msg, jid, identity, models, command) {
     lines.push(
       '🧾 *' + payment.requestId + '*',
       '📦 ' + PLANS[payment.plan].label + ' — ' + (payment.freeTransfer === true ? 'GRATUITA — benefício semanal' : formatMoney(payment.amountCents)),
-      '📍 Status: *' + paymentStatusLabel(payment.status, payment.fulfillmentStatus, payment.plan) + '*',
+      '📍 Status: *' + paymentStatusLabel(payment.status, payment.fulfillmentStatus, payment.plan, payment.fulfillmentBlocked, payment.freeTransfer) + '*',
       ...(payment.durationMonths ? ['📅 Duração: ' + formatMonthDuration(payment.durationMonths)] : []),
       ...(payment.plan === 'community' ? ['🆔 Comunidade: ' + payment.communityId] : []),
       '📅 Solicitação: ' + new Date(payment.createdAt || Date.now()).toLocaleString('pt-BR', { timeZone: TZ }),
@@ -51,19 +52,11 @@ async function handlePaymentStatus(sock, msg, jid, identity, models, command) {
 
 async function handleMySubscriptions(sock, msg, jid, identity, models, command = {}, communityRuntimeOverride = null) {
   const prefix = command.prefix || '/';
-  const subscriptions = await findOwnerSubscriptions(models.Subscription, identity);
-  const includedGroups = getIncludedVipGroupsForOwner(identity.aliases || []);
-  let communitySubscriptions = [];
-  let communityLookupFailed = false;
-  if (isCommunityDatabaseConfigured(communityRuntimeOverride)) {
-    try {
-      communitySubscriptions = await getCommunityRuntime(communityRuntimeOverride)
-        .listCommunitySubscriptionsForOwner(identity);
-    } catch (error) {
-      communityLookupFailed = true;
-      console.error('[Tico VIP Comunidade] Não foi possível consultar as assinaturas do cliente:', error.message);
-    }
-  }
+  const owned = await collectOwnerSubscriptions(models, identity, communityRuntimeOverride);
+  const subscriptions = owned.groups;
+  const includedGroups = owned.permanent;
+  const communitySubscriptions = owned.communities;
+  const communityLookupFailed = owned.communityLookupFailed;
   if (!subscriptions.length && !includedGroups.length && !communitySubscriptions.length) {
     await sendBillingCard(sock, jid, 'SUAS MENSALIDADES', [
       'Não encontrei mensalidades vinculadas a esta conta.',
@@ -141,7 +134,7 @@ async function handleMySubscriptions(sock, msg, jid, identity, models, command =
   await sendBillingCard(sock, jid, title, lines, msg, '📅');
 }
 
-async function handleTransferRequest(sock, msg, jid, identity, models, command, communityRuntimeOverride = null) {
+async function handleTransferRequest(sock, msg, jid, identity, models, command, communityRuntimeOverride = null, communityGroupManagerOverride = null) {
   const prefix = command.prefix || '/';
   let oldGroupId = null;
   let inviteLink = null;
@@ -159,7 +152,7 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command, 
       'Se tiver mais de uma assinatura ou grupo comunitário, informe o ID do grupo de origem:',
       '*/transferirgrupo ID_DO_GRUPO_ATUAL LINK_DO_NOVO_GRUPO*',
       '',
-      '💰 Valor normal: *R$ 1,99* — cobrança única.',
+      '💰 Valor normal: *' + formatMoney(PLANS.transfer.amountCents, { plainSpace: true }) + '* — cobrança única.',
       '💎 No Tico VIP Comunidade, há uma transferência gratuita a cada 7 dias.',
     ], msg, '🔁');
     return;
@@ -167,7 +160,7 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command, 
 
   const now = new Date();
   const subscriptions = await findOwnerSubscriptions(models.Subscription, identity);
-  const active = subscriptions.filter(item => item.status === 'active' && new Date(item.expiresAt) > now);
+  const active = subscriptions.filter(item => isSubscriptionActive(item, now));
   let ownedCommunities = [];
   let communityRuntime = null;
   if (isCommunityDatabaseConfigured(communityRuntimeOverride)) {
@@ -236,6 +229,16 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command, 
       return;
     }
 
+    let target;
+    try { target = await verifyFreeTransferDestination(sock, communitySource.community, oldGroupId, inviteCode); }
+    catch {
+      await sendBillingCard(sock, jid, 'DESTINO NÃO CONFIRMADO', [
+        'Não consegui confirmar que o destino pertence à mesma Comunidade do WhatsApp.',
+        'Envie um convite atualizado ao número dedicado. Nenhuma cobrança ou reserva foi criada.',
+      ], msg, '\u26a0\ufe0f');
+      return;
+    }
+
     const requestId = newRequestId();
     const reservation = await communityRuntime.reserveFreeGroupTransfer({
       communityId: communitySource.community.communityId,
@@ -271,7 +274,9 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command, 
         inviteLink: 'https://chat.whatsapp.com/' + inviteCode,
         freeTransfer: true,
         freeTransferCommunityId: communitySource.community.communityId,
-      }, prefix);
+        destinationGroupId: target.groupId,
+        destinationGroupName: target.groupName,
+      }, prefix, { communityRuntimeOverride, communityGroupManagerOverride });
       if (!created) {
         await communityRuntime.releaseFreeGroupTransferReservation({
           communityId: communitySource.community.communityId,
@@ -291,7 +296,7 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command, 
   if (!oldGroupId && active.length === 0 && getIncludedVipGroupsForOwner(identity.aliases || []).length) {
     await sendText(sock, jid, buildIncludedVipNotice([
       '✅ Seu acesso VIP permanente já está vinculado aos grupos contemplados.',
-      'ℹ️ A transferência de R$ 1,99 vale apenas para assinaturas mensais ativas.',
+      'ℹ️ A transferência de ' + formatMoney(PLANS.transfer.amountCents, { plainSpace: true }) + ' vale apenas para assinaturas mensais ativas.',
       '➡️ Para adicionar o Tico a outro grupo, consulte *' + prefix + 'planos*.',
     ]), msg);
     return;
@@ -323,13 +328,8 @@ async function handleTransferRequest(sock, msg, jid, identity, models, command, 
     return;
   }
 
-  await createPayment(sock, msg, jid, identity, models, {
-    kind: 'transfer',
-    plan: 'transfer',
-    groupId: oldGroupId,
-    inviteCode,
-    inviteLink: 'https://chat.whatsapp.com/' + inviteCode,
-  }, prefix);
+  const subscription = active.find(item => item.groupId === oldGroupId);
+  await createPayment(sock, msg, jid, identity, models, transferValues(subscription, { inviteCode, inviteLink: 'https://chat.whatsapp.com/' + inviteCode }, now), prefix);
 }
 
 module.exports = { handlePaymentStatus, handleMySubscriptions, handleTransferRequest };

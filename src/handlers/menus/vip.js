@@ -1,14 +1,8 @@
 'use strict';
 
 const { obterPrefixo, enviarMenuComandos } = require('./helpers');
-const { TICO_VIP_COMUNIDADE } = require('../../config/tico-vip-comunidade');
-
-function formatMoney(cents) {
-  return (Number(cents || 0) / 100).toLocaleString('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-  });
-}
+const { PLANS } = require('../../config/tico-billing-plans');
+const { formatMoney } = require('../financeiro/cobranca/utilidades');
 
 async function handleMenuVip(sock, msg, jid, getPrefix) {
   const P = obterPrefixo(jid, getPrefix);
@@ -16,13 +10,8 @@ async function handleMenuVip(sock, msg, jid, getPrefix) {
     '👑 *TICO VIP*',
     '',
     '💎 *BENEFÍCIOS DO TICO VIP*',
-    '  • VALOR: R$ 6,99 por mês, por grupo',
-    '  • Todos os recursos do Plano Básico',
-    '  • Receba as novidades e atualizações do Tico primeiro',
-    '  • Atendimento prioritário e configuração assistida',
-    '  • Prioridade na fila de downloads do YouTube',
-    '  • Backup automático diário das configurações do grupo',
-    '  • Restauração do backup mais recente',
+    '  • VALOR: ' + formatMoney(PLANS.support.amountCents, { plainSpace: true }) + ' por mês, por grupo',
+    ...PLANS.support.benefitDescriptions.map(text => '  • ' + text),
     '',
     '💾 *BACKUP & RESTAURAÇÃO*',
     '  ▸ ' + P + 'backupvip',
@@ -32,14 +21,11 @@ async function handleMenuVip(sock, msg, jid, getPrefix) {
     '  ▸ ' + P + 'suportevip <mensagem>',
     '',
     '💎 *TICO VIP COMUNIDADE*',
-    '  • Uma assinatura para até 2 grupos da mesma Comunidade do WhatsApp',
-    '  • Número próprio, com nome e foto personalizados',
-    '  • Mensagens programadas, diárias ou semanais',
-    '  • Uma transferência de grupo gratuita a cada 7 dias, dentro da mesma Comunidade do WhatsApp',
-    '  • Todos os benefícios do Tico VIP tradicional, com acesso antecipado às novidades',
-    '  • Valor: ' + formatMoney(TICO_VIP_COMUNIDADE.amountCents) + ' por ' +
-      TICO_VIP_COMUNIDADE.durationMonths + ' mês(es)',
-    '  • ' + TICO_VIP_COMUNIDADE.campaign.label,
+    ...PLANS.community.benefitDescriptions.map(text => '  • ' + text),
+    '  • Acesso antecipado às novidades do Tico.',
+    '  • Valor: ' + formatMoney(PLANS.community.amountCents) + ' por ' +
+      PLANS.community.durationMonths + ' mês(es)',
+    '  • ' + PLANS.community.campaignLabel,
     '',
     '🌐 *GERENCIAR COMUNIDADE*',
     '  ▸ ' + P + 'comunidade',

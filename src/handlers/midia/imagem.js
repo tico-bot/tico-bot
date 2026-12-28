@@ -679,7 +679,9 @@ async function handleImageFilter(sock, msg, content, jid, filtro, prefix) {
 // !sfundo — Remoção de fundo
 // ═══════════════════════════════════════════════════════════════════════════
 
-async function handleSfundo(sock, msg, content, jid) {
+async function handleSfundo(sock, msg, content, jid, dependencies = {}) {
+  const download = dependencies.downloadMediaMessage || downloadMediaMessage;
+  const removeLocal = dependencies.removerFundoComIA || removerFundoComIA;
   const contextInfo = content.extendedTextMessage?.contextInfo;
   const quoted      = contextInfo?.quotedMessage;
   const imageMsg    = content.imageMessage ?? quoted?.imageMessage ?? null;
@@ -705,7 +707,7 @@ async function handleSfundo(sock, msg, content, jid) {
 
   let buffer;
   try {
-    buffer = await downloadMediaMessage(
+    buffer = await download(
       srcMsg, 'buffer', {},
       { logger, reuploadRequest: sock.updateMediaMessage }
     );
@@ -715,21 +717,27 @@ async function handleSfundo(sock, msg, content, jid) {
     return;
   }
 
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) {
+    await sock.sendMessage(jid, { text: '\u26a0\ufe0f A imagem deve ter at\u00e9 20 MB e ser v\u00e1lida.' }, { quoted: msg });
+    await sock.sendMessage(jid, { react: { text: '\u274c', key: msg.key } });
+    return;
+  }
+
   let removido = null;
 
   // 1) Remoção de fundo por IA local (CPU), instalada pelo postinstall.
   try {
-    removido = await removerFundoComIA(buffer);
+    removido = await removeLocal(buffer);
     console.log('[handleSfundo] Fundo removido com rembg (u2netp).');
   } catch (err) {
     console.error('[handleSfundo] rembg indisponível ou falhou:', err.message);
   }
 
   // 2) API remove.bg, caso exista uma chave configurada.
-  const REMOVEBG_KEY = process.env.REMOVEBG_KEY ?? '';
+  const REMOVEBG_KEY = dependencies.removeBgKey ?? process.env.REMOVEBG_KEY ?? '';
   if (!removido && REMOVEBG_KEY && REMOVEBG_KEY !== 'SUA_CHAVE_AQUI') {
     try {
-      const https = require('https');
+      const https = dependencies.https || require('https');
       const boundary = `----FormBoundary${crypto.randomBytes(8).toString('hex')}`;
       const uploadBuffer = await sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS }).png().toBuffer();
       const body = Buffer.concat([
@@ -782,6 +790,14 @@ async function handleSfundo(sock, msg, content, jid) {
       removido = await removerFundoCorSolida(buffer);
       if (removido) console.log('[handleSfundo] Fundo uniforme removido pelo fallback de cor.');
     } catch (err) {
+      if (err.code === 'EBACKGROUND_BUSY' || err.code === 'EBACKGROUND_PIXELS') {
+        const text = err.code === 'EBACKGROUND_BUSY'
+          ? '\u23f3 O removedor de fundo est\u00e1 ocupado. Aguarde alguns segundos e tente novamente.'
+          : '\u26a0\ufe0f A remo\u00e7\u00e3o principal falhou. O modo alternativo por cor aceita at\u00e9 8 megapixels. Reduza a resolu\u00e7\u00e3o e tente novamente.';
+        await sock.sendMessage(jid, { text }, { quoted: msg });
+        await sock.sendMessage(jid, { react: { text: '\u274c', key: msg.key } });
+        return;
+      }
       console.error('[handleSfundo] Fallback de cor falhou:', err.message);
     }
   }

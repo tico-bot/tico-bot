@@ -5,14 +5,16 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
-const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+const { downloadWhatsappMedia, withVideoConversion, MAX_MEDIA_BYTES } = require('../../services/tico-media/whatsapp-media');
+const { getGroupPrefix } = require('../../utils/config/prefixos');
+const { VIDEO_INPUT_MAX_SECONDS } = require('../../services/tico-media/video-policy');
 const { unwrapMessageContent } = require('../../utils/messaging/message-content');
 const { isViewOnceMessage } = require('./figurinha');
 const { formatarCartaoTico } = require('../../utils/mensagens');
 
-const MAX_INPUT_BYTES = 64 * 1024 * 1024;
+const MAX_INPUT_BYTES = MAX_MEDIA_BYTES;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
-const MAX_DURATION_SECONDS = 35;
+const MAX_DURATION_SECONDS = VIDEO_INPUT_MAX_SECONDS;
 const DOWNLOAD_OPTIONS = {
   logger: { level: 'silent' },
 };
@@ -222,7 +224,7 @@ async function handleGif(sock, msg, content, jid, dependencies = {}) {
       text: [
         '⚠️ *COMO USAR O /GIF*',
         '',
-        'Envie um vídeo com */gif* na legenda ou responda ao vídeo com */gif*.',
+        'Envie um vídeo com *' + getGroupPrefix(jid) + 'gif* na legenda ou responda ao vídeo com o comando.',
         '',
         '*Limites:* até 35 segundos e 64 MB.',
         'O resultado é enviado em reprodução contínua, sem áudio.',
@@ -240,24 +242,15 @@ async function handleGif(sock, msg, content, jid, dependencies = {}) {
 
   await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
   try {
-    const download = dependencies.downloadMediaMessage || downloadMediaMessage;
-    const downloaded = await download(
-      source.message,
-      'buffer',
-      {},
-      {
-        ...DOWNLOAD_OPTIONS,
-        reuploadRequest: sock.updateMediaMessage,
-      },
-    );
-    const inputBuffer = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded || []);
-    if (inputBuffer.length > MAX_INPUT_BYTES) {
-      throw new Error('O vídeo ultrapassa o limite de 64 MB para conversão.');
-    }
+    const inputBuffer = await downloadWhatsappMedia(source.message, {
+      media: source.media,
+      download: dependencies.downloadMediaMessage,
+      context: { ...DOWNLOAD_OPTIONS, reuploadRequest: sock.updateMediaMessage },
+    });
 
     const extension = detectExtension(inputBuffer, source.media.mimetype);
     const convert = dependencies.convertVideoToGifPlayback || convertVideoToGifPlayback;
-    const result = await convert(inputBuffer, extension, source.media.seconds || 0);
+    const result = await withVideoConversion(() => convert(inputBuffer, extension, source.media.seconds || 0));
 
     const caption = formatarCartaoTico('🎞️ GIF CONVERTIDO', [
       'O vídeo foi convertido para reprodução contínua.',

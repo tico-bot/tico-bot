@@ -1,5 +1,7 @@
 'use strict';
 
+const { normalizarJidUsuario } = require('../../utils/identity');
+
 module.exports = function registrarRanking(router, {
   Usuario,
   CarteiraGrupo,
@@ -95,7 +97,7 @@ module.exports = function registrarRanking(router, {
         .sort({ xp: -1 })
         .lean();
 
-      const jidsUsuarios = membros.map(m => m.idWhatsApp);
+      const jidsUsuarios = [...new Set(membros.flatMap(m => [m.idWhatsApp, normalizarJidUsuario(m.idWhatsApp)]).filter(Boolean))];
       const lidMaps = await resolveIdentityMappings(jidsUsuarios);
       const lidParaPn = Object.fromEntries(lidMaps.map(({ lid, pn }) => [lid, pn]));
       const pnParaLid = Object.fromEntries(lidMaps.map(({ pn, lid }) => [pn, lid]));
@@ -104,22 +106,20 @@ module.exports = function registrarRanking(router, {
       const usuarios = todosJidsBusca.length
         ? await Usuario.find({ idWhatsApp: { $in: todosJidsBusca } }).select('idWhatsApp nome displayName username telefone bio mostrarTelefonePublico').lean()
         : [];
-      const usuariosMap = Object.fromEntries(usuarios.map(u => [u.idWhatsApp, u]));
+      const usuariosMap = Object.fromEntries(usuarios.map(u => [normalizarJidUsuario(u.idWhatsApp) || u.idWhatsApp, u]));
 
       const mapaDeduplicado = new Map();
       for (const m of membros) {
-        const pn = m.idWhatsApp?.endsWith('@lid')
-          ? lidParaPn[m.idWhatsApp]
-          : (m.idWhatsApp?.endsWith('@s.whatsapp.net') ? m.idWhatsApp : null);
-        const lid = m.idWhatsApp?.endsWith('@lid') ? m.idWhatsApp : (pn ? pnParaLid[pn] : null);
-        const chave = pn || m.idWhatsApp;
+        const id = normalizarJidUsuario(m.idWhatsApp);
+        if (!id) continue;
+        const pn = id.endsWith('@lid')
+          ? lidParaPn[id]
+          : (id.endsWith('@s.whatsapp.net') ? id : null);
+        const lid = id.endsWith('@lid') ? id : (pn ? pnParaLid[pn] : null);
+        const chave = pn || id;
 
-        const candidatos = [usuariosMap[m.idWhatsApp], pn ? usuariosMap[pn] : null, lid ? usuariosMap[lid] : null].filter(Boolean);
-        const u = candidatos.find(usuario => usuario.displayName)
-          || candidatos.find(usuario => usuario.nome)
-          || candidatos.find(usuario => usuario.username)
-          || candidatos[0] || {};
-        const publico = dadosPublicosUsuario(candidatos, pn || m.idWhatsApp);
+        const candidatos = [usuariosMap[id], pn ? usuariosMap[pn] : null, lid ? usuariosMap[lid] : null].filter(Boolean);
+        const publico = dadosPublicosUsuario(candidatos, pn || id);
         const nomeFinal = publico.nome || validarNomeExibicao(m.nome, [m.idWhatsApp]) || 'Anônimo';
 
         if (!mapaDeduplicado.has(chave)) {
@@ -128,15 +128,15 @@ module.exports = function registrarRanking(router, {
             telefone:   publico.telefone,
             telefoneOculto: publico.telefoneOculto,
             bio:        publico.bio,
-            xp:         m.xp        ?? 0,
-            gold:       m.gold      ?? 0,
-            mensagens:  m.mensagens ?? 0,
+            xp:         Math.max(0, Number(m.xp) || 0),
+            gold:       Math.max(0, Number(m.gold) || 0),
+            mensagens:  Math.max(0, Number(m.mensagens) || 0),
           });
         } else {
           const item = mapaDeduplicado.get(chave);
-          item.xp        += (m.xp ?? 0);
-          item.gold      += (m.gold ?? 0);
-          item.mensagens += (m.mensagens ?? 0);
+          item.xp = Math.max(item.xp, Number(m.xp) || 0);
+          item.gold = Math.max(item.gold, Number(m.gold) || 0);
+          item.mensagens = Math.max(item.mensagens, Number(m.mensagens) || 0);
           if (nomeFinal !== 'Anônimo' && item.nome === 'Anônimo') item.nome = nomeFinal;
           item.telefoneOculto = item.telefoneOculto || publico.telefoneOculto;
           if (item.telefoneOculto) {

@@ -4,15 +4,18 @@
 
 - Plano Básico: R$ 4,99 por mês.
 - Tico VIP: R$ 6,99 por mês.
+- Tico VIP Comunidade: R$ 11,90 por mês promocional (preço original de R$ 19,90), para até dois grupos da mesma Comunidade do WhatsApp.
 - Transferência de uma assinatura mensal para outro grupo: R$ 1,99 por transferência, cobrada uma única vez.
 
 As mensalidades renovam por mês-calendário. A transferência mantém o plano e o vencimento atual; o valor de R$ 1,99 não é uma nova mensalidade.
 
+O catálogo comercial compartilhado está em `src/config/tico-billing-plans.js`; a tabela de descontos por período está em `src/services/tico-billing/renovacao.js`. O acesso no privado é gratuito e não existe plano pago para o privado. As cobranças destinam-se exclusivamente a assinaturas de grupos, Comunidade e transferências autorizadas, nunca à venda de Prata ou outras moedas e vantagens virtuais.
+
 ## Chave Pix
 
-Todas as cobranças utilizam a mesma chave Pix do tipo telefone: **+55 65 99335-4137**.
+Todas as cobranças usam a chave Pix aleatória vigente do módulo de cobrança (`src/handlers/financeiro/cobranca/config.js`). A chave não é o telefone administrativo; não copie chaves de documentação antiga.
 
-O Tico informa o valor exato da solicitação, mostra a chave na mensagem principal e também a envia isoladamente para facilitar a cópia. No aplicativo do banco, escolha pagamento por chave Pix, selecione o tipo **Telefone**, cole `+5565993354137`, informe o valor indicado e confira os dados do destinatário antes de confirmar.
+O Tico informa o valor exato da solicitação, mostra a chave na mensagem principal e também a envia isoladamente para facilitar a cópia. No banco, selecione o Pix por chave **Aleatória**, cole a chave enviada no pedido e confira o valor e destinatário antes de confirmar.
 
 As antigas variáveis `TICO_PIX_BASIC`, `TICO_PIX_SUPPORT` e `TICO_PIX_TRANSFER` deixaram de ser utilizadas.
 
@@ -26,7 +29,7 @@ As antigas variáveis `TICO_PIX_BASIC`, `TICO_PIX_SUPPORT` e `TICO_PIX_TRANSFER`
 6. Se a solicitação já contiver o convite, o Tico aceita o link após a aprovação e registra a assinatura.
 7. Se a pessoa ainda não tiver enviado o convite, o Tico confirma o pagamento no privado e pede que ela envie o link. Ao receber o convite, o Tico entra automaticamente no grupo e registra a assinatura.
 
-A ativação de uma contratação depende da confirmação manual do pagamento. O convite pode ser enviado antes ou depois do pagamento, desde que o pedido ainda possa ser associado àquele grupo.
+A ativação de uma contratação depende da confirmação manual do pagamento. O convite pode ser enviado antes ou depois do pagamento, desde que o pedido ainda possa ser associado àquele grupo. O comando `/paguei` não confirma o recebimento e não ativa o acesso. A confirmação ocorre exclusivamente pela ação manual do responsável autorizado no bot ou no Painel Admin.
 
 ## Benefícios reais do Tico VIP
 

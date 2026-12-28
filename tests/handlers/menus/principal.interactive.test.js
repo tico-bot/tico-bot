@@ -40,6 +40,7 @@ test('modo interativo envia o cartão principal com TicoNatal2.png e dados dinâ
   assert.equal(chamadas.length, 1);
   assert.equal(chamadas[0].tipo, 'menu');
   const options = chamadas[0].options;
+  assert.equal(options.subtitle, 'Assistente para grupos e comunidades');
   assert.equal(options.title, '🔥 TICO BOT 🔥');
   assert.ok(Buffer.isBuffer(options.imageBuffer));
   assert.ok(options.imageBuffer.length > 0);
@@ -72,6 +73,7 @@ test('o menu principal privado usa o mesmo cartão ilustrado do grupo com dois b
   assert.equal(chamadas[0].tipo, 'menu');
   assert.equal(chamadas[0].jid, privateJid);
   const options = chamadas[0].options;
+  assert.equal(options.subtitle, 'Uso privado gratuito, sem assinatura');
   assert.equal(options.title, '🔥 TICO BOT 🔥');
   assert.ok(Buffer.isBuffer(options.imageBuffer));
   assert.ok(options.imageBuffer.length > 0);
@@ -104,6 +106,7 @@ test('o menu principal privado LID também usa o mesmo cartão ilustrado com doi
   assert.equal(chamadas.length, 1);
   assert.equal(chamadas[0].tipo, 'menu');
   assert.equal(chamadas[0].jid, privateJid);
+  assert.equal(chamadas[0].options.subtitle, 'Uso privado gratuito, sem assinatura');
   assert.ok(Buffer.isBuffer(chamadas[0].options.imageBuffer));
   assert.deepEqual(chamadas[0].options.buttons.map(button => button.id), [
     'tico:menu:categories',

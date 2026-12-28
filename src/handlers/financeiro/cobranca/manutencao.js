@@ -11,18 +11,30 @@ const { billingCard } = require('./mensagens');
 async function processCommunityBillingMaintenance(sock, communityRuntimeOverride = null, now = new Date(), modelOverrides = null) {
   const communityRuntime = getCommunityRuntime(communityRuntimeOverride);
   const { Payment } = getModelSet(modelOverrides);
-  const hasPendingRenewal = subscription => Payment.findOne({
-    communityId: subscription.communityId,
-    kind: 'community',
-    status: { $in: ['pending_review', 'processing'] },
-  });
+  const hasPendingRenewal = async subscription => {
+    const awaitingReview = await Payment.findOne({ communityId: subscription.communityId, kind: 'community', status: { $in: ['pending_review', 'processing'] } });
+    if (awaitingReview) return awaitingReview;
+    return Payment.findOne({ communityId: subscription.communityId, kind: 'community', status: 'approved', fulfillmentStatus: 'processing', reviewedAt: { $ne: null }, fulfillmentBlocked: true });
+  };
   return communityRuntime.processCommunitySubscriptionMaintenance(sock, now, async subscription =>
     Boolean(await hasPendingRenewal(subscription))
   );
 }
 
 async function processBillingMaintenance(sock, modelOverrides, now = new Date()) {
-  const { Subscription, Payment } = getModelSet(modelOverrides);
+  const models = getModelSet(modelOverrides);
+  const { Subscription, Payment } = models;
+  if (typeof Payment?.find === 'function' && typeof Payment?.findOneAndUpdate === 'function') {
+    try {
+      let due = Payment.find({ kind: 'renewal', status: 'approved', fulfillmentStatus: 'processing', fulfillmentBlocked: true,
+        fulfillmentRetryAllowed: true, reviewedAt: { $ne: null }, fulfillmentRetryAt: { $lte: now }, fulfillmentAttempts: { $lt: 3 } });
+      if (typeof due?.limit === 'function') due = due.limit(5);
+      const payments = await due;
+      for (const payment of (Array.isArray(payments) ? payments : []).slice(0, 5)) {
+        await require('./administracao').resumeVerifiedActivation(sock, models, payment.requestId, { automatic: true, now });
+      }
+    } catch (error) { console.warn('[cobranca] Retentativa de renovação pendente indisponível.'); }
+  }
   const result = await Subscription.find({ status: 'active' });
   const rows = Array.isArray(result) ? result : [];
   const remindersBefore = new Date(now.getTime() + REMINDER_WINDOW_MS);
@@ -43,6 +55,9 @@ async function processBillingMaintenance(sock, modelOverrides, now = new Date())
         // A pessoa já informou o pagamento e aguarda conferência: preserve
         // o acesso durante a análise manual para não remover o Tico do grupo.
         if (renewalAwaitingReview) continue;
+        const confirmedRenewal = await Payment.findOne({ groupId: sub.groupId, kind: 'renewal', status: 'approved',
+          fulfillmentStatus: 'processing', reviewedAt: { $ne: null }, fulfillmentBlocked: true });
+        if (confirmedRenewal) continue;
       }
 
       const expired = await Subscription.findOneAndUpdate(

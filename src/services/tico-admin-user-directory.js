@@ -57,7 +57,7 @@ function regexNome(valor) {
   // Classe fixa de caracteres; toda entrada que não seja uma letra conhecida
   // é escapada literalmente, inclusive metacaracteres de expressão regular.
   const pattern = [...fold(valor)].map(char => classesLatinas[char]
-    ? classesLatinas[char] + '[\\u0300-\\u036f]*'
+    ? classesLatinas[char] + '[\u0300-\u036f]*'
     : regexLiteral(char)).join('');
   return new RegExp(pattern, 'iu');
 }

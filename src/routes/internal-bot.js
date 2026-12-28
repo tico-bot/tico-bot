@@ -4,6 +4,7 @@ const { avaliarResultadoRemocao } = require('../handlers/grupo/moderacao/resulta
 const crypto = require('node:crypto');
 const express = require('express');
 const billingPanel = require('../handlers/financeiro/painel-admin');
+const { adminEconomy, adminEconomyResponse } = require('../services/tico-admin-economy');
 const { handlePanelAdminAction } = require('../handlers/financeiro/cobranca');
 const { formatarSaidaTico } = require('../services/tico-messages/socket');
 
@@ -181,6 +182,15 @@ function createInternalBotRouter({
     }
   });
 
+  // HMAC autentica a ponte; o servico revalida o administrador antes de alterar saldos.
+  router.post('/economy/correction', async (req, res) => {
+    try {
+      return res.json(await adminEconomy.execute(req.body?.actorId, req.body?.action, req.body?.payload));
+    } catch (error) {
+      return adminEconomyResponse(res, error);
+    }
+  });
+
   router.post('/billing/overview', async (req, res) => {
     try {
       return res.json(await billingPanel.getOverview());
@@ -211,7 +221,7 @@ function createInternalBotRouter({
   router.post('/billing/payment-action', async (req, res) => {
     const requestId = String(req.body?.requestId || '').trim().toUpperCase();
     const action = String(req.body?.action || '').trim();
-    if (!/^TK-[A-Z0-9]{8}$/.test(requestId) || !['approve', 'reject'].includes(action)) {
+    if (!/^TK-[A-Z0-9]{8}$/.test(requestId) || !['approve', 'reject', 'resume'].includes(action)) {
       return res.status(400).json({ error: 'Código ou ação de pagamento inválida.' });
     }
 

@@ -1,5 +1,7 @@
 'use strict';
 
+const { adminEconomyRoute } = require('../../services/tico-admin-economy');
+
 module.exports = function registrarAdminAuditoria(router, {
   Usuario,
   CarteiraGrupo,
@@ -225,30 +227,5 @@ module.exports = function registrarAdminAuditoria(router, {
   // Zera o gold de um usuário em um grupo específico.
   // Body: { idGrupo }
   // ─────────────────────────────────────────────────────────────────────────────
-  router.post('/admin/usuario/gold/reset-grupo', adminAuth, async (req, res) => {
-    try {
-      const { idWhatsApp: idRaw, idGrupo } = req.body || {};
-
-      if (!idRaw)
-        return res.status(400).json({ error: 'idWhatsApp é obrigatório.' });
-      if (!idGrupo)
-        return res.status(400).json({ error: 'idGrupo é obrigatório.' });
-
-      const idWhatsApp = await resolverIdWhatsApp(idRaw, idGrupo);
-      if (!idWhatsApp) return res.status(400).json({ error: 'Identificador inválido.' });
-
-      const resultado = await CarteiraGrupo.updateOne(
-        { idWhatsApp, idGrupo },
-        { $set: { gold: 0 } }
-      );
-
-      if (!resultado.matchedCount)
-        return res.status(404).json({ error: 'Carteira não encontrada.' });
-
-      return res.json({ ok: true });
-    } catch (err) {
-      console.error('[API] POST /admin/usuario/gold/reset-grupo:', err);
-      return res.status(500).json({ error: 'Erro interno.' });
-    }
-  });
+  router.post('/admin/usuario/gold/reset-grupo', adminAuth, adminEconomyRoute('reset-member'));
 };

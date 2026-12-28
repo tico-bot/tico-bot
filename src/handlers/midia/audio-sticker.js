@@ -6,7 +6,14 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const sharp = require('sharp');
-const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+const { downloadWhatsappMedia, MediaInputError, withVideoConversion, MAX_IMAGE_BYTES } = require('../../services/tico-media/whatsapp-media');
+
+function downloadSoundMedia(sock, message, media, maxBytes) {
+  return downloadWhatsappMedia(message, {
+    media, maxBytes,
+    context: { logger: { info() {} }, reuploadRequest: sock.updateMediaMessage },
+  });
+}
 
 const { convertImageToSticker } = require('../../services/tico-media/stickers');
 const {
@@ -164,7 +171,7 @@ function getAudioFromMessage(message) {
 }
 
 function runExec(file, args, timeout = 60_000) {
-  return new Promise((resolve, reject) => {
+  return withVideoConversion(() => new Promise((resolve, reject) => {
     execFile(file, args, { timeout, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) {
         error.stderr = String(stderr || '');
@@ -173,7 +180,7 @@ function runExec(file, args, timeout = 60_000) {
       }
       resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
     });
-  });
+  }));
 }
 
 async function getDuration(buffer, ext, hint = 0) {
@@ -195,7 +202,10 @@ async function getDuration(buffer, ext, hint = 0) {
         ], 15_000);
         const duration = Number(result.stdout.trim());
         if (Number.isFinite(duration) && duration > 0) return duration;
-      } catch { /* usa a duração do WhatsApp apenas como fallback */ }
+      } catch (error) {
+        if (error instanceof MediaInputError) throw error;
+        // Usa a duração do WhatsApp apenas como fallback.
+      }
     }
 
     // GIFs frequentemente não publicam format.duration no ffprobe.
@@ -426,14 +436,15 @@ function pendingKey(jid, senderJid) {
   return String(jid) + ':' + String(senderJid || jid);
 }
 
-function clearPending(key) {
+function clearPending(key, expected) {
   const pending = pendingSoundStickers.get(key);
-  if (!pending) return;
+  if (!pending || (expected && pending !== expected)) return;
   clearTimeout(pending.timer);
   pendingSoundStickers.delete(key);
 }
 
 function storePending(sock, jid, key, pending, expiredText) {
+  if (pendingSoundStickers.size >= 64) throw new MediaInputError('Há muitas figurinhas aguardando mídia. Tente novamente em instantes.');
   pending.timer = setTimeout(async () => {
     if (pendingSoundStickers.get(key) !== pending) return;
     pendingSoundStickers.delete(key);
@@ -509,10 +520,7 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
 
   await sendReaction(sock, msg, '⏳');
   try {
-    const buffer = await downloadMediaMessage(
-      sourceMsg, 'buffer', {},
-      { logger: { level: 'silent' }, reuploadRequest: sock.updateMediaMessage },
-    );
+    const buffer = await downloadSoundMedia(sock, sourceMsg, video);
     const ext = detectExt(buffer, video.mimetype || '');
     const duration = await getDuration(buffer, ext, video.seconds);
     if (duration > maxInputSeconds + 0.25) {
@@ -558,7 +566,7 @@ async function handleVideoSoundSticker(sock, msg, content, jid, author, stickerC
     await sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stickerCount, author);
   } catch (error) {
     console.error('[' + command + '] Falha ao criar figurinha sonora:', error.message);
-    const detail = /matches no streams|does not contain any stream|Stream map/i.test(error.stderr || error.message)
+    const detail = error instanceof MediaInputError ? error.message : /matches no streams|does not contain any stream|Stream map/i.test(error.stderr || error.message)
       ? 'O vídeo não contém uma faixa de áudio.'
       : error.code === 'VIDEO_TOO_LONG'
         ? `O vídeo excede o limite de entrada de ${maxInputSeconds} segundos.`
@@ -574,12 +582,7 @@ async function handleAudioFirst(sock, msg, jid, sourceMsg, audioMessage, author)
   await sendReaction(sock, msg, '⏳');
 
   try {
-    const downloaded = await downloadMediaMessage(
-      sourceMsg,
-      'buffer',
-      {},
-      { logger: { level: 'silent' }, reuploadRequest: sock.updateMediaMessage },
-    );
+    const downloaded = await downloadSoundMedia(sock, sourceMsg, audioMessage);
     const buffer = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded || []);
     if (!buffer.length) throw new Error('O áudio citado está vazio ou indisponível.');
 
@@ -621,7 +624,7 @@ async function handleAudioFirst(sock, msg, jid, sourceMsg, audioMessage, author)
     await sendReaction(sock, msg, '✅');
   } catch (error) {
     console.error('[saudio] Falha ao preparar áudio citado:', error.message);
-    const detail = /matches no streams|does not contain any stream|Stream map/i.test(error.stderr || error.message)
+    const detail = error instanceof MediaInputError ? error.message : /matches no streams|does not contain any stream|Stream map/i.test(error.stderr || error.message)
       ? 'A mensagem citada não contém uma faixa de áudio válida.'
       : 'Não consegui preparar esse áudio. Confirme se ele está disponível e tente novamente.';
     await sock.sendMessage(jid, { text: '❌ ' + detail }, { quoted: msg }).catch(() => {});
@@ -683,10 +686,7 @@ async function handleSoundStickerImage(sock, msg, content, jid, author) {
 
   await sendReaction(sock, msg, '⏳');
   try {
-    const buffer = await downloadMediaMessage(
-      sourceMsg, 'buffer', {},
-      { logger: { level: 'silent' }, reuploadRequest: sock.updateMediaMessage },
-    );
+    const buffer = await downloadSoundMedia(sock, sourceMsg, image || video, image ? MAX_IMAGE_BYTES : undefined);
 
     let sticker;
     if (video) {
@@ -744,7 +744,7 @@ async function handleSoundStickerImage(sock, msg, content, jid, author) {
     await sendReaction(sock, msg, '✅');
   } catch (error) {
     console.error('[saudio] Falha ao preparar imagem/vídeo:', error.message);
-    await sock.sendMessage(jid, { text: `❌ Não consegui preparar essa imagem ou vídeo. Tente outra mídia de até ${VIDEO_INPUT_MAX_SECONDS} segundos.` }, { quoted: msg }).catch(() => {});
+    await sock.sendMessage(jid, { text: error instanceof MediaInputError ? '❌ ' + error.message : `❌ Não consegui preparar essa imagem ou vídeo. Tente outra mídia de até ${VIDEO_INPUT_MAX_SECONDS} segundos.` }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
   }
 }
@@ -752,21 +752,19 @@ async function handleSoundStickerImage(sock, msg, content, jid, author) {
 async function handlePendingAudio(sock, msg, content, jid, author, senderJid, stickerCount) {
   const key = pendingKey(jid, senderJid);
   const pending = pendingSoundStickers.get(key);
-  if (!pending?.sticker || !content.audioMessage) return false;
+  if (pending?.processing || !pending?.sticker || !content.audioMessage) return false;
 
   if (isViewOnceMessage(msg?.message) || isViewOnceMessage(content)) {
-    clearPending(key);
+    clearPending(key, pending);
     await sock.sendMessage(jid, { text: 'Não consigo anexar áudio de visualização única. Comece novamente com */saudio*.' }, { quoted: msg });
     return true;
   }
 
+  pending.processing = true;
   await sendReaction(sock, msg, '⏳');
   try {
     const audioMessage = content.audioMessage;
-    const buffer = await downloadMediaMessage(
-      msg, 'buffer', {},
-      { logger: { level: 'silent' }, reuploadRequest: sock.updateMediaMessage },
-    );
+    const buffer = await downloadSoundMedia(sock, msg, audioMessage);
     const ext = detectExt(buffer, audioMessage.mimetype || '');
     const duration = await getDuration(buffer, ext, audioMessage.seconds);
     const audioWasTrimmed = duration > MAX_SOUND_SECONDS + 0.05;
@@ -780,12 +778,12 @@ async function handlePendingAudio(sock, msg, content, jid, author, senderJid, st
 
     const audio = await toOpusAudio(buffer, ext, Math.min(MAX_SOUND_SECONDS, duration));
     await sendSoundSticker(sock, msg, jid, pending.sticker, audio, senderJid, stickerCount, pending.author || author);
-    clearPending(key);
+    clearPending(key, pending);
   } catch (error) {
     console.error('[saudio] Falha ao anexar áudio:', error.message);
-    clearPending(key);
+    clearPending(key, pending);
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui processar esse áudio. Responda à imagem ou ao vídeo com */saudio* e envie outro arquivo de áudio válido.',
+      text: error instanceof MediaInputError ? '❌ ' + error.message : '❌ Não consegui processar esse áudio. Responda à imagem ou ao vídeo com */saudio* e envie outro arquivo de áudio válido.',
     }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
   }
@@ -796,10 +794,10 @@ async function handlePendingAudio(sock, msg, content, jid, author, senderJid, st
 async function handlePendingVisual(sock, msg, content, jid, author, senderJid, stickerCount) {
   const key = pendingKey(jid, senderJid);
   const pending = pendingSoundStickers.get(key);
-  if (!pending?.audio) return false;
+  if (pending?.processing || !pending?.audio) return false;
 
   if (isViewOnceMessage(msg?.message) || isViewOnceMessage(content)) {
-    clearPending(key);
+    clearPending(key, pending);
     await sock.sendMessage(jid, {
       text: 'Não consigo usar mídia de visualização única em figurinhas sonoras. Comece novamente respondendo ao áudio com */saudio*.',
     }, { quoted: msg });
@@ -809,14 +807,10 @@ async function handlePendingVisual(sock, msg, content, jid, author, senderJid, s
   const media = getImageVideoFromMessage(content);
   if (!media.image && !media.video) return false;
 
+  pending.processing = true;
   await sendReaction(sock, msg, '⏳');
   try {
-    const downloaded = await downloadMediaMessage(
-      msg,
-      'buffer',
-      {},
-      { logger: { level: 'silent' }, reuploadRequest: sock.updateMediaMessage },
-    );
+    const downloaded = await downloadSoundMedia(sock, msg, media.image || media.video, media.image ? MAX_IMAGE_BYTES : undefined);
     const buffer = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded || []);
     if (!buffer.length) throw new Error('A imagem ou o vídeo enviado está vazio.');
 
@@ -825,7 +819,7 @@ async function handlePendingVisual(sock, msg, content, jid, author, senderJid, s
       const ext = detectExt(buffer, media.video.mimetype || '');
       const duration = await getDuration(buffer, ext, media.video.seconds);
       if (duration > VIDEO_INPUT_MAX_SECONDS + 0.25) {
-        clearPending(key);
+        clearPending(key, pending);
         await sock.sendMessage(jid, {
           text: '❌ O vídeo tem *' + Math.ceil(duration) + ' segundos*. O limite de entrada do */saudio* é *' + VIDEO_INPUT_MAX_SECONDS + ' segundos*. Envie uma imagem ou vídeo mais curto.',
         }, { quoted: msg });
@@ -863,12 +857,12 @@ async function handlePendingVisual(sock, msg, content, jid, author, senderJid, s
     }
 
     await sendSoundSticker(sock, msg, jid, sticker, pending.audio, senderJid, stickerCount, pending.author || author);
-    clearPending(key);
+    clearPending(key, pending);
   } catch (error) {
     console.error('[saudio] Falha ao preparar mídia após selecionar áudio:', error.message);
-    clearPending(key);
+    clearPending(key, pending);
     await sock.sendMessage(jid, {
-      text: `❌ Não consegui processar essa imagem ou vídeo. Comece novamente respondendo ao áudio com */saudio* e depois envie outra mídia de até ${VIDEO_INPUT_MAX_SECONDS} segundos.`,
+      text: error instanceof MediaInputError ? '❌ ' + error.message : `❌ Não consegui processar essa imagem ou vídeo. Comece novamente respondendo ao áudio com */saudio* e depois envie outra mídia de até ${VIDEO_INPUT_MAX_SECONDS} segundos.`,
     }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
   }
@@ -1010,12 +1004,7 @@ Ou envie */splay <link>* com um vídeo de uma das redes sociais suportadas.` ,
   try {
     const sourceMedia = isSticker ? quoted : quotedMedia.media;
     const sourceMsg = buildQuotedMsg(jid, contextInfo, sourceMedia);
-    const downloaded = await downloadMediaMessage(
-      sourceMsg,
-      'buffer',
-      {},
-      { logger: { level: 'silent' }, reuploadRequest: sock.updateMediaMessage },
-    );
+    const downloaded = await downloadSoundMedia(sock, sourceMsg, isSticker ? quoted.stickerMessage : quotedMedia.image || quotedMedia.video);
     const mediaBuffer = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded || []);
     if (mediaBuffer.length < 12) throw new Error('A mídia respondida está vazia ou indisponível.');
 
@@ -1168,12 +1157,7 @@ async function handleCutAudio(sock, msg, content, jid, caption) {
 
   await sendReaction(sock, msg, '⏳');
   try {
-    const downloaded = await downloadMediaMessage(
-      sourceMsg,
-      'buffer',
-      {},
-      { logger: { level: 'silent' }, reuploadRequest: sock.updateMediaMessage },
-    );
+    const downloaded = await downloadSoundMedia(sock, sourceMsg, audioMessage);
     const buffer = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded || []);
     if (!buffer.length) throw new Error('O áudio está vazio ou indisponível.');
 
@@ -1208,7 +1192,7 @@ async function handleCutAudio(sock, msg, content, jid, caption) {
   } catch (error) {
     console.error('[cortaraudio] Falha ao cortar áudio:', error.message);
     await sock.sendMessage(jid, {
-      text: '❌ Não consegui cortar esse áudio. Confirme se o arquivo está disponível e tente novamente.',
+      text: error instanceof MediaInputError ? '❌ ' + error.message : '❌ Não consegui cortar esse áudio. Confirme se o arquivo está disponível e tente novamente.',
     }, { quoted: msg }).catch(() => {});
     await sendReaction(sock, msg, '❌');
   }

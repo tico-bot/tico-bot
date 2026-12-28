@@ -100,3 +100,22 @@ test('fusão de carteiras PN/LID preserva o estado do sistema de roubo e políci
     assert.equal(resultado[campo].getTime(), dataNova.getTime(), campo);
   }
 });
+
+test('exact admin wallet debit refuses insufficient funds atomically and never upserts/merges aliases', async t => {
+  const { alterarGold } = require('../../../src/utils/carteira/prata');
+  const jid = '5511999999999@s.whatsapp.net';
+  const group = '120363000000000000@g.us';
+  const calls = [];
+  t.mock.method(CarteiraGrupo, 'findOneAndUpdate', async (...args) => {
+    calls.push(args);
+    return null;
+  });
+  t.mock.method(CarteiraGrupo, 'updateMany', () => assert.fail('no multi-wallet credit'));
+  t.mock.method(LidMapping, 'find', () => assert.fail('no alias lookup in exact mode'));
+  await assert.rejects(alterarGold(jid, group, -10, 'Correcao admin audit', { exactWallet: true }), /Saldo insuficiente/);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0][0], { idWhatsApp: jid, idGrupo: group, gold: { $gte: 10 } });
+  assert.deepEqual(calls[0][1].$inc, { gold: -10 });
+  assert.equal(calls[0][2].upsert, undefined);
+  assert.equal(calls[0][1].$push.goldHistory.$each[0].item, 'Correcao admin audit');
+});

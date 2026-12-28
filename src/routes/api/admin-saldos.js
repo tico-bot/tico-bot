@@ -1,16 +1,12 @@
 'use strict';
 
+const { adminEconomyRoute } = require('../../services/tico-admin-economy');
+
 module.exports = function registrarAdminSaldos(router, {
   Usuario,
-  CarteiraGrupo,
   normalizarJidUsuario,
-  getCarteira,
-  transferirGold,
   mapParaObjeto,
-  resolverJidsEquivalentes,
   resolverIdentidadesUsuario,
-  resolverIdWhatsApp,
-  validarEscopoCarteiraAdmin,
   adminAuth,
 }) {
   // ─────────────────────────────────────────────────────────────────────────────
@@ -96,161 +92,9 @@ module.exports = function registrarAdminSaldos(router, {
   // PATCH /api/admin/usuario/:idWhatsApp/gold
   // Dá ou remove gold de um usuário em um grupo específico.
   // ─────────────────────────────────────────────────────────────────────────────
-  router.patch('/admin/usuario/:idWhatsApp/gold', adminAuth, async (req, res) => {
-    try {
-      const termoOriginal = decodeURIComponent(req.params.idWhatsApp);
-      const idUsuario = normalizarJidUsuario(termoOriginal);
-      if (!idUsuario) {
-        return res.status(400).json({ error: 'Identificador inválido. Use um telefone numérico, @s.whatsapp.net ou @lid.' });
-      }
-
-      const { idGrupo, valor, operacao } = req.body || {};
-      const eGlobal = !idGrupo || idGrupo === 'global';
-
-      if (!Number.isFinite(valor) || valor < 0)
-        return res.status(400).json({ error: 'valor deve ser um número não negativo.' });
-      const op = (operacao || 'dar').toLowerCase();
-      if (!['dar', 'remover', 'definir', 'set'].includes(op))
-        return res.status(400).json({ error: 'operacao deve ser "dar", "remover" ou "definir".' });
-
-      const jidsBusca = await resolverJidsEquivalentes(idUsuario);
-      const jidNorm   = jidsBusca[0] || idUsuario;
-
-      if (!eGlobal) {
-        if (!await validarEscopoCarteiraAdmin(jidNorm, idGrupo)) {
-          return res.status(409).json({ error: 'Carteiras com identidade ambígua. Nenhum saldo foi alterado.' });
-        }
-        await getCarteira(jidNorm, idGrupo);
-
-        let update = {};
-        if (op === 'dar') {
-          update = {
-            $inc: { gold: valor },
-            $push: { goldHistory: { $each: [{ type: 'recebido', item: 'Ajuste Admin', amount: valor, date: new Date() }], $slice: -50 } }
-          };
-        } else if (op === 'remover') {
-          update = {
-            $inc: { gold: -valor },
-            $push: { goldHistory: { $each: [{ type: 'gasto', item: 'Ajuste Admin', amount: valor, date: new Date() }], $slice: -50 } }
-          };
-        } else {
-          update = { $set: { gold: valor } };
-        }
-
-        const resUpdate = await CarteiraGrupo.updateMany(
-          { idWhatsApp: { $in: jidsBusca }, idGrupo },
-          update
-        );
-
-        if (resUpdate.matchedCount === 0) {
-          const primaryJid = jidsBusca[0] || jidNorm;
-          await CarteiraGrupo.findOneAndUpdate(
-            { idWhatsApp: primaryJid, idGrupo },
-            update,
-            { upsert: true, returnDocument: 'after' }
-          );
-        }
-
-        let updateUsuario = {};
-        if (op === 'dar') updateUsuario = { $inc: { gold: valor } };
-        else if (op === 'remover') updateUsuario = { $inc: { gold: -valor } };
-        else updateUsuario = { $set: { gold: valor } };
-        await Usuario.updateMany({ idWhatsApp: { $in: jidsBusca } }, updateUsuario);
-
-        const carteira = await CarteiraGrupo.findOne({ idWhatsApp: { $in: jidsBusca }, idGrupo }).lean();
-
-        return res.json({ ok: true, idWhatsApp: jidsBusca[0], goldAtual: carteira?.gold ?? valor });
-      }
-    } catch (err) {
-      console.error('[API] PATCH /admin/usuario/gold:', err);
-      return res.status(500).json({ error: 'Erro interno.' });
-    }
-  });
-
-  // Zera o saldo local de um usuário em todos os grupos.
-  router.delete('/admin/usuario/:idWhatsApp/gold/reset', adminAuth, async (req, res) => {
-    try {
-      const termoOriginal = decodeURIComponent(req.params.idWhatsApp);
-      const jidsBusca = await resolverIdentidadesUsuario(termoOriginal);
-      if (!jidsBusca.length) return res.status(400).json({ error: 'Identificador inválido.' });
-      const jidNorm = jidsBusca[0];
-      const [resultadoCarteira, resultadoUsuario] = await Promise.all([
-        CarteiraGrupo.updateMany({ idWhatsApp: { $in: jidsBusca } }, { $set: { gold: 0 } }),
-        Usuario.updateMany({ idWhatsApp: { $in: jidsBusca } }, { $set: { gold: 0 } }),
-      ]);
-      if (!resultadoCarteira.matchedCount && !resultadoUsuario.matchedCount) {
-        return res.status(404).json({ error: 'Nenhuma carteira encontrada para esse usuário.' });
-      }
-      return res.json({ ok: true, gruposAtualizados: resultadoCarteira.modifiedCount });
-    } catch (err) {
-      console.error('[API] DELETE /admin/usuario/gold/reset:', err);
-      return res.status(500).json({ error: 'Erro interno.' });
-    }
-  });
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // POST /api/admin/gold/transferir
-  // Transfere gold de um usuário (origem) para outro (destino) dentro do mesmo grupo.
-  //
-  // Body: { idGrupo, idOrigem, idDestino, valor }
-  // ─────────────────────────────────────────────────────────────────────────────
-  router.post('/admin/gold/transferir', adminAuth, async (req, res) => {
-    try {
-      const { idGrupo, idOrigem, idDestino, valor } = req.body || {};
-
-      if (!idGrupo)
-        return res.status(400).json({ error: 'idGrupo é obrigatório.' });
-      if (!idOrigem || !idDestino)
-        return res.status(400).json({ error: 'idOrigem e idDestino são obrigatórios.' });
-      if (!Number.isFinite(valor) || valor <= 0)
-        return res.status(400).json({ error: 'valor deve ser um número positivo.' });
-
-      const [jidsOrigem, jidsDestino] = await Promise.all([
-        resolverIdentidadesUsuario(idOrigem),
-        resolverIdentidadesUsuario(idDestino),
-      ]);
-      if (!jidsOrigem.length || !jidsDestino.length) {
-        return res.status(400).json({ error: 'Origem ou destino contém um identificador inválido.' });
-      }
-
-      if (jidsOrigem.some(j => jidsDestino.includes(j)))
-        return res.status(400).json({ error: 'Origem e destino não podem ser o mesmo usuário.' });
-
-      const [origemSelecionada, destinoSelecionado] = await Promise.all([
-        resolverIdWhatsApp(idOrigem, idGrupo),
-        resolverIdWhatsApp(idDestino, idGrupo),
-      ]);
-      if (!origemSelecionada || !destinoSelecionado || !jidsOrigem.includes(origemSelecionada) ||
-          !jidsDestino.includes(destinoSelecionado)) {
-        return res.status(409).json({ error: 'Não foi possível confirmar as carteiras selecionadas.' });
-      }
-      if (!await validarEscopoCarteiraAdmin(origemSelecionada, idGrupo) ||
-          !await validarEscopoCarteiraAdmin(destinoSelecionado, idGrupo)) {
-        return res.status(409).json({ error: 'Carteiras com identidade ambígua. Nenhum saldo foi alterado.' });
-      }
-      // Verifica saldo da origem.
-      const carteiraOrigem = await getCarteira(origemSelecionada, idGrupo);
-      if (!carteiraOrigem)
-        return res.status(404).json({ error: 'Carteira de origem não encontrada.' });
-      if ((carteiraOrigem.gold || 0) < valor)
-        return res.status(400).json({ error: `Saldo insuficiente. Origem tem ${carteiraOrigem.gold || 0}.` });
-
-      const { de, para } = await transferirGold(
-        origemSelecionada,
-        destinoSelecionado,
-        idGrupo,
-        valor,
-        'Transferência Admin',
-      );
-
-      return res.json({
-        ok: true,
-        goldOrigem: de.gold,
-        goldDestino: para.gold,
-      });
-    } catch (err) {
-      console.error('[API] POST /admin/gold/transferir:', err);
-      return res.status(500).json({ error: 'Erro interno.' });
-    }
-  });
+  router.patch('/admin/usuario/:idWhatsApp/gold', adminAuth,
+    adminEconomyRoute('remove', req => ({ ...req.body, idWhatsApp: req.params.idWhatsApp })));
+  router.delete('/admin/usuario/:idWhatsApp/gold/reset', adminAuth,
+    adminEconomyRoute('reset-user', req => ({ ...req.body, idWhatsApp: req.params.idWhatsApp })));
+  router.post('/admin/gold/transferir', adminAuth, adminEconomyRoute('transfer'));
 };

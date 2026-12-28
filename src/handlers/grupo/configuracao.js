@@ -9,6 +9,7 @@ const {
   obterProximaMudancaAutomatica,
   criarLinhasProximaMudanca,
 } = require('./autofechar');
+const { normalizarHora } = require('../../services/tico-vip-comunidade/mensagens-programadas-utils');
 const { getGroupAccessStatus } = require('../../services/tico-group-access-policy');
 const {
   resolveDisplayName,
@@ -1003,7 +1004,7 @@ function invalidarCacheGrupo(jid) {
 }
 
 function validarHorarioAutoFechar(valor) {
-  return /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(String(valor || '').trim());
+  return Boolean(normalizarHora(valor));
 }
 
 async function enviarCartaoAutoFechar(sock, msg, jid, titulo, linhas) {

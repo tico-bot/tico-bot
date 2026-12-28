@@ -128,3 +128,30 @@ test('usa cache do grupo e invalida a consulta após alterações', async () => 
     limparCooldowns();
   }
 });
+
+test('shared trigger management validates, deduplicates, edits, removes and retries conflicts', async () => {
+  const { createGatilhoManager } = require('../../../src/services/tico-security/gatilhos');
+  const records = new Map(); let conflict = true, invalidated = 0;
+  class Model {
+    constructor(data) { Object.assign(this, structuredClone(data)); }
+    static findOne({ idGrupo }) {
+      const get = () => records.get(idGrupo);
+      const q = Promise.resolve(get() ? new Model(get()) : null);
+      q.lean = async () => structuredClone(get());
+      return q;
+    }
+    async save() {
+      if (conflict) { conflict = false; throw Object.assign(new Error('conflict'), { name: 'VersionError' }); }
+      records.set(this.idGrupo, structuredClone({ idGrupo: this.idGrupo, gatilhos: this.gatilhos }));
+    }
+  }
+  const service = createGatilhoManager({ Model, invalidate: () => invalidated++ });
+  const group = '12345@g.us';
+  assert.equal((await service.change(group, { action: 'add', frase: 'Bom dia', resposta: 'Olá' })).ok, true);
+  assert.equal((await service.change(group, { action: 'add', frase: 'BOM DÍA', resposta: 'Olá' })).reason, 'duplicate');
+  assert.equal((await service.change(group, { action: 'edit', previous: 'bom dia', frase: 'Boa noite', resposta: 'Até amanhã' })).ok, true);
+  assert.equal((await service.list(group))[0].resposta, 'Até amanhã');
+  assert.equal((await service.change('54321@g.us', { action: 'remove', previous: 'boa noite' })).reason, 'missing');
+  assert.equal((await service.change(group, { action: 'remove', previous: 'boa noite' })).ok, true);
+  assert.deepEqual(await service.list(group), []); assert.equal(invalidated, 3);
+});

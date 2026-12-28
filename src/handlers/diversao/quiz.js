@@ -7,6 +7,8 @@
  * - Pontos salvos na nuvem (MongoDB)
  */
 
+const { consultarRankingQuiz } = require('./quiz-ranking');
+const { getGroupPrefix } = require('../../utils/config/prefixos');
 const path = require('path');
 const crypto = require('node:crypto');
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
@@ -173,17 +175,18 @@ function respostaQuizCorreta(state, texto) {
 
 // ─── UTILITÁRIOS ─────────────────────────────────────────────────────────────
 
-function localizarChaveQuizAtivo(msg, senderJid) {
+function localizarChaveQuizAtivo(msg, senderJid, jid = msg?.key?.remoteJid, canonicalId) {
   const candidatos = [
     senderJid,
     normalizarJidUsuario(senderJid),
+    canonicalId,
     ...getAlternateSenderJids(msg),
   ].filter(value => typeof value === 'string' && value.trim());
 
   for (const candidato of [...new Set(candidatos)]) {
-    const normalizado = normalizarJidUsuario(candidato);
-    if (quizState.has(candidato)) return candidato;
-    if (normalizado && quizState.has(normalizado)) return normalizado;
+    const key = normalizarJidUsuario(candidato) || candidato;
+    const state = quizState.get(key);
+    if (state && (!jid || !state.idGrupo || state.idGrupo === jid)) return key;
   }
   return null;
 }
@@ -1100,7 +1103,7 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '', inter
   await syncQuizPointsFromDB(resolvedJidNorm);
 
   // ── Verificar se está respondendo uma pergunta ativa ──────────────────────
-  let chaveQuizAtivo = localizarChaveQuizAtivo(msg, senderJid);
+  let chaveQuizAtivo = localizarChaveQuizAtivo(msg, senderJid, jid, resolvedJidNorm);
   const respostaInterativaMatch = interfaceOptions?.modoInterface === 'interativo'
     ? String(caption || '').trim().match(/^\/quizresposta ([a-d]) ([a-f0-9]{16})$/i)
     : null;
@@ -1160,7 +1163,7 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '', inter
       quizState.delete(chaveQuizAtivo);
     } else {
       // Nunca interpretar comandos prefixados como respostas do quiz.
-      if (/^[!.,\/@#]/.test(textoRaw)) return;
+      if (/^[!.,\/@#]/.test(textoRaw) || textoRaw.startsWith(getGroupPrefix(jid))) return;
 
       const resposta = normalize(textoRaw);
 
@@ -1219,6 +1222,7 @@ async function handleQuiz(sock, msg, jid, author, senderJid, caption = '', inter
 
   // ── Selecionar tema e sortear a dificuldade automaticamente ───────────────
   const cmdClean = normalizarComandoQuiz(caption);
+  if (!ehComandoQuiz(cmdClean)) return;
   const filtro = resolverFiltroQuiz(cmdClean);
   const bancoEspecial = resolverBancoQuiz(cmdClean);
   const bancoTema = bancoEspecial || (filtro ? perguntasQuiz.filter(filtro) : perguntasQuiz);
@@ -1451,17 +1455,15 @@ async function handleRankJogos(sock, msg, jid, contactNames = {}) {
   }
 
   try {
-    const sorted = await CarteiraGrupo.find({ idGrupo: jid, quizPoints: { $gt: 0 } })
-      .sort({ quizPoints: -1 })
-      .limit(10)
-      .lean();
+    const sorted = await consultarRankingQuiz(jid, 10);
+    const prefix = getGroupPrefix(jid);
 
     if (!sorted.length) {
       await sock.sendMessage(jid, {
         text: montarCartaoQuiz('RANKING DE QUIZ — ESTE GRUPO', [
           '📭 Nenhum ponto registrado ainda!',
           '',
-          '_Use *!quiz* para começar a pontuar!_',
+          '_Use *' + prefix + 'quiz* para começar a pontuar!_',
         ], '🏆'),
       }, { quoted: msg });
       return;
@@ -1483,8 +1485,8 @@ async function handleRankJogos(sock, msg, jid, contactNames = {}) {
       text: montarCartaoQuiz('RANKING DE QUIZ — ESTE GRUPO', [
         ...linhas,
         '',
-        `🎯 Total de pontos no grupo: *${totalPontos} pts*`,
-        '_Use *!quiz* para subir no ranking!_',
+        `🎯 Pontos no top ${sorted.length}: *${totalPontos} pts*`,
+        '_Use *' + prefix + 'quiz* para subir no ranking diário!_',
       ], '🏆'),
     }, { quoted: msg });
 

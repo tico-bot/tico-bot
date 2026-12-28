@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 const { getSock } = require('../extras/_shared');
+const { isPrivateJid } = require('../../utils/identity/jid');
 const {
   sendNativeFlowMenu,
   sendNativeFlowList,
@@ -14,78 +15,7 @@ const {
 const { formatarData, formatarHora } = require('../../utils/tempo');
 const CAMINHO_IMAGEM_TICO = path.resolve(__dirname, '../../../TicoNatal2.png');
 
-const CATEGORIAS = Object.freeze([
-  {
-    id: 'stickers',
-    titulo: '🎨 Figurinhas & Efeitos',
-    menus: [
-      { titulo: 'Figurinhas', comando: 'menufig' },
-      { titulo: 'Efeitos de imagem', comando: 'menuefeitos' },
-      { titulo: 'Alteradores de mídia', comando: 'alteradores' },
-    ],
-  },
-  {
-    id: 'admin',
-    titulo: '🛡️ Administração',
-    menus: [{ titulo: 'Administração do grupo', comando: 'menuadm' }],
-  },
-  {
-    id: 'games',
-    titulo: '🎮 Diversão & Jogos',
-    menus: [
-      { titulo: 'Jogos & brincadeiras', comando: 'menujogos' },
-      { titulo: 'Pega, Pensa ou Passa', comando: 'menuppp' },
-    ],
-  },
-  {
-    id: 'economy',
-    titulo: '💰 Economia & Mercado',
-    menus: [
-      { titulo: 'Economia em Prata', comando: 'menuprata' },
-      { titulo: 'Marketplace', comando: 'menumarket' },
-      { titulo: '🌱 Loja de Sementes', comando: 'lojasementes' },
-      { titulo: 'Sistema de roubo', comando: 'menuroubar' },
-      { titulo: 'Sistema de segurança', comando: 'menusec' },
-    ],
-  },
-  {
-    id: 'pets',
-    titulo: '🐾 Pets & Modos',
-    menus: [
-      { titulo: 'Tico Pets', comando: 'menupet' },
-      { titulo: 'Modo medieval', comando: 'menumediev' },
-    ],
-  },
-  {
-    id: 'relationships',
-    titulo: '💑 Relações & Família',
-    menus: [
-      { titulo: 'Relacionamentos', comando: 'menucasal' },
-      { titulo: 'Aniversários', comando: 'menuaniversario' },
-      { titulo: 'Filhos', comando: 'menufilho' },
-    ],
-  },
-  {
-    id: 'tools',
-    titulo: '🔧 Utilidades & Perfil',
-    menus: [
-      { titulo: 'Utilidades e perfil', comando: 'menuutil' },
-      { titulo: 'Empregos', comando: 'menuwork' },
-      { titulo: 'Tico VIP', comando: 'menuvip' },
-      { titulo: 'Meu painel', comando: 'meupainel' },
-    ],
-  },
-  {
-    id: 'downloads',
-    titulo: '📥 Downloads & Mídia',
-    menus: [{ titulo: 'Downloads', comando: 'menubaixar' }],
-  },
-  {
-    id: 'football',
-    titulo: '⚽ Futebol',
-    menus: [{ titulo: 'Menu de futebol', comando: 'menufutebol' }],
-  },
-]);
+const { CATEGORIAS, COMMANDS_SITE_URL } = require('../../config/tico-menu-categories');
 
 function formatarTempoAtivo(segundos) {
   const total = Math.max(0, Math.floor(Number(segundos) || 0));
@@ -112,6 +42,8 @@ function obterResumoMenu(sock, agora = new Date()) {
     '',
     '🌺 *MENU PRINCIPAL* 🌺',
     'Selecione uma categoria.',
+    '',
+    'Documentação dos comandos: ' + COMMANDS_SITE_URL,
   ].join('\n');
 }
 
@@ -136,7 +68,9 @@ async function enviarMenuPrincipalInterativo(sock, jid) {
   const imageBuffer = await carregarImagemTico();
   return sendNativeFlowMenu(sock, jid, {
     title: '🔥 TICO BOT 🔥',
-    subtitle: 'Assistente para grupos e comunidades',
+    subtitle: isPrivateJid(jid)
+      ? 'Uso privado gratuito, sem assinatura'
+      : 'Assistente para grupos e comunidades',
     bodyText: obterResumoMenu(sock),
     footer: 'Tico Bot · Navegação interativa',
     imageBuffer,
@@ -211,7 +145,7 @@ async function enviarCentralSuporte(sock, jid, msg) {
     bodyText: [
       'O Tico possui chamados de atendimento prioritário para responsáveis por grupos com Tico VIP ativo.',
       '',
-      'Para abrir um chamado, use /suportevip seguido da descrição do problema no privado.',
+      'No privado, use /bug, /suporte, /sugerir ou /avaliar de 1 a 5. Consulte /meuschamados e /chamado seguido do código.',
       'Consulte também os benefícios e os planos disponíveis.',
     ].join('\n'),
     footer: 'Tico Bot · Central de suporte',

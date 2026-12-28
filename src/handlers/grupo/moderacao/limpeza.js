@@ -99,6 +99,10 @@ async function handleApagarMsg(sock, msg, content, jid) {
 // ─── !limparwarns / !clearwarns (NOVA FUNÇÃO) ──────────────────
 // ═══════════════════════════════════════════════════════════════
 
+async function clearParticipantWarnings(model, jid, targetJid) {
+  return model.updateOne({ idWhatsApp: targetJid }, { $unset: { ['warnings.' + jid.replace(/\./g, '_')]: '' } });
+}
+
 async function handleLimparWarns(sock, msg, content, jid, botJid) {
   if (!somenteGrupo(jid)) {
     await sock.sendMessage(jid, { text: '⚠️ Apenas em grupos.' }, { quoted: msg }); return;
@@ -153,10 +157,7 @@ async function handleLimparWarns(sock, msg, content, jid, botJid) {
     return;
   }
 
-  await Usuario.updateOne(
-    { idWhatsApp: targetJid },
-    { $unset: { [`warnings.${groupKey}`]: '' } }
-  );
+  await clearParticipantWarnings(Usuario, jid, targetJid);
 
   await enviarMensagemSemCartao(sock, jid, {
     text: formatarCartaoModeracaoCompacto('🧹 ADVERTÊNCIAS ZERADAS', [
@@ -166,4 +167,4 @@ async function handleLimparWarns(sock, msg, content, jid, botJid) {
   }, { quoted: msg });
 }
 
-module.exports = { handleApagarMsg, handleLimparWarns };
+module.exports = { handleApagarMsg, handleLimparWarns, clearParticipantWarnings };

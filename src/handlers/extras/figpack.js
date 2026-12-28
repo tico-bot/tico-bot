@@ -1,7 +1,9 @@
 'use strict';
 
 const pino = require('pino');
-const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+const { downloadWhatsappMedia, MediaInputError } = require('../../services/tico-media/whatsapp-media');
+const { isViewOnceMessage } = require('../midia/figurinha');
+const { formatarCartaoTico } = require('../../utils/mensagens');
 const StickerPack = require('../../models/StickerPack');
 const { createTicoStickerMessage } = require('../../utils/sticker-metadata');
 const { isAdmin } = require('../grupo/helpers');
@@ -19,9 +21,9 @@ function nomeValido(txt) {
 function getFigurinhaCitada(content, jid) {
   const ctx    = content?.extendedTextMessage?.contextInfo;
   const quoted = ctx?.quotedMessage;
+  if (isViewOnceMessage(quoted)) return null;
   const stk    = quoted?.stickerMessage
-              || quoted?.ephemeralMessage?.message?.stickerMessage
-              || quoted?.viewOnceMessage?.message?.stickerMessage;
+              || quoted?.ephemeralMessage?.message?.stickerMessage;
   if (!stk || !ctx?.stanzaId) return null;
   return {
     key: { remoteJid: jid, id: ctx.stanzaId, fromMe: false, participant: ctx.participant },
@@ -44,10 +46,12 @@ async function handleFigSalvar(sock, msg, content, jid, senderJid, args, P) {
     return;
   }
 
-  const nome = nomeValido(args.split(/\s+/)[0]);
-  if (!nome) {
+  const [nomeInformado, categoriaInformada, ...extras] = args.trim().split(/\s+/);
+  const nome = nomeValido(nomeInformado);
+  const categoria = categoriaInformada ? nomeValido(categoriaInformada) : null;
+  if (!nome || (categoriaInformada && !categoria) || extras.length) {
     await sock.sendMessage(jid, {
-      text: `⚠️ Responda a uma figurinha com *${P}figsalvar <nome>*\n_Nome: letras, números, _ ou -, até 20 caracteres._`,
+      text: `⚠️ Responda a uma figurinha com *${P}figsalvar <nome> [categoria]*\n_Nome e categoria: letras, números, _ ou -, até 20 caracteres._`,
     }, { quoted: msg });
     return;
   }
@@ -66,40 +70,48 @@ async function handleFigSalvar(sock, msg, content, jid, senderJid, args, P) {
 
   let buffer;
   try {
-    buffer = await downloadMediaMessage(citada, 'buffer', {}, { logger: silencioso, reuploadRequest: sock.updateMediaMessage });
+    buffer = await downloadWhatsappMedia(citada, {
+      media: citada.message.stickerMessage, maxBytes: MAX_BYTES,
+      context: { logger: silencioso, reuploadRequest: sock.updateMediaMessage },
+    });
   } catch (e) {
     console.error('[figsalvar] download falhou:', e?.message || e);
-    await sock.sendMessage(jid, { text: '❌ Não consegui baixar essa figurinha. Tente enviá-la de novo.' }, { quoted: msg });
+    await sock.sendMessage(jid, { text: '❌ ' + (e instanceof MediaInputError ? e.message : 'Não consegui baixar essa figurinha. Tente enviá-la de novo.') }, { quoted: msg });
     return;
   }
-  if (!buffer?.length || buffer.length > MAX_BYTES) {
-    await sock.sendMessage(jid, { text: '⚠️ Essa figurinha é grande demais (máx. 1 MB).' }, { quoted: msg });
+  if (buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WEBP') {
+    await sock.sendMessage(jid, { text: '⚠️ Envie uma figurinha WebP válida.' }, { quoted: msg });
     return;
   }
 
   await StickerPack.findOneAndUpdate(
     { idGrupo: jid, nome },
-    { $set: { webp: buffer, criadoPor: senderJid } },
+    { $set: { webp: buffer, criadoPor: senderJid, ...(categoria && { categoria }) } },
     { upsert: true, setDefaultsOnInsert: true }
   );
 
   await sock.sendMessage(jid, { text: `✅ Figurinha *${nome}* ${existe ? 'atualizada' : 'salva'} no pacote do grupo!\nUse *${P}figenviar ${nome}*.` }, { quoted: msg });
 }
 
-// !figlista
-async function handleFigLista(sock, msg, jid, P) {
+// !figlista [termo]
+async function handleFigLista(sock, msg, jid, P, args = '') {
   if (!await soGrupo(sock, msg, jid)) return;
-  const itens = await StickerPack.find({ idGrupo: jid }).select('nome').sort({ nome: 1 }).lean();
-  if (!itens.length) {
-    await sock.sendMessage(jid, { text: `📭 O grupo ainda não tem figurinhas salvas.\nAdmins: responda a uma figurinha com *${P}figsalvar <nome>*.` }, { quoted: msg });
+  const termo = args.trim().toLowerCase();
+  if (termo && !nomeValido(termo)) {
+    await sock.sendMessage(jid, { text: 'Use até 20 letras, números, _ ou - para buscar.' }, { quoted: msg });
     return;
   }
-  await sock.sendMessage(jid, {
-    text:
-      `🎴 *PACOTE DE FIGURINHAS DO GRUPO* (${itens.length}/${MAX_POR_GRUPO})\n\n` +
-      itens.map(i => `• ${i.nome}`).join('\n') +
-      `\n\nEnvie com *${P}figenviar <nome>*`,
-  }, { quoted: msg });
+  const filter = { idGrupo: jid };
+  if (termo) {
+    const busca = new RegExp(termo);
+    filter.$or = [{ nome: busca }, { categoria: busca }];
+  }
+  const itens = await StickerPack.find(filter).select('nome categoria').sort({ categoria: 1, nome: 1 }).limit(MAX_POR_GRUPO).lean();
+  const linhas = itens.length
+    ? itens.map(item => '• ' + item.nome + (item.categoria ? ' · ' + item.categoria : ''))
+    : [termo ? 'Nenhuma figurinha encontrada.' : 'O grupo ainda não tem figurinhas salvas.'];
+  linhas.push('', P + 'figlista [termo]', P + 'figenviar <nome>');
+  await sock.sendMessage(jid, { text: formatarCartaoTico('🎴 FIGURINHAS DO GRUPO', linhas) }, { quoted: msg });
 }
 
 // !figenviar <nome>

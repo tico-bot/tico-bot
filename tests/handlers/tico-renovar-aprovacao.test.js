@@ -32,6 +32,8 @@ test('aprova transferência gratuita do Comunidade e consome a reserva semanal a
   };
   const community = {
     communityId,
+    ownerJid,
+    ownerAliases: [ownerJid],
     status: 'active',
     expiresAt: new Date(Date.now() + 20 * 24 * 60 * 60 * 1000),
     dedicatedJid,
@@ -332,4 +334,17 @@ test('renovação aprovada após vencimento aguarda convite e aplica todo o per�
   assert.equal(paymentState.fulfillmentStatus, 'completed');
   assert.equal(sent.some(call => call[0] === ownerJid && /2 meses/.test(call[1].text)), true);
   assert.equal(inviteUpdates.length, 2);
+});
+
+test('Pix confirmado uma vez: falha de ativação preserva conferência, retomada segura não cobra de novo', async () => {
+  const adminJid = '5565993354137@s.whatsapp.net', ownerJid='5511999999999@s.whatsapp.net', groupId='120363000000000001@g.us';
+  const payment={ _id:'verified-retry',requestId:'TK-A1B2C3D4',ownerJid,ownerAliases:[ownerJid],kind:'renewal',plan:'basic',amountCents:499,durationMonths:1,groupId,status:'pending_review' };
+  const expiry=new Date(Date.now()+86400000*20); const subscription={groupId,ownerJid,plan:'basic',status:'active',expiresAt:expiry,amountCents:499};
+  let attempts=0; const sent=[];
+  const models={Payment:{async findOneAndUpdate(filter,update){ if(payment.status!==filter.status || (filter.fulfillmentBlocked===true&&!payment.fulfillmentBlocked))return null; Object.assign(payment,update.$set); if(update.$inc) payment.fulfillmentAttempts=(payment.fulfillmentAttempts||0)+1;return {...payment};}, async updateOne(filter,update){if(payment.status===filter.status)Object.assign(payment,update.$set);}},Subscription:{findOne:async()=>subscription,findOneAndUpdate:async(_filter,update)=>{attempts++;if(attempts===1)throw Error('db temporarily unavailable');Object.assign(subscription,update.$set);return subscription;}}};
+  const sock={sendMessage:async(...args)=>sent.push(args)}; const run=caption=>billing.handleBillingMessage(sock,{}, {jid:adminJid,caption,senderJid:adminJid,isPrivate:true,prefixes:['!'],models});
+  await run('!confirmarpagamento '+payment.requestId); const verifiedAt=payment.reviewedAt;
+  assert.ok(verifiedAt instanceof Date);assert.equal(payment.status,'approved');assert.equal(payment.fulfillmentStatus,'processing');assert.equal(payment.fulfillmentBlocked,true);assert.equal(payment.fulfillmentRetryAllowed,true);assert.ok(payment.fulfillmentRetryAt instanceof Date);
+  await run('!confirmarpagamento '+payment.requestId);assert.equal(attempts,1);
+  await run('!retomarativacao '+payment.requestId);assert.equal(attempts,2);assert.equal(payment.status,'approved');assert.equal(payment.fulfillmentStatus,'completed');assert.equal(payment.fulfillmentBlocked,false);assert.equal(payment.reviewedAt,verifiedAt);assert.equal(subscription.expiresAt.getTime(),billing.addCalendarMonths(expiry,1).getTime());
 });

@@ -26,7 +26,8 @@ function erroComCodigo(mensagem, code, Tipo = Error) {
   return erro;
 }
 
-async function transferirGold(deIdWhatsApp, paraIdWhatsApp, idGrupo, valor, descricao = 'transferência') {
+async function transferirGold(deIdWhatsApp, paraIdWhatsApp, idGrupo, valor, descricao = 'transferência', options = {}) {
+  const exact = options.exactWallet === true ? { exactWallet: true } : {};
   const val = Math.floor(Number(valor));
   if (!Number.isSafeInteger(val) || val <= 0) {
     throw new RangeError('transferirGold: valor deve ser um número inteiro positivo.');
@@ -47,8 +48,8 @@ async function transferirGold(deIdWhatsApp, paraIdWhatsApp, idGrupo, valor, desc
     let carteiraDE;
     let carteiraPARA;
     await session.withTransaction(async () => {
-      carteiraDE = await alterarGold(deIdWhatsApp, idGrupo, -val, descricaoDebito, { session });
-      carteiraPARA = await alterarGold(paraIdWhatsApp, idGrupo, val, descricaoCredito, { session });
+      carteiraDE = await alterarGold(deIdWhatsApp, idGrupo, -val, descricaoDebito, { session, ...exact });
+      carteiraPARA = await alterarGold(paraIdWhatsApp, idGrupo, val, descricaoCredito, { session, ...exact });
     });
     return { de: carteiraDE, para: carteiraPARA };
   } catch (err) {
@@ -69,13 +70,13 @@ async function transferirGold(deIdWhatsApp, paraIdWhatsApp, idGrupo, valor, desc
 
   // MongoDB standalone não suporta transações multi-documento; mantém o fluxo
   // local ao Mongo e compensa o débito se o crédito falhar.
-  const carteiraDE = await alterarGold(deIdWhatsApp, idGrupo, -val, descricaoDebito);
+  const carteiraDE = await alterarGold(deIdWhatsApp, idGrupo, -val, descricaoDebito, ...(options.exactWallet ? [exact] : []));
   try {
-    const carteiraPARA = await alterarGold(paraIdWhatsApp, idGrupo, val, descricaoCredito);
+    const carteiraPARA = await alterarGold(paraIdWhatsApp, idGrupo, val, descricaoCredito, ...(options.exactWallet ? [exact] : []));
     return { de: carteiraDE, para: carteiraPARA };
   } catch (err) {
     try {
-      await alterarGold(deIdWhatsApp, idGrupo, val, `estorno: falha ao transferir para ${formatarReferenciaHistorico(paraIdWhatsApp)}`);
+      await alterarGold(deIdWhatsApp, idGrupo, val, `estorno: falha ao transferir para ${formatarReferenciaHistorico(paraIdWhatsApp)}`, ...(options.exactWallet ? [exact] : []));
     } catch (estornoErr) {
       logError(
         'transferirGold',

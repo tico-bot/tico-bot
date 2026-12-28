@@ -42,6 +42,10 @@ function executarPython(pythonPath, scriptPath, inputPath, outputPath, modulePat
   });
 }
 
+const MAX_BACKGROUND_REMOVAL_PIXELS = 8_000_000;
+// Evita acumular imagens descompactadas e filas grandes no mesmo processo.
+let backgroundRemovalActive = false;
+
 async function contarPixelsTransparentes(buffer) {
   const { data, info } = await sharp(buffer, { limitInputPixels: 40_000_000 })
     .toColourspace('srgb')
@@ -120,10 +124,32 @@ async function removerFundoComIA(buffer, options = {}) {
 }
 
 async function removerFundoCorSolida(buffer, options = {}) {
+  if (backgroundRemovalActive) {
+    const error = new Error('Removedor de fundo ocupado.');
+    error.code = 'EBACKGROUND_BUSY';
+    throw error;
+  }
+
+  backgroundRemovalActive = true;
+  try {
+    return await removerCorSolida(buffer, options);
+  } catch (error) {
+    if (/pixel limit/i.test(error.message)) {
+      const sizeError = new Error('Imagem acima do limite de 8 megapixels.');
+      sizeError.code = 'EBACKGROUND_PIXELS';
+      throw sizeError;
+    }
+    throw error;
+  } finally {
+    backgroundRemovalActive = false;
+  }
+}
+
+async function removerCorSolida(buffer, options) {
   const tolerance = Number.isFinite(options.tolerance) ? options.tolerance : 35;
   const minimumRatio = Number.isFinite(options.minimumRatio) ? options.minimumRatio : 0.03;
   const minimumPixels = Number.isFinite(options.minimumPixels) ? options.minimumPixels : 32;
-  const { data, info } = await sharp(buffer, { limitInputPixels: 40_000_000 })
+  const { data, info } = await sharp(buffer, { limitInputPixels: MAX_BACKGROUND_REMOVAL_PIXELS })
     .rotate()
     .toColourspace('srgb')
     .ensureAlpha()
@@ -133,9 +159,43 @@ async function removerFundoCorSolida(buffer, options = {}) {
   if (channels !== 4 || width < 2 || height < 2) return null;
 
   const totalPixels = width * height;
+  // Confirme uma cor de fundo uniforme em pelo menos três dos quatro cantos.
+  // Não tente segmentar fotografias complexas ou adivinhar o objeto.
+  const corners = [0, width - 1, (height - 1) * width, totalPixels - 1];
+  const colorAt = index => Array.from(data.subarray(index * channels, index * channels + 3));
+  const closeTo = (index, color) => {
+    const offset = index * channels;
+    return Math.abs(data[offset] - color[0]) <= tolerance &&
+      Math.abs(data[offset + 1] - color[1]) <= tolerance &&
+      Math.abs(data[offset + 2] - color[2]) <= tolerance;
+  };
+  const matchingCorners = color => corners.filter(index =>
+    data[index * channels + 3] >= 250 && closeTo(index, color));
+  const reference = corners
+    .filter(index => data[index * channels + 3] >= 250)
+    .map(colorAt)
+    .find(color => matchingCorners(color).length >= 3);
+  if (!reference) return null;
+
+  // Uma cor de canto isolada não significa que o fundo seja uniforme.
+  let matchingEdges = 0;
+  let totalEdges = 0;
+  const inspectEdge = index => {
+    totalEdges += 1;
+    if (closeTo(index, reference) && data[index * channels + 3] >= 250) matchingEdges += 1;
+  };
+  for (let x = 0; x < width; x += 1) {
+    inspectEdge(x);
+    inspectEdge((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y += 1) {
+    inspectEdge(y * width);
+    inspectEdge(y * width + width - 1);
+  }
+  if (matchingEdges / totalEdges < 0.65) return null;
+
   const visited = new Uint8Array(totalPixels);
   const queue = new Int32Array(totalPixels);
-  const background = [data[0], data[1], data[2]];
   let head = 0;
   let tail = 0;
   let removedPixels = 0;
@@ -144,20 +204,17 @@ async function removerFundoCorSolida(buffer, options = {}) {
     if (x < 0 || x >= width || y < 0 || y >= height) return;
     const pixelIndex = y * width + x;
     if (visited[pixelIndex]) return;
-    const byteIndex = pixelIndex * channels;
-    const close = Math.abs(data[byteIndex] - background[0]) <= tolerance &&
-      Math.abs(data[byteIndex + 1] - background[1]) <= tolerance &&
-      Math.abs(data[byteIndex + 2] - background[2]) <= tolerance;
-    if (!close) return;
+    if (!closeTo(pixelIndex, reference)) return;
     visited[pixelIndex] = 1;
     queue[tail++] = pixelIndex;
   };
 
-  enqueue(0, 0);
+  for (const index of matchingCorners(reference)) enqueue(index % width, Math.floor(index / width));
   while (head < tail) {
     const pixelIndex = queue[head++];
-    data[pixelIndex * channels + 3] = 0;
-    removedPixels += 1;
+    const alphaIndex = pixelIndex * channels + 3;
+    if (data[alphaIndex] >= 250) removedPixels += 1;
+    data[alphaIndex] = 0;
     const x = pixelIndex % width;
     const y = Math.floor(pixelIndex / width);
     enqueue(x + 1, y);
@@ -168,6 +225,12 @@ async function removerFundoCorSolida(buffer, options = {}) {
 
   const ratio = removedPixels / totalPixels;
   if (removedPixels < minimumPixels || ratio < minimumRatio) return null;
+  // Não entregue uma imagem inteiramente transparente como sucesso.
+  let foregroundPixels = 0;
+  for (let index = 3; index < data.length; index += channels) {
+    if (data[index] >= 250) foregroundPixels += 1;
+  }
+  if (foregroundPixels < Math.max(1, Math.ceil(totalPixels * 0.001))) return null;
 
   const result = await sharp(data, { raw: { width, height, channels } }).png().toBuffer();
   await validarImagemComFundoRemovido(result);
@@ -175,9 +238,10 @@ async function removerFundoCorSolida(buffer, options = {}) {
 }
 
 module.exports = {
+  MAX_BACKGROUND_REMOVAL_PIXELS,
   REMBG_CONFIG_PATH,
+  removerFundoComIA,
   contarPixelsTransparentes,
   validarImagemComFundoRemovido,
-  removerFundoComIA,
   removerFundoCorSolida,
 };

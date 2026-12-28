@@ -3,25 +3,10 @@
  * Comandos: !maiusculo, !invertido, !caixa, !traduzir
  */
 
-const path = require('path');
-const { fetchBuffer } = require(path.join(__dirname, '..', '..', 'fetchurl'));
-const { logError } = require(path.join(__dirname, '..', '..', 'utils', 'logging'));
+// Compatibilidade do handler legado: a busca de traduções tem uma única implementação.
+const { handleTraduzir } = require('../utilidade/consultas');
 
-// ─── !traduzir ────────────────────────────────────────────────────────────────
-async function handleTraduzir(sock, msg, jid, caption) {
-  const texto = caption.replace(/^[!.]traduzir\s*/i, '').trim();
-  if (!texto) { await sock.sendMessage(jid, { text: '⚠️ Digite o texto!\nExemplo: *!traduzir Hello world*' }, { quoted: msg }); return; }
-  try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=pt&dt=t&q=${encodeURIComponent(texto)}`;
-    const raw = await fetchBuffer(url);
-    const json = JSON.parse(raw.toString('utf8'));
-    const traduzido = json[0].map(x => x[0]).join('');
-    const origem = json[2] || 'desconhecido';
-    await sock.sendMessage(jid, { text: `🌐 *Tradução* (${origem} → pt)\n\n${traduzido}` }, { quoted: msg });
-  } catch (error) { logError('handleTraduzirLegado', error, 'Falha na API de tradução'); await sock.sendMessage(jid, { text: '❌ Não consegui traduzir agora.' }, { quoted: msg }); }
-}
-
-// ─── !maiusculo, !invertido, !caixa ───────────────────────────────────────────
+// Transformações convencionais de texto.
 async function handleTextoFun(sock, msg, jid, caption, getPrefix, tipo) {
   const P = getPrefix(jid);
   const texto = caption.replace(/^[!.][a-záéíóúãõâêîôûç]+\s*/i, '').trim();

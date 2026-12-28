@@ -330,7 +330,7 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
 
   const nome = await resolveDisplayName(targetJid, sock, contactNames, { candidateJids: targetValidation.identifiers || getContextTargetJids(content) });
 
-  if (!unmuteUser(jid, targetJid)) {
+  if (!unmuteUser(jid, targetJid, targetValidation.identifiers || [])) {
     await registrarResultadoModeracao(
       sock, msg, jid, 'desmute', 'individual', 'ignorada',
       'participante-nao-estava-silenciado', [targetJid], content,
@@ -339,15 +339,6 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
       `${nome} não está mutado(a) neste grupo.`,
     ]);
     return;
-  }
-
-  if (global._muteTimers) {
-    const chaveTimer = `mute:${jid}:${normalizarJid(targetJid)}`;
-    const timer = global._muteTimers.get(chaveTimer);
-    if (timer) {
-      clearTimeout(timer);
-      global._muteTimers.delete(chaveTimer);
-    }
   }
 
   await registrarResultadoModeracao(

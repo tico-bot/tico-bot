@@ -307,10 +307,10 @@ async function handleTraduzir(sock, msg, jid, caption) {
       comando: 'traduzir',
       prefixo: prefixoDoComando(caption, 'traduzir'),
       titulo: 'TRADUZIR UM TEXTO',
-      descricao: 'Traduza um texto ou responda a uma mensagem para usar seu conteúdo.',
+      descricao: 'Traduza um texto ou responda a uma mensagem para traduzir seu conteúdo.',
       formato: '[idioma-origem] <texto>',
       exemplos: ['Bom dia', 'en dog', 'es hola', 'en-es Good morning'],
-      observacoes: ['Sem idioma, o Tico considera o texto em português e traduz para inglês.', 'Ao informar um idioma, ele é a origem: idiomas diferentes de português são traduzidos para português.', 'Para escolher origem e destino, use o formato origem-destino, como en-es.'],
+      observacoes: ['Sem idioma, a consulta é de português para inglês.', 'Um idioma indica a origem. Para escolher os dois, use origem-destino, como en-es.', 'O serviço utiliza tradução automática quando necessário. Envie até 500 bytes em UTF-8 por vez.'],
     });
     return;
   }
@@ -320,38 +320,46 @@ async function handleTraduzir(sock, msg, jid, caption) {
     return;
   }
 
-  // A API tem limite de ~500 caracteres por requisição anônima.
-  const LIMITE_CARACTERES = 500;
-  let truncado = false;
-  if (texto.length > LIMITE_CARACTERES) {
-    texto = texto.slice(0, LIMITE_CARACTERES);
-    truncado = true;
+  // O serviço limita o segmento a 500 bytes UTF-8. Nunca cortamos a entrada:
+  // uma frase parcial não é a tradução exata do texto solicitado.
+  if (Buffer.byteLength(texto, 'utf8') > 500) {
+    await sock.sendMessage(jid, { text: '⚠️ Informe um trecho completo de até 500 bytes (UTF-8) para traduzir.' }, { quoted: msg });
+    return;
   }
 
   await safeReact(sock, jid, msg.key, '⏳');
   try {
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(texto)}&langpair=${origem}|${destino}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const url = new URL('https://api.mymemory.translated.net/get');
+    url.searchParams.set('q', texto);
+    url.searchParams.set('langpair', origem + '|' + destino);
+    url.searchParams.set('mt', '1');
+    // Não encaminha o texto consultado a um host de redirecionamento.
+    const res = await fetch(url.toString(), { signal: AbortSignal.timeout(10000), redirect: 'error' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
 
-    if (data.responseStatus && Number(data.responseStatus) !== 200) {
-      throw new Error(`API retornou status ${data.responseStatus}`);
+    if (Number(data?.responseStatus) !== 200) {
+      throw new Error('Status inválido da API de tradução');
     }
 
-    const traduzido = data?.responseData?.translatedText?.trim();
-    // A MyMemory às vezes devolve HTTP 200 com um aviso de cota estourada
-    // no lugar da tradução — sem esse checar, isso ia direto pro usuário.
+    const traduzido = typeof data?.responseData?.translatedText === 'string'
+      ? data.responseData.translatedText.trim()
+      : '';
     if (!traduzido || /MYMEMORY WARNING/i.test(traduzido)) {
       throw new Error('Cota da API excedida ou sem tradução disponível');
     }
 
+    // Nomes próprios e termos compartilhados podem não mudar entre idiomas.
+    // Se o provedor devolver a entrada intacta, informe isso de forma transparente.
+    const normalizar = valor => valor.normalize('NFC').replace(/\s+/gu, ' ').trim();
+    const aviso = normalizar(traduzido) === normalizar(texto)
+      ? '\n\n_(O serviço retornou o mesmo texto.)_'
+      : '';
     const nomeOrigem = NOMES_IDIOMA[origem] ?? origem.toUpperCase();
     const nomeDestino = NOMES_IDIOMA[destino] ?? destino.toUpperCase();
-    const aviso = truncado ? `\n\n_(texto cortado em ${LIMITE_CARACTERES} caracteres)_` : '';
 
     await sock.sendMessage(jid, {
-      text: `🌐 *Tradução (${nomeOrigem} → ${nomeDestino}):*\n\n*${traduzido}*${aviso}`,
+      text: '🌐 *Tradução (' + nomeOrigem + ' → ' + nomeDestino + '):*\n\n*' + traduzido + '*' + aviso,
     }, { quoted: msg });
     await safeReact(sock, jid, msg.key, '✅');
   } catch (error) {

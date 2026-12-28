@@ -1088,8 +1088,18 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
           }
 
           try {
+            const metadata = await sock.groupMetadata(jid);
+            const { participantFor, participantRole } = require('./services/tico-group-panel-access');
+            const participant = participantFor(metadata, senderJid);
+            if (!participant || participantRole(participant, metadata) !== 'member') {
+              unmuteUser(jid, senderNorm, senderAlternateJids);
+              return;
+            }
+            if (timersAtivos?.get(chaveTimer) !== timer || !isMuted(jid, senderNorm, senderAlternateJids)) return;
             const response = await sock.groupParticipantsUpdate(jid, [senderJid], 'remove');
-            const result = avaliarResultadoRemocaoGrupo(response, senderJid, normalizarJid);
+            const { avaliarResultadoRemocao } = require('./handlers/grupo/moderacao/resultados');
+            const { verifiedAliasesByTarget } = require('./utils/groups/participant-operation-result');
+            const result = { confirmado: avaliarResultadoRemocao(response, [senderJid], verifiedAliasesByTarget(metadata, [senderJid]))[0]?.ok === true };
             if (!result.confirmado) throw new Error('O WhatsApp não confirmou a remoção.');
             unmuteUser(jid, senderNorm, senderAlternateJids);
           } catch (e) {
