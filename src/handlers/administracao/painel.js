@@ -11,7 +11,8 @@ const {
   resolveDisplayName,
 } = require('../../utils/identity/identity');
 
-const REGISTER_URL = 'https://tico-bot.github.io/tico-bot-site/cadastro.html';
+const { SITE_URLS } = require('../../config/tico-site');
+const REGISTER_URL = SITE_URLS.cadastro;
 
 async function handleMeuPainel(sock, msg, jid, dependencies = {}) {
   const UserModel = dependencies.Usuario || Usuario;

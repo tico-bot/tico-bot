@@ -14,6 +14,7 @@ const {
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('../../utils/mensagens');
 const { obterRankingAtividadeGrupo } = require('../../services/tico-group-activity-ranking');
+const { formatarNumeroBR } = require('../../utils/numberFormat');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 const { getGroupCommandPermissionStatus } = require('../../services/tico-group-moderators');
 const { registrarAuditoriaModerador } = require('../../services/tico-group-moderator-audit');
@@ -428,18 +429,12 @@ async function handleAdvertencia(sock, msg, jid) {
   return sock.sendMessage(jid, { text: texto }, { quoted: msg });
 }
 
-function barraProgresso(valor, maximo, tamanho = 10) {
-  if (!maximo || maximo <= 0) return '░'.repeat(tamanho);
-  const filled = Math.min(Math.round((valor / maximo) * tamanho), tamanho);
-  return '█'.repeat(filled) + '░'.repeat(tamanho - filled);
-}
-
 // ─── !rankativo (atividade unificada) ──────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
 function formatarCartaoRankingAtividade(linhas = []) {
-  return formatarCartaoTicoOrnamentado('📊 RANKING DE ATIVIDADE', linhas, {
-    ornamento: '┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉',
+  return formatarCartaoTicoOrnamentado('📊 RANK ATIVO', linhas, {
+    ornamento: '┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉',
   });
 }
 
@@ -466,33 +461,28 @@ async function handleRankingAtividade(sock, msg, jid, activityCount = new Map(),
       return;
     }
 
-    const maximo = entradas[0].mensagens || 1;
     const medalhas = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
-    const detalhesCategorias = [
-      ['messages', '💬', 'texto'],
-      ['commands', '🤖', 'cmd'],
-      ['stickers', '😄', 'fig'],
-      ['images', '📷', 'img'],
-      ['videos', '🎥', 'víd'],
-      ['audios', '🎵', 'áud'],
-      ['documents', '📁', 'doc'],
-      ['interactions', '🔘', 'int'],
-      ['other', '✨', 'out'],
+    const categorias = [
+      ['messages', '💬', 'Texto'], ['commands', '🤖', 'Cmd'],
+      ['stickers', '😄', 'Fig'], ['images', '📷', 'Img'],
+      ['videos', '🎥', 'Víd'], ['audios', '🎵', 'Áud'],
+      ['documents', '📁', 'Doc'], ['interactions', '🔘', 'Int'],
     ];
 
     const linhas = await Promise.all(entradas.map(async (entrada, indice) => {
       const nome = await resolveDisplayName(entrada.idWhatsApp, sock, contactNames);
-      const barra = barraProgresso(entrada.mensagens, maximo);
-      const detalhes = detalhesCategorias
+      const itens = categorias
         .filter(([categoria]) => Number(entrada.contagens?.[categoria]) > 0)
-        .map(([categoria, emoji, rotulo]) => `${emoji} ${entrada.contagens[categoria]} ${rotulo}`)
-        .join(' · ');
+        .map(([categoria, emoji, rotulo]) => `${emoji} ${rotulo}: ${formatarNumeroBR(entrada.contagens[categoria])}`);
+      const detalhes = [];
+      for (let i = 0; i < itens.length; i += 2) {
+        detalhes.push(itens.slice(i, i + 2).join(' | '));
+      }
       return [
         `${medalhas[indice]} *${nome}*`,
-        `${barra} *${entrada.mensagens} mensagens*`,
-        `Atividades detalhadas: ${entrada.total}`,
-        detalhes || '_Sem detalhamento disponível nesta instância_',
-        '┋━━━━━━━━━━━━━━━━━━━━━━━━',
+        `Total: *${formatarNumeroBR(entrada.mensagens)} interações*`,
+        ...detalhes,
+        '┋━━━━━━━━━━━━━━━━━━━━━',
       ].join('\n');
     }));
 
@@ -503,10 +493,10 @@ async function handleRankingAtividade(sock, msg, jid, activityCount = new Map(),
       text: formatarCartaoRankingAtividade([
         ...linhas,
         '',
-        '📈 RESUMO DOS 10 PRIMEIROS',
-        `📊 Mensagens contabilizadas: *${totalVisivel}*`,
-        `👥 Participantes no ranking: *${entradas.length}*`,
-        '_Mensagens: mesma contagem do site, restrita a este grupo. O detalhamento de tipos de atividade é local._',
+        '📈 RESUMO DO TOP 10',
+        `Total: *${formatarNumeroBR(totalVisivel)} interações*`,
+        `Participantes: *${entradas.length}*`,
+        '_Categorias: histórico local._',
       ]),
       mentions,
     }, { quoted: msg });

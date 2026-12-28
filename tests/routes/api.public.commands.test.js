@@ -118,7 +118,7 @@ test('permissões de variantes e acesso gratuito são explícitos e não confund
   for (const category of CATEGORIAS) for (const menu of category.menus) {
     assert.ok(commands.some(entry => [entry.command, ...entry.aliases].includes(menu.comando)), menu.comando);
   }
-  assert.match(COMMANDS_SITE_URL, /^https:\/\/tico-bot\.github\.io\/tico-bot-site\/comandos\.html$/);
+  assert.match(COMMANDS_SITE_URL, /^https:\/\/tico-bot-site\.vercel\.app\/comandos\.html$/);
   assert.match(read('src/handlers/menus/principal.js'), /Documentação dos comandos: ' \+ COMMANDS_SITE_URL/);
 });
 

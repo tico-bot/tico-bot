@@ -104,7 +104,7 @@ test('!regppp cria um perfil universal pelo WhatsApp e mantém os campos do cada
   assert.equal(criado.permitirContato, false);
   assert.equal(criado.fotoTipo, 'whatsapp');
   assert.match(enviados.at(-1).payload.text, /PERFIL PPP FOI CRIADO/);
-  assert.match(enviados.at(-1).payload.text, /tico-bot\.github\.io\/tico-bot-site\/ppp\.html/);
+  assert.match(enviados.at(-1).payload.text, /tico-bot-site\.vercel\.app\/ppp\.html/);
 });
 
 test('cadastro pelo WhatsApp mantém menores na faixa 13–17 sem campos adultos', async t => {

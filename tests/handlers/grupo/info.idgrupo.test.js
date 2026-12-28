@@ -198,9 +198,9 @@ test('/rankativo usa mensagens persistentes, une PN/LID e oculta ex-membros e ou
   t.mock.method(CarteiraGrupo, 'find', ({ idGrupo }) => {
     assert.equal(idGrupo, jid);
     return { select() { return this; }, lean: async () => [
-      { idWhatsApp: membroPn, idGrupo: jid, mensagens: 100 },
-      { idWhatsApp: membroLid, idGrupo: jid, mensagens: 90 },
-      { idWhatsApp: segundoMembro, idGrupo: jid, mensagens: 60 },
+      { idWhatsApp: membroPn, idGrupo: jid, mensagens: 7611 },
+      { idWhatsApp: membroLid, idGrupo: jid, mensagens: 7000 },
+      { idWhatsApp: segundoMembro, idGrupo: jid, mensagens: 6231 },
       { idWhatsApp: exMembro, idGrupo: jid, mensagens: 999 },
       { idWhatsApp: membroPn, idGrupo: outroGrupo, mensagens: 9999 },
     ] };
@@ -208,7 +208,7 @@ test('/rankativo usa mensagens persistentes, une PN/LID e oculta ex-membros e ou
   const activity = new Map([
     [jid + '|' + membroPn, {
       messages: 50, commands: 10, stickers: 2, images: 3,
-      videos: 1, audios: 0, documents: 1, interactions: 2, other: 0,
+      videos: 1, audios: 0, documents: 1, interactions: 2, other: 7,
     }],
     [jid + '|' + membroLid, {
       messages: 0, commands: 1, stickers: 4, images: 0,
@@ -247,20 +247,20 @@ test('/rankativo usa mensagens persistentes, une PN/LID e oculta ex-membros e ou
     const payload = sent[0][1];
     const texto = payload.text;
     assert.match(juntarContinuacoesVisuais(texto), /┏┉.*┓/u);
-    assert.ok(juntarContinuacoesVisuais(texto).includes('┋✦ 📊 RANKING DE ATIVIDADE ✦'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('Felipe'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('Bella'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('100 mensagens'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('Atividades detalhadas: 75'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('60 mensagens'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('Mensagens contabilizadas: *160*'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('Atividades detalhadas: 75'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('60 mensagens'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('Mensagens contabilizadas: *160*'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('🤖 11 cmd'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('😄 6 fig'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('📈 RESUMO DOS 10 PRIMEIROS'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('👥 Participantes no ranking: *2*'));
+    const visual = juntarContinuacoesVisuais(texto);
+    assert.ok(visual.includes('📊 RANK ATIVO'));
+    assert.ok(visual.includes('Felipe'));
+    assert.ok(visual.includes('Bella'));
+    assert.ok(visual.includes('Total: *7.611 interações*'));
+    assert.ok(visual.includes('Total: *6.231 interações*'));
+    assert.ok(visual.includes('Total: *13.842 interações*'));
+    assert.ok(visual.includes('🤖 Cmd: 11'));
+    assert.ok(visual.includes('😄 Fig: 6'));
+    assert.ok(visual.includes('📁 Doc: 1'));
+    assert.ok(visual.includes('🔘 Int: 2'));
+    assert.ok(visual.includes('📈 RESUMO DO TOP 10'));
+    assert.ok(visual.includes('Participantes: *2*'));
+    assert.doesNotMatch(visual, /Atividades detalhadas|Interações detalhadas|Outros:|✨|█|░/u);
     assert.doesNotMatch(juntarContinuacoesVisuais(texto), /Pessoa que saiu|999|9999|457/);
     assert.deepEqual(payload.mentions, [membroPn, segundoMembro]);
   } finally {

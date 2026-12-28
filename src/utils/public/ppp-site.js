@@ -2,7 +2,8 @@
 
 const { formatarCartaoTicoOrnamentado } = require('../mensagens');
 
-const PPP_SITE_URL = 'https://tico-bot.github.io/tico-bot-site/ppp.html';
+const { SITE_URLS } = require('../../config/tico-site');
+const PPP_SITE_URL = SITE_URLS.ppp;
 
 function mensagemCadastroPPP() {
   return formatarCartaoTicoOrnamentado('💘 CADASTRO PPP', [

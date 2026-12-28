@@ -74,5 +74,6 @@ const CATEGORIAS = Object.freeze([
   },
 ]);
 
-const COMMANDS_SITE_URL = 'https://tico-bot.github.io/tico-bot-site/comandos.html';
+const { SITE_URLS } = require('./tico-site');
+const COMMANDS_SITE_URL = SITE_URLS.comandos;
 module.exports = { CATEGORIAS, COMMANDS_SITE_URL };

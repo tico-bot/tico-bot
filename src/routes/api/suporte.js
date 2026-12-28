@@ -3,8 +3,14 @@
 const rateLimit = require('express-rate-limit');
 const support = require('../../services/tico-support');
 const { ADMIN_JID } = require('../../handlers/financeiro/cobranca/config');
+const { normalizarJidUsuario } = require('../../utils/identity');
 
 module.exports = function registerSupport(router, { auth, accountAuth, adminAuth, adminDirectory }) {
+  // A conta web do proprietário pode ser diferente do destinatário financeiro.
+  // Sem configuração explícita, permanece a autorização legada por identidade verificada.
+  const configuredOwner = String(process.env.TICO_SUPPORT_OWNER_JID || '').trim();
+  const ownerJid = /^\d+@(?:lid|s\.whatsapp\.net)$/.test(configuredOwner)
+    ? normalizarJidUsuario(configuredOwner) : null;
   const limit = rateLimit({ windowMs: 60000, max: 90, keyGenerator: req => req.admin?.idWhatsApp || req.user.idWhatsApp,
     message: { error: 'Muitas consultas. Tente novamente em um minuto.' } });
   function handle(admin, operation) {
@@ -13,7 +19,13 @@ module.exports = function registerSupport(router, { auth, accountAuth, adminAuth
       try {
         if (!admin && req.user.tokenType) return res.status(403).json({ error: 'Use uma sessão comum.' });
         const person = await support.identity((admin ? req.admin : req.user).idWhatsApp);
-        if (admin && !person.aliases.includes(ADMIN_JID)) return res.status(403).json({ error: 'Acesso exclusivo do proprietário.' });
+        if (admin) {
+          if (configuredOwner && !ownerJid) return res.status(503).json({ error: 'Proprietário do suporte não configurado corretamente.' });
+          const authorized = configuredOwner
+            ? normalizarJidUsuario(req.admin.idWhatsApp) === ownerJid
+            : person.aliases.includes(ADMIN_JID);
+          if (!authorized) return res.status(403).json({ error: 'Acesso exclusivo do proprietário.' });
+        }
         const result = await operation(person, req);
         res.json(result);
       } catch (error) {

@@ -34,10 +34,13 @@ test('suporte unificado em MongoDB temporário', { skip: !fs.existsSync(executab
   process.env.JWT_SECRET = require('node:crypto').randomUUID();
   const alice = '15550000001@s.whatsapp.net';
   const bob = '15550000002@s.whatsapp.net';
-  const owner = '15550000003@s.whatsapp.net';
+  // A conta administrativa web pode usar LID, sem vínculo com o telefone de cobrança.
+  const billingRecipient = '15550000003@s.whatsapp.net';
+  const owner = '123456789012346@lid';
   const lid = '123456789012345@lid';
   const config = require('../../src/handlers/financeiro/cobranca/config');
-  config.ADMIN_JID = owner;
+  config.ADMIN_JID = billingRecipient;
+  process.env.TICO_SUPPORT_OWNER_JID = owner;
   delete process.env.TICO_SECONDARY_MONGO_URI;
   const { Ticket } = require('../../src/models/billing/TicoVip');
   const Usuario = require('../../src/models/Usuario');
@@ -48,8 +51,8 @@ test('suporte unificado em MongoDB temporário', { skip: !fs.existsSync(executab
   app.use(express.json());
   app.use('/api', require('../../src/routes/api'));
   await Ticket.init();
-  await Usuario.collection.insertMany([alice, bob, owner].map((idWhatsApp, i) => ({
-    idWhatsApp, username: 'demo' + i, passwordHash: 'test', role: i === 2 ? 'admin' : 'user', tokenVersion: 0,
+  await Usuario.collection.insertMany([alice, bob, owner, billingRecipient].map((idWhatsApp, i) => ({
+    idWhatsApp, username: 'demo' + i, passwordHash: 'test', role: i >= 2 ? 'admin' : 'user', tokenVersion: 0,
   })));
   await require('../../src/models/LidMapping').create({ pn: alice, lid, source: 'group_metadata' });
   const server = app.listen(0, '127.0.0.1');
@@ -67,7 +70,7 @@ test('suporte unificado em MongoDB temporário', { skip: !fs.existsSync(executab
   async function command(caption) {
     const messages = [];
     const sock = { sendMessage: async (jid, payload) => {
-      if (jid === owner) throw new Error('offline');
+      if (jid === billingRecipient) throw new Error('offline');
       messages.push(payload.text);
     } };
     await handleBillingMessage(sock, { pushName: 'Teste' }, { caption, senderJid: lid, jid: lid, isPrivate: true, prefixes: ['!'] });
@@ -79,6 +82,15 @@ test('suporte unificado em MongoDB temporário', { skip: !fs.existsSync(executab
     await api(owner, '/support', null, 403);
     await api(bob, '/admin/support', null, 401, 'admin-session');
     await api(alice, '/admin/support', null, 401);
+    await api(owner, '/admin/verify');
+    await api(billingRecipient, '/admin/verify', null, 200, 'admin-session');
+    await api(billingRecipient, '/admin/support', null, 403, 'admin-session');
+    await api(billingRecipient, '/admin/support/VIP-12345678', null, 403, 'admin-session');
+    await api(billingRecipient, '/admin/support/VIP-12345678', { action: 'closed' }, 403, 'admin-session');
+    await api(owner, '/admin/support?q=&category=&status=&priority=&days=&order=priority&page=1');
+    await Usuario.updateOne({ idWhatsApp: owner }, { $set: { banido: true } });
+    try { await api(owner, '/admin/support', null, 401); }
+    finally { await Usuario.updateOne({ idWhatsApp: owner }, { $set: { banido: false } }); }
   });
   await t.test('comando gratuito, vínculo verificado e visibilidade no site e Admin', async () => {
     assert.match(await command('!suporte Ajuda com a minha conta'), /VIP-[A-F0-9]{8}/);

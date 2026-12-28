@@ -1,4 +1,5 @@
 'use strict';
+const { PPP_SITE_URL } = require('../../utils/ppp-site');
 
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const {
@@ -192,7 +193,7 @@ async function finalizarCadastro(sock, msg, jid, sessao) {
     'Agora você pode participar da descoberta nos grupos em que o Tico está presente.',
     'Use *!meuppp* para consultar seu perfil no grupo e *!ppp* para descobrir perfis.',
     'O site continua disponível para editar seus dados e administrar sua conta:',
-    'https://tico-bot.github.io/tico-bot-site/ppp.html',
+    PPP_SITE_URL,
   ].join('\n'), msg);
 }
 
