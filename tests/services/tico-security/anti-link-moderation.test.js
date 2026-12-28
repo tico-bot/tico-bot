@@ -257,7 +257,7 @@ test('Anti-Link analisa notas de fatura, lembretes e divisões de pagamento', as
     context.args.caption = '';
 
     assert.equal(await processAntiLinkMessage(context.args), true);
-    assert.deepEqual(context.actions, ['delete']);
+    assert.deepEqual(context.actions, ['remove', 'delete', 'message']);
   }
 });
 
@@ -380,7 +380,7 @@ test('moderação usa os metadados de pagamento do envelope original recebido do
   context.args.caption = '';
 
   assert.equal(await processAntiLinkMessage(context.args), true);
-  assert.deepEqual(context.actions, ['delete']);
+  assert.deepEqual(context.actions, ['remove', 'delete', 'message']);
 });
 
 test('Sentinela provoca banimento de contingência quando o Anti-Link não consegue apagar a mensagem', async () => {
@@ -536,4 +536,69 @@ test('auditoria explica quando o Anti-Link suspende a moderação por identidade
   assert.equal(identity.identidade.fonteValidacao, 'nao-resolvido');
   assert.ok(decision);
   assert.equal(decision.motivo, 'moderacao-suspensa-por-identidade-nao-confirmada');
+});
+
+test('Anti-Link bane pagamentos nativos sem URL em todos os modos configurados', async () => {
+  const payloads = [
+    { requestPaymentMessage: { noteMessage: { conversation: 'Solicitacao' } } },
+    { sendPaymentMessage: {} },
+    { invoiceMessage: { note: 'Fatura' } },
+    { ephemeralMessage: { message: { paymentReminderMessage: {} } } },
+    { extendedTextMessage: { text: 'Pagamento', paymentLinkMetadata: {} } },
+    { paymentExtendedMetadata: {} },
+  ];
+  for (const mode of ['del', 'adv', 'adv_del', 'ban']) {
+    for (const content of payloads) {
+      const context = createContext({ antiLink: true, antiLinkGp: false, antiLinkMode: mode }, '');
+      context.args.content = content;
+      context.args.msg.message = content;
+      assert.equal(await processAntiLinkMessage(context.args), true);
+      assert.deepEqual(context.actions, ['remove', 'delete', 'message']);
+      const decision = context.auditEvents.find(event => event.motivo === 'mensagem-de-pagamento-proibida-banimento-imediato');
+      assert.equal(decision.deteccao.mensagemPagamento, true);
+      assert.equal(decision.deteccao.dominiosDetectados, 0);
+    }
+  }
+});
+
+test('Anti-Link preserva pagamentos quando desligado, admins e identidades nao verificadas', async () => {
+  for (const scenario of ['disabled', 'admin', 'verified-admin', 'unknown']) {
+    const context = createContext({ antiLink: scenario !== 'disabled', antiLinkGp: true }, '');
+    context.args.content = { requestPaymentMessage: {} };
+    context.args.msg.message = context.args.content;
+    if (scenario === 'admin') context.args.isAdmin = async () => true;
+    if (scenario === 'verified-admin') context.args.getVerifiedGroupParticipant = async () => ({ id: member, admin: 'admin' });
+    if (scenario === 'unknown') context.args.getVerifiedGroupParticipant = async () => null;
+    assert.equal(await processAntiLinkMessage(context.args), false, scenario);
+    assert.deepEqual(context.actions, [], scenario);
+  }
+});
+
+test('texto comum sobre PIX e resposta a pagamento antigo nao causam banimento', async () => {
+  const context = createContext({ antiLink: true }, 'Eu fiz o pagamento por PIX');
+  context.args.content = {
+    extendedTextMessage: {
+      text: context.args.caption,
+      contextInfo: { quotedMessage: { requestPaymentMessage: {} } },
+    },
+  };
+  context.args.msg.message = context.args.content;
+  assert.equal(await processAntiLinkMessage(context.args), false);
+  assert.deepEqual(context.actions, []);
+});
+
+test('pagamento com URL permitida ou legenda de comando ainda e banido uma unica vez', async () => {
+  const context = createContext({ antiLink: true, antiLinkGp: true, antiLinkMode: 'adv', linksPermitidos: ['example.com'] }, '!permlink https://example.com');
+  context.args.content = { requestPaymentMessage: { noteMessage: { conversation: context.args.caption } } };
+  context.args.msg.message = context.args.content;
+  context.args.deferConsequences = true;
+  const requests = await processAntiLinkMessage(context.args);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].mode, 'ban');
+  assert.deepEqual(context.actions, []);
+  const { applyCombinedModerationConsequences } = require('../../../src/services/tico-security/group-message-moderation');
+  await applyCombinedModerationConsequences({
+    sock: context.args.sock, msg: context.args.msg, jid: group, requests,
+  });
+  assert.deepEqual(context.actions, ['remove', 'delete', 'message']);
 });

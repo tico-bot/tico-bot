@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const { normalizarTextoFormatado } = require('../../helpers/texto-formatado');
 const assert = require('node:assert/strict');
 const stringWidth = require('string-width');
 const { envolverSocketTico } = require('../../../src/handlers/diversao/tico-ui');
@@ -58,6 +59,15 @@ function assertCartaoCompacto(texto, titulo) {
   assert.doesNotMatch(texto, /⋆｡𖦹|⭒/u);
 }
 
+function assertCartaoGeral(texto, titulo) {
+  const linhas = String(texto || '').split(/\r?\n/u);
+  assert.match(linhas[0] || '', /^┏┉{3,}.*┓$/u);
+  assert.equal(linhas[1], `┋✦ ${titulo} ✦`);
+  assert.match(linhas[2] || '', /^┗┉{3,}.*┛$/u);
+  assert.match(linhas.at(-1) || '', /^┋━+$/u);
+  assert.doesNotMatch(texto, /┏━ /u);
+}
+
 test('ADM comum pode usar /promover sem autorização especial e não é rebaixado', async () => {
   const h = makeHarness();
   h.content.extendedTextMessage.text = '/promover @5511999999999';
@@ -65,7 +75,7 @@ test('ADM comum pode usar /promover sem autorização especial e não é rebaixa
   await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
 
   assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'promote' }]);
-  assert.match(h.replies.at(-1).text, /foi promovido\(a\) a admin/);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /@5511999999999 agora é administrador\(a\) do grupo\./);
   assert.equal(h.updates.some(update => update.jids.includes(admin) && update.action === 'demote'), false);
   assert.equal(h.replies.some(reply => /sem permissão especial|rebaixado automaticamente/.test(reply.text || '')), false);
 });
@@ -80,20 +90,36 @@ test('ADM comum pode usar /rebaixar', async () => {
   await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'demote', bot, {});
 
   assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'demote' }]);
-  assert.match(h.replies.at(-1).text, /ADMIN REMOVIDO/);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /ADMIN REMOVIDO/);
 });
 
-test('ADM comum pode usar /mute e /desmute', async () => {
+test('ADM comum pode usar /mute e /desmute com o cabeçalho geral', async () => {
   const h = makeHarness();
   h.content.extendedTextMessage.text = '/mute @5511999999999';
   await handleMute(h.sock, h.msg, h.content, group, bot, {});
-  assert.match(h.replies.at(-1).text, /foi silenciado/);
-  assertCartaoCompacto(h.replies.at(-1).text, '🔇 PARTICIPANTE SILENCIADO');
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /foi silenciado/);
+  assertCartaoGeral(h.replies.at(-1).text, '🔇 PARTICIPANTE SILENCIADO');
 
   h.content.extendedTextMessage.text = '/desmute @5511999999999';
   await handleDesmute(h.sock, h.msg, h.content, group, bot, {});
-  assert.match(h.replies.at(-1).text, /foi desmutado/);
-  assertCartaoCompacto(h.replies.at(-1).text, '🔊 PARTICIPANTE LIBERADO');
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /foi desmutado/);
+  assertCartaoGeral(h.replies.at(-1).text, '🔊 PARTICIPANTE LIBERADO');
+});
+
+test('membro comum continua sem permissão para /mute e recebe o cabeçalho geral', async () => {
+  const nonAdmin = '5511666666666@s.whatsapp.net';
+  const h = makeHarness([
+    { id: nonAdmin, admin: null },
+    { id: target, admin: null },
+  ]);
+  h.msg.key.participant = nonAdmin;
+  h.content.extendedTextMessage.text = '/mute @5511999999999';
+
+  await handleMute(h.sock, h.msg, h.content, group, bot, {});
+
+  assert.deepEqual(h.updates, []);
+  assertCartaoGeral(h.replies.at(-1).text, '🔒 ACESSO RESTRITO');
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /Apenas administradores ou moderadores autorizados/);
 });
 
 test('ADM comum pode usar /ban', async () => {
@@ -105,29 +131,29 @@ test('ADM comum pode usar /ban', async () => {
   assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
 });
 
-test('/mute @all e /desmute @all usam cartões compactos', async () => {
+test('/mute @all e /desmute @all usam o cabeçalho do formatador geral', async () => {
   const h = makeHarness();
   h.content.extendedTextMessage.text = '/mute @all';
   h.content.extendedTextMessage.contextInfo.mentionedJid = [];
 
   await handleMute(h.sock, h.msg, h.content, group, bot, {});
-  assertCartaoCompacto(h.replies.at(-1).text, '🔇 PARTICIPANTES SILENCIADOS');
-  assert.match(h.replies.at(-1).text, /administradores.*preservados/i);
+  assertCartaoGeral(h.replies.at(-1).text, '🔇 PARTICIPANTES SILENCIADOS');
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /administradores.*preservados/i);
 
   h.content.extendedTextMessage.text = '/desmute @all';
   await handleDesmute(h.sock, h.msg, h.content, group, bot, {});
-  assertCartaoCompacto(h.replies.at(-1).text, '🔊 PARTICIPANTES LIBERADOS');
+  assertCartaoGeral(h.replies.at(-1).text, '🔊 PARTICIPANTES LIBERADOS');
 });
 
-test('/mute sem alvo mostra a ajuda com cabeçalho compacto', async () => {
+test('/mute sem alvo mostra a ajuda com o cabeçalho geral', async () => {
   const h = makeHarness();
   h.content.extendedTextMessage.text = '/mute';
   h.content.extendedTextMessage.contextInfo.mentionedJid = [];
 
   await handleMute(h.sock, h.msg, h.content, group, bot, {});
 
-  assertCartaoCompacto(h.replies.at(-1).text, '🔇 SILENCIAR PARTICIPANTES');
-  assert.match(h.replies.at(-1).text, /COMO USAR/u);
+  assertCartaoGeral(h.replies.at(-1).text, '🔇 SILENCIAR PARTICIPANTES');
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /COMO USAR/u);
 });
 
 test('/ban sem alvo mostra a ajuda com cabeçalho compacto', async () => {
@@ -138,7 +164,7 @@ test('/ban sem alvo mostra a ajuda com cabeçalho compacto', async () => {
   await handleBan(h.sock, h.msg, h.content, group, bot, {});
 
   assertCartaoCompacto(h.replies.at(-1).text, '🔨 REMOVER UM PARTICIPANTE');
-  assert.match(h.replies.at(-1).text, /@all/u);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /@all/u);
 });
 
 test('/ban não permite remover o próprio Tico', async () => {
@@ -159,7 +185,7 @@ test('/mute não permite silenciar o próprio Tico', async () => {
 
   await handleMute(h.sock, h.msg, h.content, group, bot, {});
 
-  assertCartaoCompacto(h.replies.at(-1).text, '🤖 BOT PROTEGIDO');
+  assertCartaoGeral(h.replies.at(-1).text, '🤖 BOT PROTEGIDO');
 });
 
 
@@ -172,8 +198,8 @@ test('não anuncia /ban como sucesso quando o WhatsApp devolve status 403', asyn
   await handleBan(h.sock, h.msg, h.content, group, bot, {});
 
   assert.deepEqual(h.updates, [{ jid: group, jids: [target], action: 'remove' }]);
-  assert.match(h.replies.at(-1).text, /não consegui confirmar a remoção/i);
-  assert.match(h.replies.at(-1).text, /status 403/i);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /não consegui confirmar a remoção/i);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /status 403/i);
   assertCartaoCompacto(h.replies.at(-1).text, '❌ REMOÇÃO NÃO CONFIRMADA');
   assert.equal(h.replies.some(reply => /foi banido/.test(reply.text || '')), false);
 });
@@ -184,8 +210,8 @@ test('não considera o /ban concluído quando a API não devolve confirmação',
 
   await handleBan(h.sock, h.msg, h.content, group, bot, {});
 
-  assert.match(h.replies.at(-1).text, /não consegui confirmar a remoção/i);
-  assert.match(h.replies.at(-1).text, /não confirmou a remoção/i);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /não consegui confirmar a remoção/i);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /não confirmou a remoção/i);
   assertCartaoCompacto(h.replies.at(-1).text, '❌ REMOÇÃO NÃO CONFIRMADA');
 });
 
@@ -203,8 +229,8 @@ test('/ban @all conta apenas os participantes confirmados pelo WhatsApp', async 
   await handleBan(h.sock, h.msg, h.content, group, bot, {});
 
   const resposta = h.replies.at(-1).text;
-  assert.match(resposta, /Removidos confirmados: \*1\*/);
-  assert.match(resposta, /Não removidos\/sem confirmação: \*1\*/);
+  assert.match(normalizarTextoFormatado(resposta), /Removidos confirmados: \*1\*/);
+  assert.match(normalizarTextoFormatado(resposta), /Não removidos\/sem confirmação: \*1\*/);
   assertCartaoCompacto(resposta, '🔨 BANIMENTO EM MASSA CONCLUÍDO');
   assert.equal(h.updates.length, 1);
   assert.deepEqual(h.updates[0].jids, [target, '5511777777666@s.whatsapp.net']);
@@ -311,7 +337,7 @@ test('membro comum continua sem permissão para /promover', async () => {
   await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
 
   assert.deepEqual(h.updates, []);
-  assert.match(h.replies.at(-1).text, /Apenas admins podem usar/);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /Apenas admins podem usar/);
 });
 
 test('/ban bloqueia auto-ban quando o remetente chega como LID e a marcação como PN', async () => {
@@ -328,7 +354,7 @@ test('/ban bloqueia auto-ban quando o remetente chega como LID e a marcação co
   await handleBan(h.sock, h.msg, h.content, group, bot, {});
 
   assert.deepEqual(h.updates, []);
-  assert.match(h.replies.at(-1).text, /Você não pode banir a si mesmo/);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /Você não pode banir a si mesmo/);
 });
 
 test('/ban remove o autor da mensagem respondida sem exigir menção', async () => {
@@ -374,21 +400,21 @@ test('/promover so anuncia sucesso depois da confirmacao do WhatsApp', async () 
   await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
 
   const resposta = h.replies.at(-1).text;
-  assert.match(resposta, /NOVO ADMIN/);
-  assert.match(resposta, /permiss\u00f5es de administra\u00e7\u00e3o/);
-  assert.match(resposta, /@5511999999999/);
+  assert.match(normalizarTextoFormatado(resposta), /NOVO ADMIN/);
+  assert.match(normalizarTextoFormatado(resposta), /agora é administrador\(a\) do grupo\./);
+  assert.match(normalizarTextoFormatado(resposta), /@5511999999999/);
 });
 
-test('/rebaixar explica que a pessoa continua no grupo como participante', async () => {
+test('/rebaixar confirma de forma compacta que a pessoa continua no grupo', async () => {
   const h = makeHarness([{ id: admin, admin: 'admin' }, { id: target, admin: 'admin' }]);
   h.content.extendedTextMessage.text = '/rebaixar @5511999999999';
 
   await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'demote', bot, {});
 
   const resposta = h.replies.at(-1).text;
-  assert.match(resposta, /ADMIN REMOVIDO/);
-  assert.match(resposta, /continua no grupo como participante/);
-  assert.match(resposta, /j\u00e1 n\u00e3o possui as permiss\u00f5es administrativas/);
+  assert.match(normalizarTextoFormatado(resposta), /ADMIN REMOVIDO/);
+  assert.match(normalizarTextoFormatado(resposta), /@5511999999999 agora \u00e9 participante do grupo/);
+  assert.doesNotMatch(resposta, /deixou de ser administrador|permiss\u00f5es administrativas|confirmada pelo WhatsApp/);
 });
 
 test('/promover nao anuncia sucesso quando o WhatsApp recusa a alteracao', async () => {
@@ -398,8 +424,8 @@ test('/promover nao anuncia sucesso quando o WhatsApp recusa a alteracao', async
   await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
 
   const resposta = h.replies.at(-1).text;
-  assert.match(resposta, /N\u00e3o foi poss\u00edvel confirmar a altera\u00e7\u00e3o/);
-  assert.match(resposta, /status 403/);
+  assert.match(normalizarTextoFormatado(resposta), /N\u00e3o foi poss\u00edvel confirmar a altera\u00e7\u00e3o/);
+  assert.match(normalizarTextoFormatado(resposta), /status 403/);
   assert.doesNotMatch(resposta, /NOVO ADMIN/);
 });
 
@@ -415,10 +441,10 @@ test('/promover @all apresenta contagens confirmadas e falhas reais', async () =
   await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'promote', bot, {});
 
   const resposta = h.replies.at(-1).text;
-  assert.match(resposta, /PROMO\u00c7\u00c3O EM MASSA FINALIZADA/);
-  assert.match(resposta, /Promo\u00e7\u00f5es confirmadas: \*1\*/);
-  assert.match(resposta, /N\u00e3o confirmados: \*1\*/);
-  assert.match(resposta, /5511222222222.*status 403/);
+  assert.match(normalizarTextoFormatado(resposta), /PROMO\u00c7\u00c3O EM MASSA FINALIZADA/);
+  assert.match(normalizarTextoFormatado(resposta), /Promo\u00e7\u00f5es confirmadas: \*1\*/);
+  assert.match(normalizarTextoFormatado(resposta), /N\u00e3o confirmados: \*1\*/);
+  assert.match(normalizarTextoFormatado(resposta), /5511222222222.*status 403/);
 });
 
 
@@ -435,6 +461,6 @@ test('/rebaixar @all preserves the command sender and Tico', async () => {
   await handlePromoverRebaixar(h.sock, h.msg, h.content, group, 'demote', bot, {});
 
   assert.deepEqual(h.updates, [{ jid: group, jids: [target, secondAdmin], action: 'demote' }]);
-  assert.match(h.replies.at(-1).text, /REBAIXAMENTO EM MASSA FINALIZADO/);
-  assert.match(h.replies.at(-1).text, /Rebaixamentos confirmados: \*2\*/);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /REBAIXAMENTO EM MASSA FINALIZADO/);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /Rebaixamentos confirmados: \*2\*/);
 });

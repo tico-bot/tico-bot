@@ -10,7 +10,7 @@ const { resolveDisplayName } = require('../../utils/identity');
 
 const {
   ARMAS, ARMADURAS, POCOES, getClasse, getElemento, getArma, getArmadura, getPocao,
-  getModoAtivo, getOuCriarPersonagem, somenteGrupo,
+  getModoAtivo, getOuCriarPersonagem, somenteGrupo, sortearAleatorio,
   getInventarioMap, normalizarItemKey, itemKeyParaNome, bloqueadoPorVinculo,
 } = require('../../utils/medievalUtils');
 

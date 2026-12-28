@@ -3,6 +3,7 @@
 process.env.TICO_TEST_MODE = '1';
 
 const test = require('node:test');
+require('./helpers/grupo-com-assinatura')();
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const idEventoTeste = (prefixo) => `${prefixo}-${randomUUID()}`;

@@ -250,3 +250,32 @@ test('Anti-Link não confunde domínios que apenas imitam o TikTok', async () =>
   assert.equal(sentMessages.length, 2, 'deve apagar a mensagem e avisar o grupo');
   assert.deepEqual(sentMessages[0].delete, msg.key);
 });
+
+test('pagamento nativo sem URL causa banimento imediato mesmo com bot off e modo adv', async () => {
+  currentConfig.antiLinkMode = 'adv';
+  const msg = makeMessage('');
+  msg.key.id = 'native-payment-router-test';
+  msg.message = { requestPaymentMessage: { noteMessage: { conversation: 'Solicitacao' } } };
+  await router.handleMessage(makeSocket(), msg);
+  assert.deepEqual(moderationOrder, ['remove', 'delete']);
+  assert.equal(participantRemovals.length, 1);
+  assert.deepEqual(participantRemovals[0].participants, [member]);
+});
+
+test('metadados de pagamento sem texto passam pela triagem do roteador', async () => {
+  const msg = makeMessage('');
+  msg.key.id = 'metadata-payment-router-test';
+  msg.message = { paymentExtendedMetadata: {} };
+  await router.handleMessage(makeSocket(), msg);
+  assert.deepEqual(moderationOrder, ['remove', 'delete']);
+});
+
+test('Sentinela encaminha pagamento sem URL ao socket administrativo', async () => {
+  const msg = makeMessage('');
+  msg.key.id = 'sentinel-payment-router-test';
+  msg.message = { requestPaymentMessage: {} };
+  const sock = makeSocket();
+  sock.user = { id: '5511000000000@s.whatsapp.net' };
+  await router.processObservedMessageForFilters(sock, msg);
+  assert.deepEqual(moderationOrder, ['remove', 'delete']);
+});

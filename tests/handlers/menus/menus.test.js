@@ -495,7 +495,7 @@ test('/menucasal apresenta comandos, variantes e aliases sem descrições', asyn
   assert.ok(menuPrefixoPersonalizado.includes('Durante o evento, #presente também resgata o presente de Natal.'));
   assert.doesNotMatch(menuPrefixoPersonalizado, /!arvore|!enfeite/u);
 
-  const routerSource = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
+  const routerSource = require('../../helpers/router-source');
   assert.match(routerSource, /matchCmd\(cmdWord, 'abraco'\)[\s\S]{0,180}handleAbraco/u);
   assert.match(routerSource, /matchCmd\(cmdWord, 'status'\)[\s\S]{0,180}handleStatus/u);
   assert.doesNotMatch(routerSource, /matchCmd\(cmdWord, 'statu'\)/u);
@@ -559,7 +559,7 @@ test('menufig mantém comandos de stickers, conversão e áudio sem descrições
   ]) assert.ok(menu.includes(comando), 'menufig should include ' + comando);
   assert.ok(!menu.includes('!renamefig'), 'menufig must not expose the removed !renamefig alias');
   assert.ok(!menu.includes('!renomearfig'), 'menufig must not expose the removed !renomearfig alias');
-  const routerSource = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
+  const routerSource = require('../../helpers/router-source');
   assert.doesNotMatch(routerSource, /matchCmd(?:Start)?\([^\n]*(?:renamefig|renomearfig)/u,
     'the router must not register either removed command alias');
 });
@@ -611,7 +611,7 @@ test('/menuwork apresenta os comandos atuais do Tico CLT no formato oficial', as
   }
   assert.doesNotMatch(menu, /08h às 23h|40 minutos|AVISOS DO TICO|#escolheremprego/u);
 
-  const routerSource = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
+  const routerSource = require('../../helpers/router-source');
   for (const alias of ['vaga', 'vagas', 'ben', 'clt', 'demissao']) {
     assert.ok(routerSource.includes("matchCmd(cmdWord, '" + alias + "')"), 'alias curto ausente: ' + alias);
   }
@@ -898,7 +898,7 @@ test('helpText de futebol mantém os aliases reconhecidos pelo roteador', () => 
     path.resolve(__dirname, '../../../src/services/tico-router/dispatch/football.js'),
     'utf8'
   );
-  const routerSource = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
+  const routerSource = require('../../helpers/router-source');
   assert.match(footballDispatcherSource, /matchCmd\(cmdWord, 'campeonato'\)[\s\S]{0,220}handleCompetition/u);
   assert.match(routerSource, /filter\(name => name !== 'cinema'\)/u);
 });

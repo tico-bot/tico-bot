@@ -314,6 +314,7 @@ async function handleTempo(sock, msg, content, jid, author, contactNames) {
   const alvoJid      = mentionedJid[0] || senderJid;
   const alvoNorm     = normalizarJidUsuario(alvoJid);
 
+  const alvoBase = String(alvoNorm || alvoJid || '').split('@')[0].split(':')[0];
   let entradaTexto = '❓ desconhecido';
   let isFallback   = false;
 
@@ -336,6 +337,12 @@ async function handleTempo(sock, msg, content, jid, author, contactNames) {
       ? part.joinedAt * 1000
       : (() => { isFallback = true; return (meta?.creation || 0) * 1000; })();
 
+    if (!Number.isFinite(entradaMs) || entradaMs <= 0 || entradaMs > Date.now()) {
+      return sock.sendMessage(jid, {
+        text: '📅 Não encontrei a data de entrada de @' + alvoBase + ' neste grupo.',
+        mentions: [alvoJid],
+      }, { quoted: msg });
+    }
     const diffMs = Date.now() - entradaMs;
     const dias   = Math.floor(diffMs / (1000 * 60 * 60 * 24));
     const meses  = Math.floor(dias / 30);

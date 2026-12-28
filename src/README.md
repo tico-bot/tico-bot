@@ -59,3 +59,35 @@ Novos consumidores podem importar diretamente a implementação por domínio. N�
 3. Não alterar contratos públicos, nomes de comandos ou persistência ao organizar arquivos.
 4. Não misturar os serviços centrais com handlers ou utilitários de domínio.
 5. Preservar os caminhos fixos de arranque, autenticação, estado persistido e recursos do processo.
+
+## Onde fazer cada alteração
+
+| Responsabilidade | Entrada mantida | Implementação |
+|---|---|---|
+| Servidor HTTP | `bot.js` | `routes/app.js` cria a aplicação sem abrir portas. O processo decide quando escutar. |
+| API | `routes/api.js` | `routes/api/` registra as rotas de cada domínio no mesmo roteador Express. |
+| Comandos | `router.js` | `services/tico-router/dispatch/` separa os comandos por assunto. |
+| Moderação | `handlers/grupo/moderacao.js` | `handlers/grupo/moderacao/` concentra acesso, resultados, cargos, banimento, silenciamento, reportes e limpeza. |
+| Mídia | `handlers/utilidade/downloads.js` | `handlers/utilidade/downloads/` contém validação de destino, binários, cookies, legendas, plataformas e entregas. |
+| Cobrança | `handlers/financeiro/cobranca.js` | `handlers/financeiro/cobranca/` separa planos, convites, pagamentos, renovação, assinaturas, administração e manutenção. |
+| Pets | `handlers/diversao/pets.js` | `handlers/diversao/pets/` separa persistência, coleção, captura, cuidados, competição, abrigo e agenda. |
+| Brincadeiras | `handlers/diversao/brincadeiras.js` | `handlers/diversao/brincadeiras/` reúne ações, afinidades, medidores, desafios, futebol e minijogos. |
+
+### Ao adicionar um comando
+
+1. Implemente a ação no domínio correspondente e mantenha a exportação pública.
+2. Registre o nome e os aliases no módulo de despacho. Retorne `true` ao consumir a mensagem e `false` para o próximo módulo.
+3. Preserve a ordem em `commandDispatchers`. Um comando específico pode compartilhar o início do nome com outro. Mantenha as verificações de permissão e plano antes da ação.
+4. Teste o efeito no socket simulado, a menção, as negativas e a ausência de duplicação. Ao verificar conteúdo, use `normalizarTextoFormatado` somente nas asserções que independem da quebra de linha. Para testar o layout, compare o texto bruto.
+
+### Ao alterar uma rota
+
+Use o módulo em `routes/api/` e receba explicitamente as dependências necessárias. A ordem dos registros em `routes/api.js` determina a precedência e os middlewares aplicados. Em testes de HTTP, injete modelos simulados e use uma porta local temporária. Evite importar `bot.js` nos testes.
+
+### Validação local
+
+- `npm run check` verifica sintaxe, JSON e marcadores indevidos sem iniciar os serviços. Dados locais do bot e cookies ficam fora da varredura de código.
+- `npm run test:core` exercita moderação, rotas, cache, ciclo de vida, perfil e persistência de jogos com dependências simuladas.
+- `npm test` executa a suíte geral. Use um ambiente isolado, sem credenciais de produção. Os testes de integração precisam dos ambientes de teste apropriados.
+
+O processo do Node Test Runner usa dados em memória no módulo `utils/persistence.js`. Essa proteção se limita ao histórico local desse módulo. Outros serviços têm armazenamento próprio.

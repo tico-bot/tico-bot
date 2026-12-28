@@ -85,7 +85,11 @@ function selecionarDadosPersistidos() {
   return melhor;
 }
 
+// Trabalhadores do node --test não devem ler nem sobrescrever o histórico do bot.
+const emTesteNode = Boolean(process.env.NODE_TEST_CONTEXT);
+
 function loadData() {
+  if (emTesteNode) return dadosPadrao();
   const melhor = selecionarDadosPersistidos();
   if (!melhor) return dadosPadrao();
   if (melhor.filePath !== DATA_FILE) {
@@ -129,7 +133,7 @@ for (const [k, v] of Object.entries(_savedData.relacionamentoXpBonus || {})) {
 console.log(`📂 Dados carregados: ${msgCount.size} usuário(s) no histórico, ${relacionamentos.size} relacionamento(s)`);
 
 function saveData() {
-  if (process.env.TICO_TEST_MODE === '1') return;
+  if (emTesteNode || process.env.TICO_TEST_MODE === '1') return;
 
   const tempFile = `${DATA_FILE}.${process.pid}.tmp`;
   const backupTempFile = `${DATA_BACKUP_FILE}.${process.pid}.tmp`;

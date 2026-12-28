@@ -386,7 +386,7 @@ test('!rename exige texto e resposta directa a uma figurinha', async () => {
 });
 
 test('router e menu de figurinhas documentam o /rename e o /roubarfig', () => {
-  const router = fs.readFileSync(path.resolve(__dirname, '../../src/router.js'), 'utf8');
+  const router = require('../helpers/router-source');
   const menu = fs.readFileSync(path.resolve(__dirname, '../../src/handlers/midia/figurinha.js'), 'utf8');
 
   assert.match(router, /matchCmd\(cmdWord, 'rename'\)[\s\S]{0,180}handleRenameSticker/);

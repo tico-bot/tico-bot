@@ -7,11 +7,19 @@ const { EventEmitter } = require('node:events');
 const {
   createTicoSentinelaRuntime,
   SENTINELA_AUTH_NAMESPACE,
+  normalizePairingPhoneNumber,
 } = require('../../src/services/tico-sentinela');
 
 function createSocket() {
   return { ev: new EventEmitter(), user: null, end(error) { this.endError = error; } };
 }
+
+test('normaliza o número internacional para o formato aceite pelo Baileys', () => {
+  assert.equal(normalizePairingPhoneNumber('+55 (11) 99999-9999'), '5511999999999');
+  assert.equal(normalizePairingPhoneNumber('0055 11 99999-9999'), '');
+  assert.equal(normalizePairingPhoneNumber('abc'), '');
+  assert.equal(normalizePairingPhoneNumber('123'), '');
+});
 
 test('usa namespace isolado e encaminha somente mensagens novas de grupos pelos filtros com socket admin', async () => {
   const observerSocket = createSocket();
@@ -296,6 +304,199 @@ test('encaminha Status de grupo recente recebido como append e ignora histórico
   assert.equal(auditedForwarding.length, 1);
   assert.deepEqual(capturedDelete, [], 'Status não deve entrar no cache do Anti-Delete');
   assert.deepEqual(capturedEdit, [], 'Status não deve entrar no cache do Anti-Edit');
+
+  await runtime.stop();
+});
+
+
+test('gera o código de pareamento da Sentinela sem apresentar QR Code', async () => {
+  const socket = createSocket();
+  const requestedNumbers = [];
+  const output = [];
+  socket.requestPairingCode = async phoneNumber => {
+    requestedNumbers.push(phoneNumber);
+    return 'ABCD-EFGH';
+  };
+
+  const runtime = createTicoSentinelaRuntime({
+    makeWASocket: () => socket,
+    resolveWhatsAppVersion: async () => ({ version: [2, 3000, 1], source: 'test' }),
+    useMongoAuthState: async () => ({
+      state: { creds: { registered: false } },
+      saveCreds: async () => {},
+    }),
+    clearMongoAuthState: async () => {},
+    getAdminSocket: () => null,
+    processObservedMessageForFilters: async () => true,
+    pairingPhoneNumber: '+55 (11) 99999-9999',
+    logger: {
+      log: (...args) => output.push(args.join(' ')),
+      warn() {},
+      error: (...args) => output.push(args.join(' ')),
+    },
+  });
+
+  await runtime.start();
+  const onConnectionUpdate = socket.ev.listeners('connection.update')[0];
+  await onConnectionUpdate({ qr: 'qr-payload-not-to-be-printed' });
+  await onConnectionUpdate({ qr: 'duplicate-qr-event' });
+
+  assert.deepEqual(requestedNumbers, ['5511999999999']);
+  assert.ok(output.some(line => line.includes('ABCD-EFGH')));
+  assert.ok(output.some(line => line.includes('TICO SENTINELA — PAREAMENTO WHATSAPP')));
+  assert.ok(output.some(line => line.includes(String.fromCharCode(27) + '[1;97;42m') && line.includes('CÓDIGO: ABCD-EFGH')));
+  assert.ok(output.some(line => line.includes('Conectar com número de telefone')));
+  assert.ok(!output.some(line => line.includes('ESCANEIE O QR CODE')));
+  await runtime.stop();
+});
+
+test('não solicita código quando a sessão da Sentinela já está registada', async () => {
+  const socket = createSocket();
+  let pairingRequests = 0;
+  socket.requestPairingCode = async () => {
+    pairingRequests += 1;
+    return 'ABCD-EFGH';
+  };
+  const output = [];
+
+  const runtime = createTicoSentinelaRuntime({
+    makeWASocket: () => socket,
+    resolveWhatsAppVersion: async () => ({ version: [2, 3000, 1], source: 'test' }),
+    useMongoAuthState: async () => ({
+      state: { creds: { registered: true } },
+      saveCreds: async () => {},
+    }),
+    clearMongoAuthState: async () => {},
+    getAdminSocket: () => null,
+    processObservedMessageForFilters: async () => true,
+    logger: {
+      log: (...args) => output.push(args.join(' ')),
+      warn() {},
+      error: (...args) => output.push(args.join(' ')),
+    },
+  });
+
+  await runtime.start();
+  const onConnectionUpdate = socket.ev.listeners('connection.update')[0];
+  await onConnectionUpdate({ qr: 'qr-should-be-ignored' });
+
+  assert.equal(pairingRequests, 0);
+  assert.equal(output.some(line => line.includes('TICO_SENTINELA_PHONE_NUMBER')), false);
+  await runtime.stop();
+});
+
+test('informa quando o número de pareamento não está configurado', async () => {
+  const socket = createSocket();
+  let pairingRequests = 0;
+  socket.requestPairingCode = async () => {
+    pairingRequests += 1;
+    return 'ABCD-EFGH';
+  };
+  const errors = [];
+
+  const runtime = createTicoSentinelaRuntime({
+    makeWASocket: () => socket,
+    resolveWhatsAppVersion: async () => ({ version: [2, 3000, 1], source: 'test' }),
+    useMongoAuthState: async () => ({
+      state: { creds: { registered: false } },
+      saveCreds: async () => {},
+    }),
+    clearMongoAuthState: async () => {},
+    getAdminSocket: () => null,
+    processObservedMessageForFilters: async () => true,
+    logger: { log() {}, warn() {}, error: (...args) => errors.push(args.join(' ')) },
+  });
+
+  await runtime.start();
+  const onConnectionUpdate = socket.ev.listeners('connection.update')[0];
+  await onConnectionUpdate({ qr: 'qr-not-to-be-printed' });
+
+  assert.equal(pairingRequests, 0);
+  assert.ok(errors.some(message => message.includes('TICO_SENTINELA_PHONE_NUMBER')));
+  await runtime.stop();
+});
+
+test('aguarda a persistência das credenciais pendentes antes de encerrar', async () => {
+  const socket = createSocket();
+  let releaseSave;
+  let markSaveStarted;
+  const saveStarted = new Promise(resolve => { markSaveStarted = resolve; });
+  const output = [];
+
+  const runtime = createTicoSentinelaRuntime({
+    makeWASocket: () => socket,
+    resolveWhatsAppVersion: async () => ({ version: [2, 3000, 1], source: 'test' }),
+    useMongoAuthState: async () => ({
+      state: { creds: { registered: true } },
+      saveCreds: () => new Promise(resolve => {
+        releaseSave = resolve;
+        markSaveStarted();
+      }),
+    }),
+    clearMongoAuthState: async () => {},
+    getAdminSocket: () => null,
+    processObservedMessageForFilters: async () => true,
+    logger: {
+      log: (...args) => output.push(args.join(' ')),
+      warn: (...args) => output.push(args.join(' ')),
+      error: (...args) => output.push(args.join(' ')),
+    },
+  });
+
+  await runtime.start();
+  socket.ev.emit('creds.update');
+  await saveStarted;
+
+  let stopped = false;
+  const stopping = runtime.stop().then(() => { stopped = true; });
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(stopped, false, 'stop() deve aguardar a gravação ainda pendente');
+  releaseSave();
+  await stopping;
+
+  assert.equal(stopped, true);
+  assert.equal(socket.ev.listenerCount('creds.update'), 0);
+});
+
+test('preserva as credenciais e suspende a reconexão automática quando o WhatsApp devolve loggedOut', async () => {
+  const socket = createSocket();
+  let clearCalls = 0;
+  let reconnectSchedules = 0;
+  const errors = [];
+  const loggedOutError = new Error('logged out');
+  loggedOutError.output = { statusCode: 401 };
+
+  const runtime = createTicoSentinelaRuntime({
+    makeWASocket: () => socket,
+    resolveWhatsAppVersion: async () => ({ version: [2, 3000, 1], source: 'test' }),
+    useMongoAuthState: async () => ({
+      state: { creds: { registered: true } },
+      saveCreds: async () => {},
+    }),
+    clearMongoAuthState: async () => { clearCalls += 1; },
+    getAdminSocket: () => null,
+    processObservedMessageForFilters: async () => true,
+    DisconnectReason: { loggedOut: 401 },
+    setTimeoutFn: () => {
+      reconnectSchedules += 1;
+      return { unref() {} };
+    },
+    clearTimeoutFn: () => {},
+    logger: { log() {}, warn() {}, error: (...args) => errors.push(args.join(' ')) },
+  });
+
+  await runtime.start();
+  const onConnectionUpdate = socket.ev.listeners('connection.update')[0];
+  await onConnectionUpdate({
+    connection: 'close',
+    lastDisconnect: { error: loggedOutError },
+  });
+
+  assert.equal(clearCalls, 0, 'credenciais não podem ser apagadas automaticamente');
+  assert.equal(reconnectSchedules, 0, 'o runtime não deve recriar credenciais nem solicitar novo código');
+  assert.equal(runtime.getStatus().reconnectScheduled, false);
+  assert.ok(errors.some(message => message.includes('credenciais foram preservadas')));
 
   await runtime.stop();
 });

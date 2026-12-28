@@ -410,3 +410,27 @@ test('comandos públicos do evento de Natal funcionam nos grupos gratuitos', () 
     );
   }
 });
+
+test('separa o cache por instância e invalida todas as entradas do grupo', async t => {
+  const { Subscription } = require('../../src/models/billing/TicoBilling');
+  const group = '120363777777770009@g.us';
+  const options = { instanceRole: 'secondary', instanceId: 'a', now };
+  t.after(() => invalidateGroupAccessCache(group));
+  let calls = 0;
+  t.mock.method(Subscription, 'findOne', async () => {
+    calls++;
+    return calls === 1 ? { plan: 'basic', status: 'active', expiresAt: new Date(+now + 60000) } : null;
+  });
+  const oldUri = process.env.TICO_SECONDARY_MONGO_URI;
+  delete process.env.TICO_SECONDARY_MONGO_URI;
+  t.after(() => {
+    if (oldUri !== undefined) process.env.TICO_SECONDARY_MONGO_URI = oldUri;
+  });
+  assert.equal(await getGroupAccessStatus(group, options), 'full');
+  assert.equal(await getGroupAccessStatus(group, options), 'full');
+  assert.equal(calls, 1);
+  assert.equal(await getGroupAccessStatus(group, { ...options, instanceId: 'b' }), 'limited');
+  invalidateGroupAccessCache(group);
+  assert.equal(await getGroupAccessStatus(group, options), 'limited');
+  assert.equal(calls, 3);
+});

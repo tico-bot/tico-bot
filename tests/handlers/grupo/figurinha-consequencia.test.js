@@ -12,6 +12,7 @@ const {
   configurarConsequencia,
   aplicarConsequenciaFigurinha,
 } = require('../../../src/handlers/grupo/figurinha-consequencia');
+const { invalidateGrupoConfigCache } = require('../../../src/services/tico-router/group-config-cache');
 
 const GRUPO_A = '120363111111111111@g.us';
 const GRUPO_B = '120363222222222222@g.us';
@@ -135,6 +136,33 @@ test('membro comum não pode desligar a fiscalização', async t => {
   await configurarSistemaFigurinhas(h.sock, h.msg, GRUPO_A, false, '!');
   assert.equal(await sistemaFigurinhasAtivo(GRUPO_A), true);
   assert.match(h.mensagens.at(-1).payload.text, /ACESSO NÃO AUTORIZADO/u);
+});
+
+test('moderador Tico pode activar/desactivar fiscalização e configurar a consequência', async t => {
+  const banco = mockarBanco();
+  t.after(() => {
+    banco.restaurar();
+    invalidateGrupoConfigCache(GRUPO_A);
+  });
+  banco.configs.set(GRUPO_A, {
+    idGrupo: GRUPO_A,
+    moderadores: [MEMBRO],
+    figurinhaBanidaAtiva: true,
+    figurinhaBanidaConsequencia: MODOS.ADVERTENCIA,
+  });
+  invalidateGrupoConfigCache(GRUPO_A);
+  const h = criarContexto({ remetente: MEMBRO, admin: false });
+
+  await configurarSistemaFigurinhas(h.sock, h.msg, GRUPO_A, false, '!');
+  assert.equal(await sistemaFigurinhasAtivo(GRUPO_A), false);
+  assert.match(h.mensagens.at(-1).payload.text, /DESACTIVADA/u);
+
+  await configurarSistemaFigurinhas(h.sock, h.msg, GRUPO_A, true, '!');
+  assert.equal(await sistemaFigurinhasAtivo(GRUPO_A), true);
+
+  await configurarConsequencia(h.sock, h.msg, GRUPO_A, MODOS.BANIMENTO, '!');
+  assert.equal(await obterModoConsequencia(GRUPO_A), MODOS.BANIMENTO);
+  assert.match(h.mensagens.at(-1).payload.text, /BANIMENTO IMEDIATO ACTIVADO/u);
 });
 
 test('falha ao guardar o estado não confirma que a fiscalização foi desligada', async t => {

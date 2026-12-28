@@ -6,6 +6,11 @@ const MAX_RECONNECT_DELAY_MS = 30_000;
 const { isGroupStatusPost } = require('../tico-security/message-filter-moderation');
 const { isRecentGroupStatusPost } = require('../tico-messages/upsert-policy');
 
+function normalizePairingPhoneNumber(value) {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  return /^[1-9]\d{7,14}$/.test(digits) ? digits : '';
+}
+
 function createTicoSentinelaRuntime({
   makeWASocket,
   resolveWhatsAppVersion,
@@ -18,7 +23,7 @@ function createTicoSentinelaRuntime({
   antiLinkAudit = null,
   groupStatusWatch = null,
   consultRecentGroupStatusesForInvisibleMessage = null,
-  QRCode,
+  pairingPhoneNumber = '',
   Boom,
   DisconnectReason,
   logger = console,
@@ -41,6 +46,7 @@ function createTicoSentinelaRuntime({
   let reconnectAttempt = 0;
   let generation = 0;
   let unregisterEvents = null;
+  const pendingCredsSaves = new Set();
 
   function scheduleReconnect(delay = null) {
     if (disposed || reconnectTimer) return;
@@ -71,6 +77,7 @@ function createTicoSentinelaRuntime({
       });
       const { version, source } = await resolveWhatsAppVersion();
       if (disposed || currentGeneration !== generation) return false;
+      const normalizedPairingPhoneNumber = normalizePairingPhoneNumber(pairingPhoneNumber);
 
       const nextSocket = makeWASocket({
         version,
@@ -80,11 +87,20 @@ function createTicoSentinelaRuntime({
         markOnlineOnConnect: false,
       });
       socket = nextSocket;
+      let pairingCodeRequested = false;
 
       const onCredsUpdate = () => {
-        saveCreds().catch(error => logger.error(
-          '[Tico Sentinela] Não foi possível guardar as credenciais:', error?.message || error,
-        ));
+        // O EventEmitter não aguarda listeners assíncronos. Mantemos cada
+        // gravação pendente para que o encerramento possa aguardar o MongoDB.
+        const pendingSave = Promise.resolve()
+          .then(() => saveCreds())
+          .catch(error => {
+            logger.error(
+              '[Tico Sentinela] Não foi possível guardar as credenciais:', error?.message || error,
+            );
+          });
+        pendingCredsSaves.add(pendingSave);
+        pendingSave.then(() => pendingCredsSaves.delete(pendingSave));
       };
       const onMessagesUpsert = async ({ messages, type } = {}) => {
         if (!Array.isArray(messages)) return;
@@ -206,12 +222,30 @@ function createTicoSentinelaRuntime({
 
       const onConnectionUpdate = async ({ connection, lastDisconnect, qr } = {}) => {
         if (currentGeneration !== generation || socket !== nextSocket) return;
-        if (qr && QRCode?.toString) {
-          try {
-            logger.log('\n🛡️ TICO SENTINELA — ESCANEIE O QR CODE COM O NÚMERO SECUNDÁRIO:\n');
-            logger.log(await QRCode.toString(qr, { type: 'terminal', small: true }));
-          } catch (error) {
-            logger.error('[Tico Sentinela] Não foi possível apresentar o QR Code:', error?.message || error);
+        if (qr && state?.creds?.registered !== true && !pairingCodeRequested) {
+          pairingCodeRequested = true;
+          if (!normalizedPairingPhoneNumber) {
+            logger.error('[Tico Sentinela] Configure TICO_SENTINELA_PHONE_NUMBER com o número secundário em formato internacional (DDI + número, apenas dígitos) para gerar o código de pareamento.');
+          } else if (typeof nextSocket.requestPairingCode !== 'function') {
+            logger.error('[Tico Sentinela] A versão actual do Baileys não disponibiliza requestPairingCode().');
+          } else {
+            try {
+              const pairingCode = await nextSocket.requestPairingCode(normalizedPairingPhoneNumber);
+              if (disposed || currentGeneration !== generation || socket !== nextSocket) return;
+              const border = '═'.repeat(56);
+              const highlightedCode = 'CÓDIGO: ' + pairingCode;
+              const codePadding = Math.max(0, 56 - highlightedCode.length);
+              const codeLeftPadding = Math.floor(codePadding / 2);
+              logger.log('\n\x1b[1;96m╔' + border + '╗\x1b[0m');
+              logger.log('\x1b[1;96m║' + ' '.repeat(12) + 'TICO SENTINELA — PAREAMENTO WHATSAPP' + ' '.repeat(7) + '║\x1b[0m');
+              logger.log('\x1b[1;96m╠' + border + '╣\x1b[0m');
+              logger.log('\x1b[1;97;42m' + ' '.repeat(codeLeftPadding) + highlightedCode + ' '.repeat(codePadding - codeLeftPadding) + '\x1b[0m');
+              logger.log('\x1b[1;96m╚' + border + '╝\x1b[0m');
+              logger.log('\x1b[1;97mWhatsApp > Dispositivos conectados > Conectar dispositivo > Conectar com número de telefone.\x1b[0m');
+              logger.log('\x1b[1;93mDigite o código acima no telemóvel da Sentinela.\x1b[0m\n');
+            } catch (error) {
+              logger.error('[Tico Sentinela] Não foi possível gerar o código de pareamento:', error?.message || error);
+            }
           }
         }
         if (connection === 'open') {
@@ -232,16 +266,10 @@ function createTicoSentinelaRuntime({
           return;
         }
         if (code === DisconnectReason?.loggedOut) {
-          logger.error('[Tico Sentinela] Sessão encerrada pelo WhatsApp. Limpando apenas as credenciais da Sentinela.');
-          try {
-            await clearMongoAuthState({ namespace: SENTINELA_AUTH_NAMESPACE });
-          } catch (error) {
-            logger.error('[Tico Sentinela] Falha ao limpar a sessão própria:', error?.message || error);
-            scheduleReconnect();
-            return;
-          }
-          reconnectAttempt = 0;
-          scheduleReconnect(1_000);
+          logger.error(
+            '[Tico Sentinela] WhatsApp devolveu loggedOut (401). As credenciais foram preservadas no MongoDB ' +
+            'e a reconexão automática foi suspensa. A limpeza da sessão exige solicitação explícita.',
+          );
           return;
         }
         logger.warn('[Tico Sentinela] Conexão encerrada; motivo=' + (lastDisconnect?.error?.message || 'desconhecido'));
@@ -284,6 +312,10 @@ function createTicoSentinelaRuntime({
     try { activeSocket?.end?.(new Error('Encerramento do Tico Sentinela.')); } catch (error) {
       logger.warn('[Tico Sentinela] Falha ao fechar o socket:', error?.message || error);
     }
+    // Não libertar o processo enquanto existirem credenciais por persistir.
+    // Sem esta espera, um SIGINT/SIGTERM logo após o pareamento pode perder
+    // registered=true e obrigar a solicitar outro código no próximo arranque.
+    await Promise.all([...pendingCredsSaves]);
     return true;
   }
 
@@ -304,6 +336,7 @@ function createTicoSentinelaRuntime({
 
 module.exports = {
   SENTINELA_AUTH_NAMESPACE,
+  normalizePairingPhoneNumber,
   BASE_RECONNECT_DELAY_MS,
   MAX_RECONNECT_DELAY_MS,
   createTicoSentinelaRuntime,

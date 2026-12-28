@@ -58,7 +58,7 @@ test('handleHetero utiliza a pessoa mencionada e preserva a marcação', async t
 });
 
 test('router reconhece /hetero e /h\u00e9tero como aliases do mesmo handler', () => {
-  const router = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
+  const router = require('../../helpers/router-source');
   assert.ok(router.includes("matchCmdStart(cmd, 'hetero') || matchCmdStart(cmd, 'hétero')"));
   assert.match(router, /diversaoHandler\.handleHetero\(sock, msg, content, jid, author, contactNames\)/);
 });

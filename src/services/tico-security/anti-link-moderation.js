@@ -244,7 +244,9 @@ async function processAntiLinkMessage({
     'permlink', 'rmpermlink', 'listlinkbranco', 'antilink', 'antilinkgp', 'gimage',
   ];
   // O parser central reconhece os prefixos padrão e o prefixo personalizado do grupo.
-  if (comandosGestaoLinks.some(comando => matchCmd(caption, comando, jid))) {
+  const detectionContent = rawMessage || content;
+  const mensagemPagamento = isPaymentMessageContent(detectionContent);
+  if (!mensagemPagamento && comandosGestaoLinks.some(comando => matchCmd(caption, comando, jid))) {
     registrarAuditoria({
       etapa: 'decisao',
       acao: 'ignorou',
@@ -254,10 +256,6 @@ async function processAntiLinkMessage({
     return false;
   }
 
-  // Usa a mensagem original para preservar metadados que possam estar nos
-  // envelopes externos; content continua disponível como fallback legado.
-  const detectionContent = rawMessage || content;
-  const mensagemPagamento = isPaymentMessageContent(detectionContent);
   const extractionDiagnostics = {};
   const textoInterno = extractMessageTextForLinkDetection(
     detectionContent,
@@ -309,7 +307,9 @@ async function processAntiLinkMessage({
         ? 'metadado-pagamento'
         : dominios.length
           ? 'url'
-          : 'nao-detectado';
+          : mensagemPagamento
+            ? 'conteudo-estruturado'
+            : 'nao-detectado';
 
   const camposAnalisados = [
     ...(Array.isArray(extractionDiagnostics.camposTextoExtraidos)
@@ -372,12 +372,14 @@ async function processAntiLinkMessage({
     deteccao: deteccaoAuditoria,
   });
 
-  const houveSinalDetectavel = dominios.length > 0 || violacaoAntiLinkGp;
+  const houveSinalDetectavel = mensagemPagamento || dominios.length > 0 || violacaoAntiLinkGp;
   registrarAuditoria({
     etapa: 'deteccao',
     acao: houveSinalDetectavel ? 'detectou' : 'analisou',
     resultado: houveSinalDetectavel ? 'sucesso' : 'ignorado',
-    motivo: houveSinalDetectavel ? 'sinais-de-link-ou-convite-detectados' : 'nenhum-sinal-de-link-detectado',
+    motivo: mensagemPagamento
+      ? 'mensagem-de-pagamento-detectada'
+      : houveSinalDetectavel ? 'sinais-de-link-ou-convite-detectados' : 'nenhum-sinal-de-link-detectado',
     deteccao: deteccaoAuditoria,
     analise: analiseAuditoria,
   });
@@ -620,6 +622,46 @@ async function processAntiLinkMessage({
       },
     });
     return false;
+  }
+
+  // Pagamentos nativos sao proibidos com o Anti-Link comum ligado,
+  // mesmo sem URL, independentemente do modo e da lista branca.
+  if (mensagemPagamento && antiLinkAtivo) {
+    const paymentRule = {
+      mode: 'ban',
+      filterTitle: 'Anti-Link (pagamento)',
+      reason: 'mensagem de pagamento proibida',
+      participant: participanteVerificado,
+      avisarFalha,
+      antiLinkAudit,
+      auditContext,
+      filterSources: ['anti-link'],
+    };
+    registrarAuditoria({
+      etapa: 'decisao',
+      acao: 'decidiu',
+      resultado: 'sucesso',
+      motivo: 'mensagem-de-pagamento-proibida-banimento-imediato',
+      deteccao: {
+        ...deteccaoAuditoria,
+        regra: 'anti-link-pagamento',
+      },
+      configuracao: configuracaoAuditoria,
+    });
+    if (deferConsequences) {
+      return [{
+        handled: true,
+        source: 'anti-link',
+        ...paymentRule,
+        participantJid: participanteVerificado.verifiedIdentity.participantJid,
+        identity: participanteVerificado.verifiedIdentity,
+      }];
+    }
+    await aplicarConsequencia({
+      sock, msg, jid, senderJid, alternateJids: senderAlternateJids,
+      resolveDisplayName, contactNames, ...paymentRule,
+    });
+    return true;
   }
 
   const deferredRequests = [];

@@ -182,6 +182,16 @@ test('só permite operações e comandos expressamente listados para moderadores
   assert.equal(h.service.isModeratorCommandAllowed('delete', 'quoted'), true);
   assert.equal(h.service.isModeratorCommandAllowed('filtros', 'read'), true);
   assert.equal(h.service.isModeratorCommandAllowed('antilink', 'read'), false);
+
+  assert.equal(h.service.isModeratorCommandAllowed('!rmfig', 'individual'), true);
+  assert.equal(h.service.isModeratorCommandAllowed('permfig', 'individual'), true);
+  assert.equal(h.service.isModeratorCommandAllowed('figbanidas', 'read'), true);
+  assert.equal(h.service.isModeratorCommandAllowed('fig', 'manage'), true);
+  assert.equal(h.service.isModeratorCommandAllowed('figadv', 'manage'), true);
+  assert.equal(h.service.isModeratorCommandAllowed('figban', 'manage'), true);
+  assert.equal(h.service.isModeratorCommandAllowed('rmfig', 'mass'), false);
+  assert.equal(h.service.isModeratorCommandAllowed('permfig', 'manage'), false);
+  assert.equal(h.service.isModeratorCommandAllowed('figbanidas', 'manage'), false);
 });
 
 test('autoriza apenas comandos e escopos permitidos; administradores reais mantêm acesso integral', async () => {

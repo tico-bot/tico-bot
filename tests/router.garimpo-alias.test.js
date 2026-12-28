@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const router = fs.readFileSync(path.resolve(__dirname, '../src/router.js'), 'utf8');
+const router = require('./helpers/router-source');
 const { handleMenuJogos } = require('../src/handlers/menus/jogos');
 const { handleMenuPrata } = require('../src/handlers/menus/prata');
 
@@ -35,7 +35,7 @@ test('os menus de jogos e Prata apresentam /garimpar e /minerar em linhas própr
 });
 
 test('o catálogo de minérios e o cooldown também orientam a usar /minerar', () => {
-  const catalogo = fs.readFileSync(path.resolve(__dirname, '../src/utils/garimpo.js'), 'utf8');
+  const catalogo = fs.readFileSync(path.resolve(__dirname, '../src/utils/economy/garimpo.js'), 'utf8');
   const handler = fs.readFileSync(path.resolve(__dirname, '../src/handlers/diversao/economia/garimpo.js'), 'utf8');
 
   assert.match(catalogo, /\$\{prefix\}minerar/);

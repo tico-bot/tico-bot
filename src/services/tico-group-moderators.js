@@ -25,6 +25,12 @@ const MODERATOR_COMMAND_POLICIES = Object.freeze({
   rmreporte: Object.freeze(['individual']),
   delete: Object.freeze(['quoted']),
   filtros: Object.freeze(['read']),
+  rmfig: Object.freeze(['individual']),
+  permfig: Object.freeze(['individual']),
+  figbanidas: Object.freeze(['read']),
+  fig: Object.freeze(['manage']),
+  figadv: Object.freeze(['manage']),
+  figban: Object.freeze(['manage']),
 });
 
 function normalizeModeratorJids(values) {

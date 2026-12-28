@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const { normalizarTextoFormatado } = require('../../helpers/texto-formatado');
 const assert = require('node:assert/strict');
 const stringWidth = require('string-width');
 const Usuario = require('../../../src/models/Usuario');
@@ -130,7 +131,7 @@ test('ADM não consegue reportar a si mesmo mesmo quando a mensagem chega como L
   await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
 
   assert.equal(incremented, false);
-  assert.match(h.replies.at(-1).text, /não pode se reportar/);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /não pode se reportar/);
 });
 
 test('ADM pode usar /rmreporte em outro membro', async t => {
@@ -163,7 +164,7 @@ test('ADM não consegue remover a própria advertência usando /rmreporte', asyn
   await handleRemoverReporte(h.sock, h.msg, h.content, group, {}, bot);
 
   assert.equal(updated, false);
-  assert.match(h.replies.at(-1).text, /não pode remover suas próprias advertências/);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /não pode remover suas próprias advertências/);
 });
 
 test('ADM pode usar /limparwarns em outro membro', async t => {
@@ -178,7 +179,7 @@ test('ADM pode usar /limparwarns em outro membro', async t => {
 
   assert.deepEqual(update[1], { $unset: { ['warnings.' + groupKey]: '' } });
   assertCabecalhoModeracao(h.replies.at(-1).text, '🧹 ADVERTÊNCIAS ZERADAS');
-  assert.match(h.replies.at(-1).text, /foram totalmente zeradas/);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /foram totalmente zeradas/);
 });
 
 test('ADM não consegue limpar as próprias advertências individualmente', async t => {
@@ -197,7 +198,7 @@ test('ADM não consegue limpar as próprias advertências individualmente', asyn
   await handleLimparWarns(h.sock, h.msg, h.content, group, bot);
 
   assert.equal(updated, false);
-  assert.match(h.replies.at(-1).text, /não pode limpar suas próprias advertências/);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /não pode limpar suas próprias advertências/);
 });
 
 test('limparwarns @all preserva advertências do próprio administrador', async t => {
@@ -220,7 +221,7 @@ test('limparwarns @all preserva advertências do próprio administrador', async 
     idWhatsApp: { $nin: [adminLid, admin] },
   });
   assertCabecalhoModeracao(h.replies.at(-1).text, '🧹 ADVERTÊNCIAS ZERADAS');
-  assert.match(h.replies.at(-1).text, /As suas foram preservadas/);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /As suas foram preservadas/);
 });
 
 test('segunda advertência utiliza o cabeçalho compacto aprovado', async t => {
@@ -233,7 +234,7 @@ test('segunda advertência utiliza o cabeçalho compacto aprovado', async t => {
   await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
 
   assertCabecalhoModeracao(h.replies.at(-1).text, '⚠️ SEGUNDA ADVERTÊNCIA');
-  assert.match(h.replies.at(-1).text, /2\/3/u);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /2\/3/u);
 });
 
 test('terceira advertência confirmada usa o cabeçalho de participante removido', async t => {
@@ -246,7 +247,7 @@ test('terceira advertência confirmada usa o cabeçalho de participante removido
   await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
 
   assertCabecalhoModeracao(h.replies.at(-1).text, '🚫 PARTICIPANTE REMOVIDO');
-  assert.match(h.replies.at(-1).text, /3 advertências acumuladas/u);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /3 advertências acumuladas/u);
 });
 
 test('falha ao remover na terceira advertência é identificada sem anunciar remoção', async t => {
@@ -260,7 +261,7 @@ test('falha ao remover na terceira advertência é identificada sem anunciar rem
   await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
 
   assertCabecalhoModeracao(h.replies.at(-1).text, '⚠️ FALHA NA REMOÇÃO');
-  assert.match(h.replies.at(-1).text, /precisa ser administrador/u);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /precisa ser administrador/u);
   assert.doesNotMatch(h.replies.at(-1).text, /PARTICIPANTE REMOVIDO/u);
 });
 
@@ -272,8 +273,8 @@ test('ajuda de /reportar utiliza o cabeçalho compacto oficial', async t => {
   await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
 
   assertCabecalhoModeracao(h.replies.at(-1).text, '⚠️ ADVERTIR PARTICIPANTE');
-  assert.match(h.replies.at(-1).text, /COMO USAR/u);
-  assert.match(h.replies.at(-1).text, /Ao acumular três advertências/u);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /COMO USAR/u);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /Ao acumular três advertências/u);
 });
 
 test('ajuda de /rmreporte utiliza o cabeçalho compacto oficial', async t => {
@@ -284,7 +285,7 @@ test('ajuda de /rmreporte utiliza o cabeçalho compacto oficial', async t => {
   await handleRemoverReporte(h.sock, h.msg, h.content, group, {}, bot);
 
   assertCabecalhoModeracao(h.replies.at(-1).text, '↩️ REMOVER ADVERTÊNCIA');
-  assert.match(h.replies.at(-1).text, /COMO USAR/u);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /COMO USAR/u);
 });
 
 test('consulta sem advertências utiliza o cabeçalho aprovado', async t => {
@@ -304,5 +305,5 @@ test('ajuda de /limparwarns utiliza o cabeçalho compacto oficial', async t => {
   await handleLimparWarns(h.sock, h.msg, h.content, group, bot);
 
   assertCabecalhoModeracao(h.replies.at(-1).text, '🧹 LIMPAR ADVERTÊNCIAS');
-  assert.match(h.replies.at(-1).text, /@all/u);
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /@all/u);
 });

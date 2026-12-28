@@ -7,6 +7,7 @@
     "build": "npm install && node --max-http-header-size=65536 src/scripts/install-ytdlp.js && node --max-http-header-size=65536 src/scripts/install-tiktok-gallery-dl.js",
     "start": "node --max-http-header-size=65536 src/bot.js",
     "dev": "node --max-http-header-size=65536 --watch src/bot.js",
+    "test:core": "node --test --test-force-exit --test-concurrency=4 tests/architecture.regression.test.js tests/handlers/diversao/persistencia.regression.test.js tests/handlers/grupo/moderacao.admin.test.js tests/handlers/grupo/moderacao.warnings.test.js tests/services/tico-group-access-policy.test.js tests/routes/api.user-me-messages.test.js tests/bot.startup.test.js tests/services/tico-runtime.test.js tests/services/tico-router/command-text.test.js tests/services/tico-router/group-config-cache.test.js tests/handlers/diversao/pesca.reward.test.js tests/handlers/diversao/pesca.ui.test.js",
     "test:security": "node --test tests/handlers/utilidade/downloads.security.test.js",
     "test:ytdlp": "node --test tests/handlers/utilidade/downloads.ytdlp.test.js tests/services/tico-queue/youtube.test.js",
     "test:queue": "node --test tests/services/tico-queue/youtube.test.js",

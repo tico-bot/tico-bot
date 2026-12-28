@@ -200,9 +200,7 @@ test('uma categoria abre apenas os menus associados a ela e oferece retorno', as
   };
   assert.equal(extractInteractiveCommand(respostaLojaSementes), '/lojasementes');
 
-  const routerSource = fs.readFileSync(require('node:path').resolve(
-    __dirname, '../../../src/router.js'
-  ), 'utf8');
+  const routerSource = require('../../helpers/router-source');
   assert.match(routerSource, /matchCmd\(cmdWord, 'lojasementes'\)[\s\S]{0,240}handleLojaSementes/u);
 });
 

@@ -30,13 +30,13 @@ function registerProcessGuards({
         if (typeof gracefulShutdown === 'function') {
           await gracefulShutdown(signal);
         } else {
-          saveData();
+          await saveData();
           await releaseLock();
         }
       } catch (error) {
         exitCode = 1;
         logger.error('[Process] Falha durante o encerramento gracioso:', error?.stack || error?.message || error);
-        try { saveData(); } catch (saveError) {
+        try { await saveData(); } catch (saveError) {
           logger.error('[Process] Falha ao persistir dados no encerramento:', saveError?.message || saveError);
         }
         try { await releaseLock(); } catch (lockError) {

@@ -13,7 +13,6 @@ function createAsyncTtlCache(options = {}) {
     : () => options.cache instanceof Map ? options.cache : defaultCache;
   const defaultCache = new Map();
   const pending = new Map();
-  const generations = new Map();
 
   const readValue = typeof options.readValue === 'function'
     ? options.readValue
@@ -55,9 +54,8 @@ function createAsyncTtlCache(options = {}) {
       return Promise.resolve(readValue(currentEntry));
     }
 
-    const generation = generations.get(key) || 0;
     const active = pending.get(key);
-    if (active && active.generation === generation) return active.promise;
+    if (active) return active;
 
     const staleOnError = requestOptions.staleOnError === undefined
       ? defaultStaleOnError
@@ -66,7 +64,7 @@ function createAsyncTtlCache(options = {}) {
     const promise = Promise.resolve()
       .then(loader)
       .then(value => {
-        if ((generations.get(key) || 0) === generation && shouldCache(value, key)) {
+        if (pending.get(key) === promise && shouldCache(value, key)) {
           getStore().set(key, createEntry(value, now()));
         }
         return value;
@@ -78,37 +76,30 @@ function createAsyncTtlCache(options = {}) {
           } catch {}
         }
 
-        const stillCurrent = (generations.get(key) || 0) === generation;
+        const stillCurrent = pending.get(key) === promise;
         if (staleOnError && hasEntry && stillCurrent) {
           return readValue(currentEntry);
         }
         throw error;
       })
       .finally(() => {
-        if (pending.get(key)?.promise === promise) pending.delete(key);
+        if (pending.get(key) === promise) pending.delete(key);
       });
 
-    pending.set(key, { generation, promise });
+    // A promessa identifica esta carga. Invalidar solta também a referência à chave.
+    pending.set(key, promise);
     return promise;
   }
 
   function invalidate(key) {
     const store = getStore();
     const removed = store.delete(key);
-    const hadPending = pending.has(key);
-    if (removed || hadPending) {
-      generations.set(key, (generations.get(key) || 0) + 1);
-      pending.delete(key);
-    }
+    pending.delete(key);
     return removed;
   }
 
   function clear() {
     const store = getStore();
-    const keys = new Set([...store.keys(), ...pending.keys()]);
-    for (const key of keys) {
-      generations.set(key, (generations.get(key) || 0) + 1);
-    }
     const removed = store.size;
     store.clear();
     pending.clear();

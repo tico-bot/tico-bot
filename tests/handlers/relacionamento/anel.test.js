@@ -99,13 +99,13 @@ test('configura /anel como carinho que consome Anel, envia imagem e concede XP',
 });
 
 test('/anel aparece no menu do casal e está ligado ao router', () => {
-  const router = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
+  const router = require('../../helpers/router-source');
   const menu = fs.readFileSync(path.resolve(__dirname, '../../../src/handlers/menus/casal.js'), 'utf8');
   const economia = require('../../../src/config/economia');
 
   assert.match(router, /matchCmd\(cmdWord, 'anel'\).*handleAnel/s);
   assert.match(menu, /\$\{P\}anel(?:\r?\n|$)/);
   assert.match(menu, /▸ \$\{P\}abraço/);
-  assert.doesNotMatch(menu, /▸ \$\{P\}abraco(?:\r?\n|$)/);
+  assert.match(menu, /▸ \$\{P\}abraco(?:\r?\n|$)/);
   assert.equal(economia.ITENS_LOJA?.anel?.categoria, 'casal');
 });

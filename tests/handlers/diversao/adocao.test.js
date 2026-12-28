@@ -249,10 +249,7 @@ test('o anúncio de nascimento vem do novo handler e usa o título curto', async
 test('!familia é exportado, encaminhado pelo Router e listado no menu sem handler legado', () => {
   const diversaoHandler = require('../../../src/handlers/diversao');
   const familiaHandler = require('../../../src/handlers/familia');
-  const routerSource = fs.readFileSync(
-    path.resolve(__dirname, '../../../src/router.js'),
-    'utf8'
-  );
+  const routerSource = require('../../helpers/router-source');
   const menuSource = fs.readFileSync(
     path.resolve(__dirname, '../../../src/handlers/menus/casal.js'),
     'utf8'

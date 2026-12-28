@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+require('../../helpers/grupo-com-assinatura')();
 const stringWidth = require('string-width');
 const router = require('../../../src/router');
 const GrupoConfig = require('../../../src/models/GrupoConfig');

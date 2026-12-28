@@ -1,11 +1,11 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { getAlternateSenderJids } = require('../../utils/identity');
 const FigurinhaBanida = require('../../models/FigurinhaBanida');
 const { unwrapMessageContent } = require('../../utils/message-content');
-const { getAlternateSenderJids } = require('../../utils/identity');
-const { isAdmin } = require('./helpers');
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
+const { verificarPermissaoGestaoFigurinhas } = require('./figurinha-permissoes');
 const { formatarData: formatarDataBrasilia } = require('../../utils/tempo');
 const { sendNativeFlowList } = require('../utilidade/play-interactive');
 const {
@@ -64,16 +64,6 @@ function gerarCodigoCurto() {
   return crypto.randomBytes(4).toString('hex');
 }
 
-async function verificarAdmin(sock, msg, jid) {
-  if (typeof jid !== 'string' || !jid.endsWith('@g.us')) {
-    return { permitido: false, motivo: 'grupo' };
-  }
-  const remetente = msg?.key?.participant;
-  const alternativos = getAlternateSenderJids(msg);
-  const permitido = await isAdmin(sock, jid, remetente, alternativos, { forceRefresh: true })
-    .catch(() => false);
-  return { permitido, motivo: permitido ? null : 'admin' };
-}
 
 async function enviarCartao(sock, msg, jid, titulo, linhas, modoInterface = 'tradicional', options = {}) {
   const texto = montarCartao(titulo, linhas, options);
@@ -90,7 +80,7 @@ async function enviarCartaoDesbanir(sock, msg, jid, titulo, linhas) {
 async function enviarErroDePermissao(sock, msg, jid, motivo) {
   const linhas = motivo === 'grupo'
     ? ['Este comando só pode ser utilizado dentro de um grupo.']
-    : ['Apenas administradores deste grupo podem gerir as figurinhas banidas.'];
+    : ['Apenas administradores ou moderadores autorizados deste grupo podem gerir as figurinhas banidas.'];
   return enviarCartao(sock, msg, jid, '⛔ ACESSO NÃO AUTORIZADO', linhas);
 }
 
@@ -175,7 +165,9 @@ async function moderarFigurinhaBanida(sock, msg, content, jid) {
 }
 
 async function handleFigBanir(sock, msg, content, jid, prefix = '/') {
-  const acesso = await verificarAdmin(sock, msg, jid);
+  const acesso = await verificarPermissaoGestaoFigurinhas({
+    sock, msg, jid, command: 'rmfig', operation: 'individual',
+  });
   if (!acesso.permitido) return enviarErroDePermissao(sock, msg, jid, acesso.motivo);
 
   const identificada = extrairFigurinhaRespondida(content, msg);
@@ -231,7 +223,9 @@ async function localizarBanimento(idGrupo, identificador) {
 }
 
 async function handleFigDesbanir(sock, msg, content, jid, args = '', prefix = '/') {
-  const acesso = await verificarAdmin(sock, msg, jid);
+  const acesso = await verificarPermissaoGestaoFigurinhas({
+    sock, msg, jid, command: 'permfig', operation: 'individual',
+  });
   if (!acesso.permitido) return enviarErroDePermissao(sock, msg, jid, acesso.motivo);
 
   try {
@@ -304,7 +298,9 @@ function montarLinhasLista(registros, inicio, total, pagina, totalPaginas, prefi
 }
 
 async function handleFigBanidas(sock, msg, jid, args = '', prefix = '/', modoInterface = 'tradicional') {
-  const acesso = await verificarAdmin(sock, msg, jid);
+  const acesso = await verificarPermissaoGestaoFigurinhas({
+    sock, msg, jid, command: 'figbanidas', operation: 'read',
+  });
   if (!acesso.permitido) return enviarErroDePermissao(sock, msg, jid, acesso.motivo);
 
   let total;

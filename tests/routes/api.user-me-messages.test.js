@@ -11,6 +11,8 @@ const jwt = require('jsonwebtoken');
 const Usuario = require('../../src/models/Usuario');
 const CarteiraGrupo = require('../../src/models/CarteiraGrupo');
 const LidMapping = require('../../src/models/LidMapping');
+const ContratoTrabalho = require('../../src/models/trabalho/ContratoTrabalho');
+const GrupoConfig = require('../../src/models/GrupoConfig');
 const apiRouter = require('../../src/routes/api');
 
 const pn = '5511999999999@s.whatsapp.net';
@@ -22,6 +24,8 @@ let server;
 let baseUrl;
 
 const originals = {
+  configFind: GrupoConfig.find,
+  contratoFind: ContratoTrabalho.find,
   usuarioFindOne: Usuario.findOne,
   usuarioFind: Usuario.find,
   carteiraFind: CarteiraGrupo.find,
@@ -66,7 +70,9 @@ Usuario.find = query => queryResult(
     : [],
 );
 
+GrupoConfig.find = () => queryResult([]);
 CarteiraGrupo.find = query => {
+  if (query.idWhatsApp === pn) return queryResult([{ idWhatsApp: pn, idGrupo, mensagens: 20, xp: 40, pet: null }]);
   if (Array.isArray(query?.idWhatsApp?.$in) && query.idWhatsApp.$in.includes(lid)) {
     const regex = query.idGrupo?.$regex;
     if (!regex || !regex.test(idGrupo)) return queryResult([]);
@@ -90,6 +96,12 @@ LidMapping.findOne = query => ({
   },
 });
 
+let aliasesConsultados;
+ContratoTrabalho.find = filtro => {
+  aliasesConsultados = filtro.funcionarioAliases.$in;
+  return queryResult([{ idGrupo, cargo: 'Analista', empresaNome: 'Exemplo' }]);
+};
+
 test.before(async () => {
   const app = express();
   app.use(express.json());
@@ -102,6 +114,8 @@ test.before(async () => {
 });
 
 test.after(async () => {
+  GrupoConfig.find = originals.configFind;
+  ContratoTrabalho.find = originals.contratoFind;
   Usuario.findOne = originals.usuarioFindOne;
   Usuario.find = originals.usuarioFind;
   CarteiraGrupo.find = originals.carteiraFind;
@@ -124,6 +138,8 @@ test('GET /user/me consolida mensagens e Quiz e recupera pet salvo somente na ca
   assert.equal(data.pet.name, 'Miau');
   assert.equal(data.pet.type, 'bolsonaro');
   assert.equal(data.pet.level, 3);
+  assert.ok(aliasesConsultados.includes(pn) && aliasesConsultados.includes(lid));
+  assert.equal(data.grupos.find(g => g.jid === idGrupo).empregoAtual, 'Analista — Exemplo');
 });
 
 test('GET /user/me does not expose private email through a temporary WhatsApp profile token', async () => {

@@ -113,7 +113,7 @@ test('o comando moedas está exportado, roteado e listado no menu de utilidades'
   const utilidade = require('../../../src/handlers/utilidade/index');
   assert.equal(typeof utilidade.handleCotacoes, 'function');
 
-  const routerSource = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
+  const routerSource = require('../../helpers/router-source');
   assert.match(routerSource, /matchCmd\(cmdWord, 'moedas'\)[\s\S]{0,140}handleCotacoes/);
 
   const menuSource = fs.readFileSync(path.resolve(__dirname, '../../../src/handlers/menus/utilidades.js'), 'utf8');

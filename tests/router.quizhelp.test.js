@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const router = fs.readFileSync(path.resolve(__dirname, '../src/router.js'), 'utf8');
+const router = require('./helpers/router-source');
 
 test('quiz ativo intercepta texto livre e respostas Native Flow validadas, sem capturar outros comandos', () => {
   assert.ok(router.includes("const respostaQuizInterativa = /^\\/quizresposta [a-d] [a-f0-9]{16}$/i.test(interactivePlayCommand)"));
@@ -50,7 +50,7 @@ test('a condição do estado ativo preserva os comandos e encaminha respostas in
 test('a rota chama o handler de ajuda antes dos comandos de quiz', () => {
   assert.match(
     router,
-    /if \(matchCmd\(cmdWord, 'quizhelp'\)\) \{ await diversaoHandler\.handleQuizHelp\(sock, msg, jid, getPrefix\(jid\)\); return; \}/
+    /if \(matchCmd\(cmdWord, 'quizhelp'\)\) \{\s*await diversaoHandler\.handleQuizHelp\(sock, msg, jid, getPrefix\(jid\)\);\s*return true;\s*\}/
   );
   assert.ok(
     router.indexOf("matchCmd(cmdWord, 'quizhelp')") < router.indexOf("matchCmd(cmdWord, 'quiz')"),

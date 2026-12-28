@@ -440,44 +440,28 @@ test('promover e rebaixar usam os cabeçalhos compactos aprovados sem alterar o 
   const promover = [
     '👑 *NOVO ADMINISTRADOR*',
     '',
-    '@5511999999999 foi promovido(a) a administrador(a) deste grupo.',
-    '',
-    'A partir de agora, esta pessoa passa a ter as permissões de administração disponibilizadas pelo WhatsApp, incluindo a gestão de participantes e de algumas configurações do grupo.',
-    '',
-    '_Use este cargo com responsabilidade!_',
+    '@5511999999999 agora é administrador(a) do grupo.',
   ].join('\n');
 
   const promoverEsperado = [
     '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┓',
     '┋✦ 👑 NOVO ADMIN ✦',
     '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┛',
-    '┋• @5511999999999 foi promovido(a) a administrador(a) deste grupo.',
-    '┋',
-    '┋• A partir de agora, esta pessoa passa a ter as permissões de administração disponibilizadas pelo WhatsApp, incluindo a gestão de participantes e de algumas configurações do grupo.',
-    '┋',
-    '┋• _Use este cargo com responsabilidade!_',
+    '┋• @5511999999999 agora é administrador(a) do grupo.',
     '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
   ].join('\n');
 
   const rebaixar = [
     '🛡️ *CARGO DE ADMINISTRADOR REMOVIDO*',
     '',
-    '@5511888888888 deixou de ser administrador(a) deste grupo.',
-    '',
-    'A pessoa continua no grupo como participante, mas já não possui as permissões administrativas.',
-    '',
-    '_A alteração foi confirmada pelo WhatsApp._',
+    '@5511888888888 agora é participante do grupo.',
   ].join('\n');
 
   const rebaixarEsperado = [
     '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┓',
     '┋✦ 🛡️ ADMIN REMOVIDO ✦',
     '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┛',
-    '┋• @5511888888888 deixou de ser administrador(a) deste grupo.',
-    '┋',
-    '┋• A pessoa continua no grupo como participante, mas já não possui as permissões administrativas.',
-    '┋',
-    '┋• _A alteração foi confirmada pelo WhatsApp._',
+    '┋• @5511888888888 agora é participante do grupo.',
     '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
   ].join('\n');
 

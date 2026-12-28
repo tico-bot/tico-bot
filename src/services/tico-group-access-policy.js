@@ -8,7 +8,7 @@ const ERROR_CACHE_TTL_MS = 3_000;
 const MAX_CACHE_ENTRIES = 500;
 const groupAccessCache = new Map();
 
-function storeCache(groupId, status, now, expiresAt = null, ttl = CACHE_TTL_MS) {
+function storeCache(cacheKey, status, now, expiresAt = null, ttl = CACHE_TTL_MS) {
   if (groupAccessCache.size >= MAX_CACHE_ENTRIES) {
     for (const [key, entry] of groupAccessCache) {
       if (entry.cacheUntil <= now) groupAccessCache.delete(key);
@@ -21,7 +21,7 @@ function storeCache(groupId, status, now, expiresAt = null, ttl = CACHE_TTL_MS) 
   const cacheUntil = expiresAt
     ? Math.min(now + ttl, expiresAt)
     : now + ttl;
-  groupAccessCache.set(groupId, { status, cacheUntil });
+  groupAccessCache.set(cacheKey, { status, cacheUntil });
 }
 
 async function getGroupAccessStatus(groupId, options = {}) {
@@ -31,6 +31,11 @@ async function getGroupAccessStatus(groupId, options = {}) {
   if (typeof groupId !== 'string' || !groupId.endsWith('@g.us')) return 'unavailable';
   const instanceRole = String(options.instanceRole || process.env.TICO_INSTANCE_ROLE || 'primary')
     .trim().toLowerCase();
+  // Consultas com dependências injetadas não compartilham o cache de produção.
+  const useCache = options.skipCache !== true && !options.Subscription && !options.GroupConfig &&
+    !options.getCommunitySubscription && options.secondaryMongoUri === undefined;
+  const instanceId = String(options.instanceId ?? process.env.TICO_INSTANCE_ID ?? '').trim();
+  const cacheKey = groupId + ':' + JSON.stringify([instanceRole, instanceId]);
   if (instanceRole !== 'secondary' && isIncludedVipGroup(groupId)) return 'full';
 
   // Concessões vitalícias do Tico VIP Comunidade pertencem ao número principal.
@@ -41,15 +46,15 @@ async function getGroupAccessStatus(groupId, options = {}) {
       now: nowDate,
     });
     if (lifetimeCommunity?.lifetimeGrant === true) {
-      if (!options.Subscription && options.skipCache !== true) {
-        storeCache(groupId, 'full', now);
+      if (useCache) {
+        storeCache(cacheKey, 'full', now);
       }
       return 'full';
     }
   }
 
-  if (!options.Subscription && options.skipCache !== true) {
-    const cached = groupAccessCache.get(groupId);
+  if (useCache) {
+    const cached = groupAccessCache.get(cacheKey);
     if (cached && cached.cacheUntil > now) return cached.status;
   }
 
@@ -66,8 +71,8 @@ async function getGroupAccessStatus(groupId, options = {}) {
         if (configQuery && typeof configQuery.lean === 'function') configQuery = configQuery.lean();
         const config = await configQuery;
         if (config?.planoAcessoManual === 'vip') {
-          if (!options.Subscription && options.skipCache !== true) {
-            storeCache(groupId, 'full', now);
+          if (useCache) {
+            storeCache(cacheKey, 'full', now);
           }
           return 'full';
         }
@@ -96,8 +101,8 @@ async function getGroupAccessStatus(groupId, options = {}) {
       expiresAt > now
     );
     if (active) {
-      if (!options.Subscription && options.skipCache !== true) {
-        storeCache(groupId, 'full', now, expiresAt);
+      if (useCache) {
+        storeCache(cacheKey, 'full', now, expiresAt);
       }
       return 'full';
     }
@@ -106,7 +111,6 @@ async function getGroupAccessStatus(groupId, options = {}) {
     // secundário. O número principal nunca herda os dados ou os direitos
     // operacionais da instância dedicada.
     const secondaryUri = String(options.secondaryMongoUri ?? process.env.TICO_SECONDARY_MONGO_URI ?? '').trim();
-    const instanceId = String(options.instanceId ?? process.env.TICO_INSTANCE_ID ?? '').trim();
     let communitySubscription = null;
     if (instanceRole === 'secondary' && secondaryUri && instanceId) {
       const lookup = options.getCommunitySubscription ||
@@ -129,13 +133,13 @@ async function getGroupAccessStatus(groupId, options = {}) {
     );
     const status = communityActive ? 'full' : 'limited';
 
-    if (!options.Subscription && options.skipCache !== true) {
-      storeCache(groupId, status, now, communityActive ? communityExpiry : null);
+    if (useCache) {
+      storeCache(cacheKey, status, now, communityActive ? communityExpiry : null);
     }
     return status;
   } catch (error) {
-    if (!options.Subscription && options.skipCache !== true) {
-      storeCache(groupId, 'unavailable', now, null, ERROR_CACHE_TTL_MS);
+    if (useCache) {
+      storeCache(cacheKey, 'unavailable', now, null, ERROR_CACHE_TTL_MS);
     }
     console.error('[TicoAccess] Não foi possível verificar a assinatura do grupo:', error?.message || error);
     return 'unavailable';
@@ -143,8 +147,10 @@ async function getGroupAccessStatus(groupId, options = {}) {
 }
 
 function invalidateGroupAccessCache(groupId) {
-  if (groupId) groupAccessCache.delete(groupId);
-  else groupAccessCache.clear();
+  if (!groupId) return groupAccessCache.clear();
+  for (const key of groupAccessCache.keys()) {
+    if (key.startsWith(groupId + ':')) groupAccessCache.delete(key);
+  }
 }
 
 const FREE_GROUP_COMMANDS = Object.freeze([

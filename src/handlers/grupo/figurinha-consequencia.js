@@ -3,8 +3,9 @@
 const GrupoConfig = require('../../models/GrupoConfig');
 const Usuario = require('../../models/Usuario');
 const { getAlternateSenderJids, normalizarJidUsuario } = require('../../utils/identity');
-const { isAdmin, normalizeJidBase, isBotJid } = require('./helpers');
+const { normalizeJidBase, isBotJid } = require('./helpers');
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
+const { verificarPermissaoGestaoFigurinhas } = require('./figurinha-permissoes');
 
 const CAMPO_MODO = 'figurinhaBanidaConsequencia';
 const CAMPO_SISTEMA_ATIVO = 'figurinhaBanidaAtiva';
@@ -50,12 +51,12 @@ async function configurarSistemaFigurinhas(sock, msg, idGrupo, ativo, prefix = '
   }
   if (typeof ativo !== 'boolean') throw new TypeError('O estado do sistema deve ser booleano.');
 
-  const remetente = msg?.key?.participant;
-  const alternativos = getAlternateSenderJids(msg);
-  const permitido = await isAdmin(sock, idGrupo, remetente, alternativos, { forceRefresh: true });
-  if (!permitido) {
+  const acesso = await verificarPermissaoGestaoFigurinhas({
+    sock, msg, jid: idGrupo, command: 'fig', operation: 'manage',
+  });
+  if (!acesso.permitido) {
     return enviarCartao(sock, idGrupo, '⛔ ACESSO NÃO AUTORIZADO', [
-      'Apenas administradores deste grupo podem ligar ou desligar a fiscalização de figurinhas.',
+      'Apenas administradores ou moderadores autorizados deste grupo podem ligar ou desligar a fiscalização de figurinhas.',
     ], { quoted: msg });
   }
 
@@ -102,12 +103,13 @@ async function configurarConsequencia(sock, msg, idGrupo, modo, prefix = '!') {
     throw new TypeError('Modo de consequência inválido.');
   }
 
-  const remetente = msg?.key?.participant;
-  const alternativos = getAlternateSenderJids(msg);
-  const permitido = await isAdmin(sock, idGrupo, remetente, alternativos, { forceRefresh: true });
-  if (!permitido) {
+  const comando = modo === MODOS.BANIMENTO ? 'figban' : 'figadv';
+  const acesso = await verificarPermissaoGestaoFigurinhas({
+    sock, msg, jid: idGrupo, command: comando, operation: 'manage',
+  });
+  if (!acesso.permitido) {
     return enviarCartao(sock, idGrupo, '⛔ ACESSO NÃO AUTORIZADO', [
-      'Apenas administradores deste grupo podem alterar a consequência das figurinhas banidas.',
+      'Apenas administradores ou moderadores autorizados deste grupo podem alterar a consequência das figurinhas banidas.',
     ], { quoted: msg });
   }
 

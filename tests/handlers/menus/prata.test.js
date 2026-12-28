@@ -79,7 +79,7 @@ test('sistemaprata explica as formas de ganhar e usar Pratas', async () => {
 });
 
 test('roteador aceita !sistemaprata e mantém os aliases antigos', () => {
-  const router = fs.readFileSync(path.resolve(__dirname, '../../../src/router.js'), 'utf8');
+  const router = require('../../helpers/router-source');
   assert.match(
     router,
     /matchCmd\(cmdWord, 'sistemaprata'\)[\s\S]*?matchCmd\(cmdWord, 'sistemprata'\)[\s\S]*?matchCmd\(cmdWord, 'sistemgold'\)/

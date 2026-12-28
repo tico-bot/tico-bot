@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { compileFunction } = require('node:vm');
 const { spawnSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -16,6 +17,7 @@ const EXCLUDED_DIRS = new Set([
   'backup_antes_migracao',
   'dist',
   'coverage',
+  'logs',
 ]);
 const TEXT_EXTENSIONS = new Set([
   '.js', '.cjs', '.mjs', '.json', '.yaml', '.yml',
@@ -56,6 +58,7 @@ function walk(directory) {
     if (!entry.isFile()) continue;
 
     const file = path.join(directory, entry.name);
+    if (directory === ROOT && /^(?:data(?:\..*)?\.json|sound-sticker-memory\.json|.*_cookies\.txt)$/i.test(entry.name)) continue;
     const extension = path.extname(entry.name).toLowerCase();
     if (!TEXT_EXTENSIONS.has(extension)) continue;
 
@@ -86,6 +89,15 @@ function walk(directory) {
 
     if (extension === '.js' || extension === '.cjs' || extension === '.mjs') {
       scannedJavaScript++;
+      // Compila sem executar nem carregar dependências. O Node valida ESM e casos ambíguos.
+      if (extension !== '.mjs') {
+        try {
+          compileFunction(content, ['exports', 'require', 'module', '__filename', '__dirname'], { filename: file });
+          continue;
+        } catch {
+          // Confirmar o diagnóstico com o carregador nativo.
+        }
+      }
       const check = spawnSync(process.execPath, ['--check', file], {
         cwd: ROOT,
         encoding: 'utf8',

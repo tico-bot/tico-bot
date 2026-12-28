@@ -1360,6 +1360,8 @@ async function handleGivePesca(sock, msg, jid, caption) {
   }
 
   const mentionedJid = await resolverJidCarteira(rawMentioned, groupId);
+  const alvoNumero = String(mentionedJid || '').split('@')[0].split(':')[0];
+  if (!alvoNumero) return reply(sock, jid, msg, '⚠️ Não consegui identificar o destinatário.');
 
   // Compara a identidade real, resolvendo aliases PN/LID sem tratar os dígitos
   // de um LID como se fossem um número telefônico.
@@ -1438,47 +1440,42 @@ async function handleGivePesca(sock, msg, jid, caption) {
       );
     }
 
-    // ── Bloqueia give de vara se destinatário já tiver uma igual ─────────────
-    if (VARAS_PESCA[itemKey]) {
-      const carteiraAlvo = await CarteiraGrupo
-        .findOne({ idWhatsApp: mentionedJid, idGrupo: groupId })
-        .lean();
-
-      if (getQtdItem(carteiraAlvo, itemKey) > 0) {
-        // Estorna a retirada já feita do remetente
+    // Após o débito, tanto a consulta quanto o crédito podem falhar.
+    // O estorno fica fora da confirmação enviada ao WhatsApp.
+    const estornar = () => CarteiraGrupo.findOneAndUpdate(
+      { idWhatsApp: userId, idGrupo: groupId },
+      { $inc: { [`itensPesca.${itemKey}`]: qtd } }
+    );
+    let varaDuplicada = false;
+    try {
+      if (VARAS_PESCA[itemKey]) {
+        const carteiraAlvo = await CarteiraGrupo
+          .findOne({ idWhatsApp: mentionedJid, idGrupo: groupId })
+          .lean();
+        varaDuplicada = getQtdItem(carteiraAlvo, itemKey) > 0;
+      }
+      if (!varaDuplicada) {
         await CarteiraGrupo.findOneAndUpdate(
-          { idWhatsApp: userId, idGrupo: groupId },
-          { $inc: { [`itensPesca.${itemKey}`]: qtd } }
-        );
-        return reply(sock, jid, msg,
-          `⚠️ *@${alvoNumero} já possui ${info.nome}!*\n\n` +
-          `_Varas não acumulam. Item devolvido para você._`
+          { idWhatsApp: mentionedJid, idGrupo: groupId },
+          {
+            $setOnInsert: { idWhatsApp: mentionedJid, idGrupo: groupId },
+            $inc: { [`itensPesca.${itemKey}`]: qtd },
+          },
+          { upsert: true }
         );
       }
-    }
-
-    // ── Credita ao destinatário ───────────────────────────────────────────────
-    // upsert: true garante criação do documento caso o destinatário ainda
-    // não tenha registro neste grupo (ex: nunca pescou antes).
-    try {
-      await CarteiraGrupo.findOneAndUpdate(
-        { idWhatsApp: mentionedJid, idGrupo: groupId },
-        {
-          $setOnInsert: { idWhatsApp: mentionedJid, idGrupo: groupId },
-          $inc: { [`itensPesca.${itemKey}`]: qtd },
-        },
-        { upsert: true }
-      );
     } catch (erroCredito) {
-      // Não deixar o item desaparecer se a carteira do destinatário falhar.
-      await CarteiraGrupo.findOneAndUpdate(
-        { idWhatsApp: userId, idGrupo: groupId },
-        { $inc: { [`itensPesca.${itemKey}`]: qtd } }
-      );
+      await estornar();
       throw erroCredito;
     }
+    if (varaDuplicada) {
+      await estornar();
+      return reply(sock, jid, msg,
+        `⚠️ *@${alvoNumero} já possui ${info.nome}!*\n\n` +
+        `_Varas não acumulam. Item devolvido para você._`
+      );
+    }
 
-    const numeroAlvo    = alvoNumero;
     const qtdLabel      = qtd > 1 ? ` × ${qtd}` : '';
     const disponivelAnt = retirada.itensPesca instanceof Map
       ? (retirada.itensPesca.get(itemKey) ?? 0)
@@ -1489,7 +1486,7 @@ async function handleGivePesca(sock, msg, jid, caption) {
       text: montarCartaoPesca(
         `🎁 *ITEM TRANSFERIDO!* 🎁\n\n` +
         `📦 Item: *${info.nome}*${qtdLabel}\n` +
-        `➡️ Para: *@${numeroAlvo}*\n\n` +
+        `➡️ Para: *@${alvoNumero}*\n\n` +
         `━━━━━━━━━━━━━━━━\n` +
         `📊 Restante no seu inventário: *${restante}×*\n` +
         `_Use !inventariopesca para conferir seus itens._`

@@ -66,7 +66,6 @@ const { installTicoStickerMetadata } = require('./services/tico-media/sticker-me
 const antiDeleteService = require('./services/tico-security/anti-delete');
 const antiEditService = require('./services/tico-security/anti-edit');
 const { installGroupQueryCache, invalidateGroupQueryCache } = require('./utils/group-query-cache');
-const { invalidateGroupAccessCache } = require('./services/tico-group-access-policy');
 const { getGroupMetadataCached, invalidateGroupMetadataCached, clearGroupMetadataCache } = require('./handlers/grupo/helpers');
 const { saveData, stopPersistence, relacionamentos } = require('./utils/persistence');
 const Usuario = require('./models/Usuario');
@@ -83,7 +82,7 @@ const {
   setBotJid,
   contactNames,
 } = require('./router');
-const { createTicoSentinelaRuntime } = require('./services/tico-sentinela');
+const { createTicoSentinelaRuntime, normalizePairingPhoneNumber } = require('./services/tico-sentinela');
 const republicaScheduler = require('./handlers/republica');
 const { processarBemVindo }       = require('./handlers/grupo');
 const { shouldProcessMessageUpsert } = require('./handlers/utilidade/play-interactive');
@@ -124,6 +123,15 @@ const QR_CODE_FILE = path.resolve(__dirname, '..', TICO_INSTANCE_CONFIG.qrCodeFi
 
 let _botSock = null;
 let _sentinelaRuntime = null;
+const pendingPrimaryCredsSaves = new Set();
+
+async function waitForPrimaryCredsSaves() {
+  // Pode surgir outra actualização enquanto uma gravação anterior termina.
+  while (pendingPrimaryCredsSaves.size > 0) {
+    await Promise.all([...pendingPrimaryCredsSaves]);
+  }
+}
+
 let _instanceLockLost = false;
 let _gracefulShutdownRequested = false;
 let _instanceHeartbeatTimer = null;
@@ -157,7 +165,7 @@ async function startTicoSentinelaRuntime() {
     antiLinkAudit,
     antiDeleteService,
     antiEditService,
-    QRCode,
+    pairingPhoneNumber: process.env.TICO_SENTINELA_PHONE_NUMBER,
     Boom,
     DisconnectReason,
     logger: sentinelaLogger,
@@ -254,6 +262,7 @@ const runtimeShutdown = createFatalShutdown({
   releaseLock,
   processRef: process,
   beforeExit: async () => {
+    await waitForPrimaryCredsSaves();
     await stopTicoSentinelaRuntime();
     await cleanupManagedCommunityRuntime();
   },
@@ -298,6 +307,7 @@ registerProcessGuards({
     try { activeSocket?.end?.(new Error('Encerramento solicitado pelo gerenciador de instâncias.')); } catch (error) {
       console.error('[Runtime] Falha ao fechar o socket WhatsApp:', error?.message || error);
     }
+    await waitForPrimaryCredsSaves();
     await stopTicoSentinelaRuntime();
 
     saveData();
@@ -469,9 +479,15 @@ async function startBot() {
   _botSock = sock;
 
   sock.ev.on('creds.update', () => {
-    saveCreds().catch(error => {
-      encerrarPorFalhaDeEstado('não foi possível persistir as credenciais do WhatsApp', error);
-    });
+    // O EventEmitter não aguarda listeners assíncronos. Acompanhar as gravações
+    // permite que os encerramentos gracioso e preventivo esperem o MongoDB.
+    const pendingSave = Promise.resolve()
+      .then(() => saveCreds())
+      .catch(error => {
+        encerrarPorFalhaDeEstado('não foi possível persistir as credenciais do WhatsApp', error);
+      });
+    pendingPrimaryCredsSaves.add(pendingSave);
+    pendingSave.then(() => pendingPrimaryCredsSaves.delete(pendingSave));
   });
 
   // Popula o cache de nomes usado pelos comandos do Router.
@@ -516,15 +532,55 @@ async function startBot() {
 
   // Conexão
   let schedulersIniciados = false;
+  let pairingCodeRequested = false;
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
     if (qr) {
-      console.log('\n📱 Escaneie o QR Code:\n');
-      try {
-        console.log(await QRCode.toString(qr, { type: 'terminal', small: true }));
-        await QRCode.toFile(QR_CODE_FILE, qr, { width: 400 });
-      } catch (err) {
-        console.error('[QRCode] Erro ao gerar QR:', err.message);
+      if (TICO_INSTANCE_CONFIG.role === 'primary') {
+        if (state?.creds?.registered !== true && !pairingCodeRequested) {
+          pairingCodeRequested = true;
+          const pairingPhoneNumber = normalizePairingPhoneNumber(process.env.TICO_PRIMARY_PHONE_NUMBER);
+
+          if (!pairingPhoneNumber) {
+            console.error('[Tico Principal] Configure TICO_PRIMARY_PHONE_NUMBER no .env (número internacional, apenas dígitos) para gerar o código de pareamento.');
+          } else if (typeof sock.requestPairingCode !== 'function') {
+            console.error('[Tico Principal] Esta versão do Baileys não disponibiliza requestPairingCode().');
+          } else {
+            try {
+              const pairingCode = await sock.requestPairingCode(pairingPhoneNumber);
+              if (sock !== _botSock || _instanceLockLost || runtimeShutdown.isShuttingDown()) return;
+
+              const border = '═'.repeat(56);
+              const centralizar = value => {
+                const texto = String(value);
+                const espacos = Math.max(0, 56 - texto.length);
+                const esquerda = Math.floor(espacos / 2);
+                return '║' + ' '.repeat(esquerda) + texto + ' '.repeat(espacos - esquerda) + '║';
+              };
+              const codigoDestacado = 'CÓDIGO: ' + pairingCode;
+              const espacosCodigo = Math.max(0, 56 - codigoDestacado.length);
+              const esquerdaCodigo = Math.floor(espacosCodigo / 2);
+
+              console.log('\n\x1b[1;96m╔' + border + '╗\x1b[0m');
+              console.log('\x1b[1;96m' + centralizar('TICO PRINCIPAL — PAREAMENTO WHATSAPP') + '\x1b[0m');
+              console.log('\x1b[1;96m╠' + border + '╣\x1b[0m');
+              console.log('\x1b[1;97;42m' + ' '.repeat(esquerdaCodigo) + codigoDestacado + ' '.repeat(espacosCodigo - esquerdaCodigo) + '\x1b[0m');
+              console.log('\x1b[1;96m╚' + border + '╝\x1b[0m');
+              console.log('\x1b[1;97mWhatsApp > Dispositivos conectados > Conectar dispositivo > Conectar com número de telefone.\x1b[0m');
+              console.log('\x1b[1;93mO código será mostrado neste terminal para introdução no telemóvel da conta principal.\x1b[0m\n');
+            } catch (err) {
+              console.error('[Tico Principal] Erro ao solicitar o código de pareamento:', err?.message || err);
+            }
+          }
+        }
+      } else {
+        console.log('\n📱 Escaneie o QR Code:\n');
+        try {
+          console.log(await QRCode.toString(qr, { type: 'terminal', small: true }));
+          await QRCode.toFile(QR_CODE_FILE, qr, { width: 400 });
+        } catch (err) {
+          console.error('[QRCode] Erro ao gerar QR:', err.message);
+        }
       }
     }
 
@@ -552,6 +608,7 @@ async function startBot() {
 
       if (code === DisconnectReason.connectionReplaced) {
         console.error('🚨 CONEXÃO SUBSTITUÍDA (440). Parando...');
+        await waitForPrimaryCredsSaves();
         await stopTicoSentinelaRuntime();
         await releaseLock();
         process.exit(1);
@@ -566,17 +623,20 @@ async function startBot() {
           iniciarBotProtegido();
         }, delay);
       } else {
-        console.log('🚪 Sessão encerrada no WhatsApp (loggedOut - 401). Limpando credenciais...');
+        console.error(
+          '🚪 Sessão encerrada no WhatsApp (loggedOut - 401). ' +
+          'As credenciais do Tico Principal foram preservadas; a limpeza exige solicitação explícita.',
+        );
+        await waitForPrimaryCredsSaves();
         await stopTicoSentinelaRuntime();
-        try {
-          await clearMongoAuthState();
-        } catch (error) {
-          encerrarPorFalhaDeEstado('não foi possível limpar a sessão invalidada com segurança', error);
-          return;
-        }
         saveData();
+        stopPersistence();
+        await cleanupManagedCommunityRuntime();
         await releaseLock();
-        console.log('\n⚠️ Credenciais resetadas com sucesso! Execute "npm start" para gerar um novo QR Code.\n');
+        await mongoose.disconnect();
+        console.error(
+          '[Tico Principal] Reconexão automática suspensa. Não será gerado novo código nem apagada a sessão automaticamente.',
+        );
         process.exit(0);
       }
     }
@@ -730,52 +790,9 @@ module.exports = {
 };
 
 // ─── Servidor Web ─────────────────────────────────────────────────────────────
-const express = require('express');
-const app     = express();
-const port    = process.env.PORT || 3000;
-
-app.set('trust proxy', 1);
-app.disable('x-powered-by');
-
-app.use(require('./services/tico-security/cors').corsMiddleware);
-
-app.use(express.json({ limit: '1mb' }));
-
-const { createInternalBotRouter } = require('./routes/internal-bot');
-app.use('/internal/bot', createInternalBotRouter({
-  getBotSock,
-  synchronizeGroups: async sock => {
-    const { rodarAtualizacao } = require('./scripts/atualizarGrupos');
-    await rodarAtualizacao(sock, { forceFresh: true });
-  },
-  invalidateGroupConfigCache: jid => {
-    require('./router').invalidateGrupoConfigCache(jid);
-    invalidateGroupAccessCache(jid);
-  },
-  setWelcome: (jid, text) => require('./handlers/grupo').setBemVindo(jid, text),
-}));
-
-app.get('/', (req, res) => res.send('Bot Online!'));
-
-try {
-  const apiRouter = require('./routes/api');
-  app.use('/api', apiRouter);
-  console.log('✅ API router carregado com sucesso');
-} catch (err) {
-  console.error('❌ ERRO AO CARREGAR API ROUTER:', err);
-}
-
-app.use('/api', (req, res) => {
-  res.status(404).json({ error: 'Rota não encontrada.' });
-});
-
-app.use((err, req, res, next) => {
-  if (err.type === 'entity.parse.failed') {
-    return res.status(400).json({ error: 'JSON inválido no corpo da requisição.' });
-  }
-  console.error('[Servidor Web] Erro não tratado:', err);
-  return res.status(500).json({ error: 'Erro interno do servidor.' });
-});
+const { createApp } = require('./routes/app');
+const app = createApp({ getBotSock });
+const port = process.env.PORT || 3000;
 
 if (TICO_INSTANCE_CONFIG.role === 'primary' || process.env.TICO_INSTANCE_WEB_SERVER === '1') {
   app.listen(port, () => console.log(`🌐 Servidor web do bot rodando na porta ${port}`));

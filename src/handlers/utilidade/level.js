@@ -4,7 +4,7 @@ const path                  = require('path');
 const CarteiraGrupo         = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
 const GrupoConfig           = require(path.join(__dirname, '..', '..', 'models', 'GrupoConfig'));
 const { resolverJidCarteira } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
-const { resolveDisplayName, getParticipantJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
+const { resolveDisplayName, getParticipantJids, resolveIdentityAliases } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { normalizarJidComDominio, normalizarJidUsuario } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 
 // ─────────────────────────────────────────────────────────────────────────

@@ -14,10 +14,12 @@ const {
   handleFigBanidas,
 } = require('../../../src/handlers/grupo/figurinha-banidas');
 const { extractInteractiveCommand } = require('../../../src/handlers/utilidade/play-interactive');
+const { invalidateGrupoConfigCache } = require('../../../src/services/tico-router/group-config-cache');
 
 const GRUPO_A = '120363111111111111@g.us';
 const GRUPO_B = '120363222222222222@g.us';
 const ADMIN = '5511888888888@s.whatsapp.net';
+const MODERADOR = '5511999999999@s.whatsapp.net';
 const HASH = Buffer.alloc(32, 7);
 const HASH_HEX = HASH.toString('hex');
 
@@ -103,7 +105,7 @@ function mockarModelo() {
   };
 }
 
-function criarContexto(grupo = GRUPO_A, hash = HASH) {
+function criarContexto(grupo = GRUPO_A, hash = HASH, { remetente = ADMIN, admin = true } = {}) {
   const sticker = { fileSha256: hash };
   const quotedMessage = { stickerMessage: sticker };
   const content = {
@@ -113,16 +115,21 @@ function criarContexto(grupo = GRUPO_A, hash = HASH) {
     },
   };
   const msg = {
-    key: { remoteJid: grupo, participant: ADMIN, id: 'cmd-' + grupo },
+    key: { remoteJid: grupo, participant: remetente, id: 'cmd-' + grupo },
     message: content,
-    pushName: 'Admin de teste',
+    pushName: 'Participante de teste',
   };
   const respostas = [];
   const relays = [];
   const sock = {
     user: { id: '5511777777777@s.whatsapp.net' },
     async groupMetadata() {
-      return { participants: [{ id: ADMIN, admin: 'admin' }] };
+      return {
+        participants: [{
+          id: remetente,
+          ...(admin ? { admin: 'admin' } : {}),
+        }],
+      };
     },
     async sendMessage(jid, payload, options) {
       respostas.push({ jid, payload, options });
@@ -272,13 +279,12 @@ test('lista interactiva oferece desbanimento e não expõe hashes', async t => {
   await handleFigBanir(h.sock, h.msg, h.content, GRUPO_A, '/');
   await handleFigBanidas(h.sock, h.msg, GRUPO_A, '', '/', 'interativo');
 
-  const interactive = h.relays.at(-1).message.interactiveMessage;
-  const params = JSON.parse(interactive.nativeFlowMessage.buttons[0].buttonParamsJson);
-  const row = params.sections[0].rows[0];
+  const interactive = h.respostas.at(-1).payload.interactive;
+  const row = interactive.nativeFlow.buttons[0].sections[0].rows[0];
   const registro = [...banco.armazenamento.values()][0];
   assert.equal(row.id, 'tico:figban:desbanir:' + registro.codigo);
-  assert.doesNotMatch(JSON.stringify(params), new RegExp(HASH_HEX));
-  assert.match(interactive.body.text, /FIGURINHAS BANIDAS/);
+  assert.doesNotMatch(JSON.stringify(interactive), new RegExp(HASH_HEX));
+  assert.match(interactive.body, /FIGURINHAS BANIDAS/);
 });
 
 test('respostas interactivas convertem-se nos comandos da lista de bloqueio', () => {
@@ -290,6 +296,49 @@ test('respostas interactivas convertem-se nos comandos da lista de bloqueio', ()
   assert.equal(extractInteractiveCommand(resposta('tico:figban:desbanir:deadbeef')), '/permfig deadbeef');
   assert.equal(extractInteractiveCommand(resposta('tico:figban:pagina:2')), '/figbanidas 2');
   assert.equal(extractInteractiveCommand(resposta('tico:figban:desbanir:inválido')), '');
+});
+
+test('moderador Tico pode bloquear, consultar e desbloquear figurinhas banidas', async t => {
+  const banco = mockarModelo();
+  t.after(() => {
+    banco.restaurar();
+    invalidateGrupoConfigCache(GRUPO_A);
+  });
+  banco.configuracoes.set(GRUPO_A, {
+    idGrupo: GRUPO_A,
+    moderadores: [MODERADOR],
+  });
+  invalidateGrupoConfigCache(GRUPO_A);
+
+  const h = criarContexto(GRUPO_A, HASH, { remetente: MODERADOR, admin: false });
+  await handleFigBanir(h.sock, h.msg, h.content, GRUPO_A, '/');
+
+  assert.equal(await isFigurinhaBanida(GRUPO_A, HASH), true);
+  const registro = [...banco.armazenamento.values()][0];
+  assert.ok(registro);
+
+  await handleFigBanidas(h.sock, h.msg, GRUPO_A, '', '/', 'interativo');
+  assert.ok(h.respostas.at(-1)?.payload?.interactive?.nativeFlow, 'o moderador deve poder consultar a lista interactiva');
+
+  await handleFigDesbanir(h.sock, h.msg, {}, GRUPO_A, registro.codigo, '/');
+  assert.equal(await isFigurinhaBanida(GRUPO_A, HASH), false);
+  assert.match(h.respostas.at(-1).payload.text, /FIGURINHA DESBANIDA/u);
+});
+
+test('membro sem cargo de moderador continua sem acesso à gestão de figurinhas banidas', async t => {
+  const banco = mockarModelo();
+  t.after(() => {
+    banco.restaurar();
+    invalidateGrupoConfigCache(GRUPO_A);
+  });
+  banco.configuracoes.set(GRUPO_A, { idGrupo: GRUPO_A, moderadores: [] });
+  invalidateGrupoConfigCache(GRUPO_A);
+
+  const h = criarContexto(GRUPO_A, HASH, { remetente: MODERADOR, admin: false });
+  await handleFigBanir(h.sock, h.msg, h.content, GRUPO_A, '/');
+
+  assert.equal(await isFigurinhaBanida(GRUPO_A, HASH), false);
+  assert.match(h.respostas.at(-1).payload.text, /ACESSO NÃO AUTORIZADO/u);
 });
 
 test('modelo exige grupo, hash, código e administrador válidos', () => {
