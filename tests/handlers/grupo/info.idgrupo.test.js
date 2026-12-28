@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
+const CarteiraGrupo = require('../../../src/models/CarteiraGrupo');
 const Usuario = require('../../../src/models/Usuario');
 const LidMapping = require('../../../src/models/LidMapping');
 const { envolverSocketTico } = require('../../../src/handlers/diversao/tico-ui');
@@ -173,7 +174,7 @@ test('/adv usa cabeçalho compacto ao mostrar advertências activas', async () =
   }
 });
 
-test('/rankativo soma categorias, une PN/LID e oculta ex-membros e outros grupos', async () => {
+test('/rankativo usa mensagens persistentes, une PN/LID e oculta ex-membros e outros grupos', async (t) => {
   const jid = '120363000000000109@g.us';
   const membroPn = '5511999999999@s.whatsapp.net';
   const membroLid = '123456789012345@lid';
@@ -193,6 +194,16 @@ test('/rankativo soma categorias, une PN/LID e oculta ex-membros e outros grupos
         ],
       };
     },
+  });
+  t.mock.method(CarteiraGrupo, 'find', ({ idGrupo }) => {
+    assert.equal(idGrupo, jid);
+    return { select() { return this; }, lean: async () => [
+      { idWhatsApp: membroPn, idGrupo: jid, mensagens: 100 },
+      { idWhatsApp: membroLid, idGrupo: jid, mensagens: 90 },
+      { idWhatsApp: segundoMembro, idGrupo: jid, mensagens: 60 },
+      { idWhatsApp: exMembro, idGrupo: jid, mensagens: 999 },
+      { idWhatsApp: membroPn, idGrupo: outroGrupo, mensagens: 9999 },
+    ] };
   });
   const activity = new Map([
     [jid + '|' + membroPn, {
@@ -239,7 +250,13 @@ test('/rankativo soma categorias, une PN/LID e oculta ex-membros e outros grupos
     assert.ok(juntarContinuacoesVisuais(texto).includes('┋✦ 📊 RANKING DE ATIVIDADE ✦'));
     assert.ok(juntarContinuacoesVisuais(texto).includes('Felipe'));
     assert.ok(juntarContinuacoesVisuais(texto).includes('Bella'));
-    assert.ok(juntarContinuacoesVisuais(texto).includes('75 atividades'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('100 mensagens'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('Atividades detalhadas: 75'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('60 mensagens'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('Mensagens contabilizadas: *160*'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('Atividades detalhadas: 75'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('60 mensagens'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('Mensagens contabilizadas: *160*'));
     assert.ok(juntarContinuacoesVisuais(texto).includes('🤖 11 cmd'));
     assert.ok(juntarContinuacoesVisuais(texto).includes('😄 6 fig'));
     assert.ok(juntarContinuacoesVisuais(texto).includes('📈 RESUMO DOS 10 PRIMEIROS'));
@@ -251,15 +268,17 @@ test('/rankativo soma categorias, une PN/LID e oculta ex-membros e outros grupos
   }
 });
 
-test('/rankativo exibe aviso quando ainda não existem atividades', async () => {
+test('/rankativo exibe aviso quando ainda não existem atividades', async (t) => {
   const jid = '120363000000000110@g.us';
+  t.mock.method(CarteiraGrupo, 'find', () => ({ select() { return this; }, lean: async () => [] }));
   const sent = [];
   const sock = envolverSocketTico({
     async sendMessage(...args) { sent.push(args); },
   });
 
+  sock.groupMetadata = async () => ({ participants: [] });
   await handleRankingAtividade(sock, { key: { remoteJid: jid }, message: {} }, jid, new Map(), {});
 
   assert.equal(sent.length, 1);
-  assert.match(juntarContinuacoesVisuais(sent[0][1].text), /Ainda não existem atividades registradas neste grupo/u);
+  assert.match(juntarContinuacoesVisuais(sent[0][1].text), /Ainda não existem atividades de membros atuais para exibir/u);
 });
