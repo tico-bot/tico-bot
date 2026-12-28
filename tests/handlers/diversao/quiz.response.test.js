@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const {
   mensagemQuizAcerto,
   mensagemQuizErro,
@@ -29,18 +30,18 @@ test('a mensagem de acerto usa o cartão compacto e destaca pontos e recompensa'
     incentivoDiario: { acertos: 2, meta: 3, bonusConcedido: false },
   });
 
-  assert.match(mensagem, /^┏━ 🏆 RESPOSTA CERTA! ━┓/);
-  assert.doesNotMatch(mensagem, /🔥 Tico 🔥/);
-  assert.match(mensagem, /RESPOSTA CERTA!/);
-  assert.match(mensagem, /Boa, \*Jogador\*! Você acertou em cheio/);
-  assert.match(mensagem, /\*Resposta:\* B\) \*Brasil\*/);
-  assert.match(mensagem, /PONTUAÇÃO/);
-  assert.match(mensagem, /\+10 pontos nesta rodada/);
-  assert.match(mensagem, /Total acumulado: \*120 pts\*/);
-  assert.match(mensagem, /RECOMPENSA/);
-  assert.match(mensagem, /\+450 Pratas/);
-  assert.match(mensagem, /Saldo atualizado: \*2.450 Pratas\*/);
-  assert.match(mensagem, /\*Meta diária:\* 2\/3 acertos/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /^┏━ 🏆 RESPOSTA CERTA! ━┓/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagem), /🔥 Tico 🔥/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /RESPOSTA CERTA!/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /Boa, \*Jogador\*! Você acertou em cheio/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /\*Resposta:\* B\) \*Brasil\*/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /PONTUAÇÃO/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /\+10 pontos nesta rodada/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /Total acumulado: \*120 pts\*/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /RECOMPENSA/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /\+450 Pratas/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /Saldo atualizado: \*2.450 Pratas\*/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /\*Meta diária:\* 2\/3 acertos/);
 });
 
 test('a mensagem de acerto destaca quando o bônus diário é concedido', () => {
@@ -51,9 +52,9 @@ test('a mensagem de acerto destaca quando o bônus diário é concedido', () => 
     incentivoDiario: { acertos: 3, meta: 3, bonusConcedido: true },
   });
 
-  assert.match(mensagem, /META CONCLUÍDA/);
-  assert.match(mensagem, /\+500 Pratas/);
-  assert.match(mensagem, /terceiro acerto do dia/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /META CONCLUÍDA/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /\+500 Pratas/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /terceiro acerto do dia/);
 });
 
 test('a mensagem não oferece novamente um bônus diário já resgatado', () => {
@@ -64,22 +65,22 @@ test('a mensagem não oferece novamente um bônus diário já resgatado', () => 
     incentivoDiario: { acertos: 4, meta: 3, bonusConcedido: false },
   });
 
-  assert.match(mensagem, /meta de 3 acertos já concluída/);
-  assert.match(mensagem, /recompensa resgatada hoje/);
-  assert.doesNotMatch(mensagem, /Faltam 0 para ganhar/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /meta de 3 acertos já concluída/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /recompensa resgatada hoje/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagem), /Faltam 0 para ganhar/);
 });
 
 test('a mensagem de erro incentiva o jogador sem revelar a resposta correta', () => {
   const mensagem = mensagemQuizErro('Jogador');
 
-  assert.match(mensagem, /^┏━ 📝 QUASE LÁ! ━┓/);
-  assert.doesNotMatch(mensagem, /🔥 Tico 🔥/);
-  assert.match(mensagem, /QUASE LÁ!/);
-  assert.match(mensagem, /Dessa vez não foi, \*Jogador\*!/);
-  assert.match(mensagem, /Continue tentando para conquistar pontos e Pratas/);
-  assert.match(mensagem, /O próximo desafio pode ser seu/);
-  assert.doesNotMatch(mensagem, /RESPOSTA CORRETA/);
-  assert.doesNotMatch(mensagem, /Brasil/);
-  assert.doesNotMatch(mensagem, /B\)/);
-  assert.doesNotMatch(mensagem, /\+10 pontos/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /^┏━ 📝 QUASE LÁ! ━┓/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagem), /🔥 Tico 🔥/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /QUASE LÁ!/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /Dessa vez não foi, \*Jogador\*!/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /Continue tentando para conquistar pontos e Pratas/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /O próximo desafio pode ser seu/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagem), /RESPOSTA CORRETA/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagem), /Brasil/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagem), /B\)/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagem), /\+10 pontos/);
 });

@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const stringWidth = require('string-width');
+const { assertOrnamentadoCompacto } = require('../../helpers/cabecalho-cartao');
 const LidMapping = require('../../../src/models/LidMapping');
 const CasalEstado = require('../../../src/models/CasalEstado');
 const Usuario = require('../../../src/models/Usuario');
@@ -150,17 +151,9 @@ test('permite consultar /status quando o remetente LID tem um PN parceiro distin
   await handleStatus(envolverSocketTico(sock), msg, GROUP, SENDER_LID, map);
 
   assert.equal(replies.length, 1);
-  assert.ok(replies[0].text.startsWith('┏'), 'o /status deve começar com a moldura superior do cartão');
-  assert.equal(replies[0].text.split('\n')[1], '┋✦ 💕 STATUS DO CASAL 💕 ✦');
-  const [topBorder, heading, bottomBorder] = replies[0].text.split('\n');
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  assert.match(topBorder, new RegExp(`^┏┉+${ornamento}┉+┓$`));
-  assert.match(bottomBorder, new RegExp(`^┗┉+${ornamento}┉+┛$`));
-  assert.equal(stringWidth(topBorder), stringWidth(bottomBorder));
-  assert.equal(stringWidth(topBorder), stringWidth(replies[0].text.split('\n').at(-1)));
-  assert.match(replies[0].text, /\n┗.*┛\n/);
+  const corpo = assertOrnamentadoCompacto(replies[0].text, '💕 STATUS DO CASAL 💕');
+  assert.equal(stringWidth(replies[0].text.split('\n')[0]), stringWidth(corpo.at(-1)));
   assert.doesNotMatch(replies[0].text, /RESPOSTA/);
-  assert.match(replies[0].text, /STATUS DO CASAL/);
   assert.match(replies[0].text, /Parceiro/);
   assert.doesNotMatch(replies[0].text, /registado com você nos dois lados/i);
 });

@@ -9,6 +9,8 @@ module.exports = function registrarAdminSaldos(router, {
   mapParaObjeto,
   resolverJidsEquivalentes,
   resolverIdentidadesUsuario,
+  resolverIdWhatsApp,
+  validarEscopoCarteiraAdmin,
   adminAuth,
 }) {
   // ─────────────────────────────────────────────────────────────────────────────
@@ -62,8 +64,22 @@ module.exports = function registrarAdminSaldos(router, {
       if (!jidsBusca.length) return res.status(400).json({ error: 'Identificador inválido.' });
       const jidNorm = jidsBusca[0];
 
+      if (banido) {
+        const ator = normalizarJidUsuario(req.admin?.idWhatsApp);
+        if (ator && jidsBusca.includes(ator)) {
+          return res.status(403).json({ error: 'Não é permitido banir a própria conta administrativa.' });
+        }
+        const perfis = await Usuario.find({ idWhatsApp: { $in: jidsBusca } }).select('idWhatsApp role').lean();
+        if (perfis.some(perfil => perfil.role === 'admin')) {
+          return res.status(403).json({ error: 'Não é permitido banir uma conta administrativa.' });
+        }
+      }
       const result = await Usuario.updateMany(
-        { idWhatsApp: { $in: jidsBusca } },
+        {
+          idWhatsApp: { $in: jidsBusca },
+          // Impede o bloqueio mesmo se o cargo mudar durante a operação.
+          ...(banido ? { role: { $ne: 'admin' } } : {}),
+        },
         { $set: { banido } }
       );
 
@@ -101,7 +117,10 @@ module.exports = function registrarAdminSaldos(router, {
       const jidNorm   = jidsBusca[0] || idUsuario;
 
       if (!eGlobal) {
-        const carteiraAtual = await getCarteira(jidNorm, idGrupo);
+        if (!await validarEscopoCarteiraAdmin(jidNorm, idGrupo)) {
+          return res.status(409).json({ error: 'Carteiras com identidade ambígua. Nenhum saldo foi alterado.' });
+        }
+        await getCarteira(jidNorm, idGrupo);
 
         let update = {};
         if (op === 'dar') {
@@ -197,16 +216,28 @@ module.exports = function registrarAdminSaldos(router, {
       if (jidsOrigem.some(j => jidsDestino.includes(j)))
         return res.status(400).json({ error: 'Origem e destino não podem ser o mesmo usuário.' });
 
-      // Verifica saldo da origem
-      const carteiraOrigem = await getCarteira(jidsOrigem[0], idGrupo);
+      const [origemSelecionada, destinoSelecionado] = await Promise.all([
+        resolverIdWhatsApp(idOrigem, idGrupo),
+        resolverIdWhatsApp(idDestino, idGrupo),
+      ]);
+      if (!origemSelecionada || !destinoSelecionado || !jidsOrigem.includes(origemSelecionada) ||
+          !jidsDestino.includes(destinoSelecionado)) {
+        return res.status(409).json({ error: 'Não foi possível confirmar as carteiras selecionadas.' });
+      }
+      if (!await validarEscopoCarteiraAdmin(origemSelecionada, idGrupo) ||
+          !await validarEscopoCarteiraAdmin(destinoSelecionado, idGrupo)) {
+        return res.status(409).json({ error: 'Carteiras com identidade ambígua. Nenhum saldo foi alterado.' });
+      }
+      // Verifica saldo da origem.
+      const carteiraOrigem = await getCarteira(origemSelecionada, idGrupo);
       if (!carteiraOrigem)
         return res.status(404).json({ error: 'Carteira de origem não encontrada.' });
       if ((carteiraOrigem.gold || 0) < valor)
         return res.status(400).json({ error: `Saldo insuficiente. Origem tem ${carteiraOrigem.gold || 0}.` });
 
       const { de, para } = await transferirGold(
-        jidsOrigem[0],
-        jidsDestino[0],
+        origemSelecionada,
+        destinoSelecionado,
         idGrupo,
         valor,
         'Transferência Admin',

@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const {
   extrairArgumentosBoasVindas,
   substituirMarcadoresBoasVindas,
@@ -81,9 +82,9 @@ test('a saudação padrão marca o novo usuário usando PN ou LID', () => {
   assert.equal(linhasMensagem[0], '┏━ CHEGOU GENTE NOVA ━┓');
   assert.equal(stringWidth(linhasMensagem[0]), stringWidth(linhasMensagem.at(-1)));
   assert.doesNotMatch(linhasMensagem.slice(0, 3).join('\n'), /𖦹|⭒/u);
-  assert.doesNotMatch(mensagem, /┋✦﹝[^﹞]+﹞/u);
-  assert.doesNotMatch(mensagem, /┋✦ CHEGOU GENTE NOVA ✦/u);
-  assert.ok(mensagem.includes('┋• 👋 E aí, @123456789!'));
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagem), /┋✦﹝[^﹞]+﹞/u);
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagem), /┋✦ CHEGOU GENTE NOVA ✦/u);
+  assert.ok(juntarContinuacoesVisuais(mensagem).includes('┋• 👋 E aí, @123456789!'));
   assert.ok(lid.mentions.includes(lid.jid));
 });
 
@@ -182,11 +183,11 @@ test('preserva o modo com foto e o modo legado quando configurados', () => {
 test('usa a mensagem padrão e substitui o nome e o grupo', () => {
   const mensagem = obterMensagemBoasVindas(null, 'texto');
   assert.equal(mensagem, MENSAGEM_BOAS_VINDAS_PADRAO);
-  assert.match(mensagem, /#numerodele#/);
-  assert.match(mensagem, /#nomedogp#/);
-  assert.match(mensagem, /visualização única/i);
-  assert.match(mensagem, /idade/i);
-  assert.match(mensagem, /cidade\/estado/i);
+  assert.match(juntarContinuacoesVisuais(mensagem), /#numerodele#/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /#nomedogp#/);
+  assert.match(juntarContinuacoesVisuais(mensagem), /visualização única/i);
+  assert.match(juntarContinuacoesVisuais(mensagem), /idade/i);
+  assert.match(juntarContinuacoesVisuais(mensagem), /cidade\/estado/i);
   assert.ok(mensagem.includes('\n'));
   assert.equal(mensagem.includes('\\n'), false);
 

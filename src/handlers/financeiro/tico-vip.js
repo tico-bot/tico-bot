@@ -534,6 +534,7 @@ async function handleEarlyAccessAnnouncement(sock, msg, jid, command, overrides 
     subscriptionModel: Subscription,
     communityRuntime,
     now,
+    lifetimeGrants: overrides.lifetimeGrants,
   });
   if (!result.recipients.length) {
     const lines = ['Não encontrei titulares com assinatura VIP ativa para receber esta novidade.'];

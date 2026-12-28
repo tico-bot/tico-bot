@@ -146,6 +146,13 @@ test('roteador autoriza /bot off do ADM supremo quando o Baileys v2 envia sender
   const originalMappingUpdate = LidMapping.updateOne;
   const originalUsuarioUpdate = Usuario.updateOne;
   const originalHandleBotToggle = grupoHandler.handleBotToggle;
+  const originalFindOne = Usuario.findOne;
+  const originalFind = LidMapping.find;
+  const originalLidFindOne = LidMapping.findOne;
+  const query = value => ({ select() { return this; }, lean: async () => value });
+  Usuario.findOne = () => query(null);
+  LidMapping.find = () => query([]);
+  LidMapping.findOne = () => query(null);
   let argsRecebidos;
 
   LidMapping.updateOne = async () => ({});
@@ -189,6 +196,9 @@ test('roteador autoriza /bot off do ADM supremo quando o Baileys v2 envia sender
   } finally {
     LidMapping.updateOne = originalMappingUpdate;
     Usuario.updateOne = originalUsuarioUpdate;
+    Usuario.findOne = originalFindOne;
+    LidMapping.find = originalFind;
+    LidMapping.findOne = originalLidFindOne;
     grupoHandler.handleBotToggle = originalHandleBotToggle;
   }
 });

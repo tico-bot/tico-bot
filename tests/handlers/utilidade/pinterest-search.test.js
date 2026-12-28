@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 
 const {
   buildPinterestSearchUrl,
@@ -86,9 +87,9 @@ test('handlePinterestImageSearch envia uma imagem por pesquisa e alterna o Pin e
   const sentImages = messages.filter(item => item[1].image);
   assert.equal(sentImages.length, 2);
   assert.notEqual(sentImages[0][1].image.toString(), sentImages[1][1].image.toString());
-  assert.match(sentImages[0][1].caption, /Vinicius 1/);
-  assert.match(sentImages[0][1].caption, /┏━ 📌 Vinicius 1 ━┓/);
-  assert.match(sentImages[1][1].caption, /Vinicius 2/);
+  assert.match(juntarContinuacoesVisuais(sentImages[0][1].caption), /Vinicius 1/);
+  assert.match(juntarContinuacoesVisuais(sentImages[0][1].caption), /┏━ 📌 Vinicius 1 ━┓/);
+  assert.match(juntarContinuacoesVisuais(sentImages[1][1].caption), /Vinicius 2/);
   assert.equal(messages.filter(item => item[1].react?.text === '⏳').length, 2);
   assert.equal(messages.filter(item => item[1].react?.text === '✅').length, 2);
 });
@@ -100,10 +101,10 @@ test('formatPinterestCaption usa um cabeçalho compacto e mantém os dados do Pi
     websiteUrl: 'https://example.com/photo',
   }, 1, 1, 'Neymar Jr');
 
-  assert.match(caption, /^┏━ 📌 Neymar Jr Brazil x Serbia World Cup 2022 ━┓/);
-  assert.match(caption, /Pesquisa: Neymar Jr/);
-  assert.match(caption, /Pin: https:\/\/www\.pinterest\.com\/pin\/123\//);
-  assert.match(caption, /Site relacionado: https:\/\/example\.com\/photo/);
+  assert.match(juntarContinuacoesVisuais(caption), /^┏━ 📌 Neymar Jr Brazil x Serbia World Cup 2022 ━┓/);
+  assert.match(juntarContinuacoesVisuais(caption), /Pesquisa: Neymar Jr/);
+  assert.match(juntarContinuacoesVisuais(caption), /Pin: https:\/\/www\.pinterest\.com\/pin\/123\//);
+  assert.match(juntarContinuacoesVisuais(caption), /Site relacionado: https:\/\/example\.com\/photo/);
 });
 
 test('handlePinterestImageSearch informa quando a pesquisa não retorna Pins', async () => {

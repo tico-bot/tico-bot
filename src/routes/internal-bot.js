@@ -1,4 +1,5 @@
 'use strict';
+const { avaliarResultadoRemocao } = require('../handlers/grupo/moderacao/resultados');
 
 const crypto = require('node:crypto');
 const express = require('express');
@@ -129,7 +130,10 @@ function createInternalBotRouter({
       return res.status(503).json({ error: 'Bot não conectado.' });
     }
     try {
-      await sock.groupParticipantsUpdate(groupJid, [participantJid], 'remove');
+      const response = await sock.groupParticipantsUpdate(groupJid, [participantJid], 'remove');
+      if (!avaliarResultadoRemocao(response, [participantJid])[0]?.ok) {
+        return res.status(502).json({ error: 'O WhatsApp não confirmou a remoção.' });
+      }
       return res.json({ ok: true });
     } catch {
       return res.status(502).json({ error: 'Não foi possível remover o participante.' });

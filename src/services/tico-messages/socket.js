@@ -13,6 +13,7 @@ const {
   devePreservarConteudoOriginal,
   compactarCabecalhoCartaoTico,
   compactarMolduraCabecalhoOrnamentadaCartaoTico,
+  compactarEstruturaCartaoTico,
 } = require('./formatting');
 
 const socketsDecorados = new WeakMap();
@@ -25,6 +26,7 @@ const CARACTERES_LINHA = '─━═╍┄┅┈┉╌╴╶╸╺＿_-';
 function montarCartaoTico(conteudo) {
   const corpo = String(conteudo ?? '').trim();
   if (!corpo) return '';
+  if (jaEstaFormatada(corpo)) return corpo;
 
   const itens = corpo.split(/\r?\n/u).map(limparLinha).filter(Boolean);
   const saida = [];
@@ -209,7 +211,7 @@ function formatarMensagemCargoAdmin(texto) {
   ].join('\n');
 }
 
-function formatarSaidaTico(texto) {
+function formatarSaidaTicoBase(texto) {
   const mensagemCargo = formatarMensagemCargoAdmin(texto);
   if (mensagemCargo) return mensagemCargo;
 
@@ -279,6 +281,10 @@ function formatarSaidaTico(texto) {
   return compacto;
 }
 
+function formatarSaidaTico(texto) {
+  return compactarEstruturaCartaoTico(formatarSaidaTicoBase(texto));
+}
+
 /**
  * Formata texto e legenda sem perder os metadados de envio do WhatsApp.
  */
@@ -305,7 +311,21 @@ function enviarMensagemTico(sock, jid, conteudo, opcoes) {
  */
 function enviarMensagemSemCartao(sock, jid, conteudo, opcoes) {
   const original = socketsOriginais.get(sock) || sock;
-  return original.sendMessage(jid, conteudo, opcoes);
+  if (!conteudo || typeof conteudo !== 'object' || Array.isArray(conteudo)) {
+    return original.sendMessage(jid, conteudo, opcoes);
+  }
+  // Não decora mensagens que pediram explicitamente o envio sem cartão.
+  // Somente limita molduras oficiais já existentes, mantendo os demais campos.
+  const text = typeof conteudo.text === 'string' ? compactarEstruturaCartaoTico(conteudo.text) : conteudo.text;
+  const caption = typeof conteudo.caption === 'string' ? compactarEstruturaCartaoTico(conteudo.caption) : conteudo.caption;
+  if (text === conteudo.text && caption === conteudo.caption) return original.sendMessage(jid, conteudo, opcoes);
+  const descritores = Object.getOwnPropertyDescriptors(conteudo);
+  for (const [campo, valor] of [['text', text], ['caption', caption]]) {
+    if (valor === conteudo[campo]) continue;
+    const { enumerable = true, configurable = true, writable = true } = descritores[campo] || {};
+    descritores[campo] = { enumerable, configurable, writable, value: valor };
+  }
+  return original.sendMessage(jid, Object.create(Object.getPrototypeOf(conteudo), descritores), opcoes);
 }
 
 /**

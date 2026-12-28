@@ -2,8 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../helpers/texto-formatado');
 
-const identity = require('../../src/utils/identity');
+const identity = require('../../src/utils/identity/identity');
 
 const originals = {
   resolvePhoneAndJid: identity.resolvePhoneAndJid,
@@ -94,7 +95,7 @@ test('meupainel em grupo apenas avisa no próprio grupo e não tenta enviar priv
 
   assert.equal(chat.sent.length, 1);
   assert.equal(chat.sent[0].destination, grupo);
-  assert.match(chat.sent[0].payload.text, /só funciona no privado/i);
+  assert.match(juntarContinuacoesVisuais(chat.sent[0].payload.text), /só funciona no privado/i);
   assert.equal(phoneResolutionCalls, 0);
   assert.equal(displayNameCalls, 0);
 });
@@ -114,9 +115,9 @@ test('meupainel no privado envia pré-cadastro quando não encontra conta com cr
 
   assert.equal(chat.sent.length, 1);
   assert.equal(chat.sent[0].destination, pn);
-  assert.match(chat.sent[0].payload.text, /TICO • PRÉ-CADASTRO/);
-  assert.match(chat.sent[0].payload.text, /nome=Conta\+de\+teste/);
-  assert.match(chat.sent[0].payload.text, /telefone=5511999999999/);
+  assert.match(juntarContinuacoesVisuais(chat.sent[0].payload.text), /TICO • PRÉ-CADASTRO/);
+  assert.match(juntarContinuacoesVisuais(chat.sent[0].payload.text), /nome=Conta\+de\+teste/);
+  assert.match(juntarContinuacoesVisuais(chat.sent[0].payload.text), /telefone=5511999999999/);
   assert.ok(state.query.idWhatsApp.$in.includes(pn));
   assert.equal(state.fields, 'idWhatsApp username email passwordHash');
   assert.equal(phoneResolutionCalls, 1);
@@ -132,7 +133,7 @@ test('meupainel reconhece números internacionais e mantém o PN E.164 exato', a
   await handleMeuPainel(chat.sock, msg, pn, dependencies);
 
   assert.equal(chat.sent.length, 1);
-  assert.match(chat.sent[0].payload.text, /telefone=351912345678/);
+  assert.match(juntarContinuacoesVisuais(chat.sent[0].payload.text), /telefone=351912345678/);
   assert.ok(state.query.idWhatsApp.$in.includes(pn));
 });
 
@@ -149,10 +150,10 @@ test('meupainel reconhece conta social já cadastrada pelo JID do WhatsApp', asy
   await handleMeuPainel(chat.sock, msg, pn, dependencies);
 
   assert.equal(chat.sent.length, 1);
-  assert.match(chat.sent[0].payload.text, /CONTA EXISTENTE/);
-  assert.match(chat.sent[0].payload.text, /\/recuperar/);
-  assert.doesNotMatch(chat.sent[0].payload.text, /privado@example\.com|felipe|hash/);
-  assert.doesNotMatch(chat.sent[0].payload.text, /cadastro\.html/);
+  assert.match(juntarContinuacoesVisuais(chat.sent[0].payload.text), /CONTA EXISTENTE/);
+  assert.match(juntarContinuacoesVisuais(chat.sent[0].payload.text), /\/recuperar/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(chat.sent[0].payload.text), /privado@example\.com|felipe|hash/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(chat.sent[0].payload.text), /cadastro\.html/);
   assert.equal(displayNameCalls, 0);
   assert.ok(state.query.idWhatsApp.$in.includes(pn));
 });
@@ -170,7 +171,7 @@ test('meupainel reconhece conta existente em variante brasileira do PN', async (
   await handleMeuPainel(chat.sock, msg, pn, dependencies);
 
   assert.equal(chat.sent.length, 1);
-  assert.match(chat.sent[0].payload.text, /CONTA EXISTENTE/);
+  assert.match(juntarContinuacoesVisuais(chat.sent[0].payload.text), /CONTA EXISTENTE/);
   assert.ok(state.query.idWhatsApp.$in.includes(varianteSemDdi));
 });
 
@@ -190,7 +191,7 @@ test('meupainel reconhece conta PN quando a mensagem chega identificada como LID
   await handleMeuPainel(chat.sock, msg, lid, dependencies);
 
   assert.equal(chat.sent.length, 1);
-  assert.match(chat.sent[0].payload.text, /CONTA EXISTENTE/);
+  assert.match(juntarContinuacoesVisuais(chat.sent[0].payload.text), /CONTA EXISTENTE/);
   assert.ok(state.query.idWhatsApp.$in.includes(lid));
   assert.ok(state.query.idWhatsApp.$in.includes(pn));
 });
@@ -206,8 +207,8 @@ test('meupainel não inicia cadastro quando a identidade PN está ambígua', asy
   await handleMeuPainel(chat.sock, msg, pn1, dependencies);
 
   assert.equal(chat.sent.length, 1);
-  assert.match(chat.sent[0].payload.text, /não iniciei outro cadastro/i);
-  assert.doesNotMatch(chat.sent[0].payload.text, /cadastro\.html/);
+  assert.match(juntarContinuacoesVisuais(chat.sent[0].payload.text), /não iniciei outro cadastro/i);
+  assert.doesNotMatch(juntarContinuacoesVisuais(chat.sent[0].payload.text), /cadastro\.html/);
 });
 
 test('meupainel não envia cadastro quando a consulta ao banco falha', async () => {
@@ -222,6 +223,6 @@ test('meupainel não envia cadastro quando a consulta ao banco falha', async () 
   await handleMeuPainel(chat.sock, msg, pn, dependencies);
 
   assert.equal(chat.sent.length, 1);
-  assert.match(chat.sent[0].payload.text, /não iniciei outro cadastro/i);
-  assert.doesNotMatch(chat.sent[0].payload.text, /cadastro\.html/);
+  assert.match(juntarContinuacoesVisuais(chat.sent[0].payload.text), /não iniciei outro cadastro/i);
+  assert.doesNotMatch(juntarContinuacoesVisuais(chat.sent[0].payload.text), /cadastro\.html/);
 });

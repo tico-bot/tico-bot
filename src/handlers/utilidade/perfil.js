@@ -5,9 +5,11 @@ const fs   = require('fs');
 const Usuario = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CarteiraGrupo = require(path.join(__dirname, '..', '..', 'models', 'CarteiraGrupo'));
 const PetSpawn = require(path.join(__dirname, '..', '..', 'models', 'PetSpawn'));
+const GrupoConfig = require('../../models/GrupoConfig');
+const { createGroupModeratorService } = require('../../services/tico-group-moderators');
 const { ACESSORIOS_CASAL } = require('../diversao/acessoriosCasal');
 
-const { resolveUsuarioInfo, resolveDisplayName, normalizarJid, resolveIdentityAliases, resolveIdentityMappings } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
+const { resolveUsuarioInfo, resolveDisplayName, normalizarJid, normalizarJidUsuario, getParticipantJids, resolveIdentityAliases, resolveIdentityMappings } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { calcularMensagensPerfil, calcularMensagensGrupoPerfil, somarContagensIdentidades } = require(path.join(__dirname, '..', '..', 'utils', 'message-count'));
 const { countGroupCounter, listGroupCounters, agruparContadoresPorIdentidade } = require(path.join(__dirname, '..', '..', 'utils', 'group-activity'));
 const { formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
@@ -15,7 +17,7 @@ const { levelFromXpGlobal } = require(path.join(__dirname, '..', '..', 'utils', 
 const { BANCO_CONFIG } = require(path.join(__dirname, '..', '..', 'config', 'banco'));
 const { logError } = require(path.join(__dirname, '..', '..', 'utils', 'logging'));
 const { formatarCartaoTicoOrnamentado } = require(path.join(__dirname, '..', '..', 'utils', 'mensagens'));
-const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+const { enviarMensagemTico, formatarSaidaTico } = require('../diversao/tico-ui');
 
 const PET_EMOJIS = {
   tubarao: '🦈', dragao: '🐉', falcao: '🦅', leao: '🦁', tigre: '🐯',
@@ -67,10 +69,7 @@ async function obterSpawnAtivoGrupo(idGrupo) {
 }
 
 function formatarCabecalhoPerfil(linhas = []) {
-  const saida = formatarCartaoTicoOrnamentado('👤 PERFIL DO USUÁRIO', linhas).split(/\r?\n/u);
-  saida[0] = '┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓';
-  saida[2] = '┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛';
-  return saida.join('\n');
+  return formatarSaidaTico(formatarCartaoTicoOrnamentado('👤 PERFIL DO USUÁRIO', linhas));
 }
 
 function adicionarSecaoPerfil(destino, titulo, linhas) {
@@ -170,7 +169,7 @@ async function enviarPerfilComFoto(sock, jid, texto, mentions = [], msg = null, 
     : { text: texto, mentions };
 
   // A foto e o perfil seguem na mesma mensagem, usando o texto como legenda.
-  await enviarMensagemSemCartao(sock, jid, conteudo, opcoes);
+  await enviarMensagemTico(sock, jid, conteudo, opcoes);
   return Boolean(foto?.buffer);
 }
 
@@ -395,6 +394,17 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   const mentionsList = [];
 
   const perfilPorGrupo = jid.endsWith('@g.us');
+  let configGrupo = null;
+  if (perfilPorGrupo) {
+    try {
+      // O XP pertence ao grupo consultado; não à carteira nem à preferência
+      // de outro grupo. A mesma leitura atual serve para validar o moderador.
+      configGrupo = await GrupoConfig.findOne({ idGrupo: jid }).select('xpAtivo moderadores').lean();
+    } catch (error) {
+      logError('handlePerfil', error, 'Falha ao consultar configuração do grupo');
+    }
+  }
+  const xpAtivo = perfilPorGrupo && configGrupo?.xpAtivo === true;
   const identities = jidEquivalentes(userInfo, alvoJid);
   try {
     // Expande aliases apenas por vínculos PN/LID validados por metadata de grupo.
@@ -410,6 +420,7 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
 
   let userGold = 0;
   let walletInfo = null;
+  let valorBanco = 0;
   let bankText = perfilPorGrupo ? '❌ Sem investimento ativo' : 'Disponível apenas em grupos';
   if (perfilPorGrupo) {
     try {
@@ -423,7 +434,7 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
       walletInfo = combinarCarteirasPerfil(carteiras);
 
       const banco = walletInfo?.banco;
-      const valorBanco = numeroSeguro(banco?.amount);
+      valorBanco = numeroSeguro(banco?.amount);
       if (valorBanco > 0) {
         const inicio = new Date(banco.startDate).getTime();
         const msLeft = Number.isFinite(inicio)
@@ -453,8 +464,8 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     console.warn('⚠️ Não foi possível consolidar dados PN/LID do perfil:', err.message);
   }
 
-  // Em conversas privadas, gold e XP pertencem ao perfil global do usuário.
-  // Dentro de grupos, ambos continuam a vir exclusivamente da CarteiraGrupo local.
+  // Em conversas privadas, o saldo pertence à conta global do usuário.
+  // Dentro de grupos, o saldo vem exclusivamente da CarteiraGrupo local.
   userGold = obterSaldoPerfil({ perfilPorGrupo, walletInfo, usuariosEquivalentes });
   // O contador local dá resposta imediata; a carteira Mongo recupera mensagens
   // mesmo depois de reinicializações, sem misturar a atividade de outros grupos.
@@ -511,38 +522,59 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     }
   }
 
-  let xp = obterXpPerfil({ perfilPorGrupo, walletInfo, usuariosEquivalentes });
+  let xp = xpAtivo ? obterXpPerfil({ perfilPorGrupo, walletInfo, usuariosEquivalentes }) : 0;
   let level = 1;
   let xpNext = 100;
   let xpPct = 0;
   let xpBar = '░'.repeat(10);
 
-  try {
-    level = Math.max(1, levelFromXpGlobal(xp));
-    const xpAnterior = CarteiraGrupo.xpParaLevel(level);
-    const xpProximo = CarteiraGrupo.xpParaLevel(level + 1);
-    xpNext = Math.max(1, xpProximo - xpAnterior);
-    xpPct = Math.min(100, Math.floor((Math.max(0, xp - xpAnterior) / xpNext) * 100));
-    const barsOn = Math.max(0, Math.min(10, Math.floor(xpPct / 10)));
-    xpBar = '█'.repeat(barsOn) + '░'.repeat(10 - barsOn);
-  } catch (error) {
-    logError('handlePerfil', error, 'Falha ao calcular XP e nível');
-    xp = 0;
+  if (xpAtivo) {
+    try {
+      level = Math.max(1, levelFromXpGlobal(xp));
+      const xpAnterior = CarteiraGrupo.xpParaLevel(level);
+      const xpProximo = CarteiraGrupo.xpParaLevel(level + 1);
+      xpNext = Math.max(1, xpProximo - xpAnterior);
+      xpPct = Math.min(100, Math.floor((Math.max(0, xp - xpAnterior) / xpNext) * 100));
+      const barsOn = Math.max(0, Math.min(10, Math.floor(xpPct / 10)));
+      xpBar = '█'.repeat(barsOn) + '░'.repeat(10 - barsOn);
+    } catch (error) {
+      logError('handlePerfil', error, 'Falha ao calcular XP e nível');
+      xp = 0;
+    }
   }
 
-  let isAdmin   = false;
+  let isAdmin = false;
+  let isModerator = false;
   let groupName = '';
-  if (jid.endsWith('@g.us')) {
+  if (perfilPorGrupo) {
     try {
-      groupName = textoPerfilSeguro((await sock.groupMetadata(jid)).subject || '', 80);
+      // Cargo é uma informação do participante visto neste grupo. Consulta
+      // direta, sem metadados antigos, sem aliases externos e sem o cargo
+      // do remetente do comando. Se não identificar o alvo, não concede cargo.
+      const metadata = await sock.groupMetadata(jid);
+      if (metadata?.id && metadata.id !== jid) throw new Error('Metadados de outro grupo.');
+      groupName = textoPerfilSeguro(metadata?.subject || '', 80);
+      const alvo = normalizarJidUsuario(alvoJid);
+      if (alvo && Array.isArray(metadata?.participants)) {
+        const participantes = metadata.participants.filter(participante => getParticipantJids(participante).includes(alvo));
+        if (participantes.length === 1) {
+          const participante = participantes[0];
+          const cargo = String(participante?.admin || '').toLowerCase();
+          isAdmin = participante?.admin === true || participante?.isAdmin === true || cargo === 'admin' || cargo === 'superadmin';
+
+          // Usa a mesma regra central de identidade e unicidade da moderação,
+          // com configuração e metadados recém-consultados (sem fallback de cache).
+          if (Array.isArray(configGrupo?.moderadores) && configGrupo.moderadores.length) {
+            const moderadores = createGroupModeratorService({
+              getCachedGrupoConfig: async () => configGrupo,
+              getGroupMetadataCached: async () => metadata,
+            });
+            isModerator = await moderadores.getModeratorRoleStatusForJids(jid, [alvo], sock) === 'active';
+          }
+        }
+      }
     } catch (error) {
-      logError('handlePerfil', error, 'Falha ao consultar nome do grupo');
-    }
-    try {
-      const grupoHandler = require('../grupo');
-      isAdmin = await grupoHandler.isAdmin(sock, jid, alvoJid);
-    } catch (error) {
-      logError('handlePerfil', error, 'Falha ao consultar permissões de administrador');
+      logError('handlePerfil', error, 'Falha ao confirmar as informações e os cargos do grupo');
     }
   }
 
@@ -653,7 +685,8 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     `👤 *Nome:* ${nome}`,
     `📞 *Número:* ${displayPhone}`,
     groupName ? `🏠 *Grupo:* ${groupName}` : null,
-    jid.endsWith('@g.us') ? `👑 *Admin:* ${isAdmin ? '✅ Sim' : '❌ Não'}` : null,
+    perfilPorGrupo ? `👑 *Admin:* ${isAdmin ? '✅ Sim' : '❌ Não'}` : null,
+    isModerator ? '🛡️ *Moderador do Tico:* ✅ Sim' : null,
     bio ? `📝 *Bio:* ${bio}` : null,
   ]);
 
@@ -664,13 +697,13 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     `🔁 Total: *${total.toLocaleString('pt-BR')}*`,
   ]);
 
-  adicionarSecao('⚡ PROGRESSO', [
+  if (xpAtivo) adicionarSecao('⚡ PROGRESSO', [
     `🏅 Level: *${level}*`,
     `✨ XP: ${xp.toLocaleString('pt-BR')} / ${xpNext.toLocaleString('pt-BR')} (${Math.round(xpPct)}%)`,
     `[${xpBar}]`,
   ]);
 
-  adicionarSecao('💰 ECONOMIA', [
+  if (userGold > 0 || valorBanco > 0) adicionarSecao('💰 ECONOMIA', [
     `👛 Carteira: *${formatarSaldo(numeroSeguro(userGold), walletInfo)}*`,
     `🏦 Banco: ${bankText}`,
   ]);

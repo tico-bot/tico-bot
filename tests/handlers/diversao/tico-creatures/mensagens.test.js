@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../../helpers/texto-formatado');
 const stringWidth = require('string-width');
 
 const {
@@ -20,7 +21,7 @@ test('usa o cabeçalho compacto e a largura alinhada do cartão Tico', () => {
 
   assert.equal(linhas[0], '┏━ ⚠️ ATENÇÃO ━┓');
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
-  assert.ok(texto.includes('Não foi possível localizar essa criatura.'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Não foi possível localizar essa criatura.'));
   assert.ok(jaEstaFormatada(texto));
 });
 
@@ -33,8 +34,8 @@ test('preserva um título explícito da operação e as instruções do corpo', 
   ].join('\n'));
 
   assert.equal(texto.split(/\r?\n/u)[0], '┏━ 🌿 UMA CRIATURA SURGIU! 🌿 ━┓');
-  assert.match(texto, /Cendril/u);
-  assert.match(texto, /!sintonizar/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Cendril/u);
+  assert.match(juntarContinuacoesVisuais(texto), /!sintonizar/u);
   assert.equal(montarCartaoTico(texto), texto);
 });
 
@@ -45,9 +46,9 @@ test('cria cartão estruturado com o ornamento oficial do Tico', () => {
     'Próximo turno disponível.',
   ]);
 
-  assert.match(texto, /^┏━ ⚔️ RESUMO DA BATALHA ━┓/u);
-  assert.match(texto, /┋• \*Vencedor:\*/u);
-  assert.match(texto, /Próximo turno disponível/u);
+  assert.match(juntarContinuacoesVisuais(texto), /^┏━ ⚔️ RESUMO DA BATALHA ━┓/u);
+  assert.match(juntarContinuacoesVisuais(texto), /┋• \*Vencedor:\*/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Próximo turno disponível/u);
   assert.equal(stringWidth(texto.split(/\r?\n/u)[0]), stringWidth(texto.split(/\r?\n/u).at(-1)));
 });
 
@@ -65,11 +66,11 @@ test('formata a ficha sem incluir campos ausentes', () => {
     agilidade: 45,
   });
 
-  assert.match(texto, /^┏━ 📖 FICHA DA CRIATURA ━┓/u);
-  assert.match(texto, /Cendril/u);
-  assert.match(texto, /558 XP/u);
-  assert.match(texto, /Agilidade/u);
-  assert.doesNotMatch(texto, /undefined|null/u);
+  assert.match(juntarContinuacoesVisuais(texto), /^┏━ 📖 FICHA DA CRIATURA ━┓/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Cendril/u);
+  assert.match(juntarContinuacoesVisuais(texto), /558 XP/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Agilidade/u);
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /undefined|null/u);
 });
 
 test('limpa caracteres de controlo e marcadores de formatação de dados dinâmicos', () => {

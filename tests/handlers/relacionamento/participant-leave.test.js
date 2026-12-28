@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const LidMapping = require('../../../src/models/LidMapping');
 const relacionamento = require('../../../src/handlers/relacionamento/index');
 const { handleGroupParticipantLeave } = require('../../../src/handlers/relacionamento/extra');
@@ -66,11 +67,11 @@ test('encerra namoro quando um parceiro sai do grupo, limpa XP/bônus e avisa', 
   assert.equal(relacionamento.xpBonus.has(chave), false);
   assert.deepEqual(chamadasDb, [[jidA, jidB, grupo]]);
   assert.equal(mensagens.length, 1);
-  assert.match(mensagens[0][1].text, /RELACIONAMENTO ENCERRADO AUTOMATICAMENTE/);
-  assert.match(mensagens[0][1].text, /O namoro de \*Alice\* e \*Bruno\*/);
-  assert.match(mensagens[0][1].text, /Alice/);
-  assert.match(mensagens[0][1].text, /Bruno/);
-  assert.match(mensagens[0][1].text, /saiu do grupo/);
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /RELACIONAMENTO ENCERRADO/);
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /O namoro de \*Alice\* e \*Bruno\* foi encerrado automaticamente/);
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /Alice/);
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /Bruno/);
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /saiu do grupo/);
   assert.deepEqual(mensagens[0][1].mentions, [jidA, jidB]);
 });
 
@@ -96,7 +97,7 @@ test('reconhece a saída pelo LID quando o relacionamento está registrado pelo 
   assert.equal(encerrados, 1);
   assert.equal(encerradoNoBanco, true);
   assert.equal(relacionamentos.has(chave), false);
-  assert.match(mensagens[0][1].text, /Alice/);
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /Alice/);
 });
 
 test('encerra o vínculo também quando um parceiro é removido por administrador', async t => {
@@ -111,7 +112,7 @@ test('encerra o vínculo também quando um parceiro é removido por administrado
 
   assert.equal(encerrados, 1);
   assert.equal(relacionamentos.has(chave), false);
-  assert.match(mensagens[0][1].text, /Bruno.*foi removido\(a\) do grupo/);
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /Bruno.*foi removido\(a\) do grupo/);
 });
 
 test('não encerra relacionamento se o participante sair de outro grupo', async t => {

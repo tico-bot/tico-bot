@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { assertTituloCabecalhoContem } = require('../../helpers/cabecalho-cartao');
 const test = require('node:test');
 const FigurinhaBanida = require('../../../src/models/FigurinhaBanida');
 const GrupoConfig = require('../../../src/models/GrupoConfig');
@@ -284,7 +285,7 @@ test('lista interactiva oferece desbanimento e não expõe hashes', async t => {
   const registro = [...banco.armazenamento.values()][0];
   assert.equal(row.id, 'tico:figban:desbanir:' + registro.codigo);
   assert.doesNotMatch(JSON.stringify(interactive), new RegExp(HASH_HEX));
-  assert.match(interactive.body, /FIGURINHAS BANIDAS/);
+  assertTituloCabecalhoContem(interactive.body, /FIGURINHAS BANIDAS/u);
 });
 
 test('respostas interactivas convertem-se nos comandos da lista de bloqueio', () => {

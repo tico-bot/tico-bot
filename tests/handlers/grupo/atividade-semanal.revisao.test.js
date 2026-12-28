@@ -149,17 +149,17 @@ test('o encerramento numera participantes, oferece escolhas interativas e só re
     assert.equal(estadoPersistido.status, 'aguardando_decisao');
     assert.equal(estadoPersistido.pendencias.length, 2);
     assert.equal(remocoes.length, 0, 'o agendador não pode remover participantes');
-    assert.equal(mensagens.length, 2, 'envia o aviso e a lista numerada');
-    assert.equal(relayed.length, 1, 'o modo interativo envia uma lista clicável');
+    assert.equal(mensagens.length, 3, 'envia o aviso, a lista numerada e o seletor interativo');
+    assert.equal(relayed.length, 0, 'o grupo utiliza sendMessage no Baileys atual');
     assert.deepEqual(mensagens[0].payload.mentions.sort(), [ownerJid, adminJid, botJid].sort());
     assert.match(mensagens[0].payload.text, /DECISÃO DOS ADMINISTRADORES/u);
     assert.match(mensagens[0].payload.text, /\/remover NÚMERO/u);
     assert.match(mensagens[1].payload.text, /1 - \*Membro A\*/u);
     assert.match(mensagens[1].payload.text, /2 - \*Membro B\*/u);
 
-    const opcoes = JSON.parse(
-      relayed[0].message.interactiveMessage.nativeFlowMessage.buttons[0].buttonParamsJson,
-    ).sections[0].rows;
+    const botao = mensagens[2].payload.interactive.nativeFlow.buttons[0];
+    assert.equal(botao.type, 'single_select');
+    const opcoes = botao.sections[0].rows;
     assert.deepEqual(opcoes.map(item => item.id), [
       'tico:atividade:remover:1', 'tico:atividade:manter:1',
       'tico:atividade:remover:2', 'tico:atividade:manter:2',

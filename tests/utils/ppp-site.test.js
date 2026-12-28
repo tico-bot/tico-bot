@@ -14,7 +14,10 @@ test('mensagem de cadastro PPP oferece WhatsApp e mantém o site', () => {
   assert.match(message, /!cancelarppp/);
   assert.match(message, /CADASTRO E EDIÇÃO PELO SITE/);
   assert.ok(message.includes(PPP_SITE_URL));
-  assert.equal(formatarSaidaTico(message), message);
+  const formatted = formatarSaidaTico(message);
+  assert.equal(formatted.split('\n').slice(3, -1).join('\n'), message.split('\n').slice(3, -1).join('\n'));
+  assert.ok(formatted.includes(PPP_SITE_URL));
+  assert.equal(formatarSaidaTico(formatted), formatted);
 });
 
 test('mensagem de descoberta PPP segue o mesmo cartão visual do Tico', () => {
@@ -23,5 +26,8 @@ test('mensagem de descoberta PPP segue o mesmo cartão visual do Tico', () => {
   assert.match(message, /DESCOBERTA PPP/);
   assert.match(message, /Buscar perfis/);
   assert.ok(message.includes(PPP_SITE_URL));
-  assert.equal(formatarSaidaTico(message), message);
+  const formatted = formatarSaidaTico(message);
+  assert.equal(formatted.split('\n').slice(3, -1).join('\n'), message.split('\n').slice(3, -1).join('\n'));
+  assert.ok(formatted.includes(PPP_SITE_URL));
+  assert.equal(formatarSaidaTico(formatted), formatted);
 });

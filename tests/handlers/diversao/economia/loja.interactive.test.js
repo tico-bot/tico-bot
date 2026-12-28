@@ -48,16 +48,16 @@ test('menu /loja interactivo apresenta apenas categorias e não realiza compras'
 
   assert.equal(sock.eventos.length, 1);
   const evento = sock.eventos[0];
-  assert.equal(evento.tipo, 'relayMessage');
-  const interactive = evento.message.interactiveMessage;
-  const native = interactive.nativeFlowMessage.buttons[0];
-  assert.equal(native.name, 'single_select');
-  assert.match(interactive.body.text, /BEM-VINDO À LOJA/);
-  assert.match(interactive.body.text, /COMO FUNCIONA A COMPRA/);
-  assert.match(interactive.body.text, /saldo não é debitado/);
-  assert.match(interactive.body.text, /inventario/);
-  assert.match(interactive.body.text, /vender/);
-  const rows = JSON.parse(native.buttonParamsJson).sections[0].rows;
+  assert.equal(evento.tipo, 'sendMessage');
+  const interactive = evento.payload.interactive;
+  const native = interactive.nativeFlow.buttons[0];
+  assert.equal(native.type, 'single_select');
+  assert.match(interactive.body, /BEM-VINDO À LOJA/);
+  assert.match(interactive.body, /COMO FUNCIONA A COMPRA/);
+  assert.match(interactive.body, /saldo não é debitado/);
+  assert.match(interactive.body, /inventario/);
+  assert.match(interactive.body, /vender/);
+  const rows = native.sections[0].rows;
   assert.deepEqual(rows.map(row => row.id), [
     'tico:shop:category:food',
     'tico:shop:category:pets',

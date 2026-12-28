@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const test = require('node:test');
 const {
   _normalizeYoutubeCookies,
@@ -272,7 +273,7 @@ test('normaliza cookies Netscape e preserva linhas HttpOnly', () => {
 
   assert.equal(output.endsWith('\n'), true);
   assert.equal(output.includes('\r'), false);
-  assert.match(output, /#HttpOnly_\.youtube\.com/);
+  assert.match(juntarContinuacoesVisuais(output), /#HttpOnly_\.youtube\.com/);
 });
 
 
@@ -593,20 +594,20 @@ test('monta legenda completa para carrossel TikTok com os metadados disponíveis
   const caption = _buildTikTokPhotoCaption(metadata, 2 * 1024 * 1024, 3, link);
 
   assert.match(caption, /^┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓\n┋✦ 📸 ÁLBUM DO TIKTOK BAIXADO ✦\n┗┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┛/u);
-  assert.ok(caption.includes('📌 *Título:* Um exemplo de publicação'));
-  assert.ok(caption.includes('👤 *Criador:* @criador_teste'));
-  assert.ok(caption.includes('📸 *Tipo:* Publicação de fotos'));
-  assert.ok(caption.includes('🖼️ *Imagens:* 3'));
-  assert.ok(caption.includes('📅 *Postado em:* 01/01/2025'));
-  assert.ok(caption.includes('🎞️ *Resolução:* Variadas (1080x1350, 1200x1600)'));
-  assert.ok(caption.includes('💾 *Tamanho:* 2.0 MB'));
-  assert.ok(caption.includes('👁️ *Views:* 12.345'));
-  assert.ok(caption.includes('❤️ *Curtidas:* 2.345'));
-  assert.ok(caption.includes('💬 *Comentários:* 123'));
-  assert.ok(caption.includes('🔁 *Compartilhamentos:* 45'));
-  assert.ok(caption.includes('🏷️ *Tags:* #Brasil #memes'));
-  assert.ok(caption.includes(link));
-  assert.doesNotMatch(caption, /Duração:|FPS:/);
+  assert.ok(juntarContinuacoesVisuais(caption).includes('📌 *Título:* Um exemplo de publicação'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('👤 *Criador:* @criador_teste'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('📸 *Tipo:* Publicação de fotos'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('🖼️ *Imagens:* 3'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('📅 *Postado em:* 01/01/2025'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('🎞️ *Resolução:* Variadas (1080x1350, 1200x1600)'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('💾 *Tamanho:* 2.0 MB'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('👁️ *Views:* 12.345'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('❤️ *Curtidas:* 2.345'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('💬 *Comentários:* 123'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('🔁 *Compartilhamentos:* 45'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('🏷️ *Tags:* #Brasil #memes'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes(link));
+  assert.doesNotMatch(juntarContinuacoesVisuais(caption), /Duração:|FPS:/);
 });
 
 test('formata a data da publicação de fotos do TikTok em formato brasileiro', () => {
@@ -687,11 +688,11 @@ test('/play usa cabeçalho compacto sem perder detalhes nem opções de recebime
   assert.equal(linhas[0], cabecalhoCompacto);
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
   assert.doesNotMatch(linhas.slice(0, 3).join('\n'), /𖦹|⭒|MOLDURA/u);
-  assert.match(texto, /Título de teste/u);
-  assert.match(texto, /MAIS OPÇÕES/u);
-  assert.ok(texto.includes('/playmp4'));
-  assert.ok(texto.includes('/playdoc'));
-  assert.doesNotMatch(texto, /RESULTADO DA BUSCA MUSICAL|RESPOSTA|🔥 Tico 🔥|╔════════/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Título de teste/u);
+  assert.match(juntarContinuacoesVisuais(texto), /MAIS OPÇÕES/u);
+  assert.ok(juntarContinuacoesVisuais(texto).includes('/playmp4'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('/playdoc'));
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /RESULTADO DA BUSCA MUSICAL|RESPOSTA|🔥 Tico 🔥|╔════════/u);
 });
 
 
@@ -700,7 +701,7 @@ test('/play envia a ficha textual antes do menu interactivo, sem depender do Nat
   const sock = {
     user: { id: '5511888888888@s.whatsapp.net' },
     async sendMessage(_jid, payload, options) {
-      events.push({ type: 'text', payload, options });
+      events.push({ type: payload.interactive ? 'interactive' : 'text', payload, options });
       return {};
     },
     async relayMessage(_jid, message, options) {
@@ -724,20 +725,20 @@ test('/play envia a ficha textual antes do menu interactivo, sem depender do Nat
   assert.equal(events.length, 2);
   assert.equal(events[0].type, 'text');
   assert.equal(typeof events[0].payload.text, 'string');
-  assert.match(events[0].payload.text, /^┏━ 🎧 MÚSICA ENCONTRADA ━┓/u);
-  assert.match(events[0].payload.text, /Música de teste/u);
-  assert.match(events[0].payload.text, /\/playmp4/u);
-  assert.match(events[0].payload.text, /\/playdoc/u);
+  assert.match(juntarContinuacoesVisuais(events[0].payload.text), /^┏━ 🎧 MÚSICA ENCONTRADA ━┓/u);
+  assert.match(juntarContinuacoesVisuais(events[0].payload.text), /Música de teste/u);
+  assert.match(juntarContinuacoesVisuais(events[0].payload.text), /\/playmp4/u);
+  assert.match(juntarContinuacoesVisuais(events[0].payload.text), /\/playdoc/u);
   assert.equal(events[0].payload.caption, undefined);
   assert.equal(events[0].payload.image, undefined);
   assert.equal(events[0].options.quoted, msg);
 
   assert.equal(events[1].type, 'interactive');
   assert.equal(
-    events[1].message.interactiveMessage.body.text,
+    events[1].payload.interactive.body,
     '🎛️ Escolha como deseja receber esta música.'
   );
-  assert.equal(events[1].message.interactiveMessage.nativeFlowMessage.buttons.length, 2);
+  assert.equal(events[1].payload.interactive.nativeFlow.buttons.length, 2);
 });
 
 test('/play mantém a ficha e os comandos quando o envio do Native Flow falha', async () => {
@@ -764,8 +765,8 @@ test('/play mantém a ficha e os comandos quando o envio do Native Flow falha', 
   assert.equal(result.resumoEnviado, true);
   assert.equal(result.menuEnviado, false);
   assert.equal(sent.length, 1);
-  assert.match(sent[0].text, /Música em cache/u);
-  assert.match(sent[0].text, /!playmp4/u);
-  assert.match(sent[0].text, /!playdoc/u);
+  assert.match(juntarContinuacoesVisuais(sent[0].text), /Música em cache/u);
+  assert.match(juntarContinuacoesVisuais(sent[0].text), /!playmp4/u);
+  assert.match(juntarContinuacoesVisuais(sent[0].text), /!playdoc/u);
   assert.equal(sent[0].text.includes('\\\\' + 'n'), false);
 });

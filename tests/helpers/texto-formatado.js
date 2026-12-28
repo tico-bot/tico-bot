@@ -1,8 +1,13 @@
 'use strict';
 
-// Junta as continuações visuais sem apagar conteúdo ou pontuação.
-function normalizarTextoFormatado(texto) {
-  return String(texto ?? '').replace(/\r?\n┋  +/gu, ' ').replace(/\s+/gu, ' ').trim();
+// Junta apenas continuacoes visuais, preservando as demais quebras e molduras.
+function juntarContinuacoesVisuais(texto) {
+  return typeof texto === 'string' ? texto.replace(/\r?\n┋  +/gu, ' ') : texto;
 }
 
-module.exports = { normalizarTextoFormatado };
+// Normaliza texto para verificacoes que nao dependem de linhas.
+function normalizarTextoFormatado(texto) {
+  return juntarContinuacoesVisuais(String(texto ?? '')).replace(/\s+/gu, ' ').trim();
+}
+
+module.exports = { normalizarTextoFormatado, juntarContinuacoesVisuais };

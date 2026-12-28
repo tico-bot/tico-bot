@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const models = require('../../../src/models/billing/TicoBilling');
 const painel = require('../../../src/handlers/financeiro/painel-admin');
+const { TICO_VIP_INCLUDED_GROUPS } = require('../../../src/config/tico-vip-groups');
 const cobranca = require('../../../src/handlers/financeiro/cobranca');
 
 const originals = {
@@ -95,13 +96,13 @@ test('o resumo agrega fila, planos activos, vencimentos e recebimentos mensais',
   const result = await painel.getOverview(new Date('2026-12-16T12:00:00Z'));
   assert.equal(result.pendingPayments, 2);
   assert.equal(result.awaitingPayments, 3);
-  assert.equal(result.activeSubscriptions, 10);
-  assert.equal(result.activeVipSubscriptions, 7);
+  assert.equal(result.activeSubscriptions, 5 + TICO_VIP_INCLUDED_GROUPS.length);
+  assert.equal(result.activeVipSubscriptions, 2 + TICO_VIP_INCLUDED_GROUPS.length);
   assert.equal(result.activeBasicSubscriptions, 3);
   assert.equal(result.expiringSoon, 1);
   assert.equal(result.expiredSubscriptions, 2);
   assert.equal(result.monthlyRevenueCents, 1198);
-  assert.equal(result.includedVipGroups.length, 5);
+  assert.equal(result.includedVipGroups.length, TICO_VIP_INCLUDED_GROUPS.length);
 });
 
 test('a listagem de pagamentos aplica paginação e converte os registos em dados públicos', async () => {
@@ -128,7 +129,7 @@ test('a listagem separa assinaturas pagas dos grupos VIP permanentes', async () 
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].active, true);
   assert.equal(result.items[0].permanent, false);
-  assert.equal(result.includedGroups.length, 5);
+  assert.equal(result.includedGroups.length, TICO_VIP_INCLUDED_GROUPS.length);
   assert.equal(result.communityItems.length, 0);
   assert.ok(result.includedGroups.every(group => group.permanent && group.amountCents === 0));
 });

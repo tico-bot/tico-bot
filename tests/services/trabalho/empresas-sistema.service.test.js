@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 
 const repository = require('../../../src/repositories/trabalho');
 const contratos = require('../../../src/services/trabalho/contratos.service');
@@ -144,9 +145,9 @@ test('processa a candidatura aprovada após o prazo e cria um contrato automáti
   assert.equal(parametrosAceite.codigo, candidatura.codigo);
   assert.equal(parametrosAceite.automatico, true);
   assert.equal(mensagemEnviada.jid, grupo);
-  assert.match(mensagemEnviada.payload.text, /CANDIDATURA APROVADA/u);
-  assert.match(mensagemEnviada.payload.text, /10\.000 Pratas\/turno/u);
-  assert.doesNotMatch(mensagemEnviada.payload.text, /Responda a esta mensagem|48 horas|\/vaga sim/u);
+  assert.match(juntarContinuacoesVisuais(mensagemEnviada.payload.text), /CANDIDATURA APROVADA/u);
+  assert.match(juntarContinuacoesVisuais(mensagemEnviada.payload.text), /10\.000 Pratas\/turno/u);
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagemEnviada.payload.text), /Responda a esta mensagem|48 horas|\/vaga sim/u);
   assert.deepEqual(mensagemEnviada.payload.mentions, [candidato]);
 });
 
@@ -184,8 +185,8 @@ test('processa a candidatura recusada sem criar proposta para aceite manual', as
   assert.equal(resumo.recusadas, 1);
   assert.equal(statusAtualizado[2], 'em_analise');
   assert.equal(statusAtualizado[3].status, 'recusada');
-  assert.match(mensagemEnviada.text, /não foi aprovada|nao foi aprovada/iu);
-  assert.doesNotMatch(mensagemEnviada.text, /Responda a esta mensagem|48 horas|\/vaga sim/u);
+  assert.match(juntarContinuacoesVisuais(mensagemEnviada.text), /não foi aprovada|nao foi aprovada/iu);
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagemEnviada.text), /Responda a esta mensagem|48 horas|\/vaga sim/u);
 });
 
 test('migra candidaturas antigas do sistema para análise automática de dois minutos', async t => {

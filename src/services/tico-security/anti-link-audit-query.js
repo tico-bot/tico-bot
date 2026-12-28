@@ -426,6 +426,7 @@ async function listarIncidentesAuditoria(BotLog, query = {}) {
 async function obterEventosAuditoria(BotLog, {
   incidenteId = null,
   correlacaoId = null,
+  grupo = null,
   limite = DEFAULT_TIMELINE_SIZE,
   cursor = null,
 } = {}) {
@@ -445,6 +446,10 @@ async function obterEventosAuditoria(BotLog, {
   const filter = { 'auditoriaAntiLink.incidenteId': { $exists: true } };
   if (incidenteId) filter['auditoriaAntiLink.incidenteId'] = incidenteId;
   if (correlacaoId) filter['auditoriaAntiLink.correlacaoId'] = correlacaoId;
+  if (grupo !== null) {
+    if (typeof grupo !== 'string' || !GROUP_JID_RE.test(grupo)) throw new TypeError('Identificador de grupo inválido.');
+    filter.grupo = grupo;
+  }
 
   let findFilter = filter;
   if (cursor !== null) {

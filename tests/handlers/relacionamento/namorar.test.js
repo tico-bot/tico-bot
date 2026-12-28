@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const fs = require('node:fs');
 const path = require('node:path');
 const mongoose = require('mongoose');
@@ -63,7 +64,7 @@ test('avisa uma única vez quando outra pessoa clica em aceitar/recusar um pedid
     await handleRespostaPedidoInterativa(...args);
     await handleRespostaPedidoInterativa(...args);
     assert.equal(mensagens.length, 1);
-    assert.match(mensagens[0].text, /pedido|cupido|coração|marcado|votação/i);
+    assert.match(juntarContinuacoesVisuais(mensagens[0].text), /pedido|cupido|coração|marcado|votação/i);
     assert.equal(pedidosPendentes.get(alvo), pedido, 'o pedido continua pendente para a pessoa marcada');
   } finally {
     clearTimeout(pedido.timer);
@@ -93,7 +94,7 @@ test('não permite namorar a si mesmo quando a mensagem chega como LID e a menç
   );
 
   assert.equal(pedidosPendentes.size, 0);
-  assert.match(replies.at(-1).text, /Narcisista|Casamento consigo mesmo|Auto-sabotagem/i);
+  assert.match(juntarContinuacoesVisuais(replies.at(-1).text), /Narcisista|Casamento consigo mesmo|Auto-sabotagem/i);
 });
 
 test('permite pedir casamento imediatamente ao par autorizado, mesmo com namoro recente', async t => {
@@ -242,7 +243,7 @@ test('não libera casamento imediato quando apenas uma pessoa pertence ao par au
   );
 
   assert.equal(pedidosPendentes.size, 0);
-  assert.match(replies.at(-1).text, /3 dias completos/i);
+  assert.match(juntarContinuacoesVisuais(replies.at(-1).text), /3 dias completos/i);
 });
 
 test('não confunde duas pessoas distintas mesmo com vínculo PN/LID antigo incorreto e nomes iguais', async t => {
@@ -299,7 +300,7 @@ test('não confunde duas pessoas distintas mesmo com vínculo PN/LID antigo inco
   assert.ok(pedido);
   const resposta = replies.at(-1);
   const caption = resposta.caption || resposta.text;
-  assert.ok(caption.includes('Rafa') && caption.includes('a pessoa marcada') && caption.includes('em namoro!'));
+  assert.ok(juntarContinuacoesVisuais(caption).includes('Rafa') && juntarContinuacoesVisuais(caption).includes('a pessoa marcada') && juntarContinuacoesVisuais(caption).includes('em namoro!'));
   assert.equal(caption.includes('Rafa está pedindo *Rafa*'), false);
 });
 
@@ -333,14 +334,14 @@ test('usar !namorar sem mencionar alguém apresenta ajuda com cabeçalho compact
   const stringWidth = require('string-width');
   assert.equal(linhas[0], '┏━ 📘 PEDIR ALGUÉM EM NAMORO ━┓');
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
-  assert.ok(texto.includes('┋• Faça um pedido de namoro a alguém do grupo. A pessoa poderá aceitar ou recusar.'));
-  assert.ok(texto.includes('┋✧ COMO USAR ✧'));
-  assert.ok(texto.includes('┋⟡ !namorar @pessoa'));
-  assert.ok(texto.includes('┋⟡ !namorar @fulano'));
-  assert.ok(texto.includes('┋• Marque a pessoa que receberá o pedido.'));
-  assert.ok(texto.includes('┋⟡ !euaceito'));
-  assert.ok(texto.includes('┋⟡ !eurecuso'));
-  assert.doesNotMatch(texto, /⋆｡𖦹°⭒✦⭒°𖦹｡⋆/u);
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋• Faça um pedido de namoro a alguém do grupo. A pessoa poderá aceitar ou recusar.'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋✧ COMO USAR ✧'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋⟡ !namorar @pessoa'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋⟡ !namorar @fulano'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋• Marque a pessoa que receberá o pedido.'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋⟡ !euaceito'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋⟡ !eurecuso'));
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /⋆｡𖦹°⭒✦⭒°𖦹｡⋆/u);
 });
 
 test('usar /casar sem mencionar alguém apresenta ajuda com cabeçalho compacto', async () => {
@@ -372,7 +373,7 @@ test('usar /casar sem mencionar alguém apresenta ajuda com cabeçalho compacto'
   const stringWidth = require('string-width');
   assert.equal(linhas[0], '┏━ 📘 PEDIR ALGUÉM EM CASAMENTO ━┓');
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
-  assert.ok(texto.includes('┋⟡ /casar @pessoa'));
-  assert.ok(texto.includes('┋⟡ /casar @fulano'));
-  assert.doesNotMatch(texto, /╔════════|🔥 Tico 🔥|RESPOSTA/u);
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋⟡ /casar @pessoa'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋⟡ /casar @fulano'));
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /╔════════|🔥 Tico 🔥|RESPOSTA/u);
 });

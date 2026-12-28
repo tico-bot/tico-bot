@@ -4,12 +4,12 @@ process.env.TICO_TEST_MODE = '1';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Module = require('node:module');
 
 const identity = require('../../../src/utils/identity');
 const Usuario = require('../../../src/models/Usuario');
 const CarteiraGrupo = require('../../../src/models/CarteiraGrupo');
 const PetSpawn = require('../../../src/models/PetSpawn');
+const GrupoConfig = require('../../../src/models/GrupoConfig');
 const { envolverSocketTico } = require('../../../src/handlers/diversao/tico-ui');
 const { BANCO_CONFIG } = require('../../../src/config/banco');
 
@@ -22,9 +22,7 @@ const RIVAL_PN = '5511999999004@s.whatsapp.net';
 
 async function withPerfilRig(t, options, run) {
   const profilePath = require.resolve('../../../src/handlers/utilidade/perfil');
-  const groupHandlerPath = require.resolve('../../../src/handlers/grupo');
   const previousProfileModule = require.cache[profilePath];
-  const previousGroupModule = require.cache[groupHandlerPath];
 
   const originals = {
     resolveUsuarioInfo: identity.resolveUsuarioInfo,
@@ -33,6 +31,7 @@ async function withPerfilRig(t, options, run) {
     usuarioFind: Usuario.find,
     carteiraFind: CarteiraGrupo.find,
     petFindOne: PetSpawn.findOne,
+    grupoFindOne: GrupoConfig.findOne,
   };
 
   const userData = options.userData || {
@@ -49,6 +48,12 @@ async function withPerfilRig(t, options, run) {
     usuarioQueries: [],
     carteiraQueries: [],
     petQueries: [],
+    configQueries: [],
+    metadataQueries: [],
+    configGrupo: Object.hasOwn(options, 'configGrupo') ? options.configGrupo : { xpAtivo: false, moderadores: [] },
+    participantes: options.participantes || [],
+    erroMetadata: false,
+    erroConfig: false,
     spawnAtivo: options.spawnAtivo === true,
     mensagensEnviadas: [],
   };
@@ -103,12 +108,21 @@ async function withPerfilRig(t, options, run) {
     };
   };
 
+  GrupoConfig.findOne = query => {
+    state.configQueries.push(query);
+    return {
+      select(fields) {
+        assert.equal(fields, 'xpAtivo moderadores');
+        return this;
+      },
+      lean: async () => {
+        if (state.erroConfig) throw new Error('configuração indisponível');
+        return state.configGrupo;
+      },
+    };
+  };
+
   delete require.cache[profilePath];
-  const fakeGroupModule = new Module(groupHandlerPath);
-  fakeGroupModule.filename = groupHandlerPath;
-  fakeGroupModule.loaded = true;
-  fakeGroupModule.exports = { isAdmin: async () => true };
-  require.cache[groupHandlerPath] = fakeGroupModule;
 
   const perfil = require('../../../src/handlers/utilidade/perfil');
   const sock = envolverSocketTico({
@@ -116,8 +130,10 @@ async function withPerfilRig(t, options, run) {
       state.mensagensEnviadas.push({ jid, payload, sendOptions });
       return {};
     },
-    async groupMetadata() {
-      return { subject: 'Grupo de integração', participants: [] };
+    async groupMetadata(jid) {
+      state.metadataQueries.push(jid);
+      if (state.erroMetadata) throw new Error('metadata indisponível');
+      return { id: jid, subject: 'Grupo de integração', participants: state.participantes };
     },
   });
 
@@ -128,12 +144,11 @@ async function withPerfilRig(t, options, run) {
     Usuario.find = originals.usuarioFind;
     CarteiraGrupo.find = originals.carteiraFind;
     PetSpawn.findOne = originals.petFindOne;
+    GrupoConfig.findOne = originals.grupoFindOne;
 
     if (previousProfileModule) require.cache[profilePath] = previousProfileModule;
     else delete require.cache[profilePath];
 
-    if (previousGroupModule) require.cache[groupHandlerPath] = previousGroupModule;
-    else delete require.cache[groupHandlerPath];
   });
 
   await run({ perfil, sock, state, userData });
@@ -202,7 +217,7 @@ test('handlePerfil integra carteira, banco, atividade, ranking PN/LID e parceiro
     { idWhatsApp: TARGET_LID, mostrarTelefonePublico: true, gold: 800, xp: 8000, mensagens: 90 },
   ];
 
-  await withPerfilRig(t, { walletRows, messageRows, userDocs }, async ({ perfil, sock, state }) => {
+  await withPerfilRig(t, { walletRows, messageRows, userDocs, configGrupo: { xpAtivo: true, moderadores: [] } }, async ({ perfil, sock, state }) => {
     const { msg, content } = makeGroupMessage();
     const groupMsgCount = new Map([
       [GROUP + '|' + TARGET_PN, 8],
@@ -284,13 +299,15 @@ test('handlePerfil privado usa estatísticas globais, não consulta carteira nem
     assert.match(texto, /Figurinhas: \*2\*/u);
     assert.match(texto, /Total: \*17\*/u);
     assert.match(texto, /Carteira:.*150/u);
-    assert.match(texto, /XP: 1\.800/u);
+    assert.doesNotMatch(texto, /PROGRESSO|Level:|XP:/u);
     assert.match(texto, /Banco: Disponível apenas em grupos/u);
     assert.match(texto, /\+55 11 99999-9001/u);
     assert.doesNotMatch(texto, /PET ATIVO|Sem pet/u);
 
     assert.equal(state.carteiraQueries.length, 0);
     assert.equal(state.petQueries.length, 0);
+    assert.equal(state.configQueries.length, 0);
+    assert.equal(state.metadataQueries.length, 0);
     assert.ok(state.usuarioQueries[0].idWhatsApp.$in.includes(TARGET_PN));
     assert.ok(state.usuarioQueries[0].idWhatsApp.$in.includes(TARGET_LID));
   });
@@ -323,6 +340,7 @@ test('handlePerfil respeita privacidade do telefone e só exibe Sem pet com spaw
     assert.match(textoOff, /Oculto por privacidade/u);
     assert.doesNotMatch(textoOff, /@5511999999001/u);
     assert.doesNotMatch(textoOff, /PET ATIVO|Sem pet/u);
+    assert.doesNotMatch(textoOff, /ECONOMIA|Carteira:|Banco:|PROGRESSO|Level:|XP:/u);
     assert.deepEqual(state.mensagensEnviadas[0].payload.mentions, []);
     assert.match(textoOff, /Namorando com \*Maria Silva\*/u);
     assert.doesNotMatch(textoOff, /@5511999999002/u);
@@ -341,5 +359,147 @@ test('handlePerfil respeita privacidade do telefone e só exibe Sem pet com spaw
     assert.match(textoOn, /Oculto por privacidade/u);
     assert.deepEqual(state.mensagensEnviadas[1].payload.mentions, []);
     assert.equal(state.petQueries.length, 2);
+  });
+});
+
+
+async function consultarPerfil(rig, { alvo = TARGET_LID, solicitante = REQUESTER_PN, proprio = false } = {}) {
+  const { perfil, sock, state } = rig;
+  const { msg, content } = makeGroupMessage(alvo);
+  msg.key.participant = solicitante;
+  if (proprio) content.extendedTextMessage.contextInfo.mentionedJid = [];
+  await perfil.handlePerfil(
+    sock, msg, content, GROUP, new Map(),
+    new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(),
+  );
+  return getTexto(state.mensagensEnviadas.at(-1));
+}
+
+test('Economia aparece com dinheiro somente no banco, mesmo sem saldo na carteira e com level desligado', async t => {
+  const walletRows = [
+    { idWhatsApp: TARGET_PN, gold: 0, xp: 1500, banco: { amount: 0 } },
+    { idWhatsApp: TARGET_LID, gold: 0, xp: 1500, banco: { amount: 60, interest: 8, startDate: new Date() } },
+  ];
+  await withPerfilRig(t, { walletRows, configGrupo: { xpAtivo: false, moderadores: [] } }, async rig => {
+    const texto = await consultarPerfil(rig);
+    assert.match(texto, /ECONOMIA/u);
+    assert.match(texto, /Carteira:.*0 prata/u);
+    assert.match(texto, /Banco:.*60 prata investido/u);
+    assert.doesNotMatch(texto, /PROGRESSO|Level:|XP:/u);
+  });
+});
+
+test('Economia aparece com carteira positiva; progresso acompanha o level atual do grupo sem inventar XP global', async t => {
+  const walletRows = [{ idWhatsApp: TARGET_PN, gold: 125, xp: 180, banco: { amount: 0 } }];
+  const userDocs = [{ idWhatsApp: TARGET_PN, gold: 900, xp: 9000, mensagens: 5 }];
+  await withPerfilRig(t, { walletRows, userDocs, configGrupo: { xpAtivo: true, moderadores: [] } }, async rig => {
+    let texto = await consultarPerfil(rig);
+    assert.match(texto, /ECONOMIA/u);
+    assert.match(texto, /Carteira:.*125 prata/u);
+    assert.match(texto, /Sem investimento ativo/u);
+    assert.match(texto, /PROGRESSO/u);
+    assert.match(texto, /Level:/u);
+    assert.match(texto, /XP: 180/u);
+    assert.doesNotMatch(texto, /9\.000/);
+
+    // Desativar o sistema não apaga o XP armazenado, mas o perfil deixa de exibi-lo.
+    rig.state.configGrupo = { xpAtivo: false, moderadores: [] };
+    texto = await consultarPerfil(rig);
+    assert.match(texto, /ECONOMIA/u);
+    assert.doesNotMatch(texto, /PROGRESSO|Level:|XP:/u);
+
+    // Falha ou ausência de configuração não dão acesso ao progresso por padrão.
+    rig.state.configGrupo = null;
+    texto = await consultarPerfil(rig);
+    assert.doesNotMatch(texto, /PROGRESSO|Level:|XP:/u);
+    assert.deepEqual(rig.state.configQueries, [{ idGrupo: GROUP }, { idGrupo: GROUP }, { idGrupo: GROUP }]);
+  });
+});
+
+test('Economia é omitida quando o alvo não tem saldo nem investimento no grupo ou conta privada', async t => {
+  const walletRows = [{ idWhatsApp: TARGET_PN, gold: 0, xp: 0, banco: { amount: 0, depositedToday: 200 } }];
+  const userDocs = [{ idWhatsApp: TARGET_PN, gold: 999, xp: 9000, mensagens: 5 }];
+  await withPerfilRig(t, { walletRows, userDocs }, async rig => {
+    const textoGrupo = await consultarPerfil(rig);
+    // O saldo global e depósitos históricos não são saldo disponível neste grupo.
+    assert.doesNotMatch(textoGrupo, /ECONOMIA|Carteira:|Banco:/u);
+    assert.doesNotMatch(textoGrupo, /PROGRESSO|Level:|XP:/u);
+  });
+});
+
+test('perfil privado sem saldo não exibe economia ou progresso global', async t => {
+  await withPerfilRig(t, { userDocs: [{ idWhatsApp: TARGET_PN, gold: 0, xp: 1000 }] }, async rig => {
+    const msg = { key: { remoteJid: TARGET_PN, id: 'perfil-privado-zero' }, message: { conversation: '!perfil' } };
+    await rig.perfil.handlePerfil(
+      rig.sock, msg, { conversation: '!perfil' }, TARGET_PN, {},
+      new Map(), new Map(), new Map(), new Map(), new Map(), new Map(), new Map(),
+    );
+    const textoPrivado = getTexto(rig.state.mensagensEnviadas.at(-1));
+    assert.doesNotMatch(textoPrivado, /ECONOMIA|Carteira:|Banco:|PROGRESSO|Level:|XP:|Moderador do Tico:/u);
+    assert.equal(rig.state.configQueries.length, 0);
+  });
+});
+
+test('cargo de moderador segue o alvo confirmado PN/LID no grupo, tanto em perfil próprio quanto alheio', async t => {
+  const participantes = [
+    { id: TARGET_LID, phoneNumber: TARGET_PN },
+    { id: REQUESTER_PN, admin: 'admin' },
+  ];
+  const configGrupo = { xpAtivo: true, moderadores: [TARGET_PN] };
+  await withPerfilRig(t, { configGrupo, participantes }, async rig => {
+    let texto = await consultarPerfil(rig, { alvo: TARGET_LID, solicitante: REQUESTER_PN });
+    assert.match(texto, /\*Moderador do Tico:\* ✅ Sim/u);
+    assert.match(texto, /\*Admin:\* ❌ Não/u);
+    assert.match(texto, /Level:/u);
+
+    texto = await consultarPerfil(rig, { solicitante: TARGET_PN, proprio: true });
+    assert.match(texto, /\*Moderador do Tico:\* ✅ Sim/u);
+
+    // O cargo é do alvo, não do administrador que está consultando.
+    rig.state.configGrupo = { xpAtivo: false, moderadores: [REQUESTER_PN] };
+    texto = await consultarPerfil(rig, { alvo: TARGET_LID, solicitante: REQUESTER_PN });
+    assert.doesNotMatch(texto, /Moderador do Tico:/u);
+    assert.match(texto, /\*Admin:\* ❌ Não/u);
+
+    // Um participante confirmado como administrador real do grupo continua com o cargo.
+    rig.state.participantes = [{ id: TARGET_LID, phoneNumber: TARGET_PN, admin: 'admin' }, { id: REQUESTER_PN }];
+    texto = await consultarPerfil(rig);
+    assert.match(texto, /\*Admin:\* ✅ Sim/u);
+    assert.deepEqual(rig.state.metadataQueries, [GROUP, GROUP, GROUP, GROUP]);
+  });
+});
+
+test('cargo de moderador não é concedido por identidade ambígua, ausência no grupo ou leitura indisponível', async t => {
+  const participantes = [
+    { id: TARGET_LID, phoneNumber: TARGET_PN },
+    { id: '100000000000002@lid', phoneNumber: TARGET_PN },
+    { id: REQUESTER_PN, admin: 'admin' },
+  ];
+  await withPerfilRig(t, { configGrupo: { moderadores: [TARGET_PN], xpAtivo: true }, participantes }, async rig => {
+    let texto = await consultarPerfil(rig, { alvo: TARGET_LID });
+    assert.doesNotMatch(texto, /Moderador do Tico:/u);
+
+    // Um LID único e armazenado corresponde ao alvo, sem herdar o PN duplicado.
+    rig.state.configGrupo = { moderadores: [TARGET_LID], xpAtivo: false };
+    texto = await consultarPerfil(rig, { alvo: TARGET_LID });
+    assert.match(texto, /\*Moderador do Tico:\* ✅ Sim/u);
+
+    // O PN alvo duplicado não pode ser autorizado por um LID de outro participante.
+    texto = await consultarPerfil(rig, { alvo: TARGET_PN });
+    assert.doesNotMatch(texto, /Moderador do Tico:/u);
+
+    rig.state.participantes = [{ id: REQUESTER_PN, admin: 'admin' }];
+    texto = await consultarPerfil(rig, { alvo: TARGET_LID });
+    assert.doesNotMatch(texto, /Moderador do Tico:/u);
+
+    rig.state.participantes = participantes;
+    rig.state.erroMetadata = true;
+    texto = await consultarPerfil(rig, { alvo: TARGET_LID });
+    assert.doesNotMatch(texto, /Moderador do Tico:/u);
+
+    rig.state.erroMetadata = false;
+    rig.state.erroConfig = true;
+    texto = await consultarPerfil(rig, { alvo: TARGET_LID });
+    assert.doesNotMatch(texto, /Moderador do Tico:|PROGRESSO|Level:|XP:/u);
   });
 });

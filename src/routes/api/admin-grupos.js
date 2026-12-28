@@ -20,7 +20,7 @@ module.exports = function registrarAdminGrupos(router, {
   ];
   const PLANOS_ACESSO_MANUAL = ['automatico', 'vip'];
   const MODOS_INTERFACE_VALIDOS = ['interativo'];
-  const PREFIXOS_VALIDOS = ['!', '.', '/', ','];
+  const { isValidGroupPrefix, setGroupPrefix } = require('../../utils/prefixos');
 
   router.patch('/admin/grupo/:jid/config', adminAuth, async (req, res) => {
     try {
@@ -35,8 +35,8 @@ module.exports = function registrarAdminGrupos(router, {
       const syncCampos = {};
       for (const campo of chaves) {
         if (campo === 'prefixo') {
-          if (!PREFIXOS_VALIDOS.includes(campos[campo]))
-            return res.status(400).json({ error: `Prefixo inválido. Use um de: ${PREFIXOS_VALIDOS.join(' ')}` });
+          if (!isValidGroupPrefix(campos[campo]))
+            return res.status(400).json({ error: `Prefixo inválido. Use um número ou símbolo.` });
           update['config.prefixo'] = campos[campo];
         } else if (campo === 'modoInterface') {
           if (!MODOS_INTERFACE_VALIDOS.includes(campos[campo]))
@@ -59,6 +59,7 @@ module.exports = function registrarAdminGrupos(router, {
         }
       }
 
+      if (Object.hasOwn(update, 'config.prefixo')) await setGroupPrefix(jid, update['config.prefixo']);
       if (Object.keys(update).length) {
         await CarteiraGrupo.updateMany({ idGrupo: jid }, { $set: update });
       }

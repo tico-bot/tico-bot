@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { normalizarJidUsuario } = require('../../utils/jid');
+const { evaluateParticipantResults } = require('../../utils/groups/participant-operation-result');
 
 const MODES = Object.freeze(['del', 'adv', 'ban', 'adv_del']);
 
@@ -78,49 +78,13 @@ function describeModerationMode(value) {
 }
 
 function obterDetalhesRespostaRemocao(response, participantJid, participantAlternateJids = []) {
-  const entries = Array.isArray(response)
-    ? response
-    : response && typeof response === 'object'
-      ? [response]
-      : [];
-  const expectedIdentities = new Set([
-    participantJid,
-    ...(Array.isArray(participantAlternateJids)
-      ? participantAlternateJids
-      : [participantAlternateJids]),
-  ].map(normalizarJidUsuario).filter(Boolean));
-
-  let primeiroStatus = null;
-  let primeiraCorrespondencia = null;
-
-  for (const entry of entries) {
-    const status = Number(entry?.status);
-    const statusValido = Number.isFinite(status) && status >= 200 && status < 300;
-    const identity = entry?.jid || entry?.id || entry?.participant;
-    const identityPresent = typeof identity === 'string' && identity.length > 0;
-    const identityMatches = !identityPresent ||
-      expectedIdentities.has(normalizarJidUsuario(identity));
-
-    if (Number.isFinite(status) && primeiroStatus === null) {
-      primeiroStatus = String(Math.trunc(status));
-      primeiraCorrespondencia = identityPresent ? identityMatches : null;
-    }
-
-    // Mantém a compatibilidade com respostas Baileys sem JID, desde que a
-    // operação enviada tenha um único participante validado como destino.
-    if (statusValido && identityMatches) {
-      return {
-        confirmado: true,
-        codigoResposta: String(Math.trunc(status)),
-        alvoCorrespondenteResposta: identityPresent ? true : null,
-      };
-    }
-  }
-
+  const [result] = evaluateParticipantResults(response, [participantJid], {
+    aliasesByJid: new Map([[participantJid, Array.isArray(participantAlternateJids) ? participantAlternateJids : [participantAlternateJids]]]),
+  });
   return {
-    confirmado: false,
-    codigoResposta: primeiroStatus,
-    alvoCorrespondenteResposta: primeiraCorrespondencia,
+    confirmado: result.confirmed,
+    codigoResposta: result.diagnosticStatus == null ? null : String(result.diagnosticStatus),
+    alvoCorrespondenteResposta: result.identityMatches,
   };
 }
 

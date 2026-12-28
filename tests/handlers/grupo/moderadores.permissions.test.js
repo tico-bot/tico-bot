@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { assertTituloCabecalhoContem } = require('../../helpers/cabecalho-cartao');
 const GrupoConfig = require('../../../src/models/GrupoConfig');
 const BotLog = require('../../../src/models/BotLog');
 const Usuario = require('../../../src/models/Usuario');
@@ -160,7 +161,7 @@ test('moderador pode silenciar e liberar individualmente um membro comum', async
     h.content.extendedTextMessage.text = '!desmute @membro';
     await handleDesmute(h.sock, h.msg, h.content, GROUP, BOT, {});
     assert.equal(getMutedSet(GROUP).has(MEMBER), false);
-    assert.match(h.replies.at(-1).text, /PARTICIPANTE LIBERADO/u);
+    assertTituloCabecalhoContem(h.replies.at(-1).text, /PARTICIPANTE LIBERADO/u);
   } finally {
     h.restore();
   }
@@ -205,7 +206,7 @@ test('moderador não pode moderar um alvo cujo cargo depende de um PN duplicado'
     await handleMute(h.sock, h.msg, h.content, GROUP, BOT, {});
     assert.equal(getMutedSet(GROUP).has(targetLid), false);
     assert.equal(getMutedSet(GROUP).has(sharedPn), false);
-    assert.match(h.replies.at(-1).text, /ALVO NÃO CONFIRMADO/u);
+    assertTituloCabecalhoContem(h.replies.at(-1).text, /ALVO NÃO CONFIRMADO/u);
   } finally {
     h.restore();
   }
@@ -290,7 +291,7 @@ test('moderador só pode apagar mensagem citada de membro comum', async t => {
     try {
       await handleApagarMsg(h.sock, h.msg, h.content, GROUP);
       assert.equal(h.deletions.length, 0);
-      assert.match(h.replies.at(-1).text, /MODERADOR PROTEGIDO/u);
+      assertTituloCabecalhoContem(h.replies.at(-1).text, /MODERADOR PROTEGIDO/u);
     } finally {
       h.restore();
     }
@@ -317,7 +318,7 @@ test('moderador pode consultar mutados e filtros, sem receber permissões de con
     const h = makeHarness({ text: '!mutados', target: null });
     try {
       await handleMutados(h.sock, h.msg, GROUP, {});
-      assert.match(h.replies.at(-1).text, /NINGUÉM ESTÁ MUTADO/u);
+      assertTituloCabecalhoContem(h.replies.at(-1).text, /NINGUÉM ESTÁ MUTADO/u);
     } finally {
       h.restore();
     }
@@ -391,7 +392,7 @@ test('!delete valida o autor citado e ignora menções usadas para tentar contor
   try {
     await handleApagarMsg(h.sock, h.msg, h.content, GROUP);
     assert.equal(h.deletions.length, 0);
-    assert.match(h.replies.at(-1).text, /ADMINISTRADOR PROTEGIDO/u);
+    assertTituloCabecalhoContem(h.replies.at(-1).text, /ADMINISTRADOR PROTEGIDO/u);
   } finally {
     h.restore();
   }
@@ -413,7 +414,7 @@ test('moderador pode aplicar uma advertência a membro comum', async () => {
 
   try {
     await handleReportar(h.sock, h.msg, h.content, GROUP, {}, BOT);
-    assert.match(h.replies.at(-1).text, /PRIMEIRA ADVERTÊNCIA/u);
+    assertTituloCabecalhoContem(h.replies.at(-1).text, /PRIMEIRA ADVERTÊNCIA/u);
     assert.match(h.replies.at(-1).text, /1\/3/u);
   } finally {
     Usuario.findOne = originalFindOne;

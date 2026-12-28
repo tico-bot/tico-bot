@@ -14,6 +14,7 @@ const communityOwner = '5511888888888@s.whatsapp.net';
 test('reúne titulares VIP tradicionais e comunitários ativos sem exigir número dedicado', async () => {
   const result = await listEarlyAccessRecipients({
     now,
+    lifetimeGrants: [],
     subscriptionModel: {
       find: async query => {
         assert.equal(query.plan, 'support');
@@ -50,6 +51,7 @@ test('reúne titulares VIP tradicionais e comunitários ativos sem exigir númer
 test('filtra planos básicos, assinaturas vencidas e identidades inválidas', async () => {
   const result = await listEarlyAccessRecipients({
     now,
+    lifetimeGrants: [],
     subscriptionModel: {
       find: async () => [
         { ownerJid, plan: 'basic', status: 'active', expiresAt: activeExpiry },
@@ -74,6 +76,7 @@ test('filtra planos básicos, assinaturas vencidas e identidades inválidas', as
 test('deduplica titulares com várias assinaturas e agrega comunidades/grupos', async () => {
   const result = await listEarlyAccessRecipients({
     now,
+    lifetimeGrants: [],
     subscriptionModel: {
       find: async () => [{
         ownerJid,
@@ -117,6 +120,7 @@ test('deduplica titulares com várias assinaturas e agrega comunidades/grupos', 
 test('relata falhas de fontes sem impedir o uso da outra fonte', async () => {
   const result = await listEarlyAccessRecipients({
     now,
+    lifetimeGrants: [],
     subscriptionModel: { find: async () => { throw new Error('billing unavailable'); } },
     communityRuntime: {
       listAllCommunitySubscriptions: async () => [{

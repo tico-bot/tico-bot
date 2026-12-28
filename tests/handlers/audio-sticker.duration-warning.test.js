@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const stringWidth = require('string-width');
+const { juntarContinuacoesVisuais } = require('../helpers/texto-formatado');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -15,15 +16,15 @@ const {
   getVideoOnlyAccelerationNotice,
 } = require('../../src/handlers/audio-sticker');
 
-test('/sa avisa antes de acelerar vídeos acima de 9 segundos', () => {
-  assert.equal(getVideoSoundAccelerationNotice(9), null);
+test('/sa avisa antes de acelerar vídeos acima de 10 segundos', () => {
+  assert.equal(getVideoSoundAccelerationNotice(10), null);
   assert.equal(getVideoSoundAccelerationNotice(8.8), null);
 
   const notice = getVideoSoundAccelerationNotice(12);
-  assert.match(notice, /Opa! Esse vídeo tem \*12 segundos\*, mas a figurinha sonora comporta até \*9 segundos\*/);
+  assert.match(notice, /Opa! Esse vídeo tem \*12 segundos\*, mas a figurinha sonora comporta até \*10 segundos\*/);
   assert.match(notice, /não vou cortar nenhum pedaço/);
-  assert.match(notice, /Vou acelerar o vídeo e o áudio juntos em \*1,33x\*/);
-  assert.match(notice, /Prefere manter a velocidade original\? Envie um vídeo de até \*9 segundos\*/i);
+  assert.match(notice, /Vou acelerar o vídeo e o áudio juntos em \*1,2x\*/);
+  assert.match(notice, /Prefere manter a velocidade original\? Envie um vídeo de até \*10 segundos\*/i);
 });
 
 test('aviso da figurinha sonora usa a moldura compacta aprovada e mantém as linhas alinhadas', () => {
@@ -39,8 +40,8 @@ test('aviso da figurinha sonora usa a moldura compacta aprovada e mantém as lin
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
   assert.ok(stringWidth(linhas[0]) <= 28, 'the more compact header should fit a narrow mobile display');
   assert.match(aviso, /10,7 segundos/);
-  assert.match(aviso, /1,19x/);
-  assert.match(aviso, /não vou cortar nenhum pedaço/);
+  assert.match(juntarContinuacoesVisuais(aviso), /1,07x/);
+  assert.match(juntarContinuacoesVisuais(aviso), /não vou cortar nenhum pedaço/);
 });
 
 test('/sa mostra aceleração de 3x e 4x nas durações maiores', () => {

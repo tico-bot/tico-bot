@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../../helpers/texto-formatado');
 const {
   criarHandlersBatalha,
   extrairMencoes,
@@ -122,8 +123,8 @@ test('os comandos e respostas de combate apresentam sempre o prefixo !', async (
   await ambiente.handlers.handleAceitar(
     ambiente.sock, {}, 'grupo@g.us', 'battle-id-123', '/', { identityContext: {} }
   );
-  assert.match(ambiente.mensagens[0], /!batalha/u);
-  assert.match(ambiente.mensagens[0], /!tecnica/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0]), /!batalha/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0]), /!tecnica/u);
 });
 
 test('um desafio exige exactamente uma menção validada', async () => {
@@ -138,7 +139,7 @@ test('um desafio exige exactamente uma menção validada', async () => {
   await ambiente.handlers.handleDesafiar(
     ambiente.sock, msg, 'grupo@g.us', '!', { identityContext: {} }
   );
-  assert.match(ambiente.mensagens[0], /Marque exactamente um adversário/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0]), /Marque exactamente um adversário/u);
 });
 
 test('a flag desligada impede convites e não chama o serviço', async () => {
@@ -162,7 +163,7 @@ test('a flag desligada impede convites e não chama o serviço', async () => {
     { identityContext: {} }
   );
   assert.equal(chamadas, 0);
-  assert.match(ambiente.mensagens[0], /ainda não foram activadas/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0]), /ainda não foram activadas/u);
 });
 
 test('a escolha de técnica é encaminhada por posição e mantém o prefixo ! nas mensagens', async () => {
@@ -172,7 +173,7 @@ test('a escolha de técnica é encaminhada por posição e mantém o prefixo ! n
   );
   assert.equal(ambiente.chamadas[0].type, 'MOVE');
   assert.equal(ambiente.chamadas[0].value, 1);
-  assert.match(ambiente.mensagens[0], /!batalha/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0]), /!batalha/u);
 });
 
 
@@ -189,7 +190,7 @@ test('o convite por menção mostra os comandos ! de aceitação e recusa', asyn
   await ambiente.handlers.handleDesafiar(
     ambiente.sock, msg, 'grupo@g.us', '/', { identityContext: {} }
   );
-  assert.match(ambiente.mensagens[0], /!aceitarbatalha/u);
-  assert.match(ambiente.mensagens[0], /!recusarbatalha/u);
-  assert.doesNotMatch(ambiente.mensagens[0], /\/aceitarbatalha/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0]), /!aceitarbatalha/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0]), /!recusarbatalha/u);
+  assert.doesNotMatch(juntarContinuacoesVisuais(ambiente.mensagens[0]), /\/aceitarbatalha/u);
 });

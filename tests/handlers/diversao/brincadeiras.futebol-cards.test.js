@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const stringWidth = require('string-width');
 const {
   handleFalta,
@@ -48,8 +49,8 @@ test('/falta apresenta o cartão amarelo no cabeçalho oficial', async () => {
 
   assert.equal(h.sent.length, 1);
   assertCabecalho(h.sent[0].payload.text, '🟨 CARTÃO AMARELO');
-  assert.match(h.sent[0].payload.text, /Infração identificada/u);
-  assert.match(h.sent[0].payload.text, /Decisão do árbitro/u);
+  assert.match(juntarContinuacoesVisuais(h.sent[0].payload.text), /Infração identificada/u);
+  assert.match(juntarContinuacoesVisuais(h.sent[0].payload.text), /Decisão do árbitro/u);
 });
 
 test('/baterfalta orienta a marcar a barreira com o cabeçalho oficial', async () => {
@@ -65,7 +66,7 @@ test('/baterfalta orienta a marcar a barreira com o cabeçalho oficial', async (
 
   assert.equal(h.sent.length, 1);
   assertCabecalho(h.sent[0].payload.text, '⚠️ MARQUE QUEM ESTÁ NA BARREIRA');
-  assert.match(h.sent[0].payload.text, /!baterfalta @fulano/u);
+  assert.match(juntarContinuacoesVisuais(h.sent[0].payload.text), /!baterfalta @fulano/u);
 });
 
 test('/baterfalta preserva a menção e usa o cartão oficial no resultado', async t => {
@@ -85,8 +86,8 @@ test('/baterfalta preserva a menção e usa o cartão oficial no resultado', asy
 
   assert.equal(h.sent.length, 1);
   assertCabecalho(h.sent[0].payload.text, '⚽ COBRANÇA DE FALTA');
-  assert.match(h.sent[0].payload.text, /Cobrador/u);
-  assert.match(h.sent[0].payload.text, /Defensor/u);
+  assert.match(juntarContinuacoesVisuais(h.sent[0].payload.text), /Cobrador/u);
+  assert.match(juntarContinuacoesVisuais(h.sent[0].payload.text), /Defensor/u);
   assert.deepEqual(h.sent[0].payload.mentions, [TARGET]);
 });
 
@@ -118,8 +119,8 @@ test('/worldcup grupos formata a classificação dos grupos no padrão oficial',
   assert.equal(h.sent.length, 2);
   const resposta = h.sent.at(-1).payload.text;
   assertCabecalho(resposta, '⚽ COPA DO MUNDO 2026');
-  assert.match(resposta, /GRUPO A/u);
-  assert.match(resposta, /Seleção Exemplo/u);
+  assert.match(juntarContinuacoesVisuais(resposta), /GRUPO A/u);
+  assert.match(juntarContinuacoesVisuais(resposta), /Seleção Exemplo/u);
 });
 
 test('/worldcup mata-mata informa a fase sem jogos com o cabeçalho oficial', async t => {
@@ -133,7 +134,7 @@ test('/worldcup mata-mata informa a fase sem jogos com o cabeçalho oficial', as
   assert.equal(h.sent.length, 2);
   const resposta = h.sent.at(-1).payload.text;
   assertCabecalho(resposta, '⚽ MATA-MATA AINDA NÃO INICIADO');
-  assert.match(resposta, /fase de grupos/u);
+  assert.match(juntarContinuacoesVisuais(resposta), /fase de grupos/u);
 });
 
 test('/worldcup mata-mata apresenta partidas sob o cabeçalho oficial', async t => {
@@ -157,7 +158,7 @@ test('/worldcup mata-mata apresenta partidas sob o cabeçalho oficial', async t 
   assert.equal(h.sent.length, 2);
   const resposta = h.sent.at(-1).payload.text;
   assertCabecalho(resposta, '⚽ COPA DO MUNDO 2026 — MATA-MATA');
-  assert.match(resposta, /FINAL/u);
-  assert.match(resposta, /Seleção A/u);
-  assert.match(resposta, /Seleção B/u);
+  assert.match(juntarContinuacoesVisuais(resposta), /FINAL/u);
+  assert.match(juntarContinuacoesVisuais(resposta), /Seleção A/u);
+  assert.match(juntarContinuacoesVisuais(resposta), /Seleção B/u);
 });

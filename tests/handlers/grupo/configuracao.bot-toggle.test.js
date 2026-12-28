@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { assertLinhaCompacta } = require('../../helpers/cabecalho-cartao');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const stringWidth = require('string-width');
 const GrupoConfig = require('../../../src/models/GrupoConfig');
 const CarteiraGrupo = require('../../../src/models/CarteiraGrupo');
@@ -59,17 +61,10 @@ function socket() {
 }
 
 function assertCabecalhoCompacto(texto, titulo) {
-  const linhas = texto.split(/\r?\n/u);
-  const cabecalho = `┏━ ${titulo} ━┓`;
-  const separadorFinal = `┋${'━'.repeat(Math.max(1, stringWidth(cabecalho) - 1))}`;
-
-  assert.equal(linhas[0], cabecalho);
-  assert.equal(linhas.at(-1), separadorFinal);
-  assert.equal(linhas.filter(linha => linha === cabecalho).length, 1);
-  assert.ok(linhas.slice(1, -1).every(linha => linha.startsWith('┋')));
-  assert.ok(linhas.every(linha => !linha.includes('⋆｡𖦹')));
+  const corpo = assertLinhaCompacta(texto, '┏━ ' + titulo + ' ━┓');
+  assert.ok(corpo.every(linha => linha.startsWith('┋')));
+  assert.doesNotMatch(texto, /⋆｡𖦹/u);
 }
-
 test('bot off saves the disabled state and immediately invalidates the router cache', async () => {
   await handleBotToggle(socket(), msg, group, 'off', true);
 
@@ -83,7 +78,7 @@ test('bot off saves the disabled state and immediately invalidates the router ca
     { $set: { 'config.botAtivo': false, botAtivo: false } },
   ]);
   assert.equal(invalidated, group);
-  assert.match(response.text, /Bot desligado neste grupo/);
+  assert.match(juntarContinuacoesVisuais(response.text), /Bot desligado neste grupo/);
   assertCabecalhoCompacto(response.text, '🔕 BOT DESLIGADO');
 });
 
@@ -97,7 +92,7 @@ test('bot on restores the enabled state and immediately invalidates the router c
     { $set: { 'config.botAtivo': true, botAtivo: true } },
   ]);
   assert.equal(invalidated, group);
-  assert.match(response.text, /Bot ligado neste grupo/);
+  assert.match(juntarContinuacoesVisuais(response.text), /Bot ligado neste grupo/);
   assertCabecalhoCompacto(response.text, '🤖 BOT LIGADO');
 });
 
@@ -107,31 +102,31 @@ test('non-admins cannot change the group bot state', async () => {
   assert.equal(configUpdate, null);
   assert.equal(walletsUpdate, null);
   assert.equal(invalidated, null);
-  assert.match(response.text, /Apenas administradores/);
+  assert.match(juntarContinuacoesVisuais(response.text), /Apenas administradores/);
   assertCabecalhoCompacto(response.text, '🔒 ACESSO RESTRITO');
-  assert.doesNotMatch(response.text, /┋✦﹝/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(response.text), /┋✦﹝/);
 });
 
 test('bot without arguments shows the compact control header and both options', async () => {
   await handleBotToggle(socket(), msg, group, '', true);
 
   assertCabecalhoCompacto(response.text, '🤖 CONTROLE DO BOT');
-  assert.match(response.text, /!bot on — ativar o bot/u);
-  assert.match(response.text, /!bot off — desativar o bot/u);
+  assert.match(juntarContinuacoesVisuais(response.text), /!bot on — ativar o bot/u);
+  assert.match(juntarContinuacoesVisuais(response.text), /!bot off — desativar o bot/u);
 });
 
 test('repeated bot state uses a slightly wider compact header when needed', async () => {
   currentConfig = { botAtivo: false };
   await handleBotToggle(socket(), msg, group, 'off', true);
 
-  assert.match(response.text, /já está desativado/u);
+  assert.match(juntarContinuacoesVisuais(response.text), /já está desativado/u);
   assertCabecalhoCompacto(response.text, '🔕 BOT JÁ ESTÁ DESLIGADO');
 });
 
 test('repeating bot on returns the compact already-enabled card', async () => {
   await handleBotToggle(socket(), msg, group, 'on', true);
 
-  assert.match(response.text, /já está ativo neste grupo/u);
+  assert.match(juntarContinuacoesVisuais(response.text), /já está ativo neste grupo/u);
   assertCabecalhoCompacto(response.text, '🤖 BOT JÁ ESTÁ LIGADO');
 });
 
@@ -141,7 +136,7 @@ test('bot toggle outside a group returns the compact unavailable card', async ()
 
   assert.equal(configUpdate, null);
   assert.equal(walletsUpdate, null);
-  assert.match(response.text, /só pode ser usado em grupos/u);
+  assert.match(juntarContinuacoesVisuais(response.text), /só pode ser usado em grupos/u);
   assertCabecalhoCompacto(response.text, '⚠️ COMANDO INDISPONÍVEL');
 });
 
@@ -158,6 +153,6 @@ test('configuration write failure returns a compact error card', async () => {
     console.error = originalConsoleError;
   }
 
-  assert.match(response.text, /Não foi possível salvar a configuração/u);
+  assert.match(juntarContinuacoesVisuais(response.text), /Não foi possível salvar a configuração/u);
   assertCabecalhoCompacto(response.text, '❌ FALHA AO ATUALIZAR');
 });

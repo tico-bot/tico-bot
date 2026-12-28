@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { assertTituloCabecalhoContem } = require('../../helpers/cabecalho-cartao');
 const GrupoConfig = require('../../../src/models/GrupoConfig');
 const BotLog = require('../../../src/models/BotLog');
 const {
@@ -121,7 +122,7 @@ test('administrador promove um membro e persiste os identificadores PN/LID', asy
     assert.deepEqual(h.getConfig().moderadores, [MOD_LID, MOD_PN]);
     assert.equal(h.writes.length, 1);
     assert.equal(h.writes[0].options.upsert, true);
-    assert.match(h.replies.at(-1).text, /NOVO MODERADOR/u);
+    assertTituloCabecalhoContem(h.replies.at(-1).text, /NOVO MODERADOR/u);
     assert.match(h.replies.at(-1).text, /Membro alvo/u);
   } finally {
     h.restore();
@@ -158,7 +159,7 @@ test('não concede o cargo a outro administrador real do WhatsApp', async () => 
 
     assert.equal(h.getConfig(), null);
     assert.equal(h.writes.length, 0);
-    assert.match(h.replies.at(-1).text, /ADMINISTRADOR PROTEGIDO/u);
+    assertTituloCabecalhoContem(h.replies.at(-1).text, /ADMINISTRADOR PROTEGIDO/u);
   } finally {
     h.restore();
   }
@@ -178,7 +179,7 @@ test('não concede o cargo quando PN/LID do alvo não identificam um único memb
 
     assert.equal(h.getConfig(), null);
     assert.equal(h.writes.length, 0);
-    assert.match(h.replies.at(-1).text, /ALVO NÃO CONFIRMADO/u);
+    assertTituloCabecalhoContem(h.replies.at(-1).text, /ALVO NÃO CONFIRMADO/u);
   } finally {
     h.restore();
   }
@@ -194,7 +195,7 @@ test('administrador retira o cargo e remove os identificadores do mesmo particip
 
     assert.deepEqual(h.getConfig().moderadores, [DEPARTED]);
     assert.equal(h.writes.length, 1);
-    assert.match(h.replies.at(-1).text, /CARGO REMOVIDO/u);
+    assertTituloCabecalhoContem(h.replies.at(-1).text, /CARGO REMOVIDO/u);
   } finally {
     h.restore();
   }
@@ -216,7 +217,7 @@ test('não promove quando o cargo existente só está ligado a um PN ambíguo', 
     await handlePromoverModerador(h.sock, h.msg, h.content, GROUP, BOT, {});
     assert.deepEqual(h.getConfig().moderadores, [sharedPn]);
     assert.equal(h.writes.length, 0);
-    assert.match(h.replies.at(-1).text, /IDENTIDADE AMBÍGUA/u);
+    assertTituloCabecalhoContem(h.replies.at(-1).text, /IDENTIDADE AMBÍGUA/u);
   } finally {
     h.restore();
   }
@@ -239,7 +240,7 @@ test('administrador consegue limpar um cargo associado a PN ambíguo', async () 
     await handleRebaixarModerador(h.sock, h.msg, h.content, GROUP, BOT, {});
     assert.deepEqual(h.getConfig().moderadores, []);
     assert.equal(h.writes.length, 1);
-    assert.match(h.replies.at(-1).text, /CARGO REMOVIDO/u);
+    assertTituloCabecalhoContem(h.replies.at(-1).text, /CARGO REMOVIDO/u);
   } finally {
     h.restore();
   }
@@ -286,7 +287,7 @@ test('lista somente moderadores que continuam presentes no grupo', async () => {
   try {
     await handleModeradores(h.sock, h.msg, GROUP, {});
 
-    assert.match(h.replies.at(-1).text, /MODERADORES DO GRUPO/u);
+    assertTituloCabecalhoContem(h.replies.at(-1).text, /MODERADORES DO GRUPO/u);
     assert.match(h.replies.at(-1).text, /Membro alvo/u);
     assert.doesNotMatch(h.replies.at(-1).text, /5511666666666/u);
   } finally {

@@ -6,6 +6,7 @@ const {
   proto,
 } = require('@whiskeysockets/baileys');
 const { isPrivateJid, getJidDomain } = require('../../utils/identity');
+const { compactarEstruturaCartaoTico } = require('./formatting');
 
 function buildPlayInteractiveMessage(jid, userJid, {
   bodyText,
@@ -168,7 +169,7 @@ function buildNativeFlowMessage(jid, userJid, {
       hasMediaAttachment: hasImage,
       ...(hasImage ? { imageMessage } : {}),
     }),
-    body: InteractiveMessage.Body.create({ text: limitarTextoNativo(bodyText, 1024) }),
+    body: InteractiveMessage.Body.create({ text: limitarTextoNativo(compactarEstruturaCartaoTico(bodyText), 1024) }),
     footer: InteractiveMessage.Footer.create({ text: limitarTextoNativo(footer, 60) }),
     nativeFlowMessage: InteractiveMessage.NativeFlowMessage.create({
       buttons: nativeButtons,
@@ -301,7 +302,7 @@ function buildWhatsAppListContent(options = {}) {
   const generated = buildNativeFlowMessage('tico-validation@s.whatsapp.net', null, {
     title: options.title,
     subtitle: options.subtitle,
-    bodyText: [options.subtitle, options.bodyText].filter(Boolean).join('\n'),
+    bodyText: [options.subtitle, compactarEstruturaCartaoTico(options.bodyText ?? '')].filter(Boolean).join('\n'),
     footer: options.footer,
     list: { buttonTitle: options.buttonTitle, sections: options.sections },
   });

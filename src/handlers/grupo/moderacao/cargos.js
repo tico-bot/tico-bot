@@ -14,6 +14,7 @@ const {
 const { prefixoDoComando, enviarAjudaTico } = require('../../../utils/tico-help');
 
 const { avaliarResultadoRemocao, descreverFalhaCargo } = require('./resultados');
+const { verifiedAliasesByTarget } = require('../../../utils/groups/participant-operation-result');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── !promover / !rebaixar ─────────────────────────────────────
@@ -78,7 +79,7 @@ async function handlePromoverRebaixar(sock, msg, content, jid, acao, botJid, con
       const lote = alvos.slice(i, i + 5);
       try {
         const resposta = await sock.groupParticipantsUpdate(jid, lote, acao);
-        const resultados = avaliarResultadoRemocao(resposta, lote);
+        const resultados = avaliarResultadoRemocao(resposta, lote, verifiedAliasesByTarget(meta, lote));
         for (const resultado of resultados) {
           if (resultado.ok) ok++;
           else {
@@ -149,8 +150,13 @@ async function handlePromoverRebaixar(sock, msg, content, jid, acao, botJid, con
 
   const targetBase = normalizeJidBase(targetJid);
   try {
+    let aliases = new Map();
+    if (typeof sock.groupMetadata === 'function') {
+      try { aliases = verifiedAliasesByTarget(await sock.groupMetadata(jid), [targetJid]); }
+      catch { /* somente o retorno explícito, sem aliases da mensagem */ }
+    }
     const resposta = await sock.groupParticipantsUpdate(jid, [targetJid], acao);
-    const [resultado] = avaliarResultadoRemocao(resposta, [targetJid]);
+    const [resultado] = avaliarResultadoRemocao(resposta, [targetJid], aliases);
     if (!resultado?.ok) {
       const detalhe = descreverFalhaCargo(resultado || { status: 'sem confirma\u00e7\u00e3o' }, acao);
       await sock.sendMessage(jid, {

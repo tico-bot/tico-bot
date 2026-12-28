@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../../helpers/texto-formatado');
 const stringWidth = require('string-width');
 const { _helpers } = require('../../../../src/handlers/diversao/economia/garimpo');
 
@@ -19,10 +20,10 @@ function assertCabecalhoAlinhado(texto, titulo, { compacto = false } = {}) {
     assert.ok(molduraInferior.includes(ornamento));
     assert.equal(stringWidth(linhas[linhas.length - 1]), stringWidth(molduraSuperior));
   } else {
-    assert.ok(stringWidth(molduraSuperior) >= stringWidth(cabecalho) + 8);
+    assert.ok(stringWidth(molduraSuperior) >= stringWidth(cabecalho));
   }
 
-  assert.doesNotMatch(texto, /═══ GARIMPO ═══|RESPOSTA/u);
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /═══ GARIMPO ═══|RESPOSTA/u);
 }
 
 test('resultado padrão de /garimpar mantém o cabeçalho Tico alinhado', () => {
@@ -44,18 +45,18 @@ test('resultado padrão de /garimpar mantém o cabeçalho Tico alinhado', () => 
   assertCabecalhoAlinhado(texto, '┋✦ ⛏️ GARIMPO CONCLUÍDO ⛏️ ✦', { compacto: true });
   assert.equal(texto.split(/\r?\n/u)[0], '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┓');
   assert.equal(texto.split(/\r?\n/u)[2], '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┛');
-  const secaoDescoberta = texto.indexOf('┋ **🪨 DESCOBERTA**');
-  const secaoEvento = texto.indexOf('┋ **⚡ EVENTO ESPECIAL**');
-  const secaoRecompensa = texto.indexOf('┋ **💰 RECOMPENSA**');
-  const secaoProgresso = texto.indexOf('┋ **📈 PROGRESSO**');
-  const secaoCarteira = texto.indexOf('┋ **💳 CARTEIRA**');
+  const secaoDescoberta = texto.indexOf('┋ *🪨 DESCOBERTA*');
+  const secaoEvento = texto.indexOf('┋ *⚡ EVENTO ESPECIAL*');
+  const secaoRecompensa = texto.indexOf('┋ *💰 RECOMPENSA*');
+  const secaoProgresso = texto.indexOf('┋ *📈 PROGRESSO*');
+  const secaoCarteira = texto.indexOf('┋ *💳 CARTEIRA*');
   assert.ok(secaoDescoberta >= 0 && secaoDescoberta < secaoEvento);
   assert.ok(secaoEvento < secaoRecompensa && secaoRecompensa < secaoProgresso);
   assert.ok(secaoProgresso < secaoCarteira);
   const linhas = texto.split(/\r?\n/u);
   assert.ok(linhas.slice(3).every(linha => linha.startsWith('┋')), 'todas as linhas do corpo devem manter a barra lateral');
-  assert.doesNotMatch(texto, /┋• /u, 'o corpo não deve voltar ao formato de lista');
-  assert.ok(texto.includes('┋ _A caverna revelou uma formação brilhante._'));
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /┋• /u, 'o corpo não deve voltar ao formato de lista');
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋ _A caverna revelou uma formação brilhante._'));
 
   for (const trecho of [
     'A caverna revelou uma formação brilhante.',
@@ -69,7 +70,7 @@ test('resultado padrão de /garimpar mantém o cabeçalho Tico alinhado', () => 
     '+255 XP',
     '50.000 pratas',
     '15 minutos',
-  ]) assert.ok(texto.includes(trecho), 'resultado deve preservar: ' + trecho);
+  ]) assert.ok(juntarContinuacoesVisuais(texto).includes(trecho), 'resultado deve preservar: ' + trecho);
 });
 
 test('/minerar usa o cabeçalho aprovado no formato compacto', () => {
@@ -114,23 +115,23 @@ test('resultado de evento que destrói o minério mantém o cabeçalho alinhado'
   assertCabecalhoAlinhado(texto, '┋✦ ⛏️ GARIMPO CONCLUÍDO ⛏️ ✦', { compacto: true });
   assert.equal(texto.split(/\r?\n/u)[0], '┏┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┓');
   assert.equal(texto.split(/\r?\n/u)[2], '┗┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┉┛');
-  assert.match(texto, /nada — evento destruiu tudo/u);
-  assert.doesNotMatch(texto, /Bruto encontrado|Líquido recebido/u);
+  assert.match(juntarContinuacoesVisuais(texto), /nada — evento destruiu tudo/u);
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /Bruto encontrado|Líquido recebido/u);
 });
 
 test('aviso de cooldown usa cabeçalho alinhado e mantém os dois aliases', () => {
   const texto = _helpers.msgCooldown(125000, '/');
   assertCabecalhoAlinhado(texto, '┋✦ ⏳ GARIMPO EM COOLDOWN ⏳ ✦');
-  assert.match(texto, /2min 5s/u);
-  assert.match(texto, /\/garimpar ou \/minerar/u);
+  assert.match(juntarContinuacoesVisuais(texto), /2min 5s/u);
+  assert.match(juntarContinuacoesVisuais(texto), /\/garimpar ou \/minerar/u);
 });
 
 test('/minerar usa o cabeçalho próprio e a linha lateral também no cooldown', () => {
   const texto = _helpers.msgCooldown(125000, '/', '⛏️ MINERAR');
   assertCabecalhoAlinhado(texto, '┋✦ ⛏️ MINERAR ✦', { compacto: true });
-  assert.match(texto, /┋ \*\*⏳ GARIMPO EM COOLDOWN\*\*/u);
-  assert.match(texto, /2min 5s/u);
-  assert.match(texto, /\/garimpar ou \/minerar/u);
+  assert.match(juntarContinuacoesVisuais(texto), /┋ \*⏳ GARIMPO EM COOLDOWN\*/u);
+  assert.match(juntarContinuacoesVisuais(texto), /2min 5s/u);
+  assert.match(juntarContinuacoesVisuais(texto), /\/garimpar ou \/minerar/u);
   assert.ok(texto.split(/\r?\n/u).slice(3).every(linha => linha.startsWith('┋')));
 });
 
@@ -143,6 +144,6 @@ test('/minerar mantém o mesmo padrão nas mensagens de processamento e erro', (
     const texto = _helpers.criarMensagemStatusGarimpo('⛏️ MINERAR', secao, mensagem);
     assertCabecalhoAlinhado(texto, '┋✦ ⛏️ MINERAR ✦', { compacto: true });
     assert.ok(texto.split(/\r?\n/u).slice(3).every(linha => linha.startsWith('┋')));
-    assert.ok(texto.includes(mensagem));
+    assert.ok(juntarContinuacoesVisuais(texto).includes(mensagem));
   }
 });

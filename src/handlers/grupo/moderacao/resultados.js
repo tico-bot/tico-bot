@@ -1,42 +1,14 @@
 'use strict';
 
-const { normalizarJidUsuario } = require('../../../utils/identity');
+const { evaluateParticipantResults } = require('../../../utils/groups/participant-operation-result');
 
-function avaliarResultadoRemocao(resposta, participantes) {
-  const entradas = Array.isArray(resposta)
-    ? resposta
-    : resposta && typeof resposta === 'object'
-      ? [resposta]
-      : [];
-
-  return participantes.map((jid, indice) => {
-    const alvo = normalizarJidUsuario(jid);
-    let entrada = entradas.find(item => {
-      const ids = [item?.jid, item?.id, item?.participant]
-        .filter(value => typeof value === 'string')
-        .map(normalizarJidUsuario)
-        .filter(Boolean);
-      return alvo && ids.includes(alvo);
-    });
-
-    // A resposta do Baileys costuma preservar a ordem do lote. Usa o índice
-    // apenas quando a resposta não inclui o JID e o tamanho coincide.
-    const porIndice = entradas[indice];
-    const temIdentificador = porIndice?.jid || porIndice?.id || porIndice?.participant;
-    if (!entrada && !temIdentificador && entradas.length === participantes.length) {
-      entrada = entradas[indice];
-    }
-
-    const status = entrada?.status === undefined || entrada?.status === null
-      ? ''
-      : String(entrada.status);
-    return {
-      jid,
-      ok: status === '200',
-      status: status || 'sem confirmação',
-      resposta: entrada,
-    };
-  });
+function avaliarResultadoRemocao(resposta, participantes, aliasesByJid = new Map()) {
+  return evaluateParticipantResults(resposta, participantes, { aliasesByJid }).map(resultado => ({
+    jid: resultado.jid,
+    ok: resultado.confirmed,
+    status: resultado.status == null ? 'sem confirmação' : String(resultado.status),
+    resposta: resultado.response,
+  }));
 }
 
 function descreverFalhaRemocao(resultado) {

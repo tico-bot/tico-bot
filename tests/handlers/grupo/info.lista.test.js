@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const stringWidth = require('string-width');
 const { handleListaAdm, handleListaMembros, handleAdms } = require('../../../src/handlers/grupo/info');
 
@@ -56,7 +57,7 @@ test('/listaadm responde com cartão compacto quando o destino não é um grupo'
 
   assert.equal(sent.length, 1);
   assertCabecalhoCompacto(sent[0].text, '⚠️ APENAS EM GRUPOS');
-  assert.match(sent[0].text, /só funciona dentro de grupos/u);
+  assert.match(juntarContinuacoesVisuais(sent[0].text), /só funciona dentro de grupos/u);
 });
 
 test('/listaadm apresenta os administradores com cabeçalho compacto e menções preservadas', async () => {
@@ -67,9 +68,9 @@ test('/listaadm apresenta os administradores com cabeçalho compacto e menções
   assert.equal(h.eventos.length, 1);
   const payload = h.eventos[0].payload;
   assertCabecalhoCompacto(payload.text, '👑 ADMINS DO GRUPO');
-  assert.match(payload.text, /Admin principal/u);
-  assert.match(payload.text, /Admin secundário/u);
-  assert.match(payload.text, /Total: 2 admin/u);
+  assert.match(juntarContinuacoesVisuais(payload.text), /Admin principal/u);
+  assert.match(juntarContinuacoesVisuais(payload.text), /Admin secundário/u);
+  assert.match(juntarContinuacoesVisuais(payload.text), /Total: 2 admin/u);
   assert.deepEqual(payload.mentions, [ADMIN, SECOND_ADMIN]);
 });
 
@@ -81,8 +82,8 @@ test('/listamembros apresenta a lista paginada com cabeçalho compacto e mençõ
   assert.equal(h.eventos.length, 1);
   const payload = h.eventos[0].payload;
   assertCabecalhoCompacto(payload.text, '👥 MEMBROS DO GRUPO');
-  assert.match(payload.text, /Exibindo 1–1 de 1 membros \(3 participantes no grupo\)/u);
-  assert.match(payload.text, /Participante/u);
+  assert.match(juntarContinuacoesVisuais(payload.text), /Exibindo 1–1 de 1 membros \(3 participantes no grupo\)/u);
+  assert.match(juntarContinuacoesVisuais(payload.text), /Participante/u);
   assert.deepEqual(payload.mentions, [MEMBER]);
 });
 
@@ -94,8 +95,8 @@ test('/adms e o alias /chamaradms usam cartão compacto e mantêm a chamada aos 
   assert.equal(h.eventos.length, 1);
   const payload = h.eventos[0].payload;
   assertCabecalhoCompacto(payload.text, '🚨 CHAMANDO ADMINISTRADORES');
-  assert.ok(payload.text.includes('📢 *Motivo:* Preciso de ajuda'));
-  assert.match(payload.text, /Admin principal/u);
-  assert.match(payload.text, /Admin secundário/u);
+  assert.ok(juntarContinuacoesVisuais(payload.text).includes('📢 *Motivo:* Preciso de ajuda'));
+  assert.match(juntarContinuacoesVisuais(payload.text), /Admin principal/u);
+  assert.match(juntarContinuacoesVisuais(payload.text), /Admin secundário/u);
   assert.deepEqual(payload.mentions, [ADMIN, SECOND_ADMIN]);
 });

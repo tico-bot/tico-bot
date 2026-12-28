@@ -1,6 +1,8 @@
 'use strict';
+const { AdminDirectoryError } = require('../../services/tico-admin-user-directory');
 
 module.exports = function registrarAdminContas(router, {
+  adminDirectory,
   crypto,
   jwt,
   Usuario,
@@ -129,76 +131,13 @@ module.exports = function registrarAdminContas(router, {
   // GET /api/admin/usuario/:idWhatsApp
   // ─────────────────────────────────────────────────────────────────────────────
   router.get('/admin/usuario/:idWhatsApp', adminAuth, async (req, res) => {
+    res.set?.('Cache-Control', 'private, no-store');
     try {
-      const termo = decodeURIComponent(req.params.idWhatsApp);
-      const jidNorm = normalizarJidUsuario(termo);
-      if (!jidNorm) return res.status(400).json({ error: 'Identificador inválido.' });
-      // Dígitos de @lid jamais viram variantes @s.whatsapp.net.
-      const jidsBusca = await resolveIdentityAliases([jidNorm], { includeBrazilianVariants: true });
-
-      let carteiras = await CarteiraGrupo.find({ idWhatsApp: { $in: jidsBusca } }).sort({ xp: -1 }).lean();
-      const usuario = await Usuario.findOne({ idWhatsApp: { $in: jidsBusca } }).lean();
-
-      if (!usuario && !carteiras.length)
-        return res.status(404).json({ error: 'Usuário não encontrado.' });
-
-      // Filtra carteiras apenas de grupos válidos (@g.us)
-      carteiras = carteiras.filter(c => c.idGrupo && typeof c.idGrupo === 'string' && c.idGrupo.endsWith('@g.us'));
-
-      const xpTotal        = carteiras.reduce((s, c) => s + (c.xp        ?? 0), 0);
-      const goldTotal      = carteiras.reduce((s, c) => s + (c.gold      ?? 0), 0);
-      const mensagensTotal = carteiras.reduce((s, c) => s + (c.mensagens ?? 0), 0);
-      const levelGlobal    = calcularLevel(xpTotal);
-
-      // Resolve nomes dos grupos usando agregação
-      const jidsGrupos = carteiras.map(c => c.idGrupo);
-      const gruposDocs = jidsGrupos.length
-        ? await CarteiraGrupo.aggregate([
-            { $match: { idGrupo: { $in: jidsGrupos } } },
-            { $group: { _id: '$idGrupo', nomeCustom: { $max: '$nomeCustom' }, nomeGrupo: { $max: '$nomeGrupo' } } }
-          ])
-        : [];
-      const nomesMap = Object.fromEntries(gruposDocs.map(g => [g._id, nomeGrupo(g, g._id)]));
-
-      const contratosClt = carteiras.length
-        ? await ContratoTrabalho.find({
-          idGrupo: { $in: jidsGrupos },
-          funcionarioAliases: { $in: jidsBusca },
-          status: 'ativo',
-        }).select('idGrupo cargo empresaNome').lean()
-        : [];
-      const empregoCltPorGrupo = new Map(contratosClt.map(contrato => [
-        contrato.idGrupo,
-        contrato.cargo + ' — ' + contrato.empresaNome,
-      ]));
-
-      const grupos = carteiras.map(c => ({
-        idGrupo:      c.idGrupo,
-        nomeGrupo:    nomesMap[c.idGrupo] || nomeGrupoFallback(c.idGrupo),
-        xp:           c.xp           ?? 0,
-        level:        c.level        ?? 1,
-        gold:         c.gold         ?? 0,
-        mensagens:    c.mensagens    ?? 0,
-        empregoAtual: empregoCltPorGrupo.get(c.idGrupo) || c.empregoAtual || null,
-      }));
-
-      const nomeAdmin     = nomeExibicaoSeguro(usuario || carteiras[0] || {}, usuario?.idWhatsApp || jidNorm);
-      const telefoneAdmin = telefoneExibicaoSeguro(usuario || {}, jidsBusca.find(id => id.endsWith('@s.whatsapp.net')) || jidNorm);
-
-      return res.json({
-        usuario: {
-          idWhatsApp: usuario?.idWhatsApp || jidsBusca[0],
-          nome:       nomeAdmin,
-          telefone:   telefoneAdmin,
-          xp:         xpTotal,
-          level:      levelGlobal,
-          gold:       goldTotal,
-          mensagens:  mensagensTotal,
-          grupos,
-        }
-      });
-    } catch (err) {
-      console.error('[API] GET /admin/usuario/:id:', err);
+      // Express já decodifica o parâmetro da rota. Não decodificar duas vezes.
+      return res.json(await adminDirectory.detalhe(req.params.idWhatsApp));
+    } catch (error) {
+      if (error instanceof AdminDirectoryError) return res.status(error.status).json({ error: error.message });
+      console.error('[API Admin] Falha ao consultar usuário:', error?.name || 'Erro');
       return res.status(500).json({ error: 'Erro interno.' });
     }
   });

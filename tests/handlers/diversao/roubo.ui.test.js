@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const test = require('node:test');
 const stringWidth = require('string-width');
 const {
@@ -29,11 +30,12 @@ test('!menuroubar usa cabeçalho compacto e conserva os comandos da loja', async
 
   const texto = mensagens[0].text;
   const linhas = texto.split('\n');
-  assert.equal(linhas[0], '┏━ 🎭 LOJA DE ROUBO ━┓');
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
-  assert.match(texto, /!buyroubo dinamite/u);
-  assert.match(texto, /!roubarbanco/u);
-  assert.match(texto, /!policia/u);
+  assert.equal(linhas[0], '╭────── ⋆｡°✧°｡⋆ ──────╮');
+  assert.match(juntarContinuacoesVisuais(texto), /🎭 LOJA DE ROUBO/u);
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.find(linha => linha.startsWith('╰'))));
+  assert.match(juntarContinuacoesVisuais(texto), /!buyroubo <chave>/u);
+  assert.match(juntarContinuacoesVisuais(texto), /!roubarbanco/u);
+  assert.match(juntarContinuacoesVisuais(texto), /!policia/u);
 });
 
 test('!menusec usa cabeçalho compacto e mantém as instruções de defesa', async () => {
@@ -45,11 +47,12 @@ test('!menusec usa cabeçalho compacto e mantém as instruções de defesa', asy
 
   const texto = mensagens[0].text;
   const linhas = texto.split('\n');
-  assert.equal(linhas[0], '┏━ 🔐 LOJA DE SEGURANÇA ━┓');
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
-  assert.match(texto, /!buysec cofre/u);
-  assert.match(texto, /!equiparsec cofre/u);
-  assert.match(texto, /mantém pelo menos \*10%\* de chance/u);
+  assert.equal(linhas[0], '╭────── ⋆｡°✧°｡⋆ ──────╮');
+  assert.match(juntarContinuacoesVisuais(texto), /🔐 LOJA DE SEGURANÇA/u);
+  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.find(linha => linha.startsWith('╰'))));
+  assert.match(juntarContinuacoesVisuais(texto), /!buysec <chave>/u);
+  assert.match(juntarContinuacoesVisuais(texto), /!equiparsec <chave>/u);
+  assert.match(juntarContinuacoesVisuais(texto), /mantém pelo menos 10% de chance/u);
 });
 
 

@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const test = require('node:test');
 const {
   handleFalta,
@@ -60,9 +61,9 @@ async function comAleatorios(valores, executar) {
 }
 
 function validarCartao(texto, titulo) {
-  assert.ok(texto.includes(titulo));
+  assert.ok(juntarContinuacoesVisuais(texto).includes(titulo));
   assert.match(texto, /(?:^|\n)(?:┋━+|━{24})$/u);
-  assert.doesNotMatch(texto, /╔══════════════════════╗|🔥 Tico 🔥/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /╔══════════════════════╗|🔥 Tico 🔥/);
 }
 
 test('cada comando recebeu exatamente 300 opções novas e únicas', () => {
@@ -95,7 +96,7 @@ test('/falta sorteia a nova lista e usa cartão compacto', async () => {
   const { sock, msg, mensagens } = contexto();
   await comAleatorios([0.999999], () => handleFalta(sock, msg, '', GROUP));
   validarCartao(mensagens[0][1].text, 'CARTÃO AMARELO');
-  assert.ok(mensagens[0][1].text.includes(FALTAS_EXTRA.at(-1)));
+  assert.ok(juntarContinuacoesVisuais(mensagens[0][1].text).includes(FALTAS_EXTRA.at(-1)));
 });
 
 test('/baterfalta alcança gol, trave e para fora com as novas frases e menção', async () => {
@@ -110,8 +111,8 @@ test('/baterfalta alcança gol, trave e para fora com as novas frases e menção
       handleBaterFalta(sock, msg, content, GROUP, 'Cobrador Teste', {})
     );
     validarCartao(mensagens[0][1].text, 'COBRANÇA DE FALTA');
-    assert.match(mensagens[0][1].text, new RegExp(titulo));
-    assert.ok(mensagens[0][1].text.includes(BATER_FALTA_EXTRA[tipo].at(-1)
+    assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), new RegExp(titulo));
+    assert.ok(juntarContinuacoesVisuais(mensagens[0][1].text).includes(BATER_FALTA_EXTRA[tipo].at(-1)
       .replaceAll('{cobrador}', 'Cobrador Teste')
       .replaceAll('{alvo}', 'Alvo Teste')));
     assert.deepEqual(mensagens[0][1].mentions, [TARGET]);
@@ -124,9 +125,9 @@ test('/ppt mantém as regras e usa as novas reações por resultado', async () =
     handlePpt(sock, msg, GROUP, 'pedra')
   );
   validarCartao(mensagens[0][1].text, 'PEDRA, PAPEL E TESOURA');
-  assert.match(mensagens[0][1].text, /Sua escolha:\* 🪨 PEDRA/);
-  assert.match(mensagens[0][1].text, /Escolha do Tico:\* ✂️ TESOURA/);
-  assert.ok(mensagens[0][1].text.includes(PPT_EXTRA.vitoria.at(-1)));
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /Sua escolha:\* 🪨 PEDRA/);
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /Escolha do Tico:\* ✂️ TESOURA/);
+  assert.ok(juntarContinuacoesVisuais(mensagens[0][1].text).includes(PPT_EXTRA.vitoria.at(-1)));
 });
 
 test('/8ball usa o cabeçalho compacto, mostra a pergunta e omite a ressalva', async () => {
@@ -136,10 +137,10 @@ test('/8ball usa o cabeçalho compacto, mostra a pergunta e omite a ressalva', a
   );
   const texto = mensagens[0][1].text;
   assert.match(texto, /^┏┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┓\n┋✦ 🎱 BOLA 8 MÁGICA ✦\n┗┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┛/);
-  assert.match(texto, /┋• ❓ \*Pergunta:\* O dia vai melhorar\?/);
-  assert.match(texto, /┋• 🔮 \*Resposta:\*/);
-  assert.ok(texto.includes(OITO_BALL_EXTRA.nao.at(-1)));
-  assert.doesNotMatch(texto, /Resposta aleatória para entretenimento/);
+  assert.match(juntarContinuacoesVisuais(texto), /┋• ❓ \*Pergunta:\* O dia vai melhorar\?/);
+  assert.match(juntarContinuacoesVisuais(texto), /┋• 🔮 \*Resposta:\*/);
+  assert.ok(juntarContinuacoesVisuais(texto).includes(OITO_BALL_EXTRA.nao.at(-1)));
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /Resposta aleatória para entretenimento/);
   assert.equal(texto.split('\n').length, 6);
 });
 
@@ -147,9 +148,9 @@ test('/dado preserva o intervalo e adiciona comentários ao resultado', async ()
   const { sock, msg, mensagens } = contexto();
   await comAleatorios([0.999999, 0.999999], () => handleDado(sock, msg, GROUP, '20'));
   validarCartao(mensagens[0][1].text, 'RESULTADO DO DADO');
-  assert.match(mensagens[0][1].text, /Dado utilizado:\* D20/);
-  assert.match(mensagens[0][1].text, /Resultado:\* 20/);
-  assert.ok(mensagens[0][1].text.includes(DADO_EXTRA.at(-1)
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /Dado utilizado:\* D20/);
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /Resultado:\* 20/);
+  assert.ok(juntarContinuacoesVisuais(mensagens[0][1].text).includes(DADO_EXTRA.at(-1)
     .replaceAll('{resultado}', '20').replaceAll('{lados}', '20')));
 });
 
@@ -158,7 +159,7 @@ test('/moeda preserva 50/50 e sorteia comentários para cara e coroa', async () 
     const { sock, msg, mensagens } = contexto();
     await comAleatorios([sorteio, 0.999999], () => handleMoeda(sock, msg, GROUP));
     validarCartao(mensagens[0][1].text, 'CARA OU COROA');
-    assert.ok(mensagens[0][1].text.includes(rotulo));
-    assert.ok(mensagens[0][1].text.includes(MOEDA_EXTRA[tipo].at(-1)));
+    assert.ok(juntarContinuacoesVisuais(mensagens[0][1].text).includes(rotulo));
+    assert.ok(juntarContinuacoesVisuais(mensagens[0][1].text).includes(MOEDA_EXTRA[tipo].at(-1)));
   }
 });

@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { assertTituloCabecalhoContem } = require('../../helpers/cabecalho-cartao');
 const GrupoConfig = require('../../../src/models/GrupoConfig');
 const PetSpawn = require('../../../src/models/PetSpawn');
 const pets = require('../../../src/handlers/diversao/pets');
@@ -82,7 +83,7 @@ test('triggerSpawn envia o anúncio com o cabeçalho compacto de pets', async ()
   assert.equal(enviados.length, 1);
   assert.equal(enviados[0].jid, spawnTestGroupJid);
   assert.ok(Buffer.isBuffer(enviados[0].payload.image));
-  assert.match(enviados[0].payload.caption, /^┏━ .+ PERSONAGEM .+ ━┓$/mu);
+  assertTituloCabecalhoContem(enviados[0].payload.caption, /^┏━ .+ PERSONAGEM .+ ━┓$/u);
   assert.match(enviados[0].payload.caption, /!capturapet/u);
   assert.match(enviados[0].payload.caption, /Vai embora em \*1 hora\*/u);
 });

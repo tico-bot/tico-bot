@@ -1,5 +1,7 @@
 'use strict';
 
+const { evaluateParticipantResults } = require('../../utils/groups/participant-operation-result');
+
 const GrupoConfig = require('../../models/GrupoConfig');
 const Usuario = require('../../models/Usuario');
 const { getAlternateSenderJids, normalizarJidUsuario } = require('../../utils/identity');
@@ -169,20 +171,7 @@ function obterAutor(msg, sock) {
 }
 
 function confirmarRemocao(resposta, alvo) {
-  const entradas = Array.isArray(resposta)
-    ? resposta
-    : resposta && typeof resposta === 'object'
-      ? [resposta]
-      : [];
-  const alvoNormalizado = normalizarJidUsuario(alvo);
-  const entrada = entradas.find(item => {
-    const ids = [item?.jid, item?.id, item?.participant]
-      .filter(value => typeof value === 'string')
-      .map(value => normalizarJidUsuario(value))
-      .filter(Boolean);
-    return alvoNormalizado && ids.includes(alvoNormalizado);
-  }) || (entradas.length === 1 ? entradas[0] : null);
-  return String(entrada?.status ?? '') === '200';
+  return evaluateParticipantResults(resposta, [alvo])[0].confirmed;
 }
 
 async function removerParticipante(sock, idGrupo, autorOriginal) {

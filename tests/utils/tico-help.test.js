@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../helpers/texto-formatado');
 const { prefixoDoComando, criarAjudaTico } = require('../../src/utils/tico-help');
 
 test('prefixoDoComando preserva o prefixo efetivamente usado', () => {
@@ -24,12 +25,12 @@ test('criarAjudaTico monta o cartão de ajuda com exemplos e comandos relacionad
     relacionados: ['/todos <mensagem>'],
   });
 
-  assert.match(texto, /🔥 Tico 🔥/);
-  assert.match(texto, /PUBLICAR UM AVISO/);
-  assert.match(texto, /\/avisar <mensagem>/);
-  assert.match(texto, /\/avisar Reunião hoje às 20h/);
-  assert.match(texto, /O aviso menciona os participantes/);
-  assert.match(texto, /\/todos <mensagem>/);
+  assert.match(juntarContinuacoesVisuais(texto), /🔥 Tico 🔥/);
+  assert.match(juntarContinuacoesVisuais(texto), /PUBLICAR UM AVISO/);
+  assert.match(juntarContinuacoesVisuais(texto), /\/avisar <mensagem>/);
+  assert.match(juntarContinuacoesVisuais(texto), /\/avisar Reunião hoje às 20h/);
+  assert.match(juntarContinuacoesVisuais(texto), /O aviso menciona os participantes/);
+  assert.match(juntarContinuacoesVisuais(texto), /\/todos <mensagem>/);
   assert.ok(texto.includes('\n'));
   assert.ok(!texto.includes('\\n'));
 });
@@ -61,11 +62,11 @@ test('ajuda de relacionamento usa cartão oficial com molduras alinhadas', () =>
   assert.ok(linhas[0].startsWith('┏'));
   assert.equal(linhas[1], '┋✦ 📘 PEDIR ALGUÉM EM CASAMENTO ✦');
   assert.ok(linhas[2].startsWith('┗'));
-  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]) + 8);
+  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]));
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
-  assert.ok(texto.includes('┋⟡ /casar @pessoa'));
-  assert.ok(texto.includes('┋⟡ /casar @fulano'));
-  assert.ok(texto.includes('/euaceito'));
-  assert.ok(texto.includes('/eurecuso'));
-  assert.doesNotMatch(texto, /╔════════|🔥 Tico 🔥/u);
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋⟡ /casar @pessoa'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋⟡ /casar @fulano'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('/euaceito'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('/eurecuso'));
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /╔════════|🔥 Tico 🔥/u);
 });

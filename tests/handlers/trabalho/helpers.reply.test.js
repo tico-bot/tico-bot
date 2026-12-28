@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { assertOrnamentadoCompacto } = require('../../helpers/cabecalho-cartao');
 const {
   obterMensagemRespondida,
   obterIdMensagemEnvio,
@@ -80,9 +81,6 @@ test('compacta os títulos e as molduras de todas as respostas do CLT', async ()
       'Conteúdo suficientemente extenso para que a resposta seja apresentada como um cartão compacto do sistema de trabalho. '.repeat(3),
     ]);
 
-    const linhas = enviado.text.split(/\r?\n/u);
-    assert.equal(linhas[1], '┋✦ ' + esperado + ' ✦', 'título compacto: ' + titulo);
-    assert.match(linhas[0], /^┏┉+⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉+┓$/u);
-    assert.match(linhas[2], /^┗┉+⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉+┛$/u);
+    assertOrnamentadoCompacto(enviado.text, esperado);
   }
 });

@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const { formatarMensagemPet, resolverBolaCaptura } = require('../../../src/handlers/diversao/pets');
 const { ITENS_LOJA } = require('../../../src/config/economia');
 const { resolverItemKey } = require('../../../src/handlers/diversao/economia/_shared');
@@ -35,10 +36,10 @@ test('respostas curtas de erro recebem cabeçalho compacto e alinhado', () => {
   const stringWidth = require('string-width');
 
   assert.equal(linhas[0], '┏━ ⚠️ ATENÇÃO ━┓');
-  assert.ok(linhas.some(linha => linha.includes('Você não tem treinamento para recolher.')));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Você não tem treinamento para recolher.'));
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
   assert.doesNotMatch(linhas[0], /𖦹|⭒/u);
-  assert.ok(texto.includes('┋• ⚠️ Você não tem treinamento para recolher.'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋• ⚠️ Você não tem treinamento para recolher.'));
 });
 
 test('mantém o título específico da operação dentro do cabeçalho compacto', () => {
@@ -48,15 +49,15 @@ test('mantém o título específico da operação dentro do cabeçalho compacto'
   const stringWidth = require('string-width');
 
   assert.equal(linhas[0], '┏━ 🎉 TREINAMENTO RECOLHIDO! ━┓');
-  assert.ok(formatado.includes('Experiência recebida: *+50 XP*'));
+  assert.ok(juntarContinuacoesVisuais(formatado).includes('Experiência recebida: *+50 XP*'));
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
   assert.equal(montarCartaoTico(formatado), formatado);
 });
 
 test('não confunde um nome em negrito com o título da mensagem', () => {
   const texto = formatarMensagemPet('⚠️ *Lula* está sem energia para brincar.');
-  assert.match(texto, /^┏━ ⚠️ ATENÇÃO ━┓/u);
-  assert.match(texto, /Lula\* está sem energia/u);
+  assert.match(juntarContinuacoesVisuais(texto), /^┏━ ⚠️ ATENÇÃO ━┓/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Lula\* está sem energia/u);
 });
 
 test('anúncios de spawn mantêm cabeçalho compacto para todas as raridades', () => {
@@ -74,8 +75,8 @@ test('anúncios de spawn mantêm cabeçalho compacto para todas as raridades', (
     const linhas = texto.split(/\r?\n/u);
 
     assert.match(linhas[0], /^┏━ .+ PERSONAGEM .+ ━┓$/u);
-    assert.match(texto, /!capturapet/u);
-    assert.match(texto, /Vai embora em \*1 hora\*/u);
+    assert.match(juntarContinuacoesVisuais(texto), /!capturapet/u);
+    assert.match(juntarContinuacoesVisuais(texto), /Vai embora em \*1 hora\*/u);
     assert.equal(require('string-width')(linhas[0]), require('string-width')(linhas.at(-1)));
   }
 });
@@ -92,10 +93,10 @@ test('o texto da captura interactiva também usa o cabeçalho compacto', () => {
     '📲 Escolhe uma opção abaixo.',
   ].join('\n'));
 
-  assert.match(texto, /^┏━ 🌿 UM PERSONAGEM APARECEU NO GRUPO! ━┓/u);
-  assert.match(texto, /Personagem:\* Lula/u);
-  assert.match(texto, /CHANCE DE CAPTURA/u);
-  assert.match(texto, /Escolhe uma opção abaixo/u);
+  assert.match(juntarContinuacoesVisuais(texto), /^┏━ 🌿 UM PERSONAGEM APARECEU NO GRUPO! ━┓/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Personagem:\* Lula/u);
+  assert.match(juntarContinuacoesVisuais(texto), /CHANCE DE CAPTURA/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Escolhe uma opção abaixo/u);
 });
 
 test('o menu recebe título próprio e preserva as secções do Tico', () => {
@@ -107,10 +108,10 @@ test('o menu recebe título próprio e preserva as secções do Tico', () => {
     '  ▸ !enviartreino <número> — iniciar treinamento',
   ].join('\n');
   const menu = decorarMenuTico(corpo, '🐾 TICO PETS');
-  assert.match(menu, /^╭─+ ⋆｡°✧°｡⋆ ─+╮/u);
-  assert.match(menu, /┋✦﹝🐾 TICO PETS﹞/u);
-  assert.match(menu, /┋✦ 🎯 CAPTURA & COLEÇÃO ✦/u);
-  assert.match(menu, /┋✦ 📈 EVOLUÇÃO & TREINAMENTO ✦/u);
-  assert.match(menu, /!capturapet/u);
+  assert.match(juntarContinuacoesVisuais(menu), /^╭─+ ⋆｡°✧°｡⋆ ─+╮/u);
+  assert.match(juntarContinuacoesVisuais(menu), /┋✦﹝🐾 TICO PETS﹞/u);
+  assert.match(juntarContinuacoesVisuais(menu), /┋✦ 🎯 CAPTURA & COLEÇÃO ✦/u);
+  assert.match(juntarContinuacoesVisuais(menu), /┋✦ 📈 EVOLUÇÃO & TREINAMENTO ✦/u);
+  assert.match(juntarContinuacoesVisuais(menu), /!capturapet/u);
   assert.doesNotMatch(menu, /MENSAGEM DO TICO|TICO BOT|╔════════/u);
 });

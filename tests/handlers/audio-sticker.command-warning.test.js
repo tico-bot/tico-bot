@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../helpers/texto-formatado');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -108,13 +109,13 @@ test('/sa envia o aviso de aceleração ao ultrapassar 10 segundos', async () =>
     await handleVideoSoundSticker(sock, msg, content, jid, null, null);
 
     const warningIndex = sent.findIndex(payload =>
-      typeof payload?.text === 'string' && /Vou acelerar o vídeo e o áudio/.test(payload.text));
+      typeof payload?.text === 'string' && /Vou acelerar o vídeo e o áudio/.test(juntarContinuacoesVisuais(payload.text)));
     const stickerIndex = sent.findIndex(payload => Boolean(payload?.sticker));
 
     assert.ok(warningIndex >= 0, 'should send the acceleration warning');
     assert.ok(stickerIndex > warningIndex, 'warning should arrive before the sound sticker');
     assert.ok(sent[stickerIndex].sticker.length <= 1_000_000, '!sa must never send a WebP above 1 MB');
-    assert.match(sent[warningIndex].text, /até \*10 segundos\*/);
+    assert.match(juntarContinuacoesVisuais(sent[warningIndex].text), /até \*10 segundos\*/);
   } finally {
     mediaBuffer = null;
     fs.rmSync(dir, { recursive: true, force: true });

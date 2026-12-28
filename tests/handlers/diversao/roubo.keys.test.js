@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const {
   ITENS_ROUBO,
   ITENS_ROUBO_BANCO,
@@ -158,11 +159,11 @@ test('/menuroubar mostra somente uma chave curta para comprar e equipar cada fer
   await handleMenuRoubo(sock, msg, jid, () => '!');
 
   for (const item of Object.values(catalogoRoubo)) {
-    assert.ok(texto.includes(`Chave: ${item.codigo}`), `chave não exibida: ${item.codigo}`);
-    assert.ok(texto.includes(`!buyroubo ${item.codigo}`), `compra não exibida: ${item.codigo}`);
-    assert.ok(texto.includes(`!equiparroubo ${item.codigo}`), `equipamento não exibido: ${item.codigo}`);
+    assert.ok(juntarContinuacoesVisuais(texto).includes(`Chave: \`${item.codigo}\``), `chave não exibida: ${item.codigo}`);
+    assert.ok(juntarContinuacoesVisuais(texto).includes(`!buyroubo <chave>`), `compra não exibida: ${item.codigo}`);
+    assert.ok(juntarContinuacoesVisuais(texto).includes(`!equiparroubo <chave>`), `equipamento não exibido: ${item.codigo}`);
   }
-  assert.doesNotMatch(texto, /buyroubo (Maçarico para Cofre|Furadeira Industrial|Clonador de Cartões)/i);
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /buyroubo (Maçarico para Cofre|Furadeira Industrial|Clonador de Cartões)/i);
 });
 
 test('/menusec mostra somente uma chave curta para comprar e equipar cada defesa', async () => {
@@ -171,12 +172,12 @@ test('/menusec mostra somente uma chave curta para comprar e equipar cada defesa
   await handleMenuSec(sock, msg, jid, () => '!');
 
   for (const item of Object.values(ITENS_SEGURANCA)) {
-    assert.ok(texto.includes(`Chave: ${item.codigo}`), `chave não exibida: ${item.codigo}`);
-    assert.ok(texto.includes(`!buysec ${item.codigo}`), `compra não exibida: ${item.codigo}`);
-    assert.ok(texto.includes(`!equiparsec ${item.codigo}`), `equipamento não exibido: ${item.codigo}`);
+    assert.ok(juntarContinuacoesVisuais(texto).includes(`Chave: \`${item.codigo}\``), `chave não exibida: ${item.codigo}`);
+    assert.ok(juntarContinuacoesVisuais(texto).includes(`!buysec <chave>`), `compra não exibida: ${item.codigo}`);
+    assert.ok(juntarContinuacoesVisuais(texto).includes(`!equiparsec <chave>`), `equipamento não exibido: ${item.codigo}`);
   }
-  assert.doesNotMatch(texto, /buysec (Cofre Forte|Sistema de Alarme|Câmera de Vigilância)/i);
-  assert.ok(texto.includes('Defesa: 85 pontos'), 'a Central deve ser descrita em pontos, não como 100% de imunidade');
-  assert.ok(texto.includes('pelo menos 10% de chance'), 'o menu deve informar que a defesa não é absoluta');
-  assert.doesNotMatch(texto, /100% de proteção|100% de defesa/i);
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /buysec (Cofre Forte|Sistema de Alarme|Câmera de Vigilância)/i);
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Defesa: 85 pontos'), 'a Central deve ser descrita em pontos, não como 100% de imunidade');
+  assert.ok(juntarContinuacoesVisuais(texto).includes('pelo menos 10% de chance'), 'o menu deve informar que a defesa não é absoluta');
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /100% de proteção|100% de defesa/i);
 });

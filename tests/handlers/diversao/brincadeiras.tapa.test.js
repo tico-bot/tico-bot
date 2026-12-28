@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const { handleTapa } = require('../../../src/handlers/diversao/brincadeiras');
 const { FRASES_TAPA } = require('../../../src/handlers/diversao/tapa-frases');
 
@@ -34,10 +35,10 @@ test('/tapa identifica quem foi marcado e envia uma menção real', async () => 
   assert.equal(contexto.enviados.length, 1);
   const [jid, payload, options] = contexto.enviados[0];
   assert.equal(jid, GROUP);
-  assert.match(payload.caption, /^┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓$/m);
-  assert.match(payload.caption, /┋✦ 👋 TAPA ✦/);
-  assert.match(payload.caption, /┋• 🥊 \*Pessoa autora\* deu um tapa em @5511888888888/);
-  assert.doesNotMatch(payload.caption, /Brincadeira fictícia/);
+  assert.match(juntarContinuacoesVisuais(payload.caption), /^┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓$/m);
+  assert.match(juntarContinuacoesVisuais(payload.caption), /┋✦ 👋 TAPA ✦/);
+  assert.match(juntarContinuacoesVisuais(payload.caption), /┋• 🥊 \*Pessoa autora\* deu um tapa em @5511888888888/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(payload.caption), /Brincadeira fictícia/);
   assert.ok(Buffer.isBuffer(payload.video));
   assert.ok(payload.video.length > 0);
   assert.equal(payload.mimetype, 'video/mp4');
@@ -56,10 +57,10 @@ test('/tapa usa o autor da mensagem respondida quando não há menção', async 
 
   assert.equal(contexto.enviados.length, 1);
   const payload = contexto.enviados[0][1];
-  assert.match(payload.caption, /^┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓$/m);
-  assert.match(payload.caption, /┋✦ 👋 TAPA ✦/);
-  assert.match(payload.caption, /┋• 🥊 \*Pessoa autora\* deu um tapa em @5511888888888/);
-  assert.doesNotMatch(payload.caption, /Brincadeira fictícia/);
+  assert.match(juntarContinuacoesVisuais(payload.caption), /^┏┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┓$/m);
+  assert.match(juntarContinuacoesVisuais(payload.caption), /┋✦ 👋 TAPA ✦/);
+  assert.match(juntarContinuacoesVisuais(payload.caption), /┋• 🥊 \*Pessoa autora\* deu um tapa em @5511888888888/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(payload.caption), /Brincadeira fictícia/);
   assert.ok(Buffer.isBuffer(payload.video));
   assert.equal(payload.mimetype, 'video/mp4');
   assert.deepEqual(payload.mentions, [TARGET]);
@@ -72,9 +73,9 @@ test('/tapa explica como usar quando não há resposta nem pessoa marcada', asyn
 
   assert.equal(contexto.enviados.length, 1);
   const payload = contexto.enviados[0][1];
-  assert.match(payload.text, /COMO USAR O \/TAPA/);
-  assert.match(payload.text, /Responda à mensagem/);
-  assert.match(payload.text, /Marque alguém/);
+  assert.match(juntarContinuacoesVisuais(payload.text), /COMO USAR O \/TAPA/);
+  assert.match(juntarContinuacoesVisuais(payload.text), /Responda à mensagem/);
+  assert.match(juntarContinuacoesVisuais(payload.text), /Marque alguém/);
   assert.ok(payload.text.includes('\n'));
   assert.doesNotMatch(payload.text, /\\\\n/);
 });

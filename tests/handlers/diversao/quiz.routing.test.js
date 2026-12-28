@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const Usuario = require('../../../src/models/Usuario');
 const LidMapping = require('../../../src/models/LidMapping');
 const {
@@ -166,11 +167,11 @@ test('todos os temas iniciam uma pergunta e substituem correctamente um quiz pen
     await handleQuiz(sock, msg, grupo, 'Jogador', jogador, caption);
 
     assert.equal(mensagens.length, mensagensAntes + 1, caption + ' deve enviar uma pergunta');
-    assert.match(mensagens.at(-1), /^┏━ 🧠 DESAFIO DO QUIZ ━┓/, caption + ' deve usar um cabeçalho compacto');
-    assert.match(mensagens.at(-1), /DESAFIO DO QUIZ/, caption + ' deve identificar o tema');
-    assert.match(mensagens.at(-1), /A\)\*.*B\)\*.*C\)\*.*D\)\*/s, caption + ' deve exibir as quatro alternativas');
-    assert.ok(mensagens.at(-1).includes('ou escreva o *texto da alternativa*'), caption + ' deve aceitar resposta pela letra ou pelo texto da alternativa');
-    assert.match(mensagens.at(-1), /30 segundos/, caption + ' deve mostrar o tempo de resposta');
+    assert.match(juntarContinuacoesVisuais(mensagens.at(-1)), /^┏━ 🧠 DESAFIO DO QUIZ ━┓/, caption + ' deve usar um cabeçalho compacto');
+    assert.match(juntarContinuacoesVisuais(mensagens.at(-1)), /DESAFIO DO QUIZ/, caption + ' deve identificar o tema');
+    assert.match(juntarContinuacoesVisuais(mensagens.at(-1)), /A\)\*.*B\)\*.*C\)\*.*D\)\*/s, caption + ' deve exibir as quatro alternativas');
+    assert.ok(juntarContinuacoesVisuais(mensagens.at(-1)).includes('ou escreva o *texto da alternativa*'), caption + ' deve aceitar resposta pela letra ou pelo texto da alternativa');
+    assert.match(juntarContinuacoesVisuais(mensagens.at(-1)), /30 segundos/, caption + ' deve mostrar o tempo de resposta');
 
     const estadoNovo = quizState.get(jogador);
     assert.ok(estadoNovo, caption + ' deve deixar uma pergunta activa');
@@ -209,19 +210,19 @@ test('cartão interactivo do Quiz apresenta os mesmos detalhes essenciais do mod
     26
   );
 
-  assert.match(texto, /TEMA:\* Geografia/);
-  assert.match(texto, /DIFICULDADE:\* MÉDIO/);
-  assert.match(texto, /Qual é a capital da Etiópia/);
-  assert.match(texto, /A\)\* Nairóbi/);
-  assert.match(texto, /B\)\* Adis Abeba/);
-  assert.match(texto, /C\)\* Cartum/);
-  assert.match(texto, /D\)\* Asmara/);
-  assert.match(texto, /Seleccionar resposta/);
-  assert.match(texto, /A, B, C ou D/);
-  assert.match(texto, /texto da alternativa/);
-  assert.match(texto, /30 segundos/);
-  assert.match(texto, /4\/30/);
-  assert.match(texto, /26 restante\(s\)/);
-  assert.match(texto, /3 acertos/);
-  assert.match(texto, /500 Pratas extras/);
+  assert.match(juntarContinuacoesVisuais(texto), /TEMA:\* Geografia/);
+  assert.match(juntarContinuacoesVisuais(texto), /DIFICULDADE:\* MÉDIO/);
+  assert.match(juntarContinuacoesVisuais(texto), /Qual é a capital da Etiópia/);
+  assert.match(juntarContinuacoesVisuais(texto), /A\)\* Nairóbi/);
+  assert.match(juntarContinuacoesVisuais(texto), /B\)\* Adis Abeba/);
+  assert.match(juntarContinuacoesVisuais(texto), /C\)\* Cartum/);
+  assert.match(juntarContinuacoesVisuais(texto), /D\)\* Asmara/);
+  assert.match(juntarContinuacoesVisuais(texto), /Seleccionar resposta/);
+  assert.match(juntarContinuacoesVisuais(texto), /A, B, C ou D/);
+  assert.match(juntarContinuacoesVisuais(texto), /texto da alternativa/);
+  assert.match(juntarContinuacoesVisuais(texto), /30 segundos/);
+  assert.match(juntarContinuacoesVisuais(texto), /4\/30/);
+  assert.match(juntarContinuacoesVisuais(texto), /26 restante\(s\)/);
+  assert.match(juntarContinuacoesVisuais(texto), /3 acertos/);
+  assert.match(juntarContinuacoesVisuais(texto), /500 Pratas extras/);
 });

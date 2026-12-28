@@ -16,6 +16,7 @@ const {
   avaliarAntiFloodAtividade,
 } = require('../../utils/atividade-semanal');
 const { avaliarResultadoRemocaoGrupo } = require('../../utils/group-rate-limits');
+const { verifiedAliasesByTarget } = require('../../utils/groups/participant-operation-result');
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 
 const locksContagem = new Map();
@@ -180,7 +181,7 @@ async function executarRemocaoAntiFlood({ sock, jid, senderJid, alternateJids, a
 
   try {
     const resposta = await sock.groupParticipantsUpdate(jid, [alvo], 'remove');
-    const resultado = avaliarResultadoRemocaoGrupo(resposta, alvo, normalizarJidUsuario);
+    const resultado = avaliarResultadoRemocaoGrupo(resposta, alvo, normalizarJidUsuario, verifiedAliasesByTarget(metadata, [alvo]).get(alvo) || []);
     return resultado.confirmado
       ? { removido: true }
       : { removido: false, motivoFalha: 'whatsapp_status_' + (resultado.status ?? 'desconhecido') };

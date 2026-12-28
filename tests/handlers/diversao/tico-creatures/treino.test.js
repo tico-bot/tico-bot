@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../../helpers/texto-formatado');
 const { jaEstaFormatada } = require('../../../../src/utils/mensagens');
 const { criarHandlersProgressao, obterAtivacaoProgressaoPadrao } =
   require('../../../../src/handlers/diversao/tico-creatures/treino');
@@ -147,10 +148,10 @@ test('o comando inicia treino com foco escolhido e cartão no estilo Tico', asyn
 
   const texto = ambiente.mensagens[0][1].text;
   assert.ok(jaEstaFormatada(texto));
-  assert.match(texto, /^┏━ 🏋️ TREINO INICIADO ━┓/u);
-  assert.match(texto, /30 minutos/u);
-  assert.match(texto, /35 XP/u);
-  assert.match(texto, /!treino 1 resgatar/u);
+  assert.match(juntarContinuacoesVisuais(texto), /^┏━ 🏋️ TREINO INICIADO ━┓/u);
+  assert.match(juntarContinuacoesVisuais(texto), /30 minutos/u);
+  assert.match(juntarContinuacoesVisuais(texto), /35 XP/u);
+  assert.match(juntarContinuacoesVisuais(texto), /!treino 1 resgatar/u);
 });
 
 test('o comando de resgate apresenta XP e subida de nível confirmados pelo serviço', async () => {
@@ -166,10 +167,10 @@ test('o comando de resgate apresenta XP e subida de nível confirmados pelo serv
   });
   const texto = ambiente.mensagens[0][1].text;
   assert.ok(jaEstaFormatada(texto));
-  assert.match(texto, /TREINO RESGATADO/u);
-  assert.match(texto, /35 XP/u);
-  assert.match(texto, /1 → 2/u);
-  assert.match(texto, /subiu de nível/u);
+  assert.match(juntarContinuacoesVisuais(texto), /TREINO RESGATADO/u);
+  assert.match(juntarContinuacoesVisuais(texto), /35 XP/u);
+  assert.match(juntarContinuacoesVisuais(texto), /1 → 2/u);
+  assert.match(juntarContinuacoesVisuais(texto), /subiu de nível/u);
 });
 
 test('a distribuição encaminha atributo e quantidade e apresenta o resultado', async () => {
@@ -184,9 +185,9 @@ test('a distribuição encaminha atributo e quantidade e apresenta o resultado',
   assert.equal(chamada[1].amount, 2);
   const texto = ambiente.mensagens[0][1].text;
   assert.ok(jaEstaFormatada(texto));
-  assert.match(texto, /PONTOS DISTRIBUÍDOS/u);
-  assert.match(texto, /Ataque \+2/u);
-  assert.match(texto, /Agilidade 45/u);
+  assert.match(juntarContinuacoesVisuais(texto), /PONTOS DISTRIBUÍDOS/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Ataque \+2/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Agilidade 45/u);
 });
 
 test('o comando de progresso combina XP, pontos e treino activo', async () => {
@@ -207,11 +208,11 @@ test('o comando de progresso combina XP, pontos e treino activo', async () => {
 
   const texto = ambiente.mensagens[0][1].text;
   assert.ok(jaEstaFormatada(texto));
-  assert.match(texto, /PROGRESSO DA CRIATURA/u);
-  assert.match(texto, /Nível:\* 5\/100/u);
-  assert.match(texto, /Pontos:\* 0\/1/u);
-  assert.match(texto, /Treino:\* Guarda/u);
-  assert.match(texto, /!treino 1 resgatar/u);
+  assert.match(juntarContinuacoesVisuais(texto), /PROGRESSO DA CRIATURA/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Nível:\* 5\/100/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Pontos:\* 0\/1/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Treino:\* Guarda/u);
+  assert.match(juntarContinuacoesVisuais(texto), /!treino 1 resgatar/u);
 });
 
 test('a flag por grupo bloqueia mutações e comandos fora do grupo não consultam coleção', async () => {
@@ -220,7 +221,7 @@ test('a flag por grupo bloqueia mutações e comandos fora do grupo não consult
     bloqueado.sock, bloqueado.msg, GROUP, '1', '!'
   );
   assert.equal(bloqueado.chamadas.length, 0);
-  assert.match(bloqueado.mensagens[0][1].text, /não foi activada/u);
+  assert.match(juntarContinuacoesVisuais(bloqueado.mensagens[0][1].text), /não foi activada/u);
 
   const privado = criarAmbiente({ resolverContexto: async () => null });
   await privado.handlers.handleResgatarTreinoCriatura(

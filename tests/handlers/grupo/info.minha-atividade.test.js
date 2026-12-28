@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const LidMapping = require('../../../src/models/LidMapping');
 const {
   handleMinhaAtividade,
@@ -56,14 +57,14 @@ test('/atividade consulta as categorias da própria identidade sem misturar grup
 
   assert.equal(sent.length, 1);
   const texto = sent[0][1].text;
-  assert.match(texto, /┏┉.*┓/u);
-  assert.ok(texto.includes('┋✦ 📊 SUA ATIVIDADE ✦'));
-  assert.ok(texto.includes('Total de atividades: *25*'));
-  assert.ok(texto.includes('Posição no ranking: *2º lugar*'));
-  assert.ok(texto.includes('Mensagens: *12*'));
-  assert.ok(texto.includes('Comandos: *5*'));
-  assert.ok(texto.includes('Figurinhas: *5*'));
-  assert.doesNotMatch(texto, /999/u);
+  assert.match(juntarContinuacoesVisuais(texto), /┏┉.*┓/u);
+  assert.ok(juntarContinuacoesVisuais(texto).includes('┋✦ 📊 SUA ATIVIDADE ✦'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Total de atividades: *25*'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Posição no ranking: *2º lugar*'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Mensagens: *12*'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Comandos: *5*'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Figurinhas: *5*'));
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /999/u);
 });
 
 test('/atividade apresenta estado vazio de forma clara', () => {
@@ -72,9 +73,9 @@ test('/atividade apresenta estado vazio de forma clara', () => {
     videos: 0, audios: 0, documents: 0, interactions: 0, other: 0,
   });
 
-  assert.ok(texto.includes('Total de atividades: *0*'));
-  assert.ok(texto.includes('Posição no ranking: _Ainda não classificado_'));
-  assert.ok(texto.includes('Ainda não há atividades registradas'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Total de atividades: *0*'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Posição no ranking: _Ainda não classificado_'));
+  assert.ok(juntarContinuacoesVisuais(texto).includes('Ainda não há atividades registradas'));
 });
 
 test('/atividade não funciona em conversa privada', async () => {
@@ -88,5 +89,5 @@ test('/atividade não funciona em conversa privada', async () => {
   );
 
   assert.equal(sent.length, 1);
-  assert.match(sent[0][1].text, /somente.*grupos|dentro de grupos/iu);
+  assert.match(juntarContinuacoesVisuais(sent[0][1].text), /somente.*grupos|dentro de grupos/iu);
 });

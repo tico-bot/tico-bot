@@ -54,6 +54,7 @@ async function listEarlyAccessRecipients({
   subscriptionModel,
   communityRuntime,
   now = new Date(),
+  lifetimeGrants = TICO_VIP_COMUNIDADE_LIFETIME_GRANTS,
 } = {}) {
   const recipients = new Set();
   const identityIndex = new Map();
@@ -85,7 +86,7 @@ async function listEarlyAccessRecipients({
     }
   }
 
-  for (const grant of TICO_VIP_COMUNIDADE_LIFETIME_GRANTS) {
+  for (const grant of lifetimeGrants) {
     addRecipient(recipients, identityIndex, {
       ownerJid: grant.ownerJid,
       ownerName: 'Responsável por ' + grant.groupName,

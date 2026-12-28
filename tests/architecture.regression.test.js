@@ -108,17 +108,19 @@ test('consulta administrativa usa o PN conhecido e mantém o LID sem conversão 
   };
   const lid = '123456789@lid';
   const res = { json: value => value, status: code => assert.fail('HTTP ' + code) };
-  const query = data => ({ sort() { return this; }, lean: async () => data });
-  const identity = require('../src/utils/identity');
-  const publicUser = require('../src/utils/public-user');
+  const query = data => ({ select() { return this; }, sort() { return this; }, limit() { return this; }, lean: async () => data });
+  const { createAdminUserDirectory } = require('../src/services/tico-admin-user-directory');
   for (const aliases of [[lid], [lid, first]]) {
-    registrar(router, {
-      ...identity, ...publicUser,
-      resolveIdentityAliases: async () => aliases,
-      Usuario: { findOne: () => query({ idWhatsApp: lid, nome: 'Teste' }) },
+    const adminDirectory = createAdminUserDirectory({
+      resolveMappings: async (_ids, options) => {
+        assert.equal(options.verifiedOnly, true);
+        return aliases.length === 2 ? [{ lid, pn: first }] : [];
+      },
+      Usuario: { find: filter => query(filter.passwordHash ? [] : [{ idWhatsApp: lid, nome: 'Teste' }]) },
       CarteiraGrupo: { find: () => query([]) },
       calcularLevel: () => 1,
     });
+    registrar(router, { adminDirectory });
     const data = await routes.get('/admin/usuario/:idWhatsApp')({ params: { idWhatsApp: lid } }, res);
     assert.equal(data.usuario.telefone, aliases.length === 1 ? '—' : first.split('@')[0]);
   }

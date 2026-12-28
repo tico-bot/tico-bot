@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const stringWidth = require('string-width');
+const { assertOrnamentadoCompacto, assertLinhaCompacta } = require('../../../helpers/cabecalho-cartao');
 const { formatarSaidaTico } = require('../../../../src/services/tico-messages/socket');
 const { criarMensagemAjudaPix, criarMensagemConfirmacaoPix, criarMensagemConfirmacaoDoacao, criarMensagemResumoPixMulti } = require('../../../../src/handlers/diversao/economia/transferencia');
 
@@ -116,16 +117,12 @@ test('confirmação do PIX passa pelo compactador geral do Tico', () => {
     userId: '5511888888888@s.whatsapp.net',
   });
   const compactada = formatarSaidaTico(mensagem.text);
-  const linhas = compactada.split(/\r?\n/u);
-
+  const corpo = assertOrnamentadoCompacto(compactada, '✅ TRANSFERÊNCIA REALIZADA ✅');
   assert.notEqual(compactada, mensagem.text);
-  assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓');
-  assert.equal(linhas[1], '┋✦ ✅ TRANSFERÊNCIA REALIZADA ✅ ✦');
-  assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛');
-  assert.ok(linhas[3].startsWith('┋• 💸 *Valor:*'));
-  assert.ok(linhas[4].startsWith('┋• 👤 *Destinatário:*'));
-  assert.ok(linhas[5].startsWith('┋• 💰 *Novo saldo:*'));
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+  assert.ok(corpo[0].startsWith('┋• 💸 *Valor:*'));
+  assert.ok(corpo[1].startsWith('┋• 👤 *Destinatário:*'));
+  assert.ok(corpo[2].startsWith('┋• 💰 *Novo saldo:*'));
+  assert.equal(stringWidth(compactada.split('\n')[0]), stringWidth(corpo.at(-1)));
 });
 
 test('confirmação do PIX tolera saldo ausente e destinatário sem JID', () => {
@@ -186,14 +183,11 @@ test('todas as respostas principais do PIX passam pelo socket com formatação g
 
   assert.equal(enviados.length, 5);
 
-  const molduraSuperior = '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓';
-  const molduraInferior = '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛';
+  const titulos = ['✅ TRANSFERÊNCIA REALIZADA ✅', '🎁 DOAÇÃO ANÔNIMA DE PRATA', '⚠️ PIX MÚLTIPLO PARCIAL'];
   for (const indice of [0, 1, 2]) {
     const payload = enviados[indice][1];
-    const linhas = payload.text.split(/\r?\n/u);
-    assert.equal(linhas[0], molduraSuperior);
-    assert.equal(linhas[2], molduraInferior);
-    assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+    const corpo = assertOrnamentadoCompacto(payload.text, titulos[indice]);
+    assert.equal(stringWidth(payload.text.split('\n')[0]), stringWidth(corpo.at(-1)));
     assert.notEqual(payload.text, [pix.text, doacao.text, resumo][indice]);
     assert.equal(enviados[indice][2], opcoes);
   }
@@ -201,8 +195,8 @@ test('todas as respostas principais do PIX passam pelo socket com formatação g
   assert.deepEqual(enviados[0][1].mentions, [destinatario, remetente]);
   assert.deepEqual(enviados[1][1].mentions, [destinatario]);
   assert.deepEqual(enviados[2][1].mentions, [remetente, destinatario]);
-  assert.equal(enviados[3][1].text, ajuda);
-  assert.ok(enviados[3][1].text.startsWith('┏━ ⚠️ COMO USAR O PIX ━┓'));
+  const corpoAjuda = assertLinhaCompacta(enviados[3][1].text, '┏━ ⚠️ COMO USAR O PIX ━┓');
+  assert.deepEqual(corpoAjuda.slice(0, -1), ajuda.split('\n').slice(1, -1));
   assert.ok(enviados[4][1].text.startsWith('┋! '));
   assert.ok(enviados[4][1].text.includes('Você não pode fazer PIX'));
   assert.ok(enviados[4][1].text.includes('para si mesmo!'));

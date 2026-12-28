@@ -27,23 +27,22 @@ const {
 } = require('../../../src/handlers/utilidade/perfil');
 const { envolverSocketTico, enviarMensagemSemCartao } = require('../../../src/handlers/diversao/tico-ui');
 const PetSpawn = require('../../../src/models/PetSpawn');
+const { assertOrnamentadoCompacto, assertLarguraEstrutural } = require('../../helpers/cabecalho-cartao');
 
 test('perfil utiliza cabeçalho ornamentado compacto, laterais contínuas e divisórias entre secções', () => {
   const secoes = [];
   adicionarSecaoPerfil(secoes, '🪪 IDENTIFICAÇÃO', ['👤 *Nome:* Teste']);
   adicionarSecaoPerfil(secoes, '📊 ATIVIDADE', ['💬 Mensagens: *12*']);
 
-  const linhas = formatarCabecalhoPerfil(secoes).split('\n');
-  assert.equal(linhas[0], '┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓');
-  assert.equal(linhas[1], '┋✦ 👤 PERFIL DO USUÁRIO ✦');
-  assert.equal(linhas[2], '┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛');
-  assert.match(linhas[3], /^┋✧ 🪪 IDENTIFICAÇÃO ✧$/u);
-  assert.match(linhas[4], /^┋• 👤 \*Nome:\* Teste$/u);
-  assert.equal(linhas[5], '┋━━━━━━━━━━━━━━━━━━━━━━━━');
-  assert.match(linhas[6], /^┋✧ 📊 ATIVIDADE ✧$/u);
-  assert.match(linhas[7], /^┋• 💬 Mensagens: \*12\*$/u);
-  assert.match(linhas[8], /^┋━+$/u);
-  assert.ok(linhas.slice(3).every(linha => linha.startsWith('┋')));
+  const linhas = assertOrnamentadoCompacto(formatarCabecalhoPerfil(secoes), '👤 PERFIL DO USUÁRIO');
+  assert.match(linhas[0], /^┋✧ 🪪 IDENTIFICAÇÃO ✧$/u);
+  assert.match(linhas[1], /^┋• 👤 \*Nome:\* Teste$/u);
+  assert.match(linhas[2], /^┋━+$/u);
+  assertLarguraEstrutural([linhas[2]]);
+  assert.match(linhas[3], /^┋✧ 📊 ATIVIDADE ✧$/u);
+  assert.match(linhas[4], /^┋• 💬 Mensagens: \*12\*$/u);
+  assert.match(linhas[5], /^┋━+$/u);
+  assert.ok(linhas.every(linha => linha.startsWith('┋')));
 });
 
 test('escapa conteúdo dinâmico antes de inserir valores no HTML do perfil', () => {
@@ -207,11 +206,8 @@ test('envio do perfil não recebe a moldura automática do socket decorado', asy
 
   assert.equal(mensagens.length, 1);
   assert.equal(mensagens[0].payload.text, texto);
-  const linhas = mensagens[0].payload.text.split('\n');
-  assert.equal(linhas[0], '┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓');
-  assert.equal(linhas[1], '┋✦ 👤 PERFIL DO USUÁRIO ✦');
-  assert.equal(linhas[2], '┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛');
-  assert.ok(linhas.slice(3).every(linha => linha.startsWith('┋')));
+  const linhas = assertOrnamentadoCompacto(mensagens[0].payload.text, '👤 PERFIL DO USUÁRIO');
+  assert.ok(linhas.every(linha => linha.startsWith('┋')));
 });
 test('normaliza valores numéricos sem aceitar negativos ou NaN', () => {
   assert.equal(numeroSeguro('125'), 125);

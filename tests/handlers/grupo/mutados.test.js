@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { assertOrnamentadoCompacto } = require('../../helpers/cabecalho-cartao');
 
 const identity = require('../../../src/utils/identity');
 const originalResolveDisplayName = identity.resolveDisplayName;
@@ -49,12 +50,7 @@ test('!mutados lista mutes manuais e restrições Anti-Flood ativas por grupo', 
     await handleMutados(sock, msg, group, {});
 
     assert.equal(messages.length, 1);
-    const linhasCabecalho = messages[0].text.split(/\r?\n/u);
-    assert.match(linhasCabecalho[0] || '', /^┏┉{3,}.*┓$/u);
-    assert.equal(linhasCabecalho[1], '┋✦ 🔇 PARTICIPANTES MUTADOS ✦');
-    assert.match(linhasCabecalho[2] || '', /^┗┉{3,}.*┛$/u);
-    assert.match(linhasCabecalho.at(-1) || '', /^┋━+$/u);
-    assert.match(messages[0].text, /PARTICIPANTES MUTADOS/);
+    assertOrnamentadoCompacto(messages[0].text, '🔇 PARTICIPANTES MUTADOS');
     assert.match(messages[0].text, /Mute manual/);
     assert.match(messages[0].text, /Anti-Flood/);
     assert.match(messages[0].text.replace(/┋/gu, ' ').replace(/\s+/gu, ' '), /Total de participantes mutados: \*2\*/);

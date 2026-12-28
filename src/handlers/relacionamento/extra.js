@@ -3,16 +3,16 @@
 const { TZ } = require('../../utils/tempo');
 
 const path = require('path');
-const stringWidth = require('string-width');
 
 const Usuario       = require(path.join(__dirname, '..', '..', 'models', 'Usuario'));
 const CasalEstado   = require(path.join(__dirname, '..', '..', 'models', 'CasalEstado'));
 const { getNivelInfo }  = require(path.join(__dirname, '..', '..', 'utils', 'levelUtils'));
-const { normalizarJid, normalizarJidUsuario, resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
+const { normalizarJid, normalizarJidUsuario, resolveDisplayName, sameWhatsAppIdentity, getAlternateSenderJids, getParticipantJids, resolveIdentityMappings, validarNomeExibicao } = require(path.join(__dirname, '..', '..', 'utils', 'identity'));
 const { bloqueadoPorVinculo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira', 'vinculo'));
 const { alterarGold, getCarteira, formatarSaldo } = require(path.join(__dirname, '..', '..', 'utils', 'carteira'));
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+const { enviarMensagemTico } = require('../../services/tico-messages/socket');
 const {
   calcularAniversariosCasal,
   formatarData,
@@ -199,75 +199,103 @@ for (const [nome, c] of Object.entries(CARINHOS)) {
 // ─── OUTROS COMANDOS DE CASAL ──────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-async function handleRankCasais(sock, msg, jid, relacionamentos) {
-  const xpCasais = rel().xpCasais;
-  const lista = [];
+/**
+ * Relacionamentos antigos podem ter os JIDs somente na chave; quando os
+ * campos existem, preservam a ordem dos nomes (a chave é ordenada).
+ */
+function identificarCasalRanking(key, relacionamento, jid) {
+  const partes = key.slice(jid.length + 1).split('|');
+  const normalizar = valor => normalizarJidUsuario(valor);
+  const porCampo = [normalizar(relacionamento?.jidA), normalizar(relacionamento?.jidB)];
+  const porChave = partes.length === 2 ? partes.map(normalizar) : [null, null];
+  return porCampo.every(Boolean) ? porCampo : porChave;
+}
 
+async function listarCasaisRanking(jid, relacionamentos, xpCasais) {
+  const registros = [];
   for (const [key, relacionamento] of relacionamentos?.entries?.() ?? []) {
-    if (!key.startsWith(jid + '|')) continue;
-
-    const xp = Number(xpCasais.get(key)) || 0;
-    lista.push({ ...relacionamento, key, xp });
+    if (typeof key !== 'string' || !key.startsWith(jid + '|') || !relacionamento) continue;
+    const [jidA, jidB] = identificarCasalRanking(key, relacionamento, jid);
+    const xp = Number(xpCasais.get(key));
+    registros.push({ ...relacionamento, key, jidA, jidB, xp: Number.isFinite(xp) ? xp : 0, ordem: registros.length });
   }
 
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const moldura = `┏┉┉┉┉┉${ornamento}┉┉┉┉┉┉┉┓`;
-  const molduraInferior = `┗┉┉┉┉┉${ornamento}┉┉┉┉┉┉┉┛`;
-  const separador = `┋${'━'.repeat(Math.max(1, stringWidth(moldura) - 1))}`;
-
-  if (lista.length === 0) {
-    const mensagemVazia = [
-      moldura,
-      '┋✦ 🏆 RANKING DE CASAIS ✦',
-      molduraInferior,
-      '┋',
-      '┋• 💔 Nenhum casal registrado neste grupo ainda!',
-      separador,
-    ].join('\n');
-    await responder(sock, msg, jid, mensagemVazia);
-    return;
+  // Consulta em lote os vínculos PN/LID confirmados somente quando as duas
+  // famílias de identificadores estão presentes. Não comparamos dígitos
+  // desprovidos de domínio, nem somamos XP de registros duplicados.
+  const identidades = [...new Set(registros.flatMap(c => [c.jidA, c.jidB]).filter(Boolean))];
+  const mapaCanonico = new Map();
+  const precisaAliases = identidades.some(id => id.endsWith('@lid')) &&
+    identidades.some(id => id.endsWith('@s.whatsapp.net'));
+  if (precisaAliases) {
+    const mapeamentos = await resolveIdentityMappings(identidades, { verifiedOnly: true });
+    for (const { lid, pn } of mapeamentos) {
+      mapaCanonico.set(lid, pn);
+    }
   }
 
-  lista.sort((a, b) => b.xp - a.xp);
+  const casaisUnicos = new Map();
+  for (const casal of registros) {
+    const a = mapaCanonico.get(casal.jidA) || casal.jidA;
+    const b = mapaCanonico.get(casal.jidB) || casal.jidB;
+    if (a && b && a === b) continue; // Vínculo inválido da mesma pessoa consigo.
+    const chave = a && b
+      ? JSON.stringify([a, b].sort())
+      : casal.key; // Preserva registros legados sem as duas identidades.
+    const atual = casaisUnicos.get(chave);
+    if (!atual || casal.xp > atual.xp) casaisUnicos.set(chave, casal);
+  }
+  return [...casaisUnicos.values()]
+    .sort((a, b) => b.xp - a.xp || a.ordem - b.ordem)
+    .slice(0, CONFIG.RANK_CASAIS_TOP);
+}
 
-  const medalhas = ['🥇', '🥈', '🥉'];
-  const linhas = [
-    moldura,
-    '┋✦ 🏆 RANKING DE CASAIS ✦',
-    molduraInferior,
-    '┋',
-    '┋✧ 💞 CLASSIFICAÇÃO DO GRUPO ✧',
-    '┋',
-  ];
-
-  lista.slice(0, CONFIG.RANK_CASAIS_TOP).forEach((casal, indice, exibidos) => {
-    const posicao = indice + 1;
-    const colocacao = posicao <= 3 ? medalhas[indice] : '🏅';
-    const tipo = casal.tipo === 'namoro' ? '❤️ Namoro' : '💍 Casamento';
-    const nomeA = String(casal.nomeA || 'Participante A');
-    const nomeB = String(casal.nomeB || 'Participante B');
-    const xpFormatado = casal.xp.toLocaleString('pt-BR');
-
-    linhas.push(
-      `┋• ${colocacao} *${posicao}º LUGAR*`,
-      `┋• ${tipo}`,
-      `┋✧ ${nomeA} & ${nomeB} ✧`,
-      `┋• ⭐ XP acumulado: *${xpFormatado}*`
-    );
-
-    if (indice < exibidos.length - 1) linhas.push('┋');
+async function nomeCasalRanking(sock, jid, nomeRegistrado, fallback) {
+  const nome = await resolveDisplayName(jid, sock, {}, {
+    preferredName: nomeRegistrado,
+    fallback,
   });
+  // Nomes são dados, não estrutura do cartão nem comandos de formatação.
+  const limpo = String(nome || '').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\u2500-\u257f]/gu, ' ')
+    .replace(/\s+/gu, ' ').trim();
+  return validarNomeExibicao(limpo, jid ? [jid] : []) || fallback;
+}
 
-  linhas.push(
-    '┋',
-    '┋✧ 📊 SOBRE O RANKING ✧',
-    '┋• Classificação baseada no XP acumulado pelo casal.',
-    '┋• São exibidos os 10 primeiros casais registrados.',
-    '┋• O ranking considera apenas os relacionamentos deste grupo.',
-    separador
-  );
+async function handleRankCasais(sock, msg, jid, relacionamentos) {
+  const lista = await listarCasaisRanking(jid, relacionamentos, rel().xpCasais);
+  const titulo = '🏆 RANKING DE CASAIS';
+  const linhas = [];
 
-  await responder(sock, msg, jid, linhas.join('\n'));
+  if (!lista.length) {
+    linhas.push('💔 Nenhum casal registrado neste grupo ainda!');
+  } else {
+    linhas.push('Top 10 por XP do grupo');
+    const medalhas = ['🥇', '🥈', '🥉'];
+    const exibidos = await Promise.all(lista.map(async casal => {
+      const [nomeA, nomeB] = await Promise.all([
+        nomeCasalRanking(sock, casal.jidA, casal.nomeA, 'Participante A'),
+        nomeCasalRanking(sock, casal.jidB, casal.nomeB, 'Participante B'),
+      ]);
+      return { ...casal, nomeA, nomeB };
+    }));
+
+    exibidos.forEach((casal, indice) => {
+      const posicao = indice + 1;
+      const colocacao = medalhas[indice] ? medalhas[indice] + ' ' : '';
+      const tipo = casal.tipo === 'namoro' ? 'Namoro' : 'Casamento';
+      linhas.push(
+        '',
+        colocacao + '*' + posicao + 'º lugar*',
+        casal.nomeA,
+        '& ' + casal.nomeB,
+        tipo + ' · ' + casal.xp.toLocaleString('pt-BR') + ' XP',
+      );
+    });
+  }
+
+  await enviarMensagemTico(sock, jid, {
+    text: formatarCartaoTicoOrnamentado(titulo, linhas),
+  }, { quoted: msg });
 }
 
 async function handleDeclarar(sock, msg, content, jid, author, senderJid, relacionamentos) {

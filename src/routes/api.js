@@ -14,6 +14,7 @@ const Note = require('../models/Note');
 const NoteReply = require('../models/NoteReply');
 const NoteLike = require('../models/NoteLike');
 const CarteiraGrupo = require('../models/CarteiraGrupo');
+const LidMapping = require('../models/LidMapping');
 const ContratoTrabalho = require('../models/trabalho/ContratoTrabalho');
 const JogoRequest   = require('../models/JogoRequest');
 const { normalizarJid, normalizarJidUsuario, normalizarJidComDominio, extrairNumero, resolveIdentityAliases, resolveIdentityMappings, gerarVariantesTelefone, gerarJidsTelefone: gerarJidsTelefoneCentral, resolvePhoneAndJid } = require('../utils/identity');
@@ -34,6 +35,7 @@ const rateLimit      = require('express-rate-limit');
 
 const { ipKeyGenerator } = require('express-rate-limit');
 const { criarRouterMinas } = require('./minas');
+const { createAdminUserDirectory, selecionarCarteiraGrupo } = require('../services/tico-admin-user-directory');
 
 // Helpers usados pelas rotas públicas de ranking e grupos.
 // Mantêm a fórmula de nível igual à usada no site.
@@ -75,14 +77,34 @@ async function resolverIdentidadesUsuario(rawId) {
   return resolveIdentityAliases([jid], { includeBrazilianVariants: true });
 }
 
+/** Ações administrativas usam exclusivamente equivalências verificadas atuais. */
+async function resolverIdentidadesAdminUsuario(rawId) {
+  const id = normalizarJidUsuario(rawId);
+  return id ? resolveIdentityAliases([id], { verifiedOnly: true }) : [];
+}
+
+/** Protege as operações que delegam ao helper econômico legado, cujo
+ * resolvedor também descobre variantes de telefone não verificadas. */
+async function validarEscopoCarteiraAdmin(id, idGrupo) {
+  const permitidos = await resolverIdentidadesAdminUsuario(id);
+  if (!permitidos.length) return false;
+  const legados = await resolverJidsEquivalentes(id);
+  const extras = legados.filter(jid => !permitidos.includes(jid));
+  return !extras.length || !await CarteiraGrupo.exists({
+    idWhatsApp: { $in: extras }, idGrupo,
+  });
+}
+
 async function resolverIdWhatsApp(rawId, idGrupo) {
-  const ids = await resolverIdentidadesUsuario(rawId);
+  const ids = await resolverIdentidadesAdminUsuario(rawId);
   if (!ids.length) return null;
-  const carteira = await CarteiraGrupo.findOne({
-    idWhatsApp: { $in: ids },
-    idGrupo,
-  }).select('idWhatsApp').lean();
-  return carteira?.idWhatsApp || ids[0];
+  const filtro = { idWhatsApp: { $in: ids }, idGrupo };
+  if (ids.length === 1) {
+    const carteira = await CarteiraGrupo.findOne(filtro).select('idWhatsApp').lean();
+    return carteira?.idWhatsApp || ids[0];
+  }
+  const carteiras = await CarteiraGrupo.find(filtro).select('idWhatsApp xp mensagens updatedAt').lean();
+  return selecionarCarteiraGrupo(carteiras, ids[0])?.idWhatsApp || ids[0];
 }
 
 function gerarVariantesNumero(numero = '') {
@@ -338,7 +360,29 @@ const rateLimitAdminLoginIdentificador = rateLimit({
   }),
 });
 
-// A proteção cobre TODAS as rotas /admin, não apenas a rota de verificação.
+// A busca incremental tem limites próprios; não consome a quota de login
+// nem modifica a proteção por IP das outras rotas administrativas.
+const adminDirectory = createAdminUserDirectory({
+  Usuario, CarteiraGrupo, ContratoTrabalho, LidMapping,
+  calcularLevel, nomeGrupo, nomeGrupoFallback,
+});
+const rateLimitAdminBuscaIp = rateLimit({
+  windowMs: 60_000, max: 180,
+  keyGenerator: req => ipKeyGenerator(req.ip || '0.0.0.0'),
+  standardHeaders: true, legacyHeaders: false,
+  handler: (_req, res) => res.status(429).json({ error: 'Muitas pesquisas. Aguarde um minuto.' }),
+});
+const rateLimitAdminBusca = rateLimit({
+  windowMs: 60_000, max: 90,
+  keyGenerator: req => req.admin?.idWhatsApp || ipKeyGenerator(req.ip || '0.0.0.0'),
+  standardHeaders: true, legacyHeaders: false,
+  handler: (_req, res) => res.status(429).json({ error: 'Muitas pesquisas. Aguarde um minuto.' }),
+});
+require('./api/admin-user-search')(router, {
+  directory: adminDirectory, adminAuth,
+  ipLimiter: rateLimitAdminBuscaIp, adminLimiter: rateLimitAdminBusca,
+});
+// As rotas administrativas preexistentes conservam a proteção global.
 router.use('/admin', rateLimitAdmin);
 
 const bcrypt = require('bcryptjs');
@@ -472,6 +516,7 @@ require('./api/notificacoes')(router, {
   registrarNotificacao,
 });
 require('./api/admin-contas')(router, {
+  adminDirectory,
   crypto,
   jwt,
   Usuario,
@@ -503,8 +548,10 @@ require('./api/admin-saldos')(router, {
   getCarteira,
   transferirGold,
   mapParaObjeto,
-  resolverJidsEquivalentes,
-  resolverIdentidadesUsuario,
+  resolverJidsEquivalentes: resolverIdentidadesAdminUsuario,
+  resolverIdentidadesUsuario: resolverIdentidadesAdminUsuario,
+  resolverIdWhatsApp,
+  validarEscopoCarteiraAdmin,
   adminAuth,
 });
 require('./api/admin-grupos')(router, {
@@ -546,7 +593,7 @@ require('./api/admin-inventario')(router, {
   CarteiraGrupo,
   resolverDestinoInventarioAdmin,
   listarInventarioAdmin,
-  resolverIdentidadesUsuario,
+  resolverIdentidadesUsuario: resolverIdentidadesAdminUsuario,
   resolverIdWhatsApp,
   adminAuth,
 });
@@ -626,4 +673,7 @@ router.use('/ppp', auth, createPppRouter({
 }));
 
 // ─── OBRIGATÓRIO: Mantém a exportação do router como a última linha ───────────
+const { createGroupPanelRouter } = require('./api/group-panel');
+router.use('/group-panel', createGroupPanelRouter({ auth, getBotSock, Usuario, getJwtSecret }));
+
 module.exports = router;

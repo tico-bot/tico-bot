@@ -502,20 +502,7 @@ const MENSAGEM_BOAS_VINDAS_PADRAO = compactarCabecalhoCartaoTico(
   ], { icone: '👋', categoria: 'COMUNIDADE', incluirCabecalhoCategoria: false })
 );
 
-function obterEstadoBoasVindas(cfg) {
-  const habilitado = cfg?.boasVindas !== false;
-  if (!habilitado) {
-    return { ativo: false, foto: false, texto: false, legado: false };
-  }
-
-  const foto = cfg?.boasVindasFotoAtivo === true;
-  const legado = !foto &&
-    cfg?.bemVindoAtivo === true &&
-    cfg?.boasVindasTextoAtivo !== true;
-  const texto = !foto && !legado;
-
-  return { ativo: foto || texto || legado, foto, texto, legado };
-}
+const { obterEstadoBoasVindas, buildWelcomeModePatch } = require('../../services/tico-group-welcome-config');
 
 function obterMensagemBoasVindas(cfg, tipo) {
   const campo = tipo === 'foto' ? 'boasVindasFotoMensagem' : 'boasVindasTextoMensagem';
@@ -642,8 +629,6 @@ async function handleToggleBoasVindas(sock, msg, jid, caption, tipo) {
 
   const args = extrairArgumentosBoasVindas(caption, comando);
   const argsLower = args.toLowerCase();
-  const campoAtivo = tipo === 'foto' ? 'boasVindasFotoAtivo' : 'boasVindasTextoAtivo';
-  const campoOutro = tipo === 'foto' ? 'boasVindasTextoAtivo' : 'boasVindasFotoAtivo';
   const cfg = await GrupoConfig.findOne({ idGrupo: jid }).lean();
   const estadoBoasVindas = obterEstadoBoasVindas(cfg);
   const estadoAtual = tipo === 'foto'
@@ -706,14 +691,7 @@ async function handleToggleBoasVindas(sock, msg, jid, caption, tipo) {
   }
 
   // Texto e foto são formatos alternativos. "off" desativa o sistema inteiro.
-  const atualizacao = novoEstado
-    ? { boasVindas: true, [campoAtivo]: true, [campoOutro]: false, bemVindoAtivo: false }
-    : {
-        boasVindas: false,
-        boasVindasFotoAtivo: false,
-        boasVindasTextoAtivo: false,
-        bemVindoAtivo: false,
-      };
+  const atualizacao = buildWelcomeModePatch(novoEstado ? tipo : 'off');
 
   await GrupoConfig.findOneAndUpdate(
     { idGrupo: jid },
@@ -1422,6 +1400,8 @@ async function handleBotToggle(sock, msg, jid, args, isAdminUser) {
 }
 
 module.exports = {
+  limparSlowModeDoGrupo,
+  limparAntiFloodDoGrupo,
   handleAntiLink,
   handleContentFilter,
   CONTENT_FILTER_COMMANDS,

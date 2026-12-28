@@ -4,6 +4,7 @@ process.env.TICO_TEST_MODE = '1';
 
 const test = require('node:test');
 require('./helpers/grupo-com-assinatura')();
+require('./helpers/roteador-sem-banco')();
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const idEventoTeste = (prefixo) => `${prefixo}-${randomUUID()}`;

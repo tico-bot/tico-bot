@@ -1,5 +1,7 @@
 'use strict';
 
+const { evaluateParticipantResults } = require('./participant-operation-result');
+
 const DEFAULT_CLEANUP_INTERVAL_MS = 60_000;
 const DEFAULT_SLOW_RETENTION_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_TRACKED = 20_000;
@@ -28,23 +30,12 @@ function escolherChaveParticipante(userJid, alternateJids = [], normalizar = val
     || null;
 }
 
-function avaliarResultadoRemocaoGrupo(resposta, alvoJid, normalizar = value => value) {
-  const entradas = Array.isArray(resposta)
-    ? resposta
-    : resposta && typeof resposta === 'object' ? [resposta] : [];
-  const alvo = typeof alvoJid === 'string' ? normalizar(alvoJid) : null;
-
-  const registro = entradas.find(item =>
-    [item?.jid, item?.id, item?.participant]
-      .filter(value => typeof value === 'string')
-      .some(value => normalizar(value) === alvo)
-  ) || (entradas.length === 1 ? entradas[0] : null);
-
-  const status = registro?.status == null ? null : Number(registro.status);
-  return {
-    confirmado: status === 200,
-    status: registro?.status ?? null,
-  };
+function avaliarResultadoRemocaoGrupo(resposta, alvoJid, normalizar, alternateJids = []) {
+  const [result] = evaluateParticipantResults(resposta, [alvoJid], {
+    ...(typeof normalizar === 'function' ? { normalizar } : {}),
+    aliasesByJid: new Map([[alvoJid, alternateJids]]),
+  });
+  return { confirmado: result.confirmed, status: result.status };
 }
 
 function criarEstadoRateLimitGrupo({

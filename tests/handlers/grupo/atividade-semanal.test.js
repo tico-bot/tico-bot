@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 
 const AtividadeSemanal = require('../../../src/models/AtividadeSemanal');
 const AtividadeGrupoMembro = require('../../../src/models/AtividadeGrupoMembro');
@@ -160,7 +161,7 @@ test('remove imediatamente ao detectar a sexta mensagem em cinco segundos', asyn
     assert.deepEqual(h.remocoes[0], [grupo, [pn], 'remove']);
     assert.equal(h.chamadasSemana[0].atualizacao.$inc.violacoesAntiFlood, 1);
     assert.equal(h.chamadasSemana[0].atualizacao.$inc.mensagens, undefined);
-    assert.match(h.mensagens[0].payload.text, /REMOÇÃO IMEDIATA/u);
+    assert.match(juntarContinuacoesVisuais(h.mensagens[0].payload.text), /REMOÇÃO IMEDIATA/u);
   } finally {
     h.restaurar();
   }
@@ -225,7 +226,7 @@ test('não anuncia remoção quando o Tico não tem cargo de administrador', asy
     assert.equal(resultado.violacao, true);
     assert.equal(resultado.removido, false);
     assert.equal(h.remocoes.length, 0);
-    assert.match(h.mensagens[0].payload.text, /precisa ser administrador/u);
+    assert.match(juntarContinuacoesVisuais(h.mensagens[0].payload.text), /precisa ser administrador/u);
   } finally {
     h.restaurar();
   }

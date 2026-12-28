@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../helpers/texto-formatado');
 const stringWidth = require('string-width');
 const {
   validDate,
@@ -28,7 +29,7 @@ function assertCabecalhoFutebol(texto, titulo) {
   assert.equal(linhas[2], `┗${margem}${ornamento}${margem}┛`);
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
   assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
-  assert.doesNotMatch(texto, /╔════════|RESPOSTA/u);
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /╔════════|RESPOSTA/u);
 }
 
 test('validDate accepts valid ISO dates and rejects invalid calendar dates', () => {
@@ -60,11 +61,11 @@ test('international standings format club stats as a readable WhatsApp table', (
     }]
   }, 'PL');
   assertCabecalhoFutebol(text, '🌍 PREMIER LEAGUE 2026');
-  assert.match(text, /PREMIER LEAGUE/);
-  assert.match(text, /Arsenal/);
-  assert.match(text, /24 pts/);
-  assert.doesNotMatch(text, /Matchday/);
-  assert.match(text, /8V \| 0E \| 2D/);
+  assert.match(juntarContinuacoesVisuais(text), /PREMIER LEAGUE/);
+  assert.match(juntarContinuacoesVisuais(text), /Arsenal/);
+  assert.match(juntarContinuacoesVisuais(text), /24 pts/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(text), /Matchday/);
+  assert.match(juntarContinuacoesVisuais(text), /8V \| 0E \| 2D/);
 });
 
 test('league standings label the top four correctly, show season range and goal totals', () => {
@@ -95,13 +96,13 @@ test('league standings label the top four correctly, show season range and goal 
     }]
   }, 'PL');
 
-  assert.match(text, /PREMIER LEAGUE 2026\/27/);
+  assert.match(juntarContinuacoesVisuais(text), /PREMIER LEAGUE 2026\/27/);
   assertCabecalhoFutebol(text, '🌍 PREMIER LEAGUE 2026/27');
-  assert.ok(text.indexOf('TOP 4 DA TABELA') < text.indexOf('1. Man City'));
-  assert.ok(text.indexOf('4. Liverpool') < text.indexOf('DEMAIS POSIÇÕES'));
-  assert.ok(text.indexOf('DEMAIS POSIÇÕES') < text.indexOf('5. Chelsea'));
-  assert.match(text, /20GP \| 9GC \| SG \+11/);
-  assert.match(text, /GP = gols pró \• GC = gols contra/);
+  assert.ok(juntarContinuacoesVisuais(text).indexOf('TOP 4 DA TABELA') < juntarContinuacoesVisuais(text).indexOf('1. Man City'));
+  assert.ok(juntarContinuacoesVisuais(text).indexOf('4. Liverpool') < juntarContinuacoesVisuais(text).indexOf('DEMAIS POSIÇÕES'));
+  assert.ok(juntarContinuacoesVisuais(text).indexOf('DEMAIS POSIÇÕES') < juntarContinuacoesVisuais(text).indexOf('5. Chelsea'));
+  assert.match(juntarContinuacoesVisuais(text), /20GP \| 9GC \| SG \+11/);
+  assert.match(juntarContinuacoesVisuais(text), /GP = gols pró \• GC = gols contra/);
 });
 
 test('Champions League league phase marks direct qualification, play-offs and elimination zones', () => {
@@ -131,14 +132,14 @@ test('Champions League league phase marks direct qualification, play-offs and el
     }]
   }, 'CL');
 
-  assert.match(text, /UEFA CHAMPIONS LEAGUE 2026\/27/);
+  assert.match(juntarContinuacoesVisuais(text), /UEFA CHAMPIONS LEAGUE 2026\/27/);
   assertCabecalhoFutebol(text, '🌍 UEFA CHAMPIONS LEAGUE 2026/27');
-  assert.ok(text.indexOf('VAGA DIRETA AOS OITAVOS') < text.indexOf('1. Paris'));
-  assert.ok(text.indexOf('8. Barcelona') < text.indexOf('ZONA DE PLAY-OFFS'));
-  assert.ok(text.indexOf('ZONA DE PLAY-OFFS') < text.indexOf('9. Como'));
-  assert.ok(text.indexOf('24. PSV') < text.indexOf('25º–36º — ELIMINADOS'));
-  assert.ok(text.indexOf('ELIMINADOS') < text.indexOf('25. Fenerbahçe'));
-  assert.match(text, /36. Club Brugge/);
+  assert.ok(juntarContinuacoesVisuais(text).indexOf('VAGA DIRETA AOS OITAVOS') < juntarContinuacoesVisuais(text).indexOf('1. Paris'));
+  assert.ok(juntarContinuacoesVisuais(text).indexOf('8. Barcelona') < juntarContinuacoesVisuais(text).indexOf('ZONA DE PLAY-OFFS'));
+  assert.ok(juntarContinuacoesVisuais(text).indexOf('ZONA DE PLAY-OFFS') < juntarContinuacoesVisuais(text).indexOf('9. Como'));
+  assert.ok(juntarContinuacoesVisuais(text).indexOf('24. PSV') < juntarContinuacoesVisuais(text).indexOf('25º–36º — ELIMINADOS'));
+  assert.ok(juntarContinuacoesVisuais(text).indexOf('ELIMINADOS') < juntarContinuacoesVisuais(text).indexOf('25. Fenerbahçe'));
+  assert.match(juntarContinuacoesVisuais(text), /36. Club Brugge/);
 });
 
 test('standings formatter excludes HOME and AWAY splits when the overall TOTAL table exists', () => {
@@ -157,8 +158,8 @@ test('standings formatter excludes HOME and AWAY splits when the overall TOTAL t
     ]
   }, 'PL');
 
-  assert.match(text, /Overall Leader/);
-  assert.doesNotMatch(text, /Home-only Leader|Away-only Leader|\*HOME\*|\*AWAY\*/);
+  assert.match(juntarContinuacoesVisuais(text), /Overall Leader/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(text), /Home-only Leader|Away-only Leader|\*HOME\*|\*AWAY\*/);
 });
 
 test('match formatter handles scheduled matches and empty schedules', () => {
@@ -177,11 +178,11 @@ test('match formatter handles scheduled matches and empty schedules', () => {
       competition: { name: 'Premier League' }
     }]
   });
-  assert.match(text, /Arsenal/);
-  assert.match(text, /2 × 1/);
+  assert.match(juntarContinuacoesVisuais(text), /Arsenal/);
+  assert.match(juntarContinuacoesVisuais(text), /2 × 1/);
   assertCabecalhoFutebol(text, '⚽ JOGOS — PREMIER LEAGUE');
-  assert.match(text, /PREMIER LEAGUE/);
-  assert.match(text, /Rodada 9/);
+  assert.match(juntarContinuacoesVisuais(text), /PREMIER LEAGUE/);
+  assert.match(juntarContinuacoesVisuais(text), /Rodada 9/);
 });
 
 test('match formatter sorts kick-off times and handles live, postponed and awarded fixtures', () => {
@@ -212,13 +213,13 @@ test('match formatter sorts kick-off times and handles live, postponed and award
     ]
   });
 
-  assert.ok(text.indexOf('Inter') < text.indexOf('Roma'));
-  assert.ok(text.indexOf('Roma') < text.indexOf('Napoli'));
-  assert.match(text, /2 × 1/);
-  assert.match(text, /Ao vivo · Rodada 9/);
-  assert.match(text, /Resultado atribuído/);
-  assert.match(text, /Adiado/);
-  assert.match(text, /Napoli vs Lazio/);
+  assert.ok(juntarContinuacoesVisuais(text).indexOf('Inter') < juntarContinuacoesVisuais(text).indexOf('Roma'));
+  assert.ok(juntarContinuacoesVisuais(text).indexOf('Roma') < juntarContinuacoesVisuais(text).indexOf('Napoli'));
+  assert.match(juntarContinuacoesVisuais(text), /2 × 1/);
+  assert.match(juntarContinuacoesVisuais(text), /Ao vivo · Rodada 9/);
+  assert.match(juntarContinuacoesVisuais(text), /Resultado atribuído/);
+  assert.match(juntarContinuacoesVisuais(text), /Adiado/);
+  assert.match(juntarContinuacoesVisuais(text), /Napoli vs Lazio/);
 });
 
 test('Brazilian round formatter presents matches and score safely', () => {
@@ -234,19 +235,19 @@ test('Brazilian round formatter presents matches and score safely', () => {
     }]
   }, 'A');
   assertCabecalhoFutebol(text, '⚽ BRASILEIRÃO SÉRIE A — RODADA ATUAL');
-  assert.match(text, /SÉRIE A/);
-  assert.match(text, /FLU vs INT/);
-  assert.match(text, /28\/10\/2026 às 19:30/);
-  assert.match(text, /Maracanã/);
+  assert.match(juntarContinuacoesVisuais(text), /SÉRIE A/);
+  assert.match(juntarContinuacoesVisuais(text), /FLU vs INT/);
+  assert.match(juntarContinuacoesVisuais(text), /28\/10\/2026 às 19:30/);
+  assert.match(juntarContinuacoesVisuais(text), /Maracanã/);
 });
 
 test('football help includes commands for tables, fixtures and scorers', () => {
   const text = helpText('.');
-  assert.match(text, /\.brasileirao/);
-  assert.match(text, /\.brasileiraojg/);
-  assert.match(text, /\.classificacao PL/);
-  assert.match(text, /\.jogos/);
-  assert.match(text, /\.artilheiros/);
+  assert.match(juntarContinuacoesVisuais(text), /\.brasileirao/);
+  assert.match(juntarContinuacoesVisuais(text), /\.brasileiraojg/);
+  assert.match(juntarContinuacoesVisuais(text), /\.classificacao PL/);
+  assert.match(juntarContinuacoesVisuais(text), /\.jogos/);
+  assert.match(juntarContinuacoesVisuais(text), /\.artilheiros/);
 });
 
 test('league aliases recognise configured prefixes and distinguish standings from fixtures', () => {
@@ -288,7 +289,7 @@ test('network failure uses configured provider fallback for international compet
   const { spawnSync } = require('node:child_process');
   const script = String.raw`
     const assert = require('node:assert/strict');
-    const football = require('../../src/handlers/src/handlers/futebol-api');
+    const football = require('./src/handlers/futebol-api');
     process.env.FOOTBALL_DATA_API_KEY = 'unit-test-key';
     process.env.FUTEBOL_API_URL = 'https://unreachable.invalid';
     let calls = 0;
@@ -302,8 +303,9 @@ test('network failure uses configured provider fallback for international compet
     football.requestApi('/api/futebol/competitions/PL/standings').then(data => {
       assert.equal(data.competition.name, 'Premier League');
       assert.equal(calls, 2);
-    }).catch(error => { console.error(error); process.exitCode = 1; });
+      process.exit(0);
+    }).catch(error => { console.error(error); process.exit(1); });
   `;
-  const result = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' });
+  const result = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', cwd: require('node:path').resolve(__dirname, '../..'), timeout: 10000 });
   assert.equal(result.status, 0, result.stderr || result.stdout);
 });

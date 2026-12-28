@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const Usuario = require('../../../src/models/Usuario');
 const LidMapping = require('../../../src/models/LidMapping');
 const { envolverSocketTico } = require('../../../src/handlers/diversao/tico-ui');
@@ -37,8 +38,8 @@ test('/idgrupo informa nome e JID quando usado por administrador do grupo', asyn
     '┋• Use este identificador para localizar ou cadastrar o grupo.',
     '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
   ].join('\n'));
-  assert.match(sent[0][1].text, /Grupo de teste/);
-  assert.match(sent[0][1].text, new RegExp(group.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')));
+  assert.match(juntarContinuacoesVisuais(sent[0][1].text), /Grupo de teste/);
+  assert.match(juntarContinuacoesVisuais(sent[0][1].text), new RegExp(group.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')));
 });
 
 test('/idgrupo bloqueia participantes que não são administradores', async () => {
@@ -56,8 +57,8 @@ test('/idgrupo bloqueia participantes que não são administradores', async () =
   await handleIdGrupo(sock, msg, group);
 
   assert.equal(sent.length, 1);
-  assert.match(sent[0][1].text, /Apenas admins podem usar/);
-  assert.doesNotMatch(sent[0][1].text, /120363000000000102@g\\.us/);
+  assert.match(juntarContinuacoesVisuais(sent[0][1].text), /Apenas admins podem usar/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(sent[0][1].text), /120363000000000102@g\\.us/);
 });
 
 test('/idgrupo permite o ADM supremo pelo identificador PN mesmo quando a mensagem chega como LID', async () => {
@@ -97,8 +98,8 @@ test('/idgrupo permite o ADM supremo pelo identificador PN mesmo quando a mensag
     await handleIdGrupo(sock, msg, group);
 
     assert.equal(sent.length, 1);
-    assert.match(sent[0][1].text, /🆔 ID DO GRUPO/);
-    assert.ok(sent[0][1].text.includes(group));
+    assert.match(juntarContinuacoesVisuais(sent[0][1].text), /🆔 ID DO GRUPO/);
+    assert.ok(juntarContinuacoesVisuais(sent[0][1].text).includes(group));
   } finally {
     LidMapping.find = originalFind;
   }
@@ -131,8 +132,8 @@ test('/idgrupo actualiza a metadata antes de rejeitar um administrador por cache
     await handleIdGrupo(sock, msg, group);
     assert.equal(metadataCalls, 1);
     assert.equal(sent.length, 1);
-    assert.match(sent[0][1].text, /🆔 ID DO GRUPO/);
-    assert.match(sent[0][1].text, /Grupo actualizado/);
+    assert.match(juntarContinuacoesVisuais(sent[0][1].text), /🆔 ID DO GRUPO/);
+    assert.match(juntarContinuacoesVisuais(sent[0][1].text), /Grupo actualizado/);
   } finally {
     if (previous) cache.set(group, previous);
     else cache.delete(group);
@@ -148,7 +149,7 @@ test('/idgrupo não funciona em conversa privada', async () => {
   await handleIdGrupo(sock, msg, jid);
 
   assert.equal(sent.length, 1);
-  assert.match(sent[0][1].text, /só pode ser usado dentro de um grupo/);
+  assert.match(juntarContinuacoesVisuais(sent[0][1].text), /só pode ser usado dentro de um grupo/);
 });
 
 test('/adv usa cabeçalho compacto ao mostrar advertências activas', async () => {
@@ -164,9 +165,9 @@ test('/adv usa cabeçalho compacto ao mostrar advertências activas', async () =
   try {
     await handleAdvertencia(sock, msg, jid);
     assert.equal(sent.length, 1);
-    assert.match(sent[0][1].text, /^┏━ ⚠️ SUAS ADVERTÊNCIAS ━┓/u);
-    assert.match(sent[0][1].text, /2\/3/u);
-    assert.doesNotMatch(sent[0][1].text, /𖦹|⭒/u);
+    assert.match(juntarContinuacoesVisuais(sent[0][1].text), /^┏━ ⚠️ SUAS ADVERTÊNCIAS ━┓/u);
+    assert.match(juntarContinuacoesVisuais(sent[0][1].text), /2\/3/u);
+    assert.doesNotMatch(juntarContinuacoesVisuais(sent[0][1].text), /𖦹|⭒/u);
   } finally {
     Usuario.findOne = originalFindOne;
   }
@@ -234,16 +235,16 @@ test('/rankativo soma categorias, une PN/LID e oculta ex-membros e outros grupos
     assert.equal(sent.length, 1);
     const payload = sent[0][1];
     const texto = payload.text;
-    assert.match(texto, /┏┉.*┓/u);
-    assert.ok(texto.includes('┋✦ 📊 RANKING DE ATIVIDADE ✦'));
-    assert.ok(texto.includes('Felipe'));
-    assert.ok(texto.includes('Bella'));
-    assert.ok(texto.includes('75 atividades'));
-    assert.ok(texto.includes('🤖 11 cmd'));
-    assert.ok(texto.includes('😄 6 fig'));
-    assert.ok(texto.includes('📈 RESUMO DOS 10 PRIMEIROS'));
-    assert.ok(texto.includes('👥 Participantes no ranking: *2*'));
-    assert.doesNotMatch(texto, /Pessoa que saiu|999|9999|457/);
+    assert.match(juntarContinuacoesVisuais(texto), /┏┉.*┓/u);
+    assert.ok(juntarContinuacoesVisuais(texto).includes('┋✦ 📊 RANKING DE ATIVIDADE ✦'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('Felipe'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('Bella'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('75 atividades'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('🤖 11 cmd'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('😄 6 fig'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('📈 RESUMO DOS 10 PRIMEIROS'));
+    assert.ok(juntarContinuacoesVisuais(texto).includes('👥 Participantes no ranking: *2*'));
+    assert.doesNotMatch(juntarContinuacoesVisuais(texto), /Pessoa que saiu|999|9999|457/);
     assert.deepEqual(payload.mentions, [membroPn, segundoMembro]);
   } finally {
     LidMapping.find = originalFind;
@@ -260,5 +261,5 @@ test('/rankativo exibe aviso quando ainda não existem atividades', async () => 
   await handleRankingAtividade(sock, { key: { remoteJid: jid }, message: {} }, jid, new Map(), {});
 
   assert.equal(sent.length, 1);
-  assert.match(sent[0][1].text, /Ainda não existem atividades registradas neste grupo/u);
+  assert.match(juntarContinuacoesVisuais(sent[0][1].text), /Ainda não existem atividades registradas neste grupo/u);
 });

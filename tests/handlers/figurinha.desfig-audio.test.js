@@ -61,7 +61,7 @@ test('!desfig envia separadamente o áudio incorporado a uma figurinha de imagem
     ptt: true,
   };
   const originalLoad = Module._load;
-  const modulePath = require.resolve('../../src/handlers/figurinha');
+  const modulePath = require.resolve('../../src/handlers/midia/figurinha');
   const previousModule = require.cache[modulePath];
   const sent = [];
 
@@ -83,7 +83,7 @@ test('!desfig envia separadamente o áudio incorporado a uma figurinha de imagem
   let handler;
   delete require.cache[modulePath];
   try {
-    handler = require('../../src/handlers/figurinha');
+    handler = require('../../src/handlers/midia/figurinha');
   } finally {
     Module._load = originalLoad;
     delete require.cache[modulePath];

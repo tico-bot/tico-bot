@@ -3,6 +3,7 @@
 const ExtraState = require('../../models/ExtraState');
 const { normalizarJidUsuario } = require('../../utils/identity');
 const { avaliarResultadoRemocaoGrupo } = require('../../utils/group-rate-limits');
+const { verifiedAliasesByTarget } = require('../../utils/groups/participant-operation-result');
 const { sendNativeFlowList } = require('../utilidade/play-interactive');
 const {
   escolherIdentidade,
@@ -306,7 +307,7 @@ async function decidirRemocaoSemanal(sock, idGrupo, numeroInformado, decisao, ad
       || jidsAlvo[0]
       || pendencia.idWhatsApp;
     const resposta = await sock.groupParticipantsUpdate(idGrupo, [alvo], 'remove');
-    const resultado = avaliarResultadoRemocaoGrupo(resposta, alvo, normalizarJidUsuario);
+    const resultado = avaliarResultadoRemocaoGrupo(resposta, alvo, normalizarJidUsuario, verifiedAliasesByTarget(metadata, [alvo]).get(alvo) || []);
     if (!resultado.confirmado) {
       await actualizarPendencia(chaveEstado, numero, 'aprovando', {
         status: 'pendente',

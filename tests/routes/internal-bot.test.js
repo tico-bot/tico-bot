@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const { createInternalBotRouter } = require('../../src/routes/internal-bot');
 const { formatarSaidaTico } = require('../../src/services/tico-messages/socket');
+const { assertTituloCabecalhoContem } = require('../helpers/cabecalho-cartao');
 
 const SECRET = 'test-bridge-secret-with-more-than-32-characters';
 const originalSecret = process.env.BOT_BRIDGE_SECRET;
@@ -94,7 +95,7 @@ test('a ponte pré-visualiza comunicados com o mesmo formatador geral do socket'
   const result = await response.json();
   assert.equal(result.preview, formatarSaidaTico(body.text));
   assert.match(result.preview, /^┏┉/u);
-  assert.match(result.preview.split('\n')[2], /^┗┉/u);
+  assertTituloCabecalhoContem(result.preview, /FELIZ NATAL!/u);
   assert.deepEqual(instance.sent, []);
 });
 
@@ -140,4 +141,15 @@ test('a ponte responde indisponível quando o WhatsApp está desconectado', asyn
 test.after(() => {
   if (originalSecret === undefined) delete process.env.BOT_BRIDGE_SECRET;
   else process.env.BOT_BRIDGE_SECRET = originalSecret;
+});
+
+test('a ponte confirma remoção por PN/LID e rejeita resposta de outro participante', async t => {
+  const body = { groupJid: '120363000000000000@g.us', participantJid: '5511999999999@s.whatsapp.net' };
+  let response = [{ jid: '123456789012345@lid', phoneNumber: body.participantJid, status: '200' }];
+  const instance = await createServer({ getBotSock: () => ({ groupParticipantsUpdate: async () => response }) });
+  t.after(instance.close);
+  const path = '/internal/bot/remove-member';
+  assert.equal((await post(instance, path, body, signedHeaders(path, body))).status, 200);
+  response = [{ jid: '5511000000043@s.whatsapp.net', status: '200' }];
+  assert.equal((await post(instance, path, body, signedHeaders(path, body))).status, 502);
 });

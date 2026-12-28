@@ -1088,7 +1088,10 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
           }
 
           try {
-            await sock.groupParticipantsUpdate(jid, [senderJid], 'remove');
+            const response = await sock.groupParticipantsUpdate(jid, [senderJid], 'remove');
+            const result = avaliarResultadoRemocaoGrupo(response, senderJid, normalizarJid);
+            if (!result.confirmado) throw new Error('O WhatsApp não confirmou a remoção.');
+            unmuteUser(jid, senderNorm, senderAlternateJids);
           } catch (e) {
             console.error('❌ Erro ao remover mutado após cooldown:', e.message);
             await enviarMensagemTico(sock, jid, {
@@ -1097,7 +1100,6 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
               ]),
             }).catch(() => {});
           }
-          unmuteUser(jid, senderNorm, senderAlternateJids);
           global._muteTimers.delete(chaveTimer);
         }, 20 * 1000);
 

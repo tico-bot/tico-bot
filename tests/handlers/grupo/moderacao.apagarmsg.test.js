@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { assertOrnamentadoCompacto } = require('../../helpers/cabecalho-cartao');
 const stringWidth = require('string-width');
 const { handleApagarMsg } = require('../../../src/handlers/grupo/moderacao');
 
@@ -39,22 +40,8 @@ function makeHarness({ replyToMessage = false, deletionError = null, command = '
 }
 
 function assertCabecalho(texto, titulo) {
-  const linhas = texto.split(/\r?\n/u);
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const molduraBase = `┏┉${ornamento}┉┓`;
-  const linhaTitulo = `┋✦ ${titulo} ✦`;
-  const extensao = Math.ceil(Math.max(0, stringWidth(linhaTitulo) - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(1 + extensao);
-  const superior = `┏${margem}${ornamento}${margem}┓`;
-  const inferior = `┗${margem}${ornamento}${margem}┛`;
-
-  assert.equal(linhas[0], superior);
-  assert.equal(linhas[1], linhaTitulo);
-  assert.equal(linhas[2], inferior);
-  assert.equal(stringWidth(superior), stringWidth(inferior));
-  assert.equal(stringWidth(superior), stringWidth(linhas.at(-1)));
+  assertOrnamentadoCompacto(texto, titulo);
 }
-
 test('ajuda de /delete usa o nome principal e o cabeçalho compacto aprovado', async () => {
   const h = makeHarness();
 

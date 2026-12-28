@@ -1,4 +1,5 @@
 'use strict';
+const { avaliarResultadoRemocao } = require('../../handlers/grupo/moderacao/resultados');
 
 module.exports = function registrarAdminMembros(router, {
   Usuario,
@@ -27,7 +28,10 @@ module.exports = function registrarAdminMembros(router, {
       if (!botSock)
         return res.status(503).json({ error: 'Bot não conectado.' });
 
-      await botSock.groupParticipantsUpdate(jid, [idWhatsApp], 'remove');
+      const response = await botSock.groupParticipantsUpdate(jid, [idWhatsApp], 'remove');
+      if (!avaliarResultadoRemocao(response, [idWhatsApp])[0]?.ok) {
+        return res.status(502).json({ error: 'O WhatsApp não confirmou a remoção.' });
+      }
 
       return res.json({ ok: true });
     } catch (err) {

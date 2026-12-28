@@ -3,7 +3,7 @@
 const test = require('node:test');
 const { normalizarTextoFormatado } = require('../../helpers/texto-formatado');
 const assert = require('node:assert/strict');
-const stringWidth = require('string-width');
+const { assertLinhaCompacta, assertOrnamentadoCompacto } = require('../../helpers/cabecalho-cartao');
 const { envolverSocketTico } = require('../../../src/handlers/diversao/tico-ui');
 const {
   handleBan,
@@ -49,22 +49,16 @@ function makeHarness(participants = [
 }
 
 function assertCartaoCompacto(texto, titulo) {
-  const linhas = String(texto || '').split(/\r?\n/u);
-  const cabecalho = `┏━ ${titulo} ━┓`;
-  const separador = `┋${'━'.repeat(Math.max(1, stringWidth(cabecalho) - 1))}`;
-
-  assert.equal(linhas[0], cabecalho);
-  assert.equal(linhas.at(-1), separador);
-  assert.equal(linhas.filter(linha => linha === cabecalho).length, 1);
+  assertLinhaCompacta(String(texto || ''), '┏━ ' + titulo + ' ━┓');
   assert.doesNotMatch(texto, /⋆｡𖦹|⭒/u);
 }
 
 function assertCartaoGeral(texto, titulo) {
   const linhas = String(texto || '').split(/\r?\n/u);
+  const base = linhas.find(linha => /^┗┉{3,}.*┛$/u.test(linha));
   assert.match(linhas[0] || '', /^┏┉{3,}.*┓$/u);
-  assert.equal(linhas[1], `┋✦ ${titulo} ✦`);
-  assert.match(linhas[2] || '', /^┗┉{3,}.*┛$/u);
-  assert.match(linhas.at(-1) || '', /^┋━+$/u);
+  assert.ok(base);
+  assertOrnamentadoCompacto(texto, titulo, { topo: linhas[0], base });
   assert.doesNotMatch(texto, /┏━ /u);
 }
 

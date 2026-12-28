@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const stringWidth = require('string-width');
+const { assertOrnamentadoCompacto, assertLinhaCompacta } = require('../../helpers/cabecalho-cartao');
 
 const messages = require('../../../src/services/tico-messages/index');
 const formattingFacade = require('../../../src/utils/mensagens');
@@ -36,11 +37,11 @@ test('todas as mensagens principais de adoção usam cabeçalhos compactos', () 
     const texto = messages.formatarSaidaTico([titulo, '', corpo].join('\n'));
     const linhas = texto.split(/\r?\n/u);
 
-    assert.equal(linhas[0], '┏━ ' + titulo.replace(/\*/gu, '') + ' ━┓');
+    assertLinhaCompacta(texto, '┏━ ' + titulo.replace(/\*/gu, '') + ' ━┓');
     assert.ok(texto.replace(/\r?\n┋  /gu, ' ').includes('representa uma resposta completa'));
     assert.doesNotMatch(linhas[0], /𖦹|⭒/u);
     assert.equal(linhas[0].startsWith('┏━ '), true);
-    assert.equal(linhas[0].endsWith(' ━┓'), true);
+    assert.ok(linhas.some(linha => linha.endsWith(' ━┓')));
   }
 });
 
@@ -67,10 +68,7 @@ test('todos os novos filtros de conteúdo usam cabeçalhos compactos', () => {
     const texto = messages.formatarSaidaTico([titulo, '', corpo].join('\n'));
     const linhas = texto.split(/\r?\n/u);
 
-    assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓', titulo);
-    assert.equal(linhas[1], '┋✦ ' + tituloCompacto + ' ✦', titulo);
-    assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛', titulo);
-    assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+    assertOrnamentadoCompacto(texto, tituloCompacto);
     assert.ok(texto.includes('Estado: ✅ Ativado'));
     assert.ok(linhas.at(-1).startsWith('┋━━'));
   }
@@ -94,9 +92,7 @@ test('Anti-Link e Anti-Flood usam o mesmo cabeçalho ornamental dos filtros', ()
     ].join('\n'));
     const linhas = texto.split(/\r?\n/u);
 
-    assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓', titulo);
-    assert.equal(linhas[1], '┋✦ ' + tituloEsperado + ' ✦', titulo);
-    assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛', titulo);
+    assertOrnamentadoCompacto(texto, tituloEsperado);
     assert.ok(linhas.at(-1).startsWith('┋━━'));
   }
 });
@@ -109,10 +105,7 @@ test('a lista do Anti-Palavrão também identifica o filtro no cabeçalho compac
   ].join('\n'));
 
   const linhas = texto.split(/\r?\n/u);
-  assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓');
-  assert.equal(linhas[1], '┋✦ 🤬 ANTI-PALAVRÃO — PALAVRAS PROIBIDAS ✦');
-  assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛');
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  assertOrnamentadoCompacto(texto, '🤬 ANTI-PALAVRÃO — PALAVRAS PROIBIDAS');
   assert.equal(linhas.at(-1).startsWith('┋━━'), true);
 });
 
@@ -130,7 +123,7 @@ test('aviso da premiação diária de quiz usa cabeçalho compacto e preserva os
   const texto = messages.formatarSaidaTico('*HOJE TEM PREMIAÇÃO DE QUIZ!*\n\n' + corpo);
   const linhas = texto.split(/\r?\n/u);
 
-  assert.equal(linhas[0], '┏━ HOJE TEM PREMIAÇÃO DE QUIZ! ━┓');
+  assertLinhaCompacta(texto, '┏━ HOJE TEM PREMIAÇÃO DE QUIZ! ━┓');
   assert.ok(texto.includes('23h50'));
   assert.ok(texto.includes('+10.000 Prata'));
   assert.ok(texto.includes('+5.000 Prata'));
@@ -138,7 +131,7 @@ test('aviso da premiação diária de quiz usa cabeçalho compacto e preserva os
   assert.ok(texto.includes('+500 Pratas'));
   assert.ok(texto.includes('*/quiz*'));
   assert.doesNotMatch(linhas[0], /𖦹|⭒|⋆|⏰/u);
-  assert.equal(linhas.at(-1), '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+  assert.ok(stringWidth(linhas.at(-1)) <= 22);
 });
 
 test('nascimento e comandos derivados de filhos usam cabeçalhos compactos', () => {
@@ -163,10 +156,10 @@ test('nascimento e comandos derivados de filhos usam cabeçalhos compactos', () 
     const texto = messages.formatarSaidaTico([titulo, '', corpo].join('\n'));
     const linhas = texto.split(/\r?\n/u);
 
-    assert.equal(linhas[0], cabecalhoEsperado, 'cabeçalho incorreto para: ' + titulo);
+    assertLinhaCompacta(texto, cabecalhoEsperado);
     assert.doesNotMatch(linhas[0], /𖦹|⭒|⋆/u);
     assert.ok(texto.replace(/\r?\n┋  /gu, ' ').includes('mantém os dados e as instruções'));
-    assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+    assert.ok(stringWidth(linhas.at(-1)) <= 22);
   }
 });
 
@@ -185,12 +178,12 @@ test('mensagem de brincadeira da família usa cabeçalho compacto e título redu
     const texto = messages.formatarSaidaTico([titulo, '', corpo].join('\n'));
     const linhas = texto.split(/\r?\n/u);
 
-    assert.equal(linhas[0], cabecalhoEsperado);
+    assertLinhaCompacta(texto, cabecalhoEsperado);
     assert.ok(texto.includes('Alegria:'));
     assert.ok(texto.includes('Item utilizado: *blocos*'));
     assert.ok(texto.includes('Recuperação: *+20* pontos.'));
     assert.doesNotMatch(linhas[0], /𖦹|⭒|⋆/u);
-    assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
+    assert.ok(stringWidth(linhas.at(-1)) <= 22);
   }
 });
 
@@ -199,8 +192,7 @@ test('aprovação do casal usa o cabeçalho sem emoji e com espaçamento extra s
   const texto = messages.formatarSaidaTico(['O CASAL APROVOU A ADOÇÃO', '', corpo].join('\n'));
   const linhas = texto.split(/\r?\n/u);
 
-  assert.equal(linhas[0], '┏━  O CASAL APROVOU A ADOÇÃO ━┓');
-  assert.equal(linhas[0].length, linhas.at(-1).length);
+  assertLinhaCompacta(texto, '┏━  O CASAL APROVOU A ADOÇÃO ━┓');
   assert.doesNotMatch(linhas[0], /🤝|𖦹|⭒/u);
 });
 
@@ -237,9 +229,7 @@ test('mensagens gerais usam o cabeçalho ornamental compacto como padrão', () =
   const texto = messages.formatarSaidaTico(entrada);
   const linhas = texto.split(/\r?\n/u);
 
-  assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓');
-  assert.equal(linhas[1], '┋✦ 🎄 ÁRVORE DE NATAL DO TICO ✦');
-  assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛');
+  assertOrnamentadoCompacto(texto, '🎄 ÁRVORE DE NATAL DO TICO');
   assert.ok(texto.includes('!arvore'));
   assert.ok(texto.includes('!enfeite'));
   assert.ok(texto.includes('!presente'));
@@ -253,9 +243,7 @@ test('cartões ornamentados que já chegam formatados também recebem a compacta
   const texto = messages.formatarSaidaTico(entrada);
   const linhas = texto.split(/\r?\n/u);
 
-  assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓');
-  assert.equal(linhas[1], '┋✦ 🎄 ÁRVORE DE NATAL DO TICO ✦');
-  assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛');
+  assertOrnamentadoCompacto(texto, '🎄 ÁRVORE DE NATAL DO TICO');
   assert.ok(texto.includes('Uma árvore colectiva'));
 });
 
@@ -281,9 +269,7 @@ test('socket aplica o cabeçalho compacto também às legendas de mídia', async
   });
 
   const linhas = chamada[1].caption.split(/\r?\n/u);
-  assert.equal(linhas[0], '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓');
-  assert.equal(linhas[1], '┋✦ 🎄 ÁRVORE DE NATAL DO TICO ✦');
-  assert.equal(linhas[2], '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛');
+  assertOrnamentadoCompacto(chamada[1].caption, '🎄 ÁRVORE DE NATAL DO TICO');
 });
 
 test('cartões pré-formatados preservam os formatos especiais de família e quiz', () => {
@@ -292,7 +278,7 @@ test('cartões pré-formatados preservam os formatos especiais de família e qui
     ['A lista de filhos permanece disponível.']
   );
   const familiaCompacta = messages.formatarSaidaTico(familia);
-  assert.equal(familiaCompacta.split(/\r?\n/u)[0], '┏━ 👶 SEUS FILHOS (2) ━┓');
+  assertLinhaCompacta(familiaCompacta, '┏━ 👶 SEUS FILHOS (2) ━┓');
 
   const premiacao = formattingFacade.formatarCartaoTico(
     'PREMIAÇÃO DIÁRIA DE QUIZ',
@@ -300,8 +286,7 @@ test('cartões pré-formatados preservam os formatos especiais de família e qui
   );
   const premiacaoFormatada = messages.formatarSaidaTico(premiacao);
   const linhasPremiacao = premiacaoFormatada.split(/\r?\n/u);
-  assert.equal(linhasPremiacao[0], '┏┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┓');
-  assert.equal(linhasPremiacao[2], '┗┉┉┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┉┛');
+  assertOrnamentadoCompacto(premiacaoFormatada, 'PREMIAÇÃO DIÁRIA DE QUIZ');
 });
 
 

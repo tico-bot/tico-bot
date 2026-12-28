@@ -13,6 +13,8 @@ const {
   envolverSocketTico,
 } = require('../../../src/handlers/diversao/tico-ui');
 const { decorarMenuComandos } = require('../../../src/handlers/menus/helpers');
+const { assertOrnamentadoCompacto, assertLinhaCompacta } = require('../../helpers/cabecalho-cartao');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 
 function assertSemCabecalho(texto) {
   assert.doesNotMatch(texto, /🔥\s*Tico\s*🔥/u);
@@ -30,14 +32,15 @@ test('compacta o cabeçalho do resultado da seleção sem alterar o conteúdo', 
 
   const esperado = [
     '┏┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┓',
-    '┋✦ 📋 RESULTADO DA SELEÇÃO ✦',
+    '┋✦ 📋 RESULTADO DA',
+    '┋  SELEÇÃO ✦',
     '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┉┛',
     '┋• Sua candidatura para',
     '┋  *Gerente* na *Havan* não foi',
     '┋  aprovada desta vez.',
     '┋• Consulte /empregos para',
     '┋  tentar outra oportunidade.',
-    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+    '┋━━━━━━━━━━━━━━━━━━━━━',
   ].join('\n');
 
   assert.equal(formatarSaidaTico(mensagem), esperado);
@@ -166,7 +169,7 @@ test('remove a marca repetitiva de cartões do quiz e mantém o título e a perg
   assertSemCabecalho(resultado);
 });
 
-test('cabeçalhos legados são convertidos com margem visual e não deixam título fora da moldura', () => {
+test('cabeçalhos legados são convertidos com a moldura compacta aprovada', () => {
   const textoLegado = [
     '╔══════════════════════╗',
     '       🔥 Tico 🔥',
@@ -182,11 +185,7 @@ test('cabeçalhos legados são convertidos com margem visual e não deixam títu
   const texto = formatarSaidaTico(textoLegado);
   const linhas = texto.split('\n');
 
-  assert.match(linhas[0], /^┏/u);
-  assert.equal(linhas[1], '┋✦ ⚠️ ANTI-FLOOD: REMOÇÃO NÃO CONFIRMADA ✦');
-  assert.match(linhas[2], /^┗/u);
-  assert.ok(stringWidth(linhas[0]) >= stringWidth(linhas[1]) + 2);
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas[2]));
+  assertOrnamentadoCompacto(texto, '⚠️ ANTI-FLOOD: REMOÇÃO NÃO CONFIRMADA');
   assert.doesNotMatch(texto, /MENSAGEM DO TICO|RESPOSTA/u);
 });
 
@@ -228,9 +227,9 @@ test('preserva cartões com cabeçalho compacto sem acrescentar outra moldura', 
 
   assert.equal(chamadas.length, exemplos.length);
   for (let i = 0; i < exemplos.length; i++) {
-    assert.equal(chamadas[i][1].text, exemplos[i]);
+    const corpo = assertLinhaCompacta(chamadas[i][1].text, exemplos[i].split('\n')[0]);
+    assert.deepEqual(corpo.slice(0, -1), exemplos[i].split('\n').slice(1, -1));
     assert.doesNotMatch(chamadas[i][1].text, /^┏┉|^┋✦ ┏━/mu);
-    assert.equal(chamadas[i][1].text.split('\n')[0], exemplos[i].split('\n')[0]);
   }
 });
 
@@ -266,7 +265,7 @@ test('resultado do /play usa o padrão geral e mantém links, detalhes e comando
 
   assert.match(texto, /^┏┉+⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉*┓/u);
   assert.doesNotMatch(texto, /┋✦﹝[^﹞]+﹞/u, 'respostas de comandos não recebem cabeçalho de categoria');
-  assert.match(texto, /┋✦ 🎧 RESULTADO DA BUSCA MUSICAL ✦/u);
+  assertOrnamentadoCompacto(texto, '🎧 RESULTADO DA BUSCA MUSICAL');
   assert.match(texto, /┋⟡ !playmp4/u);
   assert.match(texto, /┋⟡ !playdoc/u);
   assert.ok(texto.includes('https://example.com/audio'));
@@ -285,7 +284,7 @@ test('comandos de categorias diferentes mantêm somente o cartão do título', (
     '*B)* Opção dois',
   ].join('\n'));
 
-  assert.match(quiz, /┋✦ 🧠 DESAFIO DO QUIZ ✦/u);
+  assertOrnamentadoCompacto(quiz, '🧠 DESAFIO DO QUIZ');
   assert.doesNotMatch(quiz, /┋✦﹝[^﹞]+﹞/u);
 });
 
@@ -448,7 +447,7 @@ test('promover e rebaixar usam os cabeçalhos compactos aprovados sem alterar o 
     '┋✦ 👑 NOVO ADMIN ✦',
     '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┛',
     '┋• @5511999999999 agora é administrador(a) do grupo.',
-    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+    '┋━━━━━━━━━━━━━━━━━━━━',
   ].join('\n');
 
   const rebaixar = [
@@ -462,7 +461,7 @@ test('promover e rebaixar usam os cabeçalhos compactos aprovados sem alterar o 
     '┋✦ 🛡️ ADMIN REMOVIDO ✦',
     '┗┉┉┉┉⋆｡𖦹°⭒✦⭒°𖦹｡⋆┉┉┉┉┛',
     '┋• @5511888888888 agora é participante do grupo.',
-    '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
+    '┋━━━━━━━━━━━━━━━━━━━━',
   ].join('\n');
 
   assert.equal(formatarSaidaTico(promover), promoverEsperado);

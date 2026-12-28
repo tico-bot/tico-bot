@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../helpers/texto-formatado');
 const test = require('node:test');
 const vip = require('../../src/handlers/tico-vip');
 const billing = require('../../src/handlers/cobranca');
@@ -67,7 +68,7 @@ test('envia uma novidade antecipada uma única vez a cada titular VIP ativo', as
       prefix: '!',
       rawArgs: 'A nova ferramenta já está disponível para clientes VIP testarem.',
     },
-    { ...models, now },
+    { ...models, now, lifetimeGrants: [] },
   );
 
   assert.equal(handled, true);
@@ -76,8 +77,8 @@ test('envia uma novidade antecipada uma única vez a cada titular VIP ativo', as
   assert.equal(recipientMessages.length, 2);
   assert.match(recipientMessages[0][1].text, /ACESSO ANTECIPADO VIP/);
   assert.match(recipientMessages[0][1].text, /nova ferramenta/iu);
-  assert.match(sent.at(-1)[1].text, /Destinatários elegíveis: \*2\*/);
-  assert.match(sent.at(-1)[1].text, /Entregas confirmadas pelo socket: \*2\*/);
+  assert.match(juntarContinuacoesVisuais(sent.at(-1)[1].text), /Destinatários elegíveis: \*2\*/);
+  assert.match(juntarContinuacoesVisuais(sent.at(-1)[1].text), /Entregas confirmadas pelo socket: \*2\*/);
 });
 
 test('não dispara comunicado se o conteúdo estiver vazio ou for muito curto', async () => {
@@ -98,7 +99,7 @@ test('não dispara comunicado se o conteúdo estiver vazio ou for muito curto', 
   assert.equal(handled, true);
   assert.equal(recipientLookup, 0);
   assert.equal(sent.length, 1);
-  assert.match(sent[0][1].text, /pelo menos 10/);
+  assert.match(juntarContinuacoesVisuais(sent[0][1].text), /pelo menos 10/);
 });
 
 test('continua a entrega para titulares válidos mesmo quando uma fonte falha', async () => {
@@ -126,7 +127,7 @@ test('continua a entrega para titulares válidos mesmo quando uma fonte falha', 
 
   assert.equal(handled, true);
   assert.ok(sent.some(([jid]) => jid === communityOwner));
-  assert.match(sent.at(-1)[1].text, /fontes de assinaturas falharam/);
+  assert.match(juntarContinuacoesVisuais(sent.at(-1)[1].text), /fontes de assinaturas falharam/);
 });
 
 
@@ -167,7 +168,7 @@ test('roteia !vipnovidade pelo fluxo administrativo privado e bloqueia utilizado
   });
   assert.equal(denied, true);
   assert.equal(communityLookups, 0);
-  assert.match(sent.at(-1)[1].text, /ACESSO RESTRITO/);
+  assert.match(juntarContinuacoesVisuais(sent.at(-1)[1].text), /ACESSO RESTRITO/);
 
   const groupDenied = await billing.handleBillingMessage(sock, {}, {
     jid: '120363000000000001@g.us',
@@ -180,7 +181,7 @@ test('roteia !vipnovidade pelo fluxo administrativo privado e bloqueia utilizado
   });
   assert.equal(groupDenied, true);
   assert.equal(communityLookups, 0);
-  assert.match(sent.at(-1)[1].text, /no privado do responsável/i);
+  assert.match(juntarContinuacoesVisuais(sent.at(-1)[1].text), /no privado do responsável/i);
 
   const sentBefore = sent.length;
   const allowed = await billing.handleBillingMessage(sock, {}, {

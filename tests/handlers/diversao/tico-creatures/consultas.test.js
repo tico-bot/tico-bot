@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../../helpers/texto-formatado');
 const {
   TAMANHO_PAGINA,
   criarConsultas,
@@ -210,11 +211,11 @@ test('o bestiário apresenta o catálogo com a moldura e a identidade visual do 
   assert.equal(mensagens.length, 1);
   const texto = mensagens[0][1].text;
   assert.ok(jaEstaFormatada(texto));
-  assert.match(texto, /^┏━ 📚 BESTIÁRIO DE TERALUME ━┓/u);
-  assert.match(texto, /Teralume/u);
-  assert.match(texto, /Cendril/u);
-  assert.match(texto, /Geodino/u);
-  assert.match(texto, /Catálogo inicial 0\.1/u);
+  assert.match(juntarContinuacoesVisuais(texto), /^┏━ 📚 BESTIÁRIO DE TERALUME ━┓/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Teralume/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Cendril/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Geodino/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Catálogo inicial 0\.1/u);
   assert.equal((texto.match(/— (?:Chama|Maré|Flora|Pulso|Sombra|Rocha) ·/gu) || []).length, ESPECIES.length);
   assert.deepEqual(mensagens[0][2], { quoted: msg });
 });
@@ -224,12 +225,12 @@ test('o bestiário filtra por afinidade e usa cartão Tico para pesquisas sem re
   const sock = { async sendMessage(...args) { mensagens.push(args); } };
 
   await handleBestiario(sock, {}, '12345-67890@g.us', 'chama', '!');
-  assert.match(mensagens[0][1].text, /Cendril/u);
-  assert.match(mensagens[0][1].text, /Fulgorim/u);
-  assert.doesNotMatch(mensagens[0][1].text, /Lutrim/u);
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /Cendril/u);
+  assert.match(juntarContinuacoesVisuais(mensagens[0][1].text), /Fulgorim/u);
+  assert.doesNotMatch(juntarContinuacoesVisuais(mensagens[0][1].text), /Lutrim/u);
 
   await handleBestiario(sock, {}, '12345-67890@g.us', 'afinidade-inexistente', '!');
-  assert.match(mensagens[1][1].text, /^┏━ ⚠️ AVISO ━┓/u);
+  assert.match(juntarContinuacoesVisuais(mensagens[1][1].text), /^┏━ ⚠️ AVISO ━┓/u);
   assert.ok(jaEstaFormatada(mensagens[1][1].text));
 });
 
@@ -273,11 +274,11 @@ test('o comando de coleção apresenta apenas os indivíduos recebidos do escopo
   ]);
   const texto = mensagens[0][1].text;
   assert.ok(jaEstaFormatada(texto));
-  assert.match(texto, /^┏━ 🐾 SUA COLEÇÃO DE CRIATURAS ━┓/u);
-  assert.match(texto, /Faísca/u);
-  assert.match(texto, /Companheiro principal/u);
-  assert.match(texto, /Na equipa/u);
-  assert.match(texto, /!ver <número>/u);
+  assert.match(juntarContinuacoesVisuais(texto), /^┏━ 🐾 SUA COLEÇÃO DE CRIATURAS ━┓/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Faísca/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Companheiro principal/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Na equipa/u);
+  assert.match(juntarContinuacoesVisuais(texto), /!ver <número>/u);
 });
 
 test('a ficha combina atributos-base e distribuição sem alterar a criatura', async () => {
@@ -316,12 +317,12 @@ test('a ficha combina atributos-base e distribuição sem alterar a criatura', a
   ]);
   const texto = mensagens[0][1].text;
   assert.ok(jaEstaFormatada(texto));
-  assert.match(texto, /^┏━ 📖 FICHA DA CRIATURA ━┓/u);
-  assert.match(texto, /Faísca/u);
-  assert.match(texto, /Ataque:\* 67/u);
-  assert.match(texto, /Vigor:\* 51/u);
-  assert.match(texto, /Brasa Guardada/u);
-  assert.match(texto, /Campos de Braseiro/u);
+  assert.match(juntarContinuacoesVisuais(texto), /^┏━ 📖 FICHA DA CRIATURA ━┓/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Faísca/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Ataque:\* 67/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Vigor:\* 51/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Brasa Guardada/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Campos de Braseiro/u);
   assert.equal(consulta.criatura.xp, 558);
   assert.equal(consulta.criatura.allocatedStats.attack, 2);
 });
@@ -389,8 +390,8 @@ test('a cole��o vazia aponta para os novos comandos de explora��o sem af
   });
 
   const texto = mensagens[0][1].text;
-  assert.match(texto, /!encontro/u);
-  assert.match(texto, /!sintonizar/u);
-  assert.doesNotMatch(texto, /etapa posterior/u);
+  assert.match(juntarContinuacoesVisuais(texto), /!encontro/u);
+  assert.match(juntarContinuacoesVisuais(texto), /!sintonizar/u);
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /etapa posterior/u);
 });
 

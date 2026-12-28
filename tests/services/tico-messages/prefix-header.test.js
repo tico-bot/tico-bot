@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const messages = require('../../../src/services/tico-messages');
+const { assertLarguraEstrutural } = require('../../helpers/cabecalho-cartao');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 
 test('preserves compact ornamented prefix headers without adding a second frame', async () => {
   const samples = [
@@ -77,6 +79,12 @@ test('formats every prefix command response with side borders and the bottom sep
     assert.match(lines[2], /^┗┉{3,}.+┛$/u);
     assert.ok(lines.slice(3).every(line => line.startsWith('┋')));
     assert.equal(lines.at(-1), '┋━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    assert.equal(messages.formatarSaidaTico(output), output);
+    const enviado = messages.formatarSaidaTico(output);
+    const linhasEnvio = enviado.split(/\r?\n/u);
+    const inferior = linhasEnvio.findIndex(linha => linha.startsWith('┗'));
+    assertLarguraEstrutural([...linhasEnvio.slice(0, inferior + 1), linhasEnvio.at(-1)]);
+    assert.equal(juntarContinuacoesVisuais(linhasEnvio.slice(1, inferior).join('\n')).replace(/\*/gu, ''), ('┋ ' + title).replace(/\*/gu, ''));
+    assert.deepEqual(linhasEnvio.slice(inferior + 1, -1), lines.slice(3, -1));
+    assert.equal(messages.formatarSaidaTico(enviado), enviado);
   }
 });

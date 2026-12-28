@@ -1,7 +1,7 @@
 'use strict';
 
 const Usuario = require('../../../models/Usuario');
-const { normalizarJidUsuario, resolveDisplayName, resolveUsuarioInfo } = require('../../../utils/identity');
+const { normalizarJidUsuario, resolveDisplayName, resolveUsuarioInfo, getParticipantJids } = require('../../../utils/identity');
 
 const { somenteGrupo, isBotJid, normalizeJidBase } = require('../helpers');
 const { prefixoDoComando } = require('../../../utils/tico-help');
@@ -17,6 +17,8 @@ const {
   registrarResultadoModeracao,
   enviarAjudaModeracao,
 } = require('./acesso');
+const { avaliarResultadoRemocao, descreverFalhaRemocao } = require('./resultados');
+const { verifiedAliasesByTarget } = require('../../../utils/groups/participant-operation-result');
 
 async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
   if (!somenteGrupo(jid)) {
@@ -87,25 +89,52 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
   const nome    = await resolveDisplayName(reportedJid, sock, contactNames, { candidateJids: getContextTargetJids(content) });
 
   if (current >= 3) {
+    let detalheFalha = 'O WhatsApp não confirmou a remoção. O Tico Bot precisa ser administrador do grupo para remover participantes.';
     try {
-      await sock.groupParticipantsUpdate(jid, [reportedJid], 'remove');
+      let aliases = new Map();
+      if (typeof sock.groupMetadata === 'function') {
+        const metadata = await sock.groupMetadata(jid);
+        aliases = verifiedAliasesByTarget(metadata, [reportedJidRaw]);
+        const targetIds = new Set(aliases.get(reportedJidRaw) || []);
+        const matches = (metadata?.participants || []).filter(p =>
+          getParticipantJids(p).some(id => targetIds.has(id)));
+        if (matches.length !== 1 || matches[0].admin || matches[0].isAdmin === true || matches[0].isSuperAdmin === true ||
+            targetIds.has(normalizarJidUsuario(metadata.owner)) || [...targetIds].some(id => senderBases.has(id)) ||
+            isBotJid(matches[0].id, botJid, [...targetIds])) {
+          detalheFalha = 'Não foi possível validar um participante elegível para remoção.';
+          throw new Error(detalheFalha);
+        }
+      }
+      const resposta = await sock.groupParticipantsUpdate(jid, [reportedJidRaw], 'remove');
+      const [resultado] = avaliarResultadoRemocao(resposta, [reportedJidRaw], aliases);
+      if (!resultado.ok) {
+        detalheFalha = descreverFalhaRemocao(resultado);
+        throw new Error(detalheFalha);
+      }
       await registrarResultadoModeracao(
         sock, msg, jid, 'reportar', 'individual', 'sucesso',
-        'limite-de-tres-advertencias-atingido-e-remocao-solicitada-sem-erro', [reportedJid], content,
-      );
+        'limite-de-tres-advertencias-atingido-e-remocao-confirmada', [reportedJid], content,
+      ).catch(error => console.warn('[handleReportar] Remoção confirmada, mas a auditoria falhou:', error?.message || error));
 
-      await Usuario.updateOne(
-        { idWhatsApp: reportedJid },
-        { $unset: { [`warnings.${groupKey}`]: '' } },
-      );
+      let advertenciasLimpas = true;
+      try {
+        await Usuario.updateOne(
+          { idWhatsApp: reportedJid },
+          { $unset: { [`warnings.${groupKey}`]: '' } },
+        );
+      } catch (error) {
+        advertenciasLimpas = false;
+        console.error('[handleReportar] Remoção confirmada, mas não foi possível limpar advertências:', error?.message || error);
+      }
 
       await enviarMensagemSemCartao(sock, jid, {
         text: formatarCartaoModeracaoCompacto('🚫 PARTICIPANTE REMOVIDO', [
           `👤 *${nome}* foi removido(a)!`,
           '_Motivo: 3 advertências acumuladas. Mereceu!_ 👋',
+          ...(!advertenciasLimpas ? ['A remoção foi confirmada, mas a limpeza das advertências está pendente.'] : []),
         ]),
         mentions: [reportedJid],
-      });
+      }).catch(error => console.warn('[handleReportar] Remoção confirmada, mas o aviso falhou:', error?.message || error));
     } catch (err) {
       await registrarResultadoModeracao(
         sock, msg, jid, 'reportar', 'individual', 'falha',
@@ -115,7 +144,7 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
       await enviarMensagemSemCartao(sock, jid, {
         text: formatarCartaoModeracaoCompacto('⚠️ FALHA NA REMOÇÃO', [
           `*${nome}* chegou a 3 advertências, mas não consegui removê-lo(a).`,
-          '_O Tico Bot precisa ser administrador do grupo para remover participantes._',
+          'As advertências permanecem registradas. ' + detalheFalha,
         ]),
         mentions: [reportedJid],
       }, { quoted: msg });

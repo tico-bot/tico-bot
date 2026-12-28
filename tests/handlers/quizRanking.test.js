@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { assertOrnamentadoCompacto } = require('../helpers/cabecalho-cartao');
 const CarteiraGrupo = require('../../src/models/CarteiraGrupo');
 const ExtraState = require('../../src/models/ExtraState');
 const groupAccessPolicy = require('../../src/services/tico-group-access-policy');
@@ -112,7 +113,7 @@ test('premiação diária multiplica os prêmios por dez, registra o pagamento e
   assert.deepEqual(resets[0][0], { idGrupo: groupJid, quizPoints: { $gt: 0 } });
   assert.deepEqual(resets[0][1], { $set: { quizPoints: 0 } });
   assert.equal(mensagens.length, 1);
-  assert.match(mensagens[0].payload.text, /PREMIAÇÃO DIÁRIA/);
+  assertOrnamentadoCompacto(mensagens[0].payload.text, '🏆 PREMIAÇÃO DIÁRIA DE QUIZ!');
   assert.match(mensagens[0].payload.text, /\+10\.000 Prata/);
   assert.match(mensagens[0].payload.text, /\+5\.000 Prata/);
   assert.match(mensagens[0].payload.text, /\+3\.500 Prata/);

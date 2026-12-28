@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+require('./helpers/grupo-com-assinatura')();
 const assert = require('node:assert/strict');
 const GrupoConfig = require('../src/models/GrupoConfig');
 const Usuario = require('../src/models/Usuario');
@@ -202,7 +203,9 @@ test('Anti-Link de Grupos bloqueia convites dentro dos metadados protobuf de pag
   const { proto } = require('@whiskeysockets/baileys');
   currentConfig = {
     botAtivo: false,
-    antiLink: true,
+    antiLink: false,
+    antiLinkGp: true,
+    antiLinkGpMode: 'ban',
     antiLinkMode: 'del',
     linksPermitidos: [],
   };
@@ -283,7 +286,7 @@ test('Anti-Link valida mensagem de pagamento quando o remetente chega como LID e
   assert.equal(removals.length, 1);
   assert.deepEqual(removals[0].participants, [member]);
   assert.ok(sentMessages.some(payload =>
-    typeof payload?.text === 'string' && payload.text.includes('Anti-Link de Grupos')
+    typeof payload?.text === 'string' && payload.text.includes('Anti-Link (pagamento)')
   ));
 });
 
@@ -470,10 +473,11 @@ test('Sentinela bane por identidade PN/LID validada quando o Tico principal não
       event.etapa === 'identidade' && event.identidade?.tipoRemetente === 'lid'
     ));
     assert.equal(result.handled, true);
-    assert.equal(result.result.banFallbackAttempted, true);
+    assert.equal(result.mode, 'ban');
+    assert.equal(result.result.banFallbackAttempted, false);
     assert.equal(result.result.removed, true);
     assert.equal(result.result.deleted, false);
-    assert.deepEqual(moderationOrder, ['delete', 'remove']);
+    assert.deepEqual(moderationOrder, ['remove', 'delete']);
     assert.equal(participantRemovals.length, 1);
     assert.deepEqual(participantRemovals[0].participants, [lid]);
     assert.ok(sentMessages.some(payload =>
@@ -574,10 +578,11 @@ test('Sentinela forwards non-countable payment metadata to Anti-Link', async () 
   const result = await router.processObservedMessageForFilters(sock, msg);
 
   assert.equal(result.handled, true);
-  assert.equal(result.result.banFallbackAttempted, true);
+  assert.equal(result.mode, 'ban');
+  assert.equal(result.result.banFallbackAttempted, false);
   assert.equal(result.result.removed, true);
   assert.equal(result.result.deleted, false);
-  assert.deepEqual(moderationOrder, ['delete', 'remove']);
+  assert.deepEqual(moderationOrder, ['remove', 'delete']);
   assert.equal(participantRemovals.length, 1);
   assert.deepEqual(participantRemovals[0].participants, [member]);
   assert.ok(sentMessages.some(payload =>

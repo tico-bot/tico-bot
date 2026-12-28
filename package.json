@@ -37,7 +37,7 @@
     "test:auth-security": "node --test tests/routes/api.auth.test.js tests/routes/api.privacy.test.js tests/utils/cors.test.js tests/utils/otp.test.js tests/handlers/utilidade/perfil.bio.test.js",
     "postinstall": "node src/scripts/patch-baileys-audio-sticker.js && node src/scripts/patch-baileys-offline-buffer.js && node src/scripts/patch-baileys-retry-rejection.js && node src/scripts/install-rembg.js && node src/scripts/render-postinstall.js",
     "check": "node src/scripts/validate-repository.cjs",
-    "test": "npm run check && node --test --test-force-exit \"tests/*.test.js\" \"tests/**/*.test.js\" functions/index.test.js"
+    "test": "npm run check && node src/scripts/run-tests.cjs"
   },
   "engines": {
     "node": ">=22.0.0"

@@ -28,6 +28,7 @@ const {
   enviarAjudaModeracao,
 } = require('./acesso');
 const { avaliarResultadoRemocao, descreverFalhaRemocao } = require('./resultados');
+const { verifiedAliasesByTarget } = require('../../../utils/groups/participant-operation-result');
 
 const BAN_IMAGE_PATH = path.join(__dirname, '../../../..', 'Audio-Image', 'imageban.jpg');
 
@@ -131,14 +132,14 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
   const senderJid  = msg.key.participant || msg.key.remoteJid;
   const senderBases = new Set([senderJid, ...getAlternateSenderJids(msg)].map(normalizarJidUsuario).filter(Boolean));
   const textCmd    = (content.conversation || content.extendedTextMessage?.text || '').toLowerCase();
-  const isAll      = /@all/.test(textCmd);
+  const isAll      = /(?:^|\s)@all(?:\s|$)/u.test(textCmd);
   if (!await checkAdminModeracao(sock, msg, jid, 'ban', isAll ? 'mass' : 'individual', content)) return;
 
   // ── Ban em massa (@all) — Proteção aos admins do grupo ────────
   if (isAll) {
     let meta;
     try {
-      meta = await getGroupMetadataCached(sock, jid);
+      meta = await sock.groupMetadata(jid);
     } catch (err) {
       console.error('[handleBan @all] Erro ao buscar metadata:', err.message);
       await enviarCartaoModeracao(sock, jid, msg, '❌ FALHA AO BUSCAR MEMBROS', [
@@ -154,15 +155,17 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
       return;
     }
 
-    const targets = meta.participants
+    const candidates = meta.participants
       .filter(p => {
         if (!p) return false;
         if (isBotJid(p.id, botJid, getParticipantJids(p))) return false;
-        if (p.admin) return false; // Proteção: ignora outros admins!
+        if (p.admin || p.isAdmin === true || p.isSuperAdmin === true) return false; // Proteção: ignora outros admins!
         const participantIds = getParticipantJids(p);
-        return !participantIds.some(id => senderBases.has(id));
+        return !participantIds.some(id => senderBases.has(id) || id === normalizarJidUsuario(meta.owner));
       })
-      .map(p => p.id);
+      .map(p => p.id).filter(id => normalizarJidUsuario(id));
+    const aliasesByCandidate = verifiedAliasesByTarget(meta, candidates);
+    const targets = [...new Set(candidates)].filter(id => aliasesByCandidate.has(id));
 
     if (targets.length === 0) {
       await enviarCartaoModeracao(sock, jid, msg, '⚠️ NENHUM MEMBRO PARA REMOVER', [
@@ -186,7 +189,7 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
       const lote = targets.slice(i, i + 5);
       try {
         const resposta = await sock.groupParticipantsUpdate(jid, lote, 'remove');
-        const resultados = avaliarResultadoRemocao(resposta, lote);
+        const resultados = avaliarResultadoRemocao(resposta, lote, verifiedAliasesByTarget(meta, lote));
         for (const resultado of resultados) {
           if (resultado.ok) {
             ok++;
@@ -203,28 +206,11 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
           }
         }
       } catch (erroLote) {
-        // Só faz fallback individual quando a chamada em lote lança erro.
-        // Uma resposta HTTP com status de falha não deve ser contada como sucesso.
+        // Uma falha de comunicação não prova que a primeira requisição não
+        // foi executada. Nunca repita uma remoção às cegas.
         for (const participante of lote) {
-          try {
-            const resposta = await sock.groupParticipantsUpdate(jid, [participante], 'remove');
-            const [resultado] = avaliarResultadoRemocao(resposta, [participante]);
-            if (resultado?.ok) {
-              ok++;
-              removidos.push(participante);
-            } else {
-              fail++;
-              falhas.push(resultado || { jid: participante, status: 'sem confirmação' });
-            }
-          } catch (erroIndividual) {
-            fail++;
-            falhas.push({
-              jid: participante,
-              status: String(erroIndividual?.statusCode || erroIndividual?.status || 'erro'),
-              erro: erroIndividual?.message || erroLote?.message || 'Falha desconhecida',
-            });
-            console.warn('[handleBan @all] Falha ao remover', participante, erroIndividual?.message || erroIndividual);
-          }
+          fail++;
+          falhas.push({ jid: participante, status: 'erro', erro: erroLote?.message || 'Falha de comunicação com o WhatsApp.' });
         }
       }
 
@@ -301,11 +287,38 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
     return;
   }
 
-  // Remove primeiro. O retorno precisa confirmar status 200 para não anunciar
-  // um ban que o WhatsApp recusou silenciosamente.
+  // Use os aliases do mesmo participante retornados pelo WhatsApp, nunca
+  // apenas os dados de menção da mensagem. A resposta também pode fornecer
+  // o PN correspondente ao LID através de phoneNumber.
+  let aliases = new Map();
+  if (typeof sock.groupMetadata === 'function') {
+    try {
+      const metadata = await sock.groupMetadata(jid);
+      aliases = verifiedAliasesByTarget(metadata, [targetJid]);
+      const ids = new Set(aliases.get(targetJid) || [normalizarJidUsuario(targetJid)]);
+      const matches = (metadata?.participants || []).filter(p =>
+        getParticipantJids(p).some(id => ids.has(id)));
+      if (matches.length !== 1) {
+        await informarAlvoModeracaoBloqueado(sock, msg, jid, { status: 'unverified' });
+        return;
+      }
+      if (matches.length === 1 && (matches[0].admin || matches[0].isAdmin === true ||
+          matches[0].isSuperAdmin === true || ids.has(normalizarJidUsuario(metadata.owner)) ||
+          isBotJid(matches[0].id, botJid, getParticipantJids(matches[0])))) {
+        await enviarCartaoModeracao(sock, jid, msg, '🛡️ PARTICIPANTE PROTEGIDO', [
+          'Administradores, o proprietário do grupo e o próprio Tico não podem ser banidos.',
+        ]);
+        return;
+      }
+    } catch (err) {
+      console.warn('[handleBan] Não consegui confirmar os metadados atuais do alvo:', err?.message || err);
+      await informarAlvoModeracaoBloqueado(sock, msg, jid, { status: 'unverified' });
+      return;
+    }
+  }
   try {
     const resposta = await sock.groupParticipantsUpdate(jid, [targetJid], 'remove');
-    const [resultado] = avaliarResultadoRemocao(resposta, [targetJid]);
+    const [resultado] = avaliarResultadoRemocao(resposta, [targetJid], aliases);
     if (!resultado?.ok) {
       await registrarResultadoModeracao(
         sock, msg, jid, 'ban', 'individual', 'falha',
@@ -342,7 +355,7 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
   await registrarResultadoModeracao(
     sock, msg, jid, 'ban', 'individual', 'sucesso',
     'whatsapp-confirmou-status-200-para-o-participante-validado', [targetJid], content,
-  );
+  ).catch(error => console.warn('[handleBan] Remoção confirmada, mas a auditoria falhou:', error?.message || error));
   unmuteUser(jid, targetJid, getContextTargetJids(content));
   // A personalização é consultada depois da remoção, para nunca atrasar a ação de moderação.
   void (async () => {

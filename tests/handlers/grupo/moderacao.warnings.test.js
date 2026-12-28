@@ -3,7 +3,7 @@
 const test = require('node:test');
 const { normalizarTextoFormatado } = require('../../helpers/texto-formatado');
 const assert = require('node:assert/strict');
-const stringWidth = require('string-width');
+const { assertLinhaCompacta } = require('../../helpers/cabecalho-cartao');
 const Usuario = require('../../../src/models/Usuario');
 const LidMapping = require('../../../src/models/LidMapping');
 const { envolverSocketTico } = require('../../../src/handlers/diversao/tico-ui');
@@ -57,12 +57,7 @@ function mockModels(t, {
 }
 
 function assertCabecalhoModeracao(texto, titulo) {
-  const linhas = texto.split(/\r?\n/u);
-  const cabecalhoCompacto = `┏━ ${titulo} ━┓`;
-
-  assert.equal(linhas[0], cabecalhoCompacto);
-  assert.equal(stringWidth(linhas[0]), stringWidth(linhas.at(-1)));
-  assert.doesNotMatch(linhas.slice(0, 3).join('\n'), /𖦹|⭒/u);
+  assertLinhaCompacta(texto, '┏━ ' + titulo + ' ━┓');
 }
 
 function makeHarness({ sender = admin, senderPn = null, command = '', targetJid = target } = {}) {
@@ -243,6 +238,7 @@ test('terceira advertência confirmada usa o cabeçalho de participante removido
     findOneAndUpdate: async () => ({ warnings: { [groupKey]: 3 } }),
   });
   const h = makeHarness({ command: '/reportar @5511999999999' });
+  h.sock.groupParticipantsUpdate = async (_jid, targets) => targets.map(target => ({ jid: target, status: '200' }));
 
   await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
 
@@ -262,7 +258,7 @@ test('falha ao remover na terceira advertência é identificada sem anunciar rem
 
   assertCabecalhoModeracao(h.replies.at(-1).text, '⚠️ FALHA NA REMOÇÃO');
   assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /precisa ser administrador/u);
-  assert.doesNotMatch(h.replies.at(-1).text, /PARTICIPANTE REMOVIDO/u);
+  assert.doesNotMatch(normalizarTextoFormatado(h.replies.at(-1).text), /PARTICIPANTE REMOVIDO/u);
 });
 
 test('ajuda de /reportar utiliza o cabeçalho compacto oficial', async t => {
@@ -306,4 +302,20 @@ test('ajuda de /limparwarns utiliza o cabeçalho compacto oficial', async t => {
 
   assertCabecalhoModeracao(h.replies.at(-1).text, '🧹 LIMPAR ADVERTÊNCIAS');
   assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /@all/u);
+});
+
+test('status 403 ou confirmação de outro participante não apaga a terceira advertência', async t => {
+  let limpezas = 0;
+  mockModels(t, {
+    findOneAndUpdate: async () => ({ warnings: { [groupKey]: 3 } }),
+    updateOne: async () => { limpezas++; return { modifiedCount: 1 }; },
+  });
+  for (const response of [{ jid: target, status: '403' }, { jid: '5511000000043@s.whatsapp.net', status: '200' }]) {
+    const h = makeHarness({ command: '/reportar @5511999999999' });
+    h.sock.groupParticipantsUpdate = async () => [response];
+    await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
+    assert.equal(h.replies.some(reply => /PARTICIPANTE REMOVIDO/u.test(normalizarTextoFormatado(reply.text || ''))), false);
+    assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /advertências permanecem registradas/u);
+  }
+  assert.equal(limpezas, 0);
 });

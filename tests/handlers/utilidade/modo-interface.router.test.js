@@ -1,9 +1,12 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const test = require('node:test');
 require('../../helpers/grupo-com-assinatura')();
+require('../../helpers/roteador-sem-banco')();
 const stringWidth = require('string-width');
+const { assertOrnamentadoCompacto } = require('../../helpers/cabecalho-cartao');
 const router = require('../../../src/router');
 const GrupoConfig = require('../../../src/models/GrupoConfig');
 const grupoHandler = require('../../../src/handlers/grupo');
@@ -35,24 +38,8 @@ function serialTest(nome, executar) {
 }
 
 function assertCabecalhoModoCompacto(texto, titulo) {
-  const linhas = texto.split(/\r?\n/u);
-  const ornamento = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
-  const margemMinima = 1;
-  const molduraBase = `┏${'┉'.repeat(margemMinima)}${ornamento}${'┉'.repeat(margemMinima)}┓`;
-  const extensao = titulo.includes('🎛️ MODO MENU')
-    ? 0
-    : Math.ceil(Math.max(0, stringWidth(titulo) - stringWidth(molduraBase)) / 2);
-  const margem = '┉'.repeat(margemMinima + extensao);
-  const superior = `┏${margem}${ornamento}${margem}┓`;
-  const inferior = `┗${margem}${ornamento}${margem}┛`;
-  assert.equal(linhas[0], superior);
-  assert.equal(linhas[1], titulo);
-  assert.equal(linhas[2], inferior);
-  if (!titulo.includes('🎛️ MODO MENU')) {
-    assert.ok(stringWidth(superior) >= stringWidth(titulo));
-  }
-  assert.equal(stringWidth(superior), stringWidth(inferior));
-  assert.equal(stringWidth(superior), stringWidth(linhas.at(-1)));
+  const corpo = assertOrnamentadoCompacto(texto, titulo.slice('┋✦ '.length, -' ✦'.length));
+  assert.equal(stringWidth(texto.split('\n')[0]), stringWidth(corpo.at(-1)));
 }
 
 function createMessage(command, id) {
@@ -117,20 +104,20 @@ serialTest('/modointerativo reafirma a interface e /modotradicional não pode re
   try {
     await router.handleMessage(sock, createMessage('/modointerativo', 'mode-interactive-1'));
     assert.equal(savedMode, 'interativo');
-    assert.match(replies.at(-1).payload.text, /MODO INTERATIVO ATIVO/);
+    assert.match(juntarContinuacoesVisuais(replies.at(-1).payload.text), /MODO INTERATIVO ATIVO/);
     assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ ✅ MODO INTERATIVO ATIVO ✦');
 
     await router.handleMessage(sock, createMessage('/modomenu', 'mode-status-1'));
-    assert.match(replies.at(-1).payload.text, /Modo atual: \*INTERATIVO\*/);
+    assert.match(juntarContinuacoesVisuais(replies.at(-1).payload.text), /Modo atual: \*INTERATIVO\*/);
     assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ 🎛️ MODO MENU ✦');
 
     await router.handleMessage(sock, createMessage('/modotradicional', 'mode-traditional-1'));
     assert.equal(savedMode, 'interativo');
-    assert.match(replies.at(-1).payload.text, /modo tradicional foi descontinuado/iu);
+    assert.match(juntarContinuacoesVisuais(replies.at(-1).payload.text), /modo tradicional foi descontinuado/iu);
 
     await router.handleMessage(sock, createMessage('/modomenu', 'mode-status-2'));
-    assert.match(replies.at(-1).payload.text, /Modo atual: \*INTERATIVO\*/);
-    assert.doesNotMatch(replies.at(-1).payload.text, /TRADICIONAL/iu);
+    assert.match(juntarContinuacoesVisuais(replies.at(-1).payload.text), /Modo atual: \*INTERATIVO\*/);
+    assert.doesNotMatch(juntarContinuacoesVisuais(replies.at(-1).payload.text), /TRADICIONAL/iu);
     assertCabecalhoModoCompacto(replies.at(-1).payload.text, '┋✦ 🎛️ MODO MENU ✦');
   } finally {
     GrupoConfig.findOne = originals.findOne;
@@ -169,7 +156,7 @@ serialTest('somente administradores podem reafirmar a configuração interativa'
   try {
     await router.handleMessage(sock, createMessage('/modointerativo', 'mode-non-admin-1'));
     assert.equal(updates, 0);
-    assert.match(replies.at(-1).payload.text, /Apenas administradores/);
+    assert.match(juntarContinuacoesVisuais(replies.at(-1).payload.text), /Apenas administradores/);
   } finally {
     GrupoConfig.findOne = originals.findOne;
     GrupoConfig.updateOne = originals.updateOne;

@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../helpers/texto-formatado');
 const test = require('node:test');
 const stringWidth = require('string-width');
 const {
@@ -65,11 +66,11 @@ function assertCabecalhoCompacto(texto, titulo) {
 
 test('mostra apenas a interface interativa e não oferece alternância tradicional', () => {
   const texto = criarTextoModoInterface('tradicional', '!');
-  assert.match(texto, /INTERATIVO/);
-  assert.doesNotMatch(texto, /TRADICIONAL|modotradicional/u);
-  assert.match(texto, /!modointerativo/);
-  assert.match(texto, /!modomenu/);
-  assert.match(texto, /botões e listas/u);
+  assert.match(juntarContinuacoesVisuais(texto), /INTERATIVO/);
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /TRADICIONAL|modotradicional/u);
+  assert.match(juntarContinuacoesVisuais(texto), /!modointerativo/);
+  assert.match(juntarContinuacoesVisuais(texto), /!modomenu/);
+  assert.match(juntarContinuacoesVisuais(texto), /botões e listas/u);
   assertCabecalhoCompacto(texto, '┋✦ 🎛️ MODO MENU ✦');
 });
 
@@ -80,12 +81,12 @@ test('confirmação de modo interativo usa o cabeçalho compacto aprovado', () =
   ]);
 
   assertCabecalhoCompacto(texto, '┋✦ ✅ MODO INTERATIVO ATIVADO ✦');
-  assert.match(texto, /O modo interativo está ativo neste grupo/u);
-  assert.match(texto, /modomenu/u);
+  assert.match(juntarContinuacoesVisuais(texto), /O modo interativo está ativo neste grupo/u);
+  assert.match(juntarContinuacoesVisuais(texto), /modomenu/u);
 });
 
 test('configurações legadas nunca são descritas como modo tradicional', () => {
   const texto = criarTextoModoInterface('tradicional', '/');
-  assert.match(texto, /Modo atual: \*INTERATIVO\*/u);
-  assert.doesNotMatch(texto, /MODO TRADICIONAL|modotradicional/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Modo atual: \*INTERATIVO\*/u);
+  assert.doesNotMatch(juntarContinuacoesVisuais(texto), /MODO TRADICIONAL|modotradicional/u);
 });

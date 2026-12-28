@@ -72,7 +72,7 @@ function dividirPalavraPorLargura(palavra, larguraMaxima) {
   if (/^(?:\*[^*]+\*|_[^_]+_|~[^~]+~)[.,!?;:…)]*$/u.test(palavra)) return [palavra];
 
   // Não quebrar links, endereços de e-mail ou identificadores copiáveis.
-  if (/^(?:https?:\/\/|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}|[\da-f-]{24,})$/iu.test(palavra)) {
+  if (/^(?:https?:\/\/\S+|www\.\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|[\da-f-]{24,})$/iu.test(palavra)) {
     return [palavra];
   }
 
@@ -307,6 +307,157 @@ function formatarCartaoTicoOrnamentado(titulo, linhas = [], opcoes = {}) {
   return saida.join('\n');
 }
 
+// Limite estrutural conservador: o WhatsApp usa fontes proporcionais e a
+// largura real da mensagem depende do aparelho, da foto e do tamanho de fonte.
+// Não usar o tamanho de títulos/body para aumentar a moldura ou o rodapé.
+const LARGURA_MAXIMA_ESTRUTURA_CARTAO = 22;
+const ORNAMENTO_CARTAO_PADRAO = '⋆｡𖦹°⭒✦⭒°𖦹｡⋆';
+const ORNAMENTO_CARTAO_PREFIXO = '⋆｡𖦹°✦°𖦹｡⋆';
+
+function tituloCompactoExistente(linhas) {
+  if (!/^┏━ +\S/u.test(linhas[0] || '')) return null;
+  const tituloInicial = linhas[0].match(/^(┏━ +)(.*)$/u);
+  const partes = [tituloInicial[2]];
+  let ultimo = 0;
+  while (!/ ━┓$/u.test(partes.at(-1))) {
+    const proximo = linhas[++ultimo]?.match(/^┋  (.+)$/u);
+    if (!proximo) return null;
+    partes.push(proximo[1]);
+  }
+  partes[partes.length - 1] = partes.at(-1).replace(/ ━┓$/u, '');
+  return { titulo: partes.join(' '), prefixo: tituloInicial[1], ultimo };
+}
+
+function ornamentoExistente(linha, superior = true) {
+  const match = superior ? linha?.match(/^┏(┉*.+?┉*)┓$/u) : linha?.match(/^┗(┉*.+?┉*)┛$/u);
+  if (!match) return null;
+  const ornamento = match[1].replace(/^┉+|┉+$/gu, '');
+  if (ornamento !== ORNAMENTO_CARTAO_PADRAO && ornamento !== ORNAMENTO_CARTAO_PREFIXO) return null;
+  return ornamento;
+}
+
+function limitarMolduraOrnamentada(linha, ornamento, superior) {
+  if (stringWidth(linha) <= LARGURA_MAXIMA_ESTRUTURA_CARTAO) return linha;
+  const limiteMargem = LARGURA_MAXIMA_ESTRUTURA_CARTAO - stringWidth(ornamento) - 2;
+  const esquerda = Math.floor(limiteMargem / 2);
+  const direita = limiteMargem - esquerda;
+  return (superior ? '┏' : '┗') + '┉'.repeat(esquerda) + ornamento + '┉'.repeat(direita) + (superior ? '┓' : '┛');
+}
+
+function extrairTituloOrnamentado(linhas, indice, inferior) {
+  const partes = linhas.slice(indice + 1, inferior);
+  if (!partes.length || !partes.slice(1).every(linha => linha.startsWith(PREFIXO_CONTINUACAO_CORPO))) return null;
+  const primeira = partes[0];
+  const restante = partes.slice(1).map(linha => linha.slice(PREFIXO_CONTINUACAO_CORPO.length));
+  const formatos = [
+    { prefixo: '┋✦ ', sufixo: ' ✦' },
+    { prefixo: '┋✦﹝', sufixo: '﹞' },
+    { prefixo: '┋ ', sufixo: '' },
+  ];
+  for (const formato of formatos) {
+    if (!primeira.startsWith(formato.prefixo)) continue;
+    const titulo = [primeira.slice(formato.prefixo.length), ...restante].join(' ');
+    if (formato.sufixo && !titulo.endsWith(formato.sufixo)) continue;
+    return {
+      prefixo: formato.prefixo,
+      sufixo: formato.sufixo,
+      titulo: formato.sufixo ? titulo.slice(0, -formato.sufixo.length) : titulo,
+      partes,
+    };
+  }
+  return null;
+}
+
+/**
+ * Ajusta exclusivamente a estrutura de cartões oficiais já montados.
+ * Não reformata o corpo, links, menções, listas, código ou mensagens com
+ * identidade própria. É idempotente e atende também aos envios sem cartão.
+ */
+function compactarEstruturaCartaoTico(texto) {
+  const valor = String(texto ?? '');
+  const linhas = valor.split(/\r?\n/u);
+  const compacto = tituloCompactoExistente(linhas);
+  const ornamentoInicial = ornamentoExistente(linhas[0]);
+  if (!compacto && !ornamentoInicial) return valor;
+  const saida = [];
+  let larguraCabecalho = 0;
+  let indice = 0;
+
+  if (compacto) {
+    const partesOriginais = linhas.slice(0, compacto.ultimo + 1);
+    const partes = partesOriginais.every(linha => stringWidth(linha) <= LARGURA_MAXIMA_ESTRUTURA_CARTAO)
+      ? partesOriginais
+      : quebrarTituloCabecalhoMenu(compacto.titulo, compacto.prefixo, ' ━┓', LARGURA_MAXIMA_ESTRUTURA_CARTAO);
+    saida.push(...partes);
+    larguraCabecalho = Math.min(LARGURA_MAXIMA_ESTRUTURA_CARTAO, Math.max(...partes.map(linha => stringWidth(linha))));
+    indice = compacto.ultimo + 1;
+  }
+
+  let dentroCodigo = false;
+  for (; indice < linhas.length; indice += 1) {
+    const linha = linhas[indice];
+    const cercasCodigo = (linha.match(/```/gu) || []).length;
+    if (dentroCodigo || cercasCodigo) {
+      if (cercasCodigo % 2) dentroCodigo = !dentroCodigo;
+      saida.push(linha);
+      continue;
+    }
+    const ornamento = ornamentoExistente(linha);
+    if (!ornamento) {
+      saida.push(linha);
+      continue;
+    }
+    let inferior = indice + 2;
+    while (inferior < linhas.length && linhas[inferior - 1].startsWith('┋') && linhas[inferior].startsWith(PREFIXO_CONTINUACAO_CORPO)) inferior += 1;
+    if (ornamentoExistente(linhas[inferior], false) !== ornamento) {
+      saida.push(linha);
+      continue;
+    }
+    const titulo = extrairTituloOrnamentado(linhas, indice, inferior);
+    if (!titulo) {
+      saida.push(linha);
+      continue;
+    }
+    const topo = limitarMolduraOrnamentada(linha, ornamento, true);
+    const base = limitarMolduraOrnamentada(linhas[inferior], ornamento, false);
+    // Conta também a marcação como margem conservadora para telas estreitas.
+    const larguraVisivel = titulo.partes.map(parte => stringWidth(parte));
+    let partes = titulo.partes;
+    if (larguraVisivel.some(largura => largura > LARGURA_MAXIMA_ESTRUTURA_CARTAO)) {
+      if (titulo.prefixo === '┋ ' && /^\p{Extended_Pictographic}\uFE0F?\s+\*[^*]+\*$/u.test(titulo.titulo)) {
+        // Fecha e reabre o negrito em cada continuação, sem perder a ênfase.
+        const [icone, nome] = titulo.titulo.match(/^(\p{Extended_Pictographic}\uFE0F?)\s+\*([^*]+)\*$/u).slice(1);
+        const linhasNome = quebrarTituloCabecalhoMenu(nome, `${titulo.prefixo}${icone} `, '', LARGURA_MAXIMA_ESTRUTURA_CARTAO - 2);
+        partes = linhasNome.map((linha, i) => {
+          const prefixo = i === 0 ? `${titulo.prefixo}${icone} ` : PREFIXO_CONTINUACAO_CORPO;
+          return prefixo + '*' + linha.slice(prefixo.length) + '*';
+        });
+      } else {
+        partes = quebrarTituloCabecalhoMenu(titulo.titulo, titulo.prefixo, titulo.sufixo, LARGURA_MAXIMA_ESTRUTURA_CARTAO);
+      }
+    }
+    saida.push(topo, ...partes, base);
+    larguraCabecalho = Math.max(larguraCabecalho, stringWidth(topo));
+    indice = inferior;
+  }
+
+  // Só muda separadores de cartões reconhecidos; o conteúdo após o título
+  // permanece byte a byte igual, salvo a redução das linhas ornamentais.
+  if (!larguraCabecalho) return valor;
+  const larguraMaxima = Math.min(LARGURA_MAXIMA_ESTRUTURA_CARTAO, larguraCabecalho);
+  dentroCodigo = false;
+  return saida.map((linha, posicao) => {
+    const cercasCodigo = (linha.match(/```/gu) || []).length;
+    if (dentroCodigo || cercasCodigo) {
+      if (cercasCodigo % 2) dentroCodigo = !dentroCodigo;
+      return linha;
+    }
+    if (!/^┋━+$/u.test(linha)) return linha;
+    const limite = posicao === saida.length - 1 ? larguraMaxima : LARGURA_MAXIMA_ESTRUTURA_CARTAO;
+    return stringWidth(linha) > limite ? criarSeparador(limite) : linha;
+  }).join('\n');
+}
+
 function compactarCabecalhoCartaoTico(texto) {
   const valor = String(texto ?? '');
   const linhas = valor.split(/\r?\n/u);
@@ -371,7 +522,12 @@ function jaEstaFormatada(texto) {
     /^\u250F\u2509{3,}.*\u2513$/u.test(primeiraLinha.trim()) &&
     /^\u250B\s*\S.*$/u.test((linhas[1] || '').trim()) &&
     /^\u2517\u2509{3,}.*\u251B$/u.test((linhas[2] || '').trim());
-  const possuiCabecalhoCompacto = /^┏━ .+ ━┓$/u.test(primeiraLinha.trim());
+  const possuiCabecalhoCompacto = Boolean(tituloCompactoExistente(linhas));
+  const ornamentoReconhecido = ornamentoExistente(primeiraLinha);
+  const baseReconhecida = ornamentoReconhecido
+    ? linhas.findIndex((linha, indice) => indice >= 2 && ornamentoExistente(linha, false) === ornamentoReconhecido)
+    : -1;
+  const possuiEstruturaOrnamentada = baseReconhecida >= 2 && Boolean(extrairTituloOrnamentado(linhas, 0, baseReconhecida));
   const molduraSuperiorMenu = /^╭─{6,} ⋆｡°✧°｡⋆ ─{6,}╮$/u.test(primeiraLinha);
   const indiceMolduraInferiorMenu = molduraSuperiorMenu
     ? linhas.findIndex((linha, indice) => indice >= 2 && /^╰─{6,} ⋆｡°✧°｡⋆ ─{6,}╯$/u.test(linha.trim()))
@@ -386,6 +542,7 @@ function jaEstaFormatada(texto) {
     linhasTituloMenu.at(-1).trim().endsWith('﹞');
   return possuiMoldura ||
     possuiMolduraOrnamentada ||
+    possuiEstruturaOrnamentada ||
     possuiCabecalhoCompacto ||
     possuiCabecalhoDeMenu ||
     /^┋(?:✓|✕|!|✦)\s/u.test(valor) ||
@@ -463,6 +620,8 @@ module.exports = {
   formatarCartaoTicoOrnamentado,
   compactarCabecalhoCartaoTico,
   compactarMolduraCabecalhoOrnamentadaCartaoTico,
+  compactarEstruturaCartaoTico,
+  LARGURA_MAXIMA_ESTRUTURA_CARTAO,
   formatarFeedbackTico,
   formatarMensagemGeral,
   formatarMensagemPrefixo,

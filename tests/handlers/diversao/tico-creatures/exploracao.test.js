@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { juntarContinuacoesVisuais } = require('../../../helpers/texto-formatado');
 const { jaEstaFormatada } = require('../../../../src/utils/mensagens');
 const { criarHandlersExploracao, obterAtivacaoPadrao } = require('../../../../src/handlers/diversao/tico-creatures/exploracao');
 
@@ -61,10 +62,10 @@ test('consulta o encontro partilhado e usa a moldura visual Tico', async () => {
   assert.equal(ambiente.chamadas[0][0], 'consultarEncontro');
   const texto = ambiente.mensagens[0][1].text;
   assert.ok(jaEstaFormatada(texto));
-  assert.match(texto, /^┏━ 🧭 EXPLORAÇÃO DE TERALUME ━┓/u);
-  assert.match(texto, /Campos de Braseiro/u);
-  assert.match(texto, /Cendril/u);
-  assert.match(texto, /!sintonizar/u);
+  assert.match(juntarContinuacoesVisuais(texto), /^┏━ 🧭 EXPLORAÇÃO DE TERALUME ━┓/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Campos de Braseiro/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Cendril/u);
+  assert.match(juntarContinuacoesVisuais(texto), /!sintonizar/u);
 });
 
 test('o comando de expedição exige autorização de administrador', async () => {
@@ -74,7 +75,7 @@ test('o comando de expedição exige autorização de administrador', async () =
   );
 
   assert.equal(ambiente.chamadas.length, 0);
-  assert.match(ambiente.mensagens[0][1].text, /Apenas administradores/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].text), /Apenas administradores/u);
 });
 
 test('a activação por grupo bloqueia a criação e a sintonia por padrão', async () => {
@@ -87,8 +88,8 @@ test('a activação por grupo bloqueia a criação e a sintonia por padrão', as
   );
 
   assert.equal(ambiente.chamadas.length, 0);
-  assert.match(ambiente.mensagens[0][1].text, /Nenhum encontro foi criado/u);
-  assert.match(ambiente.mensagens[1][1].text, /não está activada/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].text), /Nenhum encontro foi criado/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[1][1].text), /não está activada/u);
 });
 
 test('um administrador autorizado pode criar expedição e a resposta segue o estilo do Tico', async () => {
@@ -99,7 +100,7 @@ test('um administrador autorizado pode criar expedição e a resposta segue o es
 
   assert.deepEqual(ambiente.chamadas[0], ['criarEncontro', GRUPO]);
   assert.ok(jaEstaFormatada(ambiente.mensagens[0][1].text));
-  assert.match(ambiente.mensagens[0][1].text, /Cendril/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].text), /Cendril/u);
 });
 
 test('a sintonia encaminha a identidade e a chave idempotente da mensagem', async () => {
@@ -116,8 +117,8 @@ test('a sintonia encaminha a identidade e a chave idempotente da mensagem', asyn
     requestId: 'whatsapp-message-001',
     instrument: 'NONE',
   });
-  assert.match(ambiente.mensagens[0][1].text, /A sintonia foi concluída/u);
-  assert.match(ambiente.mensagens[0][1].text, /!criaturas/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].text), /A sintonia foi concluída/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].text), /!criaturas/u);
 });
 
 test('recusa argumentos de esfera sem mexer no inventário antigo', async () => {
@@ -127,7 +128,7 @@ test('recusa argumentos de esfera sem mexer no inventário antigo', async () => 
   );
 
   assert.equal(ambiente.chamadas.length, 0);
-  assert.match(ambiente.mensagens[0][1].text, /Nenhum item do inventário será consumido/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].text), /Nenhum item do inventário será consumido/u);
 });
 
 test('recusa comandos de exploração fora de um grupo', async () => {
@@ -139,7 +140,7 @@ test('recusa comandos de exploração fora de um grupo', async () => {
   );
 
   assert.equal(ambiente.chamadas.length, 0);
-  assert.match(ambiente.mensagens[0][1].text, /acontece em grupos/u);
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].text), /acontece em grupos/u);
 });
 
 test('a explora��o fica desligada por padr�o e exige allowlist exacta por grupo', t => {
