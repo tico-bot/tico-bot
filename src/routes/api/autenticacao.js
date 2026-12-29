@@ -18,6 +18,7 @@ module.exports = function registrarAutenticacao(router, {
   parseNumeroWhatsApp,
   encontrarUsuarioPorNumero,
   DUMMY_PASSWORD_HASH,
+  legalRelease,
 }) {
   const { hashOtpCode, consumeOtp } = require('../../utils/otp');
 
@@ -178,11 +179,16 @@ module.exports = function registrarAutenticacao(router, {
   });
 
   // POST /api/auth/cadastrar
+  const legal = require('../../config/tico-legal');
+  legal.registerLegalRoutes(router,{Usuario,auth,release:legalRelease});
+
   router.post('/auth/cadastrar', rateLimitCadastro, async (req, res) => {
     let otpCadastroClaimId = null;
     try {
       const validation = authInput.validateSignupPayload(req.body, parseNumeroWhatsApp, OTP_ERRO_GENERICO);
       if (!validation.ok) return res.status(400).json({ error: validation.error });
+      const legalResult = legal.validateAcceptance(req.body?.legalAcceptance, 'registration', legalRelease);
+      if (!legalResult.ok) return res.status(legalResult.status).json({ error: legalResult.error, code: legalResult.code });
 
       const {
         phoneDigits: digitosBase,
@@ -245,7 +251,7 @@ module.exports = function registrarAutenticacao(router, {
           email: emailLimpo,
           displayName: nomeExibicao || usuario.displayName || usuario.nome || null,
           role: roleInicial,
-        } },
+        }, ...(legalResult.receipt ? { $push: { legalAcceptances: legalResult.receipt } } : {}) },
         { returnDocument: 'after', runValidators: true },
       ).select('idWhatsApp').lean();
 

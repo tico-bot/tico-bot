@@ -612,6 +612,7 @@ avaliar,avaliacao~<1–5> [comentário]~Avalia o serviço do Tico.~5 Gostei do a
 meuschamados~[página]~Lista seus protocolos.~1~everyone
 chamado,protocolo~<protocolo>~Consulta o histórico de um chamado próprio.~VIP-1A2B3C4D~everyone
 responderchamado~<protocolo> <mensagem>~Complementa um chamado próprio em andamento.~VIP-1A2B3C4D O erro continua.~everyone
+privacidade~<direito> [descrição]~Registra uma solicitação de privacidade gratuitamente no privado.~acesso~everyone~private~Nunca envie senhas ou documentos; exclusão é solicitada, não executada automaticamente.
 suportevip~<mensagem>~Abre chamado prioritário para o titular VIP elegível.~Preciso de ajuda para configurar.
 backupvip~~Cria cópia das configurações do grupo VIP elegível.~~group-admin~group~Requer benefício VIP e permissão.
 restaurarvip~~Restaura configuração salva no grupo VIP elegível.~~group-admin~group~Requer benefício VIP e permissão.

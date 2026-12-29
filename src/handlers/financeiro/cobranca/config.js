@@ -17,7 +17,7 @@ const REMINDER_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 
 const ADMIN_COMMANDS = new Set(['pagamentos', 'confirmarpagamento', 'retomarativacao', 'recusarpagamento', 'mensalidades', 'consultarpagamento', 'vipchamados', 'vipresolver', 'vipnovidade']);
 
-const SUPPORT_COMMANDS = new Set(['suportevip', 'bug', 'suporte', 'sugerir', 'sugestao', 'avaliar', 'avaliacao', 'meuschamados', 'chamado', 'protocolo', 'responderchamado']);
+const SUPPORT_COMMANDS = new Set(['suportevip', 'bug', 'suporte', 'sugerir', 'sugestao', 'avaliar', 'avaliacao', 'meuschamados', 'chamado', 'protocolo', 'responderchamado', 'privacidade']);
 const USER_COMMANDS = new Set(['planos', 'pagamento', 'renovar', 'paguei', 'statuspagamento', 'minhamensalidade', 'transferirgrupo', 'cancelarpagamento', ...SUPPORT_COMMANDS]);
 
 module.exports = {

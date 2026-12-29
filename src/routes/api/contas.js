@@ -1,4 +1,5 @@
 'use strict';
+const { FIELDS, privacySummary } = require('../../services/tico-security/privacy-summary');
 
 module.exports = function registrarContas(router, {
   Usuario,
@@ -71,8 +72,19 @@ module.exports = function registrarContas(router, {
   // DELETE /api/auth/conta
   // Apaga os dados de conta do usuário (mantém dados do jogo).
   // ─────────────────────────────────────────────────────────────────────────────
+  router.get('/user/privacy/summary', auth, async (req, res) => {
+    res.set('Cache-Control', 'no-store, private');
+    if (req.user.tokenType !== undefined) return res.status(403).json({ error: 'Entre com uma sessão comum para consultar seus dados.' });
+    try {
+      const account = await Usuario.findOne({ idWhatsApp: req.user.idWhatsApp }).select(FIELDS).lean();
+      if (!account) return res.status(404).json({ error: 'Conta não encontrada.' });
+      return res.json(privacySummary(account));
+    } catch { return res.status(503).json({ error: 'Não foi possível consultar seus dados. Tente novamente.' }); }
+  });
+
   router.delete('/auth/conta', auth, async (req, res) => {
-    if (req.user.tokenType === 'profile') return res.status(403).json({ error: 'Entre com usuário/email e senha para apagar a conta.' });
+    res.set('Cache-Control', 'no-store, private');
+    if (req.user.tokenType !== undefined) return res.status(403).json({ error: 'Entre com usuário/email e senha para apagar a conta.' });
     try {
       const idWhatsApp = req.user.idWhatsApp;
 
@@ -84,7 +96,7 @@ module.exports = function registrarContas(router, {
       const idsOtp = await resolverIdentidadesUsuario(idWhatsApp);
       await OtpCadastro.deleteMany({ idWhatsApp: { $in: idsOtp } });
 
-      return res.json({ ok: true });
+      return res.json({ ok: true, scope: 'web-credentials', dataDeletion: false });
     } catch (err) {
       console.error('[API] DELETE /auth/conta:', err);
       return res.status(500).json({ error: 'Erro interno.' });

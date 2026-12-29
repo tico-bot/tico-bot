@@ -8,7 +8,8 @@ const Usuario = require('../models/Usuario');
 const Notification = require('../models/Notification');
 
 const states = { open: 'Aberto', review: 'Em análise', waiting: 'Aguardando resposta', resolved: 'Resolvido', closed: 'Encerrado' };
-const categories = { suporte: 'Suporte técnico', bug: 'Relato de bug', sugestao: 'Sugestão', avaliacao: 'Avaliação' };
+const categories = { suporte: 'Suporte técnico', bug: 'Relato de bug', sugestao: 'Sugestão', avaliacao: 'Avaliação', privacidade: 'Privacidade e dados' };
+const privacyRequests = Object.freeze({ access: 'Acesso e cópia de dados', correction: 'Correção de dados', deletion: 'Eliminação ou anonimização', restriction: 'Bloqueio ou oposição', consent: 'Revogação de consentimento', review: 'Revisão de decisão automatizada', other: 'Outros direitos e dúvidas' });
 const active = ['open', 'review', 'waiting'];
 const protocol = /^VIP-[A-F0-9]{8}$/;
 
@@ -43,7 +44,10 @@ function digest(...values) {
 
 async function notify(ticket, role) {
   try {
-    const recipientId = (await identity(role === 'admin' ? ticket.ownerJid : ADMIN_JID)).ownerJid;
+    // Solicitações de privacidade não são enviadas ao destinatário financeiro.
+    const owner = String(process.env.TICO_SUPPORT_OWNER_JID || '').trim();
+    if (role !== 'admin' && ticket.category === 'privacidade' && !/^\d+@(?:lid|s\.whatsapp\.net)$/.test(owner)) return;
+    const recipientId = (await identity(role === 'admin' ? ticket.ownerJid : ticket.category === 'privacidade' ? owner : ADMIN_JID)).ownerJid;
     await Notification.create({ recipientId, type: 'support_update', resourceId: ticket.ticketId });
   } catch {
     console.warn('[Suporte] Notificação indisponível.');
@@ -69,11 +73,16 @@ async function open(person, input, overrides = {}) {
   const { category, rating } = input;
   check(typeof category === 'string' && Object.hasOwn(categories, category), 'Tipo inválido.');
   const evaluation = category === 'avaliacao';
+  const privacy = category === 'privacidade';
+  const privacyRequest = input.privacyRequest;
+  check(privacy ? typeof privacyRequest === 'string' && Object.hasOwn(privacyRequests, privacyRequest) : privacyRequest === undefined, 'Direito de privacidade inválido.');
+  check(!privacy || !overrides.vipOnly, 'Solicitações de privacidade não dependem de plano.');
   check(evaluation ? Number.isInteger(rating) && rating >= 1 && rating <= 5 : rating === undefined, 'Use uma nota inteira de 1 a 5 somente em avaliações.');
-  const message = field(input.message ?? '', 2000, evaluation ? 0 : 10) || 'Avaliação ' + rating + '/5';
-  const subject = field(input.subject ?? message.slice(0, 100), 120, 1);
+  const message = field(input.message ?? '', 2000, evaluation || privacy ? 0 : 10) || (privacy ? 'Solicitação de exercício de direito registrada.' : 'Avaliação ' + rating + '/5');
+  const subject = privacy ? privacyRequests[privacyRequest] : field(input.subject ?? message.slice(0, 100), 120, 1);
   const relatedGroup = field(input.relatedGroup ?? '', 60);
-  const eligible = await groups(person, overrides);
+  check(!privacy || !relatedGroup, 'Solicitações de privacidade não precisam de grupo.');
+  const eligible = privacy ? [] : await groups(person, overrides);
   if (relatedGroup && !eligible.some(row => row.groupId === relatedGroup)) {
     const { Subscription } = require('../models/billing/TicoBilling');
     const allowed = await Subscription.exists({ ...basicGroups(person), groupId: relatedGroup });
@@ -81,7 +90,7 @@ async function open(person, input, overrides = {}) {
   }
   check(!overrides.vipOnly || eligible.length, 'RECURSO EXCLUSIVO DO TICO VIP', 403);
   const now = Date.now();
-  const signature = [person.ownerJid, category, subject, message, rating, relatedGroup];
+  const signature = privacy ? [person.ownerJid, category, privacyRequest, subject, message] : [person.ownerJid, category, subject, message, rating, relatedGroup];
   const requestKey = digest(...signature, Math.floor(now / 60000));
   const lookup = overrides.vipOnly
     ? { ...scope(person), status: { $in: active }, priority: { $ne: 'normal' }, category: { $in: [null, 'suporte'] } }
@@ -93,9 +102,9 @@ async function open(person, input, overrides = {}) {
     check(recent < 5, 'Aguarde um minuto antes de abrir outro chamado.', 429);
   }
   const ticketId = require('../handlers/financeiro/tico-vip').makeTicketId();
-  const data = { ticketId, requestKey, category, subject, message, rating, relatedGroup,
+  const data = { ticketId, requestKey, category, subject, message, rating, relatedGroup, ...(privacy && { privacyRequest }),
     ownerJid: person.ownerJid, ownerAliases: person.aliases, ownerName: person.name,
-    ownerPhone: person.aliases.find(id => id.endsWith('@s.whatsapp.net'))?.split('@')[0],
+    ownerPhone: privacy ? undefined : person.aliases.find(id => id.endsWith('@s.whatsapp.net'))?.split('@')[0],
     priority: eligible.length ? 'vip' : 'normal', groupIds: overrides.vipOnly ? eligible.map(row => row.groupId) : relatedGroup ? [relatedGroup] : [],
     status: 'open' };
   let ticket;
@@ -118,7 +127,7 @@ async function detail(person, ticketId, admin = false) {
   return ticket;
 }
 
-async function change(person, ticketId, input, admin = false, model = Ticket) {
+async function change(person, ticketId, input, admin = false, model = Ticket, { allowPrivacyAdmin = false } = {}) {
   check(protocol.test(ticketId), 'Protocolo inválido.');
   const role = admin ? 'admin' : 'customer';
   const action = input.action;
@@ -128,7 +137,7 @@ async function change(person, ticketId, input, admin = false, model = Ticket) {
   const allowed = action === 'closed' ? [...active, 'resolved'] : active;
   const at = new Date();
   const key = digest(person.ownerJid, role, message, action);
-  const filter = { ...(admin ? {} : scope(person)), ticketId, status: { $in: allowed },
+  const filter = { ...(admin ? {} : scope(person)), ...(admin && !allowPrivacyAdmin ? { category: { $ne: 'privacidade' } } : {}), ticketId, status: { $in: allowed },
     history: { $not: { $elemMatch: { key, at: { $gt: new Date(+at - 60000) } } } } };
   const set = { status };
   if (status === 'resolved') Object.assign(set, { resolvedAt: at, resolvedBy: person.ownerJid });
@@ -153,6 +162,7 @@ function view(ticket, admin = false) {
   const { ticketId, subject, message, category, priority, status, createdAt, updatedAt, resolvedAt, rating, relatedGroup } = ticket;
   return { ticketId, subject: subject || message.slice(0, 100), message, category: category || 'suporte',
     priority: priority || 'vip', status, createdAt, updatedAt, resolvedAt, rating, relatedGroup,
+    ...(category === 'privacidade' && { privacyRequest: ticket.privacyRequest }),
     ...(admin && { ownerName: ticket.ownerName, ownerJid: ticket.ownerJid, resolvedBy: ticket.resolvedBy }),
     history: (ticket.history || []).map(event => ({ at: event.at, role: event.role || 'admin', message: event.message,
       status: event.status, ...(admin && { actor: event.actor }) })) };
@@ -186,10 +196,10 @@ async function list(person, query, directory) {
       }
     }
   }
-  const orders = { recent: { updatedAt: -1 }, oldest: { createdAt: 1 }, priority: { priority: -1, updatedAt: 1 } };
+  const orders = { recent: { updatedAt: -1 }, oldest: { createdAt: 1 }, priority: { privacyQueue: -1, priority: -1, updatedAt: 1 } };
   const order = query.order || (admin ? 'priority' : 'recent');
   check(typeof order === 'string' && Object.hasOwn(orders, order), 'Ordem inválida.');
-  const pipeline = [{ $match: filter }, { $addFields: { priority: { $ifNull: ['$priority', 'vip'] }, category: { $ifNull: ['$category', 'suporte'] } } },
+  const pipeline = [{ $match: filter }, { $addFields: { priority: { $ifNull: ['$priority', 'vip'] }, category: { $ifNull: ['$category', 'suporte'] }, privacyQueue: { $cond: [{ $eq: ['$category', 'privacidade'] }, 1, 0] } } },
     { $facet: {
       rows: [{ $sort: { ...orders[order], _id: 1 } }, { $skip: (page - 1) * limit }, { $limit: limit }, { $project: { history: 0 } }],
       counts: [{ $group: { _id: { status: '$status', category: '$category', priority: '$priority' }, count: { $sum: 1 } } }],
@@ -199,7 +209,7 @@ async function list(person, query, directory) {
 }
 
 function vipQueue(model = Ticket) {
-  return model.find({ status: { $in: active }, priority: { $ne: 'normal' } }).sort({ createdAt: 1 }).limit(25);
+  return model.find({ status: { $in: active }, priority: { $ne: 'normal' }, category: { $ne: 'privacidade' } }).sort({ createdAt: 1 }).limit(25);
 }
 
-module.exports = { vipQueue, identity, relatedGroups, open, detail, list, change, view, states, categories, protocol, active };
+module.exports = { vipQueue, identity, relatedGroups, open, detail, list, change, view, states, categories, privacyRequests, protocol, active };

@@ -48,6 +48,6 @@ module.exports = function registerSupport(router, { auth, accountAuth, adminAuth
     router.get(path + '/:id', ...guards, handle(admin, async (person, req) =>
       support.view(await support.detail(person, req.params.id, admin), admin)));
     router.post(path + '/:id', ...guards, handle(admin, async (person, req) =>
-      support.view(await support.change(person, req.params.id, req.body || {}, admin), admin)));
+      support.view(await support.change(person, req.params.id, req.body || {}, admin, undefined, { allowPrivacyAdmin: admin }), admin)));
   }
 };

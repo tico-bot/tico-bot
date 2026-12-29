@@ -145,4 +145,51 @@ test('suporte unificado em MongoDB temporário', { skip: !fs.existsSync(executab
     assert.equal(old.status, 'resolved');
     assert.equal((await api(owner, '/admin/support?priority=vip&status=resolved')).total, 1);
   });
+  await t.test('direitos de privacidade gratuitos, isolados de VIP e sem exclusão automática', async () => {
+    const service = require('../../src/services/tico-support');
+    const before = await Usuario.countDocuments({});
+    await api(bob, '/support', { category: 'privacidade', privacyRequest: 'deletion', relatedGroup: '123@g.us' }, 400);
+    await api(bob, '/support', { category: 'privacidade', privacyRequest: 'invalid' }, 400);
+    const result = await api(bob, '/support', { category: 'privacidade', privacyRequest: 'deletion', priority: 'vip', ownerJid: alice });
+    const id = result.ticket.ticketId;
+    assert.equal(result.ticket.privacyRequest, 'deletion');
+    assert.equal(result.ticket.priority, 'normal');
+    assert.equal(await Usuario.countDocuments({}), before);
+    assert.equal((await Ticket.findOne({ ticketId: id }).lean()).ownerJid, bob);
+    assert.equal((await Ticket.findOne({ ticketId: id }).lean()).ownerPhone || null, null);
+    await api(alice, '/support/' + id, null, 404);
+    await api(billingRecipient, '/admin/support/' + id, null, 403, 'admin-session');
+    await assert.rejects(service.change({ ownerJid: billingRecipient }, id, { action: 'resolved' }, true), { supportStatus: 409 });
+    assert.equal((await api(owner, '/admin/support?category=privacidade')).rows[0].ticketId, id);
+    assert.equal((await api(owner, '/admin/support/' + id, { action: 'review' })).status, 'review');
+    assert.equal((await api(bob, '/support/' + id)).privacyRequest, 'deletion');
+    assert.ok(!(await service.vipQueue()).some(ticket => ticket.ticketId === id));
+    const summary = await api(bob, '/user/privacy/summary?user=' + alice);
+    assert.equal(summary.scope, 'account-summary');
+    assert.equal(summary.identity.idWhatsApp, bob);
+    assert.equal(summary.identity.username, 'demo1');
+    assert.equal(JSON.stringify(summary).includes('passwordHash'), false);
+    assert.equal(JSON.stringify(summary).includes(alice), false);
+    await api(bob, '/user/privacy/summary', null, 403, 'profile');
+    await api(owner, '/user/privacy/summary', null, 403, 'admin-session');
+  });
+
+  await t.test('comando privacidade funciona sem cadastro web e não envia detalhes ao número financeiro', async () => {
+    const visitor='15550000009@s.whatsapp.net';
+    const sent=[];
+    const sock={sendMessage:async (jid,payload)=>{sent.push({jid,text:payload.text});}};
+    const handled=await handleBillingMessage(sock,{pushName:'Visitante'}, {caption:'!privacidade acesso',senderJid:visitor,jid:visitor,isPrivate:true,prefixes:['!']});
+    assert.equal(handled,true);
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].jid,visitor);
+    const id=sent[0].text.match(/VIP-[A-F0-9]{8}/)?.[0];
+    assert.ok(id);
+    const ticket=await Ticket.findOne({ticketId:id}).lean();
+    assert.equal(ticket.category,'privacidade');
+    assert.equal(ticket.privacyRequest,'access');
+    assert.equal(ticket.ownerJid,visitor);
+    assert.equal((await api(owner,'/admin/support/'+id)).privacyRequest,'access');
+    assert.equal(await Usuario.exists({idWhatsApp:visitor}),null);
+  });
+
 });

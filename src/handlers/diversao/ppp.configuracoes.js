@@ -188,13 +188,19 @@ async function handleNumero(sock, msg, jid, senderJid, aliases, args) {
     await responder(sock, jid, 'Use !numeroppp numero para permitir partilha do seu contacto com um Match adulto, ou !numeroppp nenhum para ocultá-lo.', msg);
     return;
   }
+  const isAdult = perfil => perfil.faixaEtaria === '18+' && obterFaixaEtaria(perfil.idade) === '18+';
+  const adultos = perfis.filter(isAdult);
   await Promise.all(perfis.map(perfil => {
-    perfil.permitirContato = valor === 'numero';
+    perfil.permitirContato = valor === 'numero' && isAdult(perfil);
     return perfil.save();
   }));
+  if (valor === 'numero' && !adultos.length) {
+    await responder(sock, jid, 'A partilha de telefone pelo PPP é exclusiva de perfis adultos (18+).', msg);
+    return;
+  }
   await responder(sock, jid, valor === 'numero'
-    ? 'Partilha de contacto autorizada nos seus perfis. Um número só será entregue após um Match ativo e quando ambos os participantes tiverem autorizado.'
-    : 'Partilha de contacto desactivada. Os seus números não serão fornecidos pelo PPP.', msg);
+    ? 'Partilha de contato autorizada nos seus perfis adultos. Um número só será entregue após um Match ativo e quando ambos os participantes tiverem autorizado.'
+    : 'Partilha de contato desativada. Os seus números não serão fornecidos pelo PPP.', msg);
 }
 
 module.exports = { handleIdade, handlePreferencia, handleFiltroIdade, handleFiltroFaixa, handleOrientacao, handleNumero, limitesDaFaixa };

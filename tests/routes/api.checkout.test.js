@@ -41,7 +41,7 @@ function query(value) {
     limit(n) { if (Array.isArray(value)) value = value.slice(0, n); return this; },
     lean: async () => value, then: (resolve, reject) => Promise.resolve(value).then(resolve, reject) };
 }
-function fixture() {
+function fixture(legalRelease) {
   const orders = [], subs = [], sends = [];
   const state = { disconnected: false, owned: [], notifyFail: false, noInvite: false, banned: false };
   const groups = {
@@ -90,7 +90,7 @@ function fixture() {
   };
   const getBotSock = () => state.disconnected ? null : sock;
   const service = createCheckoutService({
-    models, getBotSock,
+    models, getBotSock, legalRelease,
     resolveAliases: async ([id]) => id === A || id === L ? [A, L] : [id],
     access: createGroupPanelAccess({ getBotSock, loadConfig: async () => ({}) }),
     communityRuntime: { async listCommunitySubscriptionsForOwner() { return state.owned; } },
@@ -321,4 +321,22 @@ test('community renewal retains dedicated IDs; web transfer cannot bypass dedica
  f.state.disconnected=true;const renew=await req('/renewals',post({subscriptionId:'COM-AB12CD34',months:3,requestKey:K2}));assert.equal(renew.status,201);assert.equal(renew.data.order.kind,'renewal');assert.equal(f.orders[0].instanceId,'community-ab12cd34');assert.equal(f.orders[0].status,'awaiting_payment');assert.equal('instanceId' in renew.data.order,false);
  const {TICO_VIP_INCLUDED_GROUPS}=require('../../src/config/tico-vip-groups');const permanent=TICO_VIP_INCLUDED_GROUPS[0];const owner={idWhatsApp:permanent.ownerJid,username:'owner'};const list=await f.service.subscriptions(owner);const row=list.subscriptions.find(s=>s.id===permanent.groupId);assert.equal(row.kind,'permanent');assert.equal(row.canRenew,false);assert.equal(row.canTransfer,false);assert.equal(row.amountCents,0);
  await assert.rejects(()=>f.service.renew(owner,{subscriptionId:row.id,months:1,requestKey:K3}),error=>error.status===409);
+});
+
+test('active web policy rejects missing/stale or unconfirmed acknowledgments before any order write; receipt is atomic',async t=>{
+ const f=fixture({status:'active',version:'test-1',effectiveAt:'2026-01-01T00:00:00.000Z',documentSetHash:'a'.repeat(64)});const req=await serve(t,f);
+ const acceptance={version:'test-1',documentSetHash:'a'.repeat(64),termsAccepted:true,privacyAcknowledged:true,commercialAccepted:true};
+ for(const [value,status] of [[undefined,428],[{...acceptance,version:'old'},409],[{...acceptance,commercialAccepted:false},428],[{...acceptance,acceptedAt:'fake'},428]]){
+  const result=await req('/orders',post(orderInput(value===undefined?{}:{legalAcceptance:value})));
+  assert.equal(result.status,status);assert.equal(f.orders.length,0);
+ }
+ const first=await req('/orders',post(orderInput({legalAcceptance:acceptance})));assert.equal(first.status,201);
+ assert.equal(f.orders.length,1);assert.equal(f.orders[0].legalAcceptance.version,'test-1');assert.equal(f.orders[0].legalAcceptance.context,'checkout');assert.equal(f.orders[0].legalAcceptance.documentSetHash,'a'.repeat(64));
+ assert.ok(f.orders[0].legalAcceptance.acceptedAt instanceof Date);assert.ok(f.orders[0].legalAcceptance.acceptedDocuments.includes('subscriptions'));
+ assert.equal('legalAcceptance' in first.data.order,false);
+ const contract=await req('/orders/'+first.data.order.requestId+'/contract');assert.equal(contract.status,200);assert.equal(contract.data.scope,'order-contract');assert.equal(contract.data.receipt.documentSetHash,'a'.repeat(64));assert.equal(contract.data.documents.length,6);assert.equal('pixKey' in contract.data.order,false);assert.equal('ownerJid' in contract.data.order,false);assert.equal((await req('/orders/'+first.data.order.requestId+'/contract',{token:'other'})).status,404);
+ assert.equal((await req('/orders',post(orderInput({legalAcceptance:acceptance})))).status,200);
+ assert.equal(f.orders.length,1);
+ const missingRenew=await req('/renewals',post({subscriptionId:GA,months:1,requestKey:K2}));assert.equal(missingRenew.status,428);
+ const missingTransfer=await req('/transfers',post({subscriptionId:GA,inviteLink:invite('ExternalInvite03'),requestKey:K3}));assert.equal(missingTransfer.status,428);
 });

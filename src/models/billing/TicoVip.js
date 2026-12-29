@@ -12,7 +12,8 @@ const vipBackupSchema = new mongoose.Schema({
 vipBackupSchema.index({ groupId: 1, createdAt: -1 });
 
 const vipTicketSchema = new mongoose.Schema({
-  category: { type: String, enum: ['suporte', 'bug', 'sugestao', 'avaliacao'], default: 'suporte' },
+  category: { type: String, enum: ['suporte', 'bug', 'sugestao', 'avaliacao', 'privacidade'], default: 'suporte' },
+  privacyRequest: { type: String, enum: ['access', 'correction', 'deletion', 'restriction', 'consent', 'review', 'other'] },
   priority: { type: String, enum: ['vip', 'normal'], default: 'vip' },
   subject: { type: String, maxlength: 120 },
   rating: { type: Number, min: 1, max: 5 },

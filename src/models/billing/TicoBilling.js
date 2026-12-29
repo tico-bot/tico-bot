@@ -1,6 +1,7 @@
 'use strict';
 
 const mongoose = require('mongoose');
+const { receiptSchema } = require('../../config/tico-legal');
 
 const paymentSchema = new mongoose.Schema({
   requestId: { type: String, required: true, unique: true, trim: true },
@@ -50,6 +51,7 @@ const paymentSchema = new mongoose.Schema({
   destinationGroupName: { type: String, trim: true },
   checkoutScope: { type: [String], default: undefined },
   checkoutFingerprint: { type: String },
+  legalAcceptance: { type: receiptSchema(mongoose), default: undefined, select: false },
   inviteCode: { type: String, default: null, trim: true },
   inviteLink: { type: String, default: null, trim: true },
   inviteExpiresAt: { type: Date, default: null },

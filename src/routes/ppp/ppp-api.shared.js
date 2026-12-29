@@ -224,7 +224,7 @@ function perfilDoDono(perfil) {
     preferenceGender: perfil.preferenciaGenero || 'todos',
     ageFilterMin: Number.isInteger(perfil.idadeBuscaMin) ? perfil.idadeBuscaMin : null,
     ageFilterMax: Number.isInteger(perfil.idadeBuscaMax) ? perfil.idadeBuscaMax : null,
-    contactEnabled: perfil.permitirContato === true,
+    contactEnabled: perfilAdultoSeguro(perfil) && perfil.permitirContato === true,
   };
 }
 
@@ -347,6 +347,9 @@ function validarCamposPerfil(perfil, body, { creating = false, photoProvided = f
   if (Object.hasOwn(input, 'permitirContato')) {
     if (typeof input.permitirContato !== 'boolean') {
       fail(400, 'A autorização de contacto precisa ser booleana.', 'INVALID_CONTACT_PERMISSION');
+    }
+    if (input.permitirContato && (next.faixaEtaria || faixaAtual) !== '18+') {
+      fail(403, 'A partilha de telefone é reservada a perfis adultos (18+).', 'ADULT_ONLY_CONTACT');
     }
     next.permitirContato = input.permitirContato;
   }

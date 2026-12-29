@@ -86,6 +86,7 @@ function buildPaymentRecord(identity, ownerName, values) {
     ...(values.destinationGroupId ? { destinationGroupId: values.destinationGroupId, destinationGroupName: values.destinationGroupName || null } : {}),
     ...(purchaseScopes(identity, values).length ? { checkoutScope: purchaseScopes(identity, values) } : {}),
     ...(values.checkoutKey ? { checkoutKey: values.checkoutKey, checkoutFingerprint: values.checkoutFingerprint } : {}),
+    ...(values.legalAcceptance ? { legalAcceptance: values.legalAcceptance } : {}),
     inviteCode: values.inviteCode || null,
     inviteLink: values.inviteLink || null,
     inviteExpiresAt: values.inviteExpiresAt || null,

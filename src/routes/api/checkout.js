@@ -56,6 +56,9 @@ function createCheckoutRouter({ auth, accountAuth, Usuario, getBotSock, service:
       res.status(result.created ? 201 : 200).json({ order: result.order });
     }));
   }
+  router.get('/orders/:requestId/contract', run(async (req, res) => {
+    res.json(await service.getContract(req.checkoutAccount, req.params.requestId));
+  }));
   router.get('/orders/:requestId', run(async (req, res) => {
     res.json({ order: await service.getOrder(req.checkoutAccount, req.params.requestId) });
   }));

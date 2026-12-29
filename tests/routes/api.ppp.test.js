@@ -41,7 +41,7 @@ test('edição não permite mover perfil entre faixas etárias', () => {
 test('orientação sexual continua restrita a adultos e consentimento telefónico está disponível nas duas faixas', () => {
   const menor = { faixaEtaria: '13-17', idade: 16 };
   assert.throws(() => validarCamposPerfil(menor, { orientacaoSexual: 'bissexual' }), /somente para perfis 18\+/i);
-  assert.deepEqual(validarCamposPerfil(menor, { permitirContato: true }), { permitirContato: true });
+  assert.throws(() => validarCamposPerfil(menor, { permitirContato: true }), /reservada a perfis adultos/i);
   const adulto = { faixaEtaria: '18+', idade: 22 };
   assert.deepEqual(
     validarCamposPerfil(adulto, { orientacaoSexual: 'bissexual', permitirContato: true }),
@@ -148,15 +148,15 @@ test('cadastro universal aceita os campos opcionais já existentes no Tico', () 
   assert.equal(fields.fotoTipo, 'whatsapp');
 });
 
-test('cadastro mantém orientação sexual adulta e permite consentimento telefónico em perfis 13-17', () => {
+test('cadastro bloqueia orientação sexual e partilha telefônica em perfis 13-17', () => {
   assert.throws(
     () => validarCadastroPerfil({ nome: 'Pessoa', idade: 16, fotoTipo: 'whatsapp', orientacaoSexual: 'bissexual' }),
     error => error.status === 403 && error.code === 'ADULT_ONLY_FIELD'
   );
-  const minorContact = validarCadastroPerfil({
-    nome: 'Pessoa', idade: 16, fotoTipo: 'whatsapp', permitirContato: true,
-  });
-  assert.equal(minorContact.permitirContato, true);
+  assert.throws(
+    () => validarCadastroPerfil({ nome: 'Pessoa', idade: 16, fotoTipo: 'whatsapp', permitirContato: true }),
+    error => error.status === 403 && error.code === 'ADULT_ONLY_CONTACT'
+  );
 });
 
 test('foto personalizada é convertida para WebP e respeita o limite final', async () => {

@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { RELEASE, DOCUMENTS, validateAcceptance, publicReceipt } = require('../../config/tico-legal');
 const {
   normalizarJidUsuario,
   resolveIdentityAliases,
@@ -44,7 +45,7 @@ class CheckoutError extends Error {
 
 function normalizeOrderInput(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)
-      || Object.keys(body).some(k => !['plan', 'months', 'groupId', 'inviteLink', 'requestKey'].includes(k))) {
+      || Object.keys(body).some(k => !['plan', 'months', 'groupId', 'inviteLink', 'requestKey', 'legalAcceptance'].includes(k))) {
     fail(400, 'Dados de contratação inválidos.');
   }
   if (!purchasable.has(body.plan) || !monthsAllowed.has(body.months)) fail(400, 'Plano ou período inválido.');
@@ -111,6 +112,7 @@ function createCheckoutService({
   resolveAliases = resolveIdentityAliases,
   access: suppliedAccess,
   communityRuntime,
+  legalRelease = RELEASE,
 } = {}) {
   const models = getModelSet(suppliedModels);
   const access = suppliedAccess || createGroupPanelAccess({
@@ -193,10 +195,11 @@ function createCheckoutService({
     // não a condição de administrador. Nenhuma tentativa de entrada ocorre aqui.
     return target;
   }
-  async function existingOwnerOrder(identity, requestId) {
+  async function existingOwnerOrder(identity, requestId, includeReceipt = false) {
     const id = String(requestId || '').trim().toUpperCase();
     if (!/^TK-[A-Z0-9]{8}$/.test(id)) fail(404, 'Pedido não encontrado.');
-    const payment = await models.Payment.findOne({ requestId: id, ...ALL_PURCHASE, ...getOwnerQuery(identity) });
+    const query = models.Payment.findOne({ requestId: id, ...ALL_PURCHASE, ...getOwnerQuery(identity) });
+    const payment = await (includeReceipt ? query.select('+legalAcceptance') : query);
     if (!payment) fail(404, 'Pedido não encontrado.');
     return payment;
   }
@@ -253,8 +256,14 @@ function createCheckoutService({
       fail(409, 'Já existe uma contratação, renovação ou transferência em andamento. Consulte seus pedidos.');
     }
   }
+  function checkoutReceipt(body) {
+    const outcome = validateAcceptance(body?.legalAcceptance,'checkout',legalRelease);
+    if (!outcome.ok) throw new CheckoutError(outcome.status,outcome.error,outcome.code);
+    return outcome.receipt;
+  }
   async function create(account, body) {
     const input = normalizeOrderInput(body);
+    const legalAcceptance = checkoutReceipt(body);
     const identity = await identityFor(account);
     const fingerprint = hash([input.plan, input.months, input.groupId, input.invite?.inviteCode || null]);
     const replay = makeReplay(identity, input.requestKey, fingerprint);
@@ -282,7 +291,7 @@ function createCheckoutService({
       } else if (!target.groupId && await models.Subscription.findOne(getOwnerQuery(identity))) {
         fail(409, 'Você já possui uma assinatura de grupo. Selecione outro grupo ou renove pelo WhatsApp.');
       }
-      return persistCheckoutOrder(account, identity, input.requestKey, fingerprint, { kind, plan: input.plan, durationMonths: input.months, ...target, ...community }, replay);
+      return persistCheckoutOrder(account, identity, input.requestKey, fingerprint, { kind, plan: input.plan, durationMonths: input.months, ...target, ...community, ...(legalAcceptance ? {legalAcceptance} : {}) }, replay);
     });
   }
   async function ownerSubscriptions(identity) {
@@ -334,7 +343,7 @@ function createCheckoutService({
     return { orders: rows.map(orderDto), page, limit, total, hasMore: page * limit < total };
   }
   function parseSubscriptionRequest(body, operation) {
-    const fields = operation === 'renewal' ? ['subscriptionId','months','inviteLink','requestKey'] : ['subscriptionId','sourceGroupId','inviteLink','requestKey'];
+    const fields = operation === 'renewal' ? ['subscriptionId','months','inviteLink','requestKey','legalAcceptance'] : ['subscriptionId','sourceGroupId','inviteLink','requestKey','legalAcceptance'];
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !fields.includes(key))) fail(400, 'Dados da solicitação inválidos.');
     const subscriptionId = body.subscriptionId;
     if (!validGroupId(subscriptionId) && !(typeof subscriptionId === 'string' && /^COM-[A-F0-9]{8}$/.test(subscriptionId))) fail(400, 'Assinatura inválida.');
@@ -346,6 +355,7 @@ function createCheckoutService({
   }
   async function subscriptionRequest(account, body, operation) {
     const input = parseSubscriptionRequest(body, operation);
+    const legalAcceptance = checkoutReceipt(body);
     const identity = await identityFor(account);
     const fingerprint = hash([operation, input.subscriptionId, input.months, input.sourceGroupId, input.invite?.inviteCode || null]);
     const replay = makeReplay(identity, input.requestKey, fingerprint);
@@ -388,7 +398,7 @@ function createCheckoutService({
         if (await models.Subscription.findOne({ groupId: target.groupId })) fail(409, 'O grupo de destino já possui assinatura registrada.');
         values = transferValues(group, target, now);
       }
-      return persistCheckoutOrder(account, identity, input.requestKey, fingerprint, values, replay);
+      return persistCheckoutOrder(account, identity, input.requestKey, fingerprint, {...values,...(legalAcceptance ? {legalAcceptance} : {})}, replay);
     });
   }
   const renew = (account, body) => subscriptionRequest(account, body, 'renewal');
@@ -396,6 +406,17 @@ function createCheckoutService({
   async function getOrder(account, requestId) {
     const identity = await identityFor(account);
     return orderDto(await existingOwnerOrder(identity, requestId));
+  }
+  async function getContract(account, requestId) {
+    const identity = await identityFor(account);
+    const payment = await existingOwnerOrder(identity, requestId, true);
+    const order = orderDto(payment);
+    const raw = payment.legalAcceptance;
+    const receipt = raw && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(raw.version||'') && !raw.version.includes('..') && /^[a-f0-9]{64}$/.test(raw.documentSetHash||'') ? publicReceipt(raw) : null;
+    const accepted = new Set([...(receipt?.acceptedDocuments||[]),...(receipt?.acknowledgedDocuments||[])]);
+    return {scope:'order-contract',order:{requestId:order.requestId,planLabel:order.planLabel,kind:order.kind,months:order.months,
+      amountCents:order.amountCents,statusLabel:order.statusLabel,groupName:order.groupName,destinationGroupName:order.destinationGroupName,createdAt:order.createdAt},
+      receipt,documents:receipt?DOCUMENTS.filter(d=>accepted.has(d.id)).map(d=>({id:d.id,href:d.href})):[]};
   }
   async function report(account, requestId) {
     const identity = await identityFor(account);
@@ -419,7 +440,7 @@ function createCheckoutService({
     if (payment.status !== 'cancelled') fail(409, 'O pedido já avançou e não pode mais ser cancelado.');
     return orderDto(payment);
   }
-  return { context, create, subscriptions, history, renew, transfer, getOrder, report, cancel };
+  return { context, create, subscriptions, history, renew, transfer, getOrder, getContract, report, cancel };
 }
 
 module.exports = { createCheckoutService, CheckoutError, GroupPanelError, normalizeOrderInput, orderDto };

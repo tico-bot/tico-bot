@@ -444,12 +444,19 @@ async function handlePrivateSupport(sock, msg, jid, identity, rawArgs, prefix, o
       return send('HISTÓRICO DO CHAMADO', lines);
     }
     const category = ({ sugerir: 'sugestao', avaliar: 'avaliacao', suportevip: 'suporte' })[command] || command;
-    const input = category === 'avaliacao'
+    const privacy = category === 'privacidade';
+    const privacyTypes = { acesso: 'access', correcao: 'correction', exclusao: 'deletion', restricao: 'restriction', consentimento: 'consent', revisao: 'review', outros: 'other' };
+    if (privacy && !Object.hasOwn(privacyTypes, first.toLowerCase())) return send('PRIVACIDADE E DADOS', [
+      'Solicite seus direitos gratuitamente: '+prefix+'privacidade acesso, correcao, exclusao, restricao, consentimento, revisao ou outros.',
+      'Não envie senhas, documentos ou informações sensíveis. Consulte o protocolo no privado com '+prefix+'chamado.',
+      'O pedido não apaga dados automaticamente. O responsável avaliará e confirmará sua identidade quando necessário.'
+    ]);
+    const input = privacy ? { category, privacyRequest: privacyTypes[first.toLowerCase()], message: rest.join(' ') } : category === 'avaliacao'
       ? { category, rating: /^[1-5]$/.test(first) ? Number(first) : 0, message: rest.join(' ') }
       : { category, message: args };
     const { ticket, repeated, eligible } = await support.open(person, input, { ...overrides, vipOnly: command === 'suportevip' });
     const vip = ticket.priority === 'vip';
-    if (!repeated) {
+    if (!repeated && !privacy) {
       try {
         await sock.sendMessage(ADMIN_JID, { text: billingCard(vip ? 'NOVO CHAMADO — PRIORIDADE VIP' : 'NOVO CHAMADO',
           [ticket.ticketId, ticket.ownerName, support.categories[category], ticket.message, ...eligible.map(group => group.groupName || group.groupId), prefix + 'vipresolver ' + ticket.ticketId]) });
