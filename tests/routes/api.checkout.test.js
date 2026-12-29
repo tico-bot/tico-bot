@@ -41,7 +41,7 @@ function query(value) {
     limit(n) { if (Array.isArray(value)) value = value.slice(0, n); return this; },
     lean: async () => value, then: (resolve, reject) => Promise.resolve(value).then(resolve, reject) };
 }
-function fixture(legalRelease) {
+function fixture(legalRelease={status:'draft',version:'fixture-draft',effectiveAt:null,documentSetHash:null}) {
   const orders = [], subs = [], sends = [];
   const state = { disconnected: false, owned: [], notifyFail: false, noInvite: false, banned: false };
   const groups = {
@@ -324,17 +324,17 @@ test('community renewal retains dedicated IDs; web transfer cannot bypass dedica
 });
 
 test('active web policy rejects missing/stale or unconfirmed acknowledgments before any order write; receipt is atomic',async t=>{
- const f=fixture({status:'active',version:'test-1',effectiveAt:'2026-01-01T00:00:00.000Z',documentSetHash:'a'.repeat(64)});const req=await serve(t,f);
- const acceptance={version:'test-1',documentSetHash:'a'.repeat(64),termsAccepted:true,privacyAcknowledged:true,commercialAccepted:true};
+ const {RELEASE}=require('../../src/config/tico-legal');const f=fixture(RELEASE);const req=await serve(t,f);
+ const acceptance={version:RELEASE.version,documentSetHash:RELEASE.documentSetHash,termsAccepted:true,privacyAcknowledged:true,commercialAccepted:true};
  for(const [value,status] of [[undefined,428],[{...acceptance,version:'old'},409],[{...acceptance,commercialAccepted:false},428],[{...acceptance,acceptedAt:'fake'},428]]){
   const result=await req('/orders',post(orderInput(value===undefined?{}:{legalAcceptance:value})));
   assert.equal(result.status,status);assert.equal(f.orders.length,0);
  }
  const first=await req('/orders',post(orderInput({legalAcceptance:acceptance})));assert.equal(first.status,201);
- assert.equal(f.orders.length,1);assert.equal(f.orders[0].legalAcceptance.version,'test-1');assert.equal(f.orders[0].legalAcceptance.context,'checkout');assert.equal(f.orders[0].legalAcceptance.documentSetHash,'a'.repeat(64));
+ assert.equal(f.orders.length,1);assert.equal(f.orders[0].legalAcceptance.version,RELEASE.version);assert.equal(f.orders[0].legalAcceptance.context,'checkout');assert.equal(f.orders[0].legalAcceptance.documentSetHash,RELEASE.documentSetHash);
  assert.ok(f.orders[0].legalAcceptance.acceptedAt instanceof Date);assert.ok(f.orders[0].legalAcceptance.acceptedDocuments.includes('subscriptions'));
  assert.equal('legalAcceptance' in first.data.order,false);
- const contract=await req('/orders/'+first.data.order.requestId+'/contract');assert.equal(contract.status,200);assert.equal(contract.data.scope,'order-contract');assert.equal(contract.data.receipt.documentSetHash,'a'.repeat(64));assert.equal(contract.data.documents.length,6);assert.equal('pixKey' in contract.data.order,false);assert.equal('ownerJid' in contract.data.order,false);assert.equal((await req('/orders/'+first.data.order.requestId+'/contract',{token:'other'})).status,404);
+ const contract=await req('/orders/'+first.data.order.requestId+'/contract');assert.equal(contract.status,200);assert.equal(contract.data.scope,'order-contract');assert.equal(contract.data.receipt.documentSetHash,RELEASE.documentSetHash);assert.equal(contract.data.documents.length,6);assert.equal('pixKey' in contract.data.order,false);assert.equal('ownerJid' in contract.data.order,false);assert.equal((await req('/orders/'+first.data.order.requestId+'/contract',{token:'other'})).status,404);
  assert.equal((await req('/orders',post(orderInput({legalAcceptance:acceptance})))).status,200);
  assert.equal(f.orders.length,1);
  const missingRenew=await req('/renewals',post({subscriptionId:GA,months:1,requestKey:K2}));assert.equal(missingRenew.status,428);

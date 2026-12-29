@@ -3,12 +3,13 @@ const test=require('node:test'),assert=require('node:assert/strict'),express=req
 const legal=require('../../src/config/tico-legal'),register=require('../../src/routes/api/autenticacao');
 const authInput=require('../../src/services/tico-security/auth-input');
 process.env.OTP_SECRET='test-only-legal-secret-123456789';
+const draftRelease={status:'draft',version:'test-draft',effectiveAt:null,documentSetHash:null};
 const release={status:'active',version:'test-legal-1',effectiveAt:'2026-01-01T00:00:00Z',documentSetHash:'a'.repeat(64)};
 const payload={version:release.version,documentSetHash:release.documentSetHash,termsAccepted:true,privacyAcknowledged:true};
 const jid='5511000000000@s.whatsapp.net';
 test('draft never emits a legal receipt; active acceptance is strict, versioned and server-dated',()=>{
- assert.equal(legal.RELEASE.status,'draft');
- assert.deepEqual(legal.validateAcceptance(payload,'registration'),{ok:true,receipt:null});
+ assert.equal(draftRelease.status,'draft');
+ assert.deepEqual(legal.validateAcceptance(payload,'registration',draftRelease),{ok:true,receipt:null});
  for(const invalid of [null,[],{}, {...payload,termsAccepted:'true'}, {...payload,privacyAcknowledged:false}, {...payload,acceptedAt:'forged'}, {...payload,commercialAccepted:true}])assert.equal(legal.validateAcceptance(invalid,'registration',release).ok,false);
  assert.equal(legal.validateAcceptance({...payload,version:'old'},'registration',release).status,409);
  assert.equal(legal.validateAcceptance({...payload,documentSetHash:'b'.repeat(64)},'registration',release).status,409);
@@ -54,7 +55,7 @@ test('active registration does not consume OTP before acceptance and records rec
  assert.equal((await f.req('/user/legal',payload,'normal')).status,200);assert.equal(f.writes,1);
 });
 test('public manifest has no private data; review mode never fabricates an acceptance',async t=>{
- const f=fixture(t,legal.RELEASE);const result=await f.req('/legal/documents');assert.equal(result.status,200);assert.equal(result.body.status,'draft');assert.match(result.cache,/no-store/);
+ const f=fixture(t,draftRelease);const result=await f.req('/legal/documents');assert.equal(result.status,200);assert.equal(result.body.status,'draft');assert.match(result.cache,/no-store/);
  assert.equal((await f.req('/user/legal',payload,'normal')).status,409);assert.equal(f.writes,0);
  const created=await f.req('/auth/cadastrar',{...signup,legalAcceptance:payload});assert.equal(created.status,200);assert.equal(f.account.legalAcceptances,undefined);
 });

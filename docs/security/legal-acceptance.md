@@ -2,7 +2,7 @@
 
 ## Situação atual
 
-A versão **0.5** é uma versão local sem vigência, sem vigência. O site demonstra o fluxo com caixas de leitura/concordância separadas e sem seleção prévia. Nenhum aceite jurídico de uma minuta é persistido. Não ativar em produção antes de validar identificação do fornecedor/controlador, contato, retenção, salvaguardas etárias, oferta comercial e revisão jurídica.
+A versão **1.0** foi aprovada pelo responsável em 28/12/2026 e está configurada como ativa no código, com arquivo e hash verificáveis. A API principal do bot permanece desligada no Render por decisão expressa de Felipe; a obrigatoriedade de aceite no servidor só será operacional quando a versão atualizada do bot estiver em execução. A aprovação editorial não equivale a uma declaração de conformidade legal integral.
 
 ## Contrato único
 

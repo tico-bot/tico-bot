@@ -61,3 +61,7 @@
 - Incidentes: https://www.gov.br/anpd/pt-br/anpd/canais_atendimento/agente-de-tratamento/comunicado-de-incidente-de-seguranca-cis
 
 Este checklist é documentação técnica e de preparação, não parecer jurídico nem declaração de conformidade.
+
+## Atualização posterior à revisão
+
+Em 28/12/2026 o responsável autorizou a ativação da versão 1.0 e a publicação do site. Os textos foram ajustados para descrever controles efetivamente existentes, sem presumir aferição etária universal ou prazos de descarte não implementados. As demais recomendações jurídicas e operacionais continuam registradas acima. O responsável solicitou manter o bot principal desligado no Render; não alterar seu estado até nova autorização.
