@@ -1,14 +1,22 @@
 'use strict';
 
-const { obterTecnicasDaEspecie } = require('../../../config/tico-creatures/tecnicas');
+const { criarMaterializadorCriaturas } = require('./persistencia-criaturas');
 
-function criarPersistenciaEncontros({ EncounterModel, CreatureModel, lerDocumento }) {
+function criarPersistenciaEncontros({ EncounterModel, CreatureModel, lerDocumento, session = null }) {
+  const read = query => lerDocumento(session ? query.session(session) : query);
+  const options = { returnDocument: 'after', runValidators: true, ...(session ? {session} : {}) };
+  async function encontrarPorPedido(groupId, requestId) {
+    return read(EncounterModel.findOne({ groupId, 'attempts.requestId': requestId }));
+  }
+  async function encontrarEventoRecente(groupId, habitatId, desde) {
+    return read(EncounterModel.findOne({ groupId, habitatId, encounteredAt: { $gte: desde } }));
+  }
   async function encontrarAtivo(groupId) {
-    return lerDocumento(EncounterModel.findOne({ groupId, activeSlot: true }));
+    return read(EncounterModel.findOne({ groupId, activeSlot: true }));
   }
 
   async function encontrarPorId(encounterId, groupId) {
-    return lerDocumento(EncounterModel.findOne({ encounterId, groupId }));
+    return read(EncounterModel.findOne({ encounterId, groupId }));
   }
 
   async function encontrarUltimo(groupId) {
@@ -16,7 +24,7 @@ function criarPersistenciaEncontros({ EncounterModel, CreatureModel, lerDocument
     if (consulta && typeof consulta.sort === 'function') {
       consulta.sort({ createdAt: -1, _id: -1 });
     }
-    return lerDocumento(consulta);
+    return read(consulta);
   }
 
   async function expirarEncontro(encontro, agoraData) {
@@ -42,7 +50,7 @@ function criarPersistenciaEncontros({ EncounterModel, CreatureModel, lerDocument
           reservedRoll: 1,
         },
       },
-      { returnDocument: 'after', runValidators: true }
+      options
     );
     return null;
   }
@@ -73,41 +81,22 @@ function criarPersistenciaEncontros({ EncounterModel, CreatureModel, lerDocument
           reservedRoll: 1,
         },
       },
-      { returnDocument: 'after', runValidators: true }
+      options
     );
   }
 
+  const materializador = criarMaterializadorCriaturas({CreatureModel,session});
   async function garantirCriaturaCapturada(encontro) {
-    const filtro = { encounterId: encontro.encounterId };
-    const existente = await lerDocumento(CreatureModel.findOne(filtro));
-    if (existente) return existente;
-
-    const tecnicasIniciais = obterTecnicasDaEspecie(encontro.speciesId)
-      .map(tecnica => tecnica.moveId);
-    const novaCriatura = {
-      creatureId: encontro.capturedCreatureId,
-      encounterId: encontro.encounterId,
-      speciesId: encontro.speciesId,
-      ownerKey: encontro.capturedBy,
-      groupId: encontro.groupId,
-      acquisitionMethod: 'CAPTURE',
-      capturedAt: encontro.capturedAt,
-      habitatId: encontro.habitatId,
-      learnedTechniqueIds: tecnicasIniciais,
-      equippedTechniqueIds: tecnicasIniciais,
-    };
-
-    try {
-      return await CreatureModel.create(novaCriatura);
-    } catch (error) {
-      if (error?.code !== 11000) throw error;
-      const concorrente = await lerDocumento(CreatureModel.findOne(filtro));
-      if (concorrente) return concorrente;
-      throw error;
-    }
+    return materializador.garantir({encounterId:encontro.encounterId},{
+      creatureId:encontro.capturedCreatureId, encounterId:encontro.encounterId,
+      speciesId:encontro.speciesId, ownerKey:encontro.capturedBy, groupId:encontro.groupId,
+      acquisitionMethod:'CAPTURE', capturedAt:encontro.capturedAt, habitatId:encontro.habitatId,
+    });
   }
 
   return {
+    encontrarPorPedido,
+    encontrarEventoRecente,
     encontrarAtivo,
     encontrarPorId,
     encontrarUltimo,

@@ -1,9 +1,12 @@
 'use strict';
 
+const { fold } = require('../../utils/formatting/text-search');
+
 // Catálogo inicial de Tico Creatures.
-// Os nomes, atributos e IDs continuam como proposta 0.1 até aprovação final.
+// Catálogo visual 1.0: IDs e regras originais preservados; ativação e balanceamento de produção permanecem condicionados ao piloto.
 // Este módulo é estático: não acede ao MongoDB, WhatsApp ou ao Tico Pets.
 
+const VERSAO_CATALOGO = '1.0';
 const ORCAMENTO_ATRIBUTOS = 200;
 
 const AFINIDADES = Object.freeze([
@@ -49,7 +52,7 @@ const ESPECIES = [
       name: 'Brasa Guardada',
       concept: 'Concentra calor antes de libertar um ataque mais intenso.',
     },
-    assetKey: null,
+    assetKey: 'tc_chama_cendril.png',
   },
   {
     speciesId: 'tc_chama_fulgorim',
@@ -67,7 +70,7 @@ const ESPECIES = [
       name: 'Pó de Cinza',
       concept: 'Espalha partículas quentes que dificultam a ação adversária.',
     },
-    assetKey: null,
+    assetKey: 'tc_chama_fulgorim.png',
   },
   {
     speciesId: 'tc_mare_lutrim',
@@ -85,7 +88,7 @@ const ESPECIES = [
       name: 'Correnteza',
       concept: 'Usa o fluxo ao redor para reposicionar-se e responder.',
     },
-    assetKey: null,
+    assetKey: 'tc_mare_lutrim.png',
   },
   {
     speciesId: 'tc_mare_nacoral',
@@ -103,7 +106,7 @@ const ESPECIES = [
       name: 'Concha de Maré',
       concept: 'Fecha a carapaça e reduz o impacto de uma ameaça.',
     },
-    assetKey: null,
+    assetKey: 'tc_mare_nacoral.png',
   },
   {
     speciesId: 'tc_flora_brotillo',
@@ -121,7 +124,7 @@ const ESPECIES = [
       name: 'Broto Curativo',
       concept: 'Estimula o crescimento vegetal para oferecer suporte.',
     },
-    assetKey: null,
+    assetKey: 'tc_flora_brotillo.png',
   },
   {
     speciesId: 'tc_flora_musgato',
@@ -139,7 +142,7 @@ const ESPECIES = [
       name: 'Véu de Esporos',
       concept: 'Cria uma nuvem natural que altera o ritmo do confronto.',
     },
-    assetKey: null,
+    assetKey: 'tc_flora_musgato.png',
   },
   {
     speciesId: 'tc_pulso_zuneco',
@@ -157,7 +160,7 @@ const ESPECIES = [
       name: 'Estalo Rápido',
       concept: 'Acumula impulso para agir antes do adversário.',
     },
-    assetKey: null,
+    assetKey: 'tc_pulso_zuneco.png',
   },
   {
     speciesId: 'tc_pulso_raiapisco',
@@ -175,7 +178,7 @@ const ESPECIES = [
       name: 'Salto Condutor',
       concept: 'Transforma movimento acumulado numa investida elétrica.',
     },
-    assetKey: null,
+    assetKey: 'tc_pulso_raiapisco.png',
   },
   {
     speciesId: 'tc_sombra_nimbreu',
@@ -193,7 +196,7 @@ const ESPECIES = [
       name: 'Névoa Silenciosa',
       concept: 'Reduz a clareza das intenções e dificulta prever a próxima ação.',
     },
-    assetKey: null,
+    assetKey: 'tc_sombra_nimbreu.png',
   },
   {
     speciesId: 'tc_sombra_umbravox',
@@ -211,7 +214,7 @@ const ESPECIES = [
       name: 'Eco Velado',
       concept: 'Deixa uma manifestação ilusória que interfere na resposta adversária.',
     },
-    assetKey: null,
+    assetKey: 'tc_sombra_umbravox.png',
   },
   {
     speciesId: 'tc_rocha_pedrux',
@@ -229,7 +232,7 @@ const ESPECIES = [
       name: 'Carapaça Compacta',
       concept: 'Concentra a estrutura das placas para suportar impacto.',
     },
-    assetKey: null,
+    assetKey: 'tc_rocha_pedrux.png',
   },
   {
     speciesId: 'tc_rocha_geodino',
@@ -247,7 +250,7 @@ const ESPECIES = [
       name: 'Núcleo Prismático',
       concept: 'Distribui a energia recebida pela carapaça para estabilizar a defesa.',
     },
-    assetKey: null,
+    assetKey: 'tc_rocha_geodino.png',
   },
 ];
 
@@ -266,6 +269,7 @@ function validarCatalogo(especies = CATALOGO_ESPECIES) {
   const ids = new Set();
   const numeros = new Set();
   const habilidades = new Set();
+  const assets = new Set();
   const contagemAfinidades = Object.fromEntries(AFINIDADES.map(item => [item, 0]));
   const contagemRaridades = Object.fromEntries(RARIDADES.map(item => [item, 0]));
 
@@ -293,6 +297,10 @@ function validarCatalogo(especies = CATALOGO_ESPECIES) {
     } else {
       numeros.add(especie.catalogNumber);
     }
+
+    if (especie.assetKey !== especie.speciesId + ".png" || assets.has(especie.assetKey)) {
+      erros.push("Arte inválida ou duplicada em: " + especie.speciesId);
+    } else assets.add(especie.assetKey);
 
     if (!especie.name || typeof especie.name !== 'string') {
       erros.push('Nome ausente em: ' + String(especie.speciesId));
@@ -365,7 +373,31 @@ function obterEspeciePorNumero(catalogNumber) {
   return CATALOGO_ESPECIES.find(especie => especie.catalogNumber === Number(catalogNumber)) || null;
 }
 
+// Pesquisa compartilhada do bestiário e da coleção; não duplica catálogo.
+function normalizarBusca(valor) {
+  return fold(valor).trim();
+}
+
+function buscarEspecies(valor = '') {
+  const termo = normalizarBusca(valor);
+  if (!termo) return CATALOGO_ESPECIES;
+  return CATALOGO_ESPECIES.filter(e => [
+    e.name, e.affinity, e.rarity, e.speciesId, String(e.catalogNumber),
+    ...e.habitatIds.map(id => HABITATS.find(h => h.habitatId === id)?.nome || id),
+  ].some(v => normalizarBusca(v).includes(termo)));
+}
+
+function resolverEspecieExata(valor) {
+  const termo = normalizarBusca(valor);
+  if (/^\d{1,3}$/u.test(termo)) return obterEspeciePorNumero(Number(termo));
+  return CATALOGO_ESPECIES.find(e => normalizarBusca(e.name) === termo || e.speciesId === termo) || null;
+}
+
 module.exports = {
+  VERSAO_CATALOGO,
+  normalizarBusca,
+  buscarEspecies,
+  resolverEspecieExata,
   ORCAMENTO_ATRIBUTOS,
   AFINIDADES,
   RARIDADES,

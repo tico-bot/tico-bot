@@ -117,6 +117,11 @@ function forbiddenIntegration(file, rawSource) {
     source = source.replace("'.background-removal-runtime',", '');
   }
 
+  // O Studio reutiliza somente a função local previamente aprovada, sem novos modelos ou APIs.
+  if (file === 'src/services/tico-media/sticker-studio.js') {
+    source = source.replace("const { removerFundoComIA, removerFundoCorSolida } = require('./background-removal');", '');
+    source = source.replace('(dependencies.removeBackground||removerFundoComIA)(source,{timeout:60000})', '');
+  }
   if (REMBG_PATHS.has(file)) source = source.replace(rembgReference, '');
   if (file === REMOVE_BG_PATH) source = source.replace(removeBgReference, '');
   if (file === CBF_PATH) source = source.replace(/https:\/\/r\.jina\.ai\//gu, '');

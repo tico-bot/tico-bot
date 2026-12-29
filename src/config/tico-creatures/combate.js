@@ -3,6 +3,9 @@
 const catalogo = require('./tecnicas');
 
 const PARAMETROS_PROVISORIOS = Object.freeze({
+  tc_escudo_sereno:Object.freeze({category:'DEFENSE',power:0,priority:3,cooldownTurns:2,effectType:'GUARD',effectPower:55}),
+  tc_onda_impulso:Object.freeze({category:'CONTROL',power:16,priority:0,cooldownTurns:2,effectType:'SLOW',effectDuration:1}),
+  tc_respiro_vital:Object.freeze({category:'SUPPORT',power:0,priority:0,cooldownTurns:3,effectType:'HEAL',effectPower:12}),
   tc_impacto_basico: Object.freeze({
     category: 'OFFENSIVE', power: 20, priority: 0, cooldownTurns: 0,
   }),
@@ -11,26 +14,25 @@ const PARAMETROS_PROVISORIOS = Object.freeze({
     effectType: 'BURN', effectDuration: 2,
   }),
   ability_fulgorim_po_de_cinza: Object.freeze({
-    category: 'CONTROL', power: 20, priority: 0, cooldownTurns: 2,
+    category: 'CONTROL', power: 26, priority: 0, cooldownTurns: 1,
     effectType: 'SLOW', effectDuration: 2,
   }),
   ability_lutrim_correnteza: Object.freeze({
     category: 'OFFENSIVE', power: 24, priority: 1, cooldownTurns: 1,
   }),
   ability_nacoral_concha_de_mare: Object.freeze({
-    category: 'DEFENSE', power: 0, priority: 1, cooldownTurns: 2,
-    effectType: 'GUARD',
+    category:'DEFENSE',power:0,priority:3,cooldownTurns:2,effectType:'GUARD',effectPower:55,
   }),
   ability_brotillo_broto_curativo: Object.freeze({
     category: 'SUPPORT', power: 0, priority: 0, cooldownTurns: 3,
-    effectType: 'HEAL', effectPower: 18,
+    effectType: 'HEAL', effectPower: 28,
   }),
   ability_musgato_veu_de_esporos: Object.freeze({
-    category: 'CONTROL', power: 18, priority: 0, cooldownTurns: 2,
+    category: 'CONTROL', power: 24, priority: 0, cooldownTurns: 2,
     effectType: 'SLOW', effectDuration: 2,
   }),
   ability_zuneco_estalo_rapido: Object.freeze({
-    category: 'OFFENSIVE', power: 22, priority: 2, cooldownTurns: 2,
+    category: 'OFFENSIVE', power: 30, priority: 2, cooldownTurns: 1,
   }),
   ability_raiapisco_salto_condutor: Object.freeze({
     category: 'OFFENSIVE', power: 28, priority: 0, cooldownTurns: 2,
@@ -44,12 +46,10 @@ const PARAMETROS_PROVISORIOS = Object.freeze({
     effectType: 'EXPOSED', effectDuration: 1,
   }),
   ability_pedrux_carapaca_compacta: Object.freeze({
-    category: 'DEFENSE', power: 0, priority: 1, cooldownTurns: 2,
-    effectType: 'GUARD',
+    category:'DEFENSE',power:0,priority:3,cooldownTurns:2,effectType:'GUARD',effectPower:55,
   }),
   ability_geodino_nucleo_prismatico: Object.freeze({
-    category: 'DEFENSE', power: 0, priority: 1, cooldownTurns: 2,
-    effectType: 'GUARD',
+    category:'DEFENSE',power:0,priority:3,cooldownTurns:2,effectType:'GUARD',effectPower:55,
   }),
 });
 

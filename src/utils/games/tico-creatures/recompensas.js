@@ -2,12 +2,16 @@
 
 const crypto = require('node:crypto');
 const { normalizarJidUsuario } = require('../../identity');
+const { TZ, hojeStr } = require('../../tempo');
+const { lerDocumento, filtroRevisao } = require('./contexto');
 const { nivelPorXp } = require('./progressao');
+const {obterTecnicasDaEspecie}=require('../../../config/tico-creatures/tecnicas');
 
 const MAX_RESGATES_TREINO_DIA = 2;
 const MAX_TENTATIVAS_CAS = 12;
 const RECOMPENSA_XP_TREINO = 35;
-const ZONA_DIARIA = 'America/Sao_Paulo';
+const RECOMPENSA_XP_BATALHA=15,MAX_RESGATES_BATALHA_DIA=1,MAX_RESGATES_EXPEDICAO_DIA=1,MAX_XP_EXPEDICAO=20;
+const ZONA_DIARIA = TZ;
 
 function dataSegura(valor) {
   const data = valor instanceof Date ? new Date(valor.getTime()) : new Date(valor);
@@ -16,14 +20,7 @@ function dataSegura(valor) {
 }
 
 function obterPeriodoDiario(data) {
-  const partes = new Intl.DateTimeFormat('en-CA', {
-    timeZone: ZONA_DIARIA,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(data);
-  const valores = Object.fromEntries(partes.map(item => [item.type, item.value]));
-  return valores.year + '-' + valores.month + '-' + valores.day;
+  return hojeStr(data);
 }
 
 function criarRewardId({ sourceType, sourceId, ownerKey, groupId, creatureId, rewardType }) {
@@ -39,6 +36,7 @@ function criarMotorRecompensas({
   CreatureModel,
   RewardModel,
   agora = () => new Date(),
+  reserveOwnership = require('./propriedade').comReservaPropriedade,
 } = {}) {
   if (!CreatureModel || !RewardModel) {
     throw new TypeError('Os modelos Creature e CreatureRewardLedger são obrigatórios.');
@@ -48,15 +46,16 @@ function criarMotorRecompensas({
     return dataSegura(agora());
   }
 
-  async function reservarSlotTreino({
+  async function reservarSlot({
     sourceId,
     ownerKey,
     groupId,
     creatureId,
     periodKey,
+    trainingFocus=null, sourceType='TRAINING', amount=RECOMPENSA_XP_TREINO, limit=MAX_RESGATES_TREINO_DIA,
   }) {
     const rewardId = criarRewardId({
-      sourceType: 'TRAINING',
+      sourceType,
       sourceId,
       ownerKey,
       groupId,
@@ -66,21 +65,25 @@ function criarMotorRecompensas({
     const existente = await lerDocumento(RewardModel.findOne({ rewardId }));
     if (existente) return { status: 'EXISTING', reward: existente };
 
-    for (let slot = 1; slot <= MAX_RESGATES_TREINO_DIA; slot++) {
+    for (let slot = 1; slot <= limit; slot++) {
       try {
-        const reward = await RewardModel.create({
+        const reward = await reserveOwnership([{ ownerKey, groupId, creatureId }], async session => {
+          const payload = {
           rewardId,
-          sourceType: 'TRAINING',
+          sourceType,
           sourceId,
           rewardType: 'CREATURE_XP',
           ownerKey,
           groupId,
           creatureId,
-          amount: RECOMPENSA_XP_TREINO,
+          amount,
           periodKey,
+          trainingFocus,
           periodSlot: slot,
           status: 'PENDING',
           createdAt: obterAgora(),
+        };
+          return session ? (await RewardModel.create([payload], { session }))[0] : RewardModel.create(payload);
         });
         return { status: 'RESERVED', reward };
       } catch (error) {
@@ -143,17 +146,20 @@ function criarMotorRecompensas({
       const revisao = Number.isSafeInteger(criatura.progressionRevision)
         ? criatura.progressionRevision
         : 0;
+      const novoNivel=nivelPorXp(xpAtual);
+      const learned=[...new Set([...(criatura.learnedTechniqueIds||[]),...obterTecnicasDaEspecie(criatura.speciesId,novoNivel).map(t=>t.moveId)])];
+      const training=recompensa.sourceType==='TRAINING';
       const atualizado = await lerDocumento(CreatureModel.findOneAndUpdate(
         {
           creatureId: recompensa.creatureId,
           ownerKey: recompensa.ownerKey,
           groupId: recompensa.groupId,
           xp: xpAnterior,
-          progressionRevision: (revisao === 0 ? { $in: [0, null] } : revisao),
+          progressionRevision: filtroRevisao(revisao),
           xpRewardReceipts: { $ne: recompensa.rewardId },
         },
         {
-          $set: { xp: xpAtual, level: nivelPorXp(xpAtual) },
+          $set: { xp: xpAtual, level: novoNivel, learnedTechniqueIds:learned, ...(training?{bond:Math.min(100,(Number(criatura.bond)||0)+2),...(recompensa.trainingFocus?{trainingFocus:recompensa.trainingFocus}:{})}:{}) },
           $addToSet: { xpRewardReceipts: recompensa.rewardId },
           $inc: { progressionRevision: 1 },
         },
@@ -175,8 +181,16 @@ function criarMotorRecompensas({
   }
 
   async function aplicarRecompensaXp(recompensa) {
+    // O ledger persistido (não um DTO ou valor do cliente) é a fonte de verdade.
+    const rewardId = recompensa?.rewardId;
+    if (typeof rewardId !== 'string' || !rewardId) return { status: 'REWARD_NOT_FOUND' };
     try {
-      const xp = await aplicarReciboXp(recompensa);
+      const registro = await lerDocumento(RewardModel.findOne({ rewardId }));
+      if (!registro) return { status: 'REWARD_NOT_FOUND' };
+      if (registro.rewardType !== 'CREATURE_XP' || !Number.isSafeInteger(registro.amount) || registro.amount <= 0 ||
+          registro.ownerKey !== recompensa.ownerKey || registro.groupId !== recompensa.groupId ||
+          registro.creatureId !== recompensa.creatureId) return { status: 'REWARD_INVALID' };
+      const xp = await aplicarReciboXp(registro);
       if (!['APPLIED', 'ALREADY_APPLIED'].includes(xp.status)) {
         return { status: xp.status, xp };
       }
@@ -191,16 +205,20 @@ function criarMotorRecompensas({
     }
   }
 
-  return { reservarSlotTreino, aplicarRecompensaXp };
-}
-
-async function lerDocumento(consulta) {
-  return consulta && typeof consulta.lean === 'function' ? consulta.lean() : consulta;
+  // Parâmetros de recompensa definidos exclusivamente pelo servidor.
+  const reservarSlotTreino=({sourceId,ownerKey,groupId,creatureId,periodKey,trainingFocus=null})=>reservarSlot({sourceId,ownerKey,groupId,creatureId,periodKey,trainingFocus});
+  const reservarSlotBatalha=({sourceId,ownerKey,groupId,creatureId,finishedAt})=>reservarSlot({sourceId,ownerKey,groupId,creatureId,periodKey:obterPeriodoDiario(dataSegura(finishedAt)),sourceType:'BATTLE',amount:RECOMPENSA_XP_BATALHA,limit:MAX_RESGATES_BATALHA_DIA});
+  const reservarSlotExpedicao=({sourceId,ownerKey,groupId,creatureId,periodKey,amount})=>{
+    if(!Number.isSafeInteger(amount)||amount<1||amount>MAX_XP_EXPEDICAO||!/^\d{4}-\d{2}-\d{2}$/u.test(periodKey))throw Error('Recompensa de expedição inválida');
+    return reservarSlot({sourceId,ownerKey,groupId,creatureId,periodKey,sourceType:'EXPEDITION',amount,limit:MAX_RESGATES_EXPEDICAO_DIA});
+  };
+  return { reservarSlotTreino, reservarSlotBatalha, reservarSlotExpedicao, aplicarRecompensaXp };
 }
 
 module.exports = {
   MAX_RESGATES_TREINO_DIA,
   RECOMPENSA_XP_TREINO,
+  RECOMPENSA_XP_BATALHA,MAX_RESGATES_BATALHA_DIA,MAX_RESGATES_EXPEDICAO_DIA,MAX_XP_EXPEDICAO,
   ZONA_DIARIA,
   obterPeriodoDiario,
   criarRewardId,

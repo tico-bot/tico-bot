@@ -16,6 +16,7 @@ const rewardLedgerSchema = new mongoose.Schema({
   creatureId: { type: String, required: true, trim: true },
   amount: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
   periodKey: { type: String, default: null, trim: true },
+  trainingFocus: {type:String,enum:[null,"potencia","guarda","mobilidade","equilibrio"],default:null},
   periodSlot: { type: Number, default: null, min: 1, max: 2, validate: Number.isInteger },
   status: {
     type: String,
@@ -44,6 +45,8 @@ rewardLedgerSchema.index(
     name: 'training_daily_claim_slots',
   }
 );
+rewardLedgerSchema.index({ownerKey:1,groupId:1,sourceType:1,periodKey:1,periodSlot:1},{unique:true,partialFilterExpression:{sourceType:'BATTLE'},name:'battle_daily_claim_slots'});
+rewardLedgerSchema.index({ownerKey:1,groupId:1,sourceType:1,periodKey:1,periodSlot:1},{unique:true,partialFilterExpression:{sourceType:'EXPEDITION'},name:'expedition_daily_claim_slots'});
 rewardLedgerSchema.index({ creatureId: 1, status: 1, createdAt: -1 });
 
 module.exports = mongoose.models.TicoCreatureRewardLedger ||

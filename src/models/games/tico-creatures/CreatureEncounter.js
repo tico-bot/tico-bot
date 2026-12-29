@@ -4,16 +4,13 @@ const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const { CATALOGO_ESPECIES, HABITATS } = require('../../../config/tico-creatures/catalogo');
 
-const MAX_TENTATIVAS = 3;
-const HABITATS_REGULARES = HABITATS
-  .filter(habitat => habitat.habitatId !== 'ruinas-do-eco')
-  .map(habitat => habitat.habitatId);
+const { MAX_TENTATIVAS, INSTRUMENTOS, HABITAT_ESPECIAL } = require("../../../utils/games/tico-creatures/regras-encontros");
 
 const tentativaSchema = new mongoose.Schema({
   attemptId: { type: String, required: true, trim: true },
   requestId: { type: String, required: true, trim: true, maxlength: 128 },
   ownerKey: { type: String, required: true, trim: true, lowercase: true },
-  instrument: { type: String, required: true, enum: ['NONE'], default: 'NONE' },
+  instrument: { type: String, required: true, enum: Object.keys(INSTRUMENTOS), default: 'NONE' },
   chance: { type: Number, required: true, min: 5, max: 95, validate: Number.isInteger },
   roll: { type: Number, required: true, min: 1, max: 100, validate: Number.isInteger },
   result: { type: String, required: true, enum: ['SUCCESS', 'FAILED'] },
@@ -42,8 +39,9 @@ const encounterSchema = new mongoose.Schema({
   habitatId: {
     type: String,
     required: true,
-    enum: HABITATS_REGULARES,
+    enum: HABITATS.map(h => h.habitatId),
   },
+  source: { type: String, enum: ["MANUAL","AUTO","EVENT"], default: "MANUAL" },
   speciesId: {
     type: String,
     required: true,
@@ -104,8 +102,10 @@ encounterSchema.index(
 );
 encounterSchema.index({ groupId: 1, status: 1, createdAt: -1 });
 encounterSchema.index({ expiresAt: 1, status: 1 });
+encounterSchema.index({ groupId: 1, 'attempts.requestId': 1 }, { unique: true, partialFilterExpression: { 'attempts.requestId': { $type: 'string' } }, name: 'unique_capture_request_in_group' });
 
 encounterSchema.pre('validate', function () {
+  if ((this.habitatId === HABITAT_ESPECIAL) !== (this.source === "EVENT")) this.invalidate("habitatId", "Ruínas do Eco são exclusivas de evento.");
   const especie = CATALOGO_ESPECIES.find(item => item.speciesId === this.speciesId);
   if (especie && !especie.habitatIds.includes(this.habitatId)) {
     this.invalidate('habitatId', 'A espécie não pertence ao habitat indicado.');

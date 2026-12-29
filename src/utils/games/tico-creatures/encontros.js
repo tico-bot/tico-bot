@@ -1,14 +1,18 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const mongoose = require('mongoose');
+const { criarServicoKit } = require('./kit-captura');
+const {executarTransacao}=require('./transacao');
 const catalogo = require('../../../config/tico-creatures/catalogo');
-const { normalizarJidUsuario } = require('../../identity');
+const { normalizarGroupId, normalizarContexto, lerDocumento } = require('./contexto');
 const Creature = require('../../../models/games/tico-creatures/Creature');
 const CreatureEncounter = require('../../../models/games/tico-creatures/CreatureEncounter');
 const { criarPersistenciaEncontros } = require('./persistencia-encontros');
 
 const {
   MAX_TENTATIVAS,
+  INSTRUMENTOS, HABITAT_ESPECIAL, INTERVALO_EVENTO_MS,
   DURACAO_ENCONTRO_MS,
   INTERVALO_SPAWN_MS,
   DURACAO_RESERVA_MS,
@@ -22,19 +26,9 @@ const {
 } = require('./regras-encontros');
 
 function normalizarGrupo(groupId) {
-  const grupo = typeof groupId === 'string' ? groupId.trim().toLowerCase() : '';
-  if (!grupo.endsWith('@g.us')) throw new TypeError('É necessário informar um grupo válido.');
+  const grupo = normalizarGroupId(groupId);
+  if (!grupo) throw new TypeError('É necessário informar um grupo válido.');
   return grupo;
-}
-
-function normalizarProprietario(ownerKey) {
-  const owner = normalizarJidUsuario(ownerKey);
-  if (!owner) throw new TypeError('É necessário identificar o explorador.');
-  return owner;
-}
-
-function lerDocumento(consulta) {
-  return consulta && typeof consulta.lean === 'function' ? consulta.lean() : consulta;
 }
 
 function criarSistemaEncontros({
@@ -44,7 +38,11 @@ function criarSistemaEncontros({
   random = Math.random,
   uuid = crypto.randomUUID,
   isEnabled = () => true,
+  kit = criarServicoKit({ agora, isEnabled }),
+  startSession = () => mongoose.startSession(),
+  session = null,
 } = {}) {
+  const updateOptions = { returnDocument: "after", runValidators: true, ...(session ? { session } : {}) };
   function obterAgora() {
     const valor = agora();
     const data = valor instanceof Date ? new Date(valor.getTime()) : new Date(valor);
@@ -55,15 +53,17 @@ function criarSistemaEncontros({
   const {
     encontrarAtivo,
     encontrarPorId,
+    encontrarPorPedido,
+    encontrarEventoRecente,
     encontrarUltimo,
     expirarEncontro,
     libertarReservaExpirada,
     garantirCriaturaCapturada,
-  } = criarPersistenciaEncontros({ EncounterModel, CreatureModel, lerDocumento });
+  } = criarPersistenciaEncontros({ EncounterModel, CreatureModel, lerDocumento, session });
 
   async function consultarEncontro(groupId) {
     const grupo = normalizarGrupo(groupId);
-    if (!isEnabled(grupo)) return null;
+    if ((await isEnabled(grupo)) !== true) return null;
     const agoraData = obterAgora();
     let encontro = await encontrarAtivo(grupo);
     if (!encontro) {
@@ -82,9 +82,9 @@ function criarSistemaEncontros({
     return encontro || await encontrarAtivo(grupo);
   }
 
-  async function criarEncontro(groupId) {
+  async function criarEncontro(groupId, { habitatId = null, source = "MANUAL" } = {}) {
     const grupo = normalizarGrupo(groupId);
-    if (!isEnabled(grupo)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(grupo)) !== true) return { status: 'FEATURE_DISABLED' };
     const agoraData = obterAgora();
 
     let ativo = await encontrarAtivo(grupo);
@@ -95,19 +95,23 @@ function criarSistemaEncontros({
 
     const ultimo = await encontrarUltimo(grupo);
     if (ultimo?.status === 'CAPTURED') await garantirCriaturaCapturada(ultimo);
-    const ultimaCriacao = ultimo?.createdAt || ultimo?.encounteredAt;
+    const ultimaCriacao = ultimo?.encounteredAt || ultimo?.createdAt;
     if (ultimaCriacao && agoraData.getTime() - new Date(ultimaCriacao).getTime() < INTERVALO_SPAWN_MS) {
       const restanteMs = INTERVALO_SPAWN_MS - (agoraData.getTime() - new Date(ultimaCriacao).getTime());
       return { status: 'COOLDOWN', remainingMs: Math.max(0, restanteMs), encounter: null };
     }
 
-    const habitat = proximoHabitat(ultimo?.habitatId).habitatId;
-    const especie = selecionarEspecieParaHabitat(habitat, random);
+    if (!['MANUAL','AUTO','EVENT'].includes(source)) return {status:'INVALID_HABITAT'};
+    const habitat = habitatId || proximoHabitat(ultimo?.habitatId).habitatId;
+    if (!catalogo.HABITATS.some(h => h.habitatId === habitat) || (habitat === HABITAT_ESPECIAL) !== (source === 'EVENT')) return { status: 'INVALID_HABITAT' };
+    if (source === 'EVENT' && await encontrarEventoRecente(grupo, habitat, new Date(agoraData.getTime()-INTERVALO_EVENTO_MS))) return {status:'EVENT_COOLDOWN'};
+    const especie = selecionarEspecieParaHabitat(habitat, random, { especial: source === 'EVENT' });
     const encounterId = uuid();
     const dados = {
       encounterId,
       groupId: grupo,
       habitatId: habitat,
+      source,
       speciesId: especie.speciesId,
       status: 'ACTIVE',
       activeSlot: true,
@@ -131,24 +135,40 @@ function criarSistemaEncontros({
 
   async function sintonizar({ encounterId, groupId, ownerKey, requestId, instrument = 'NONE' }) {
     const grupo = normalizarGrupo(groupId);
-    if (!isEnabled(grupo)) return { status: 'FEATURE_DISABLED' };
-    const owner = normalizarProprietario(ownerKey);
+    if ((await isEnabled(grupo)) !== true) return { status: 'FEATURE_DISABLED' };
+    const { ownerKey: owner } = normalizarContexto(ownerKey, grupo);
     const idEncontro = String(encounterId || '').trim();
     const pedido = String(requestId || '').trim().slice(0, 128);
     if (!idEncontro || !pedido) throw new TypeError('O encontro e a mensagem de origem são obrigatórios.');
-    if (instrument !== 'NONE') {
-      return { status: 'INSTRUMENT_UNAVAILABLE' };
+    if (!Object.hasOwn(INSTRUMENTOS, instrument)) return { status: 'INSTRUMENT_UNAVAILABLE' };
+    if (instrument !== 'NONE' && !session) {
+      // O mesmo motor é executado dentro da transação de inventário. Nada é
+      // debitado em Mongo standalone, e a sintonia livre continua disponível.
+      try {
+        return await executarTransacao(async txn=>{
+          const executor = criarSistemaEncontros({ EncounterModel, CreatureModel, agora, random, uuid, isEnabled, kit, startSession, session: txn });
+          return executor.sintonizar({ encounterId: idEncontro, groupId: grupo, ownerKey: owner, requestId: pedido, instrument });
+        },startSession);
+      } catch(error) {
+        if (error?.code === 'NO_CAPTURE_ITEM') return {status:'INSUFFICIENT_ITEM'};
+        if (error?.code === 'CAPTURE_ABORTED') return {status:'RESERVATION_LOST'};
+        if (error?.code==='TRANSACTION_UNAVAILABLE') return {status:'INSTRUMENT_UNAVAILABLE'};
+        throw error;
+      }
     }
 
     const agoraData = obterAgora();
-    let encontro = await encontrarPorId(idEncontro, grupo);
+    // Recibo único no grupo: uma mensagem antiga não pode capturar um encontro novo.
+    let encontro = await encontrarPorPedido(grupo,pedido) || await encontrarPorId(idEncontro, grupo);
     if (!encontro) return { status: 'NOT_FOUND' };
 
     const tentativaAnterior = (encontro.attempts || []).find(item => item.requestId === pedido);
     if (tentativaAnterior) {
+      if (tentativaAnterior.ownerKey !== owner) return { status: 'REQUEST_CONFLICT' };
       let creature = null;
       if (tentativaAnterior.result === 'SUCCESS' && encontro.status === 'CAPTURED') {
-        creature = await garantirCriaturaCapturada(encontro);
+        try { creature = await garantirCriaturaCapturada(encontro); }
+        catch (error) { if(session) throw error; return { status: 'CAPTURED_PENDING', encounter: encontro, error }; }
       }
       return {
         status: 'REPLAYED',
@@ -221,7 +241,7 @@ function criarSistemaEncontros({
           reservedRoll: roll,
         },
       },
-      { returnDocument: 'after', runValidators: true }
+      updateOptions
     );
 
     if (!reservada) {
@@ -249,13 +269,18 @@ function criarSistemaEncontros({
       return { status: 'UNAVAILABLE', encounter: estadoAtual };
     }
 
+    if (instrument !== 'NONE' && !await kit.consumir({ownerKey:owner,groupId:grupo}, instrument, session)) {
+      const error = new Error('Esfera insuficiente');
+      error.code = 'NO_CAPTURE_ITEM';
+      throw error;
+    }
     const sucesso = Number(reservada.reservedRoll) <= Number(reservada.reservedChance);
     const criaturaId = sucesso ? uuid() : null;
     const tentativa = {
       attemptId: uuid(),
       requestId: pedido,
       ownerKey: owner,
-      instrument: 'NONE',
+      instrument,
       chance: Number(reservada.reservedChance),
       roll: Number(reservada.reservedRoll),
       result: sucesso ? 'SUCCESS' : 'FAILED',
@@ -298,10 +323,11 @@ function criarSistemaEncontros({
         expiresAt: { $gt: obterAgora() },
       },
       atualizacao,
-      { returnDocument: 'after', runValidators: true }
+      updateOptions
     );
 
     if (!finalizado) {
+      if(session){const e=Error('Reserva perdida');e.code='CAPTURE_ABORTED';throw e;}
       return { status: 'RESERVATION_LOST', encounter: await encontrarPorId(idEncontro, grupo) };
     }
 
@@ -318,6 +344,7 @@ function criarSistemaEncontros({
       const creature = await garantirCriaturaCapturada(finalizado);
       return { status: 'CAPTURED', encounter: finalizado, attempt: tentativa, creature };
     } catch (error) {
+      if(session) throw error;
       return { status: 'CAPTURED_PENDING', encounter: finalizado, attempt: tentativa, error };
     }
   }

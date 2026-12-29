@@ -1,0 +1,11 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {ITENS,ROTAS,LIMITE_COMPRA}=require('../../../../src/config/tico-creatures/economia');
+const {criarServicoEconomia,reciboEconomia}=require('../../../../src/utils/games/tico-creatures/economia');
+const {criarServicoExpedicoes}=require('../../../../src/utils/games/tico-creatures/expedicoes');
+const {executarTransacao}=require('../../../../src/utils/games/tico-creatures/transacao');
+const ctx={ownerKey:'5511999999999@s.whatsapp.net',groupId:'grupo@g.us'};
+test('catálogo estático possui preços inteiros, rotas de recompensa conhecida e limites',()=>{for(const item of Object.values(ITENS))assert.ok(Number.isSafeInteger(item.preco)&&item.preco>0);for(const r of Object.values(ROTAS)){assert.ok(Object.hasOwn(ITENS,r.itemId));assert.ok(r.xp<=20&&r.minutos>=30);}assert.equal(LIMITE_COMPRA,10);});
+test('recibo vincula identidade, grupo e mensagem, rejeita ausência',()=>{const a=reciboEconomia(ctx,'msg');assert.match(a,/^[0-9a-f]{64}$/);assert.notEqual(a,reciboEconomia({...ctx,groupId:'other@g.us'},'msg'));assert.equal(a,reciboEconomia(ctx,'msg'));assert.equal(reciboEconomia(ctx,''),null);});
+test('gate desligado e parâmetros inválidos nunca tocam no banco',async()=>{const svc=criarServicoEconomia({isEnabled:()=>false,ReceiptModel:{findOne(){throw Error('DB não autorizado')}}});assert.equal((await svc.comprarItem(ctx,{itemId:'iris',quantity:1,requestId:'x'})).status,'FEATURE_DISABLED');assert.equal((await svc.comprarItem(ctx,{itemId:'constructor',quantity:1,requestId:'x'})).status,'INVALID_ITEM');assert.equal((await svc.comprarItem(ctx,{itemId:'iris',quantity:1.5,requestId:'x'})).status,'INVALID_ITEM');const exp=criarServicoExpedicoes({ reserveOwnership: async (_targets, callback) => callback(null),isEnabled:()=>false});assert.equal((await exp.iniciar(ctx,{routeId:'bosque',creatureId:'x',requestId:'x'})).status,'FEATURE_DISABLED');});
+test('transação obrigatória falha fechada em standalone e encerra sessão',async()=>{let ended=0;await assert.rejects(executarTransacao(async()=>{throw Error('não deve executar')},async()=>({withTransaction:async()=>{throw Error('Transaction numbers are only allowed on a replica set member')},endSession:async()=>{ended++}})),e=>e.code==='TRANSACTION_UNAVAILABLE');assert.equal(ended,1);});

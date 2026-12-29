@@ -6,4 +6,6 @@ module.exports = {
   ...require('./treino'),
   ...require('./equipa-tecnicas'),
   ...require('./batalha'),
+  ...require('./cuidados'),
+  ...require('./economia'),
 };

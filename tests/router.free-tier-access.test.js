@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/group-moderation-store').install();
 
 process.env.TICO_TEST_MODE = '1';
 
@@ -210,6 +211,14 @@ test('grupo grátis usa o menu Básico e executa apenas o catálogo permitido', 
     });
     assert.equal(soundStickerCalls.length, 2, '!sa25 deve chegar ao handler pelo roteador');
     assert.equal(soundStickerCalls[1][6], 'long25', '!sa25 deve selecionar o modo experimental de 25 segundos');
+
+    await router.handleMessage(sock, {
+      key: { remoteJid: privateAudio, fromMe: false, id: 'sa15-route' },
+      message: { conversation: '/sa15' },
+      pushName: 'Teste',
+    });
+    assert.equal(soundStickerCalls.length, 3, '/sa15 deve chegar ao handler pelo roteador');
+    assert.equal(soundStickerCalls[2][6], 'long15');
 
     const groupSticker = '120363000000000103@g.us';
     invalidateGroupAccessCache(groupSticker);

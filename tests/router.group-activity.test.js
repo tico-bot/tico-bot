@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/group-moderation-store').install();
 
 process.env.TICO_TEST_MODE = '1';
 
@@ -127,4 +128,27 @@ test('router registra comando na categoria própria, sem somá-lo às mensagens'
     interactions: 0,
     other: 0,
   });
+});
+
+test('roteador emite uma métrica por evento de grupo, sem alterar o contador legado',async t=>{
+ const util=require('../src/handlers/utilidade'),Wallet=require('../src/models/CarteiraGrupo');
+ const group='120363000000009876@g.us',sender='5511990012345@s.whatsapp.net',key=group+'|'+sender,records=[];
+ const maps=[[persistence.groupActivityCount,key],[persistence.groupMsgCount,key],[persistence.msgCount,sender],[persistence.groupCmdCount,key],[persistence.cmdCount,sender]];
+ const previous=maps.map(([map,id])=>map.get(id));t.after(()=>maps.forEach(([map,id],i)=>previous[i]===undefined?map.delete(id):map.set(id,previous[i])));
+ t.mock.method(GrupoConfig,'findOne',()=>({select(){return this;},lean:async()=>null}));
+ t.mock.method(Usuario,'findOne',()=>({select(){return this;},lean:async()=>null}));
+ t.mock.method(Usuario,'updateOne',async()=>({}));t.mock.method(Usuario,'findOneAndUpdate',async()=>null);
+ t.mock.method(Wallet,'incrementarMensagem',async()=>null);
+ t.mock.method(Subscription,'findOne',async()=>null);
+ let fail=false;t.mock.method(util,'handlePerfil',async()=>{if(fail)throw Error('fixture handler error');});
+ const sock={sendMessage:async()=>({}),groupMetadata:async()=>({participants:[]})},context={statisticsRecorder:async event=>records.push(event)};
+ const message=(body,id=randomUUID(),chat=group)=>({key:{remoteJid:chat,participant:chat===group?sender:undefined,id,fromMe:false},messageTimestamp:Math.floor(Date.now()/1000),pushName:'Teste',message:{conversation:body}});
+ await router.handleMessage(sock,message('Texto particular de teste'),context);
+ const profile=message('/perfil');await router.handleMessage(sock,profile,context);await router.handleMessage(sock,profile,context);
+ await router.handleMessage(sock,message('/saudio'),context);
+ await router.handleMessage(sock,message('/perfil',randomUUID(),sender),context);
+ fail=true;await assert.rejects(router.handleMessage(sock,message('/perfil'),context),/fixture handler error/);
+ assert.equal(records.length,4);assert.deepEqual(records.map(x=>[x.command,x.category,x.status,x.counted]),[[null,'messages','unhandled',true],['perfil','commands','dispatched',true],['saudio','commands','blocked',false],['perfil','commands','error',true]]);
+ assert.doesNotMatch(JSON.stringify(records),/Texto particular de teste/);
+ assert.equal(persistence.groupActivityCount.get(key).messages,1);assert.equal(persistence.groupActivityCount.get(key).commands,2);
 });

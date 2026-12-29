@@ -312,6 +312,7 @@ registerProcessGuards({
 
     saveData();
     stopPersistence();
+    await require('./services/tico-group-statistics').defaultStatistics.flush(5000);
 
     await cleanupManagedCommunityRuntime();
 
@@ -439,6 +440,7 @@ async function startBot() {
     auth: state,
     logger,
     browser: ['Ubuntu', 'Chrome-Bot', '1.0.0'],
+    getMessage: key => require('./services/tico-scheduler/agenda-polls').polls.getMessage(key).catch(()=>undefined),
     cachedGroupMetadata: async (jid) => {
       if (!sock) return undefined;
       try {
@@ -496,6 +498,7 @@ async function startBot() {
   // Votos de enquete
   const grupoHandler = require('./handlers/grupo');
   grupoHandler.registerPollVoteHandler(sock);
+  require('./services/tico-runtime/community-board-events').registerCommunityBoardEvents(sock);
 
   // Anti-Delete e Anti-Edit usam listeners próprios e independentes de upsert/update.
   antiDeleteService.register(sock);
@@ -517,6 +520,11 @@ async function startBot() {
     CarteiraGrupo,
     GrupoConfig,
     tratarSaidaPessoaAdotada,
+    onAgendaLeave: (jid,ids,options)=>require('./services/tico-scheduler/agenda-events').events.removeParticipants(jid,ids,options),
+    onSeasonLeave:(jid,ids,options)=>require('./services/tico-season-service').seasonLifecycle.groupLeave(jid,ids,options),
+    onCommunityGameLeave:(jid,ids,options)=>require('./services/tico-community-games').communityGames.groupLeave(jid,ids,options),
+    onCommunityBoardLeave:(jid,ids,options)=>require('./services/tico-community-board').communityBoard.groupLeave(jid,ids,options),
+    onGroupReportLeave:(jid,ids,options)=>require('./services/tico-group-statistics').defaultStatistics.groupLeave(jid,ids,options),
     logger: console,
   });
 
@@ -684,6 +692,18 @@ async function startBot() {
           console.error('⚠️ Erro ao hidratar estado dos casais:', err.message);
         }
 
+        const agendaEvents=require('./services/tico-scheduler/agenda-events').events;
+        const agendaReminders=require('./services/tico-scheduler/agenda-reminders').reminders;
+        const agendaPolls=require('./services/tico-scheduler/agenda-polls').polls;
+        const isAgendaCurrent=()=>sock===_botSock&&!runtimeShutdown.isShuttingDown()&&!_instanceLockLost;
+        ticoScheduler.scheduleInterval('agenda:'+TICO_INSTANCE_CONFIG.instanceId,async()=>{
+          if(!isAgendaCurrent())return;
+          await agendaEvents.tick(sock,{isCurrent:isAgendaCurrent}).catch(error=>console.warn('[Agenda] Eventos:',error?.code||error?.name));
+          await agendaReminders.processDue(sock,{isCurrent:isAgendaCurrent,validateEvent:agendaEvents.validateDelivery}).catch(error=>console.warn('[Agenda] Lembretes:',error?.code||error?.name));
+          await agendaPolls.expire().catch(error=>console.warn('[Agenda] Enquetes:',error?.code||error?.name));
+        },30000,{runImmediately:true,initialDelayMs:0});
+        ticoScheduler.scheduleInterval('seasons:'+TICO_INSTANCE_CONFIG.instanceId,()=>require('./services/tico-season-service').seasonLifecycle.tick(sock,{isCurrent:isAgendaCurrent}),60000,{runImmediately:true,initialDelayMs:0});
+        ticoScheduler.scheduleInterval('creature-encounters:'+TICO_INSTANCE_CONFIG.instanceId,()=>{const current=_botSock;return require('./services/tico-scheduler/creature-encounters').encounters.tick(current,{isCurrent:()=>current===_botSock&&!runtimeShutdown.isShuttingDown()&&!_instanceLockLost});},60000,{initialDelayMs:30000,runImmediately:false});
         initPetScheduler(sock);
         atividadeSemanalHandler.iniciarAgendadorAtividade(sock);
 

@@ -1,4 +1,5 @@
 'use strict';
+require('../helpers/group-moderation-store').install();
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
@@ -44,7 +45,7 @@ async function serve(t, f) {
   };
   app.use('/api/group-panel', createGroupPanelRouter({ auth, getBotSock: () => f.sock,
     models: f.models, Usuario: f.Usuario, getJwtSecret: () => 'test-secret',
-    helpers: { triggers: f.triggers, scheduleManager: f.scheduleManager, getGroupAccessStatus: async () => f.plan || 'full', config: { savePrefix: async (jid, value) => { f.cfg[jid].prefixo = value; }, invalidate: () => {},
+    helpers: { statistics:f.statistics,boardIdentity:f.boardIdentity,communityBoard:f.communityBoard,seasonIdentity:f.seasonIdentity,seasonService:f.seasonService,agendaIdentity:f.agendaIdentity,agendaBlocked:f.agendaBlocked,agendaEvents:f.agendaEvents,agendaPolls:f.agendaPolls,triggers: f.triggers, scheduleManager: f.scheduleManager, getGroupAccessStatus: async () => f.plan || 'full', config: { savePrefix: async (jid, value) => { f.cfg[jid].prefixo = value; }, invalidate: () => {},
       resetRateLimits: () => {}, syncActivity: async () => {} } } }));
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
@@ -204,15 +205,139 @@ test('scheduled messages use verified identity with existing subscription manage
 test('web mute and unmute reuse group-scoped runtime and protect elevated targets', async t => {
   const f = fixture(), req = await serve(t, f);
   const { isMuted, unmuteUser } = require('../../src/handlers/grupo/helpers');
-  t.after(() => unmuteUser(A, member));
+  t.after(async () => (await unmuteUser(A, member)));
   const members = await req('/groups/' + A + '/members');
   const target = members.data.members.find(item => item.name === 'Pessoa Teste');
   const url = '/groups/' + A + '/members/' + target.ref + '/moderate';
   assert.equal(target.canMute, true);
   assert.equal((await req(url, { method: 'POST', body: { action: 'mute' } })).status, 200);
-  assert.equal(isMuted(A, member), true); assert.equal(isMuted(B, member), false);
+  assert.equal((await isMuted(A, member)), true); assert.equal((await isMuted(B, member)), false);
   assert.equal((await req(url, { method: 'POST', body: { action: 'unmute' } })).status, 200);
-  assert.equal(isMuted(A, member), false);
+  assert.equal((await isMuted(A, member)), false);
   f.current[A].participants[2].admin = 'admin';
   assert.equal((await req(url, { method: 'POST', body: { action: 'mute' } })).status, 403);
+});
+test('persistent moderation is scoped, protects elevated members and sanitizes identities', async t => {
+  const f = fixture(), req = await serve(t, f);
+  f.current[A].participants.find(p => p.id === member).notify = 'Pessoa Teste';
+  const view = await req('/groups/' + A + '/moderation');
+  assert.equal(view.status, 200);
+  const ref = view.data.members[0].ref;
+  const post = body => req('/groups/' + A + '/moderation', { method: 'POST', body });
+  assert.equal((await post({ action: 'restrict', ref, kind: 'mute', reason: 'Teste', expiresAt: new Date(Date.now() + 60000).toISOString() })).status, 200);
+  const after = await req('/groups/' + A + '/moderation');
+  assert.equal(after.data.restrictions.at(-1).status, 'active');
+  assert.equal(JSON.stringify(after.data).includes(member), false);
+  assert.equal((await req('/groups/' + B + '/moderation')).status, 403);
+  assert.equal((await post({ action: 'role', ref, name: 'Auxiliar', permissions: ['promote'] })).status, 400);
+  assert.equal((await post({ action: 'role', ref, name: 'Auxiliar', permissions: ['mute'] })).status, 200);
+  assert.equal((await post({ action: 'block', command: 'desmute' })).status, 400);
+  assert.equal((await post({ action: 'block', command: 'ping', ref })).status, 200);
+  assert.equal((await post({ action: 'emergency', minutes: 10 })).status, 200);
+  assert.equal((await post({ action: 'end-emergency' })).status, 200);
+  assert.equal((await post({ action: 'revoke', id: after.data.restrictions.at(-1).id })).status, 200);
+  f.current[A].participants.find(p => p.id === member).admin = 'admin';
+  assert.equal((await post({ action: 'restrict', ref, kind: 'return' })).status, 403);
+  f.current[A].participants.find(p => p.id === a).admin = null;
+  f.cfg[A].moderadores = [a];
+  assert.equal((await post({ action: 'emergency', minutes: 10 })).status, 403);
+});
+
+test('moderacao usa nome cadastrado e nao apresenta alvos duplicados ou edicao sem plano', async t => {
+  const f = fixture(), req = await serve(t,f);
+  const path='/groups/'+A+'/moderation';
+  const first=await req(path);
+  assert.equal(first.status,200); assert.equal(first.data.canConfigure,true);
+  assert.equal(first.data.members[0].name,'Pessoa Teste');
+  f.current[A].participants.push({id:'5511000000005@s.whatsapp.net',notify:'Pessoa Teste'});
+  const duplicates=await req(path); assert.equal(duplicates.data.members.length,0);
+  assert.equal((await req(path,{method:'POST',body:{action:'restrict',ref:'invalid',kind:'mute'}})).status,400);
+  f.plan='limited';
+  const limited=await req(path); assert.equal(limited.data.canConfigure,false); assert.deepEqual(limited.data.members,[]);
+});
+
+test('agenda do painel verifica grupo, plano, consentimento e perde acesso ao rebaixar',async t=>{
+ const f=fixture(),writes=[];
+ f.agendaIdentity=async id=>({id,aliases:[id]});
+ f.agendaBlocked=async()=>{};
+ f.agendaEvents={list:async group=>{assert.equal(group,A);return [];},create:async(_sock,group,person,body)=>{writes.push({group,person,body});return {code:'abc12345'};},rsvp:async()=>({mine:'yes'}),cancel:async()=>{}};
+ f.agendaPolls={list:async()=>[],create:async()=>{writes.push('poll');return {code:'abc12345'};},close:async()=>{}};
+ const req=await serve(t,f),base='/groups/'+A+'/agenda';
+ assert.equal((await req(base,{token:'profile'})).status,403);
+ assert.equal((await req('/groups/'+B+'/agenda')).status,403);
+ assert.equal((await req(base)).status,200);
+ assert.equal((await req(base+'/polls',{method:'POST',body:{question:'Teste',consent:false}})).status,400);
+ f.cfg[A].botAtivo=false;assert.equal((await req(base+'/polls',{method:'POST',body:{question:'Teste',consent:true}})).status,403);f.cfg[A].botAtivo=true;
+ f.plan='limited';assert.equal((await req(base+'/events',{method:'POST',body:{title:'Teste'}})).status,403);
+ f.plan='full';assert.equal((await req(base+'/events',{method:'POST',body:{title:'Teste'}})).status,201);assert.equal(writes[0].group,A);assert.equal(writes[0].person.id,a);
+ f.current[A].participants[0].admin=null;f.cfg[A].moderadores=[a];
+ assert.equal((await req(base)).status,200);
+ assert.equal((await req(base+'/events',{method:'POST',body:{title:'Teste'}})).status,403);
+ assert.equal((await req(base+'/events/abc12345/rsvp',{method:'POST',body:{response:'yes',notify:false,occurrence:1}})).status,200);
+ assert.equal(writes.length,1);
+});
+
+test('temporada do painel exige grupo autorizado, plano completo e adesão explícita',async t=>{
+ const f=fixture(),writes=[];
+ f.seasonIdentity=async id=>({id,aliases:[id]});
+ f.seasonService={view:async(_sock,group)=>{assert.equal(group,A);return {season:null};},start:async(_sock,group,person,body)=>{writes.push({group,person,body});return {code:'abc12345'};},join:async(_sock,group,person,code,consent)=>{assert.equal(group,A);assert.equal(consent,true);return {joined:true};},leave:async()=>({joined:false}),cancel:async()=>({status:'cancelled'})};
+ const req=await serve(t,f),base='/groups/'+A+'/season';
+ assert.equal((await req(base,{token:'profile'})).status,403);
+ assert.equal((await req('/groups/'+B+'/season')).status,403);
+ f.plan='limited';assert.equal((await req(base,{method:'POST',body:{name:'Teste'}})).status,403);
+ f.plan='full';assert.equal((await req(base,{method:'POST',body:{name:'Teste',consent:true}})).status,201);assert.equal(writes[0].group,A);assert.equal(writes[0].person.id,a);
+ f.current[A].participants[0].admin=null;f.cfg[A].moderadores=[a];
+ assert.equal((await req(base)).status,200);assert.equal((await req(base,{method:'POST',body:{name:'Teste'}})).status,403);
+ assert.equal((await req(base+'/abc12345/join',{method:'POST',body:{consent:true}})).status,200);
+ assert.equal(writes.length,1);
+});
+
+test('painel do mural restringe leitura, escrita administrativa, plano, sessão e grupo',async t=>{
+ const f=fixture(),writes=[];
+ f.boardIdentity=async id=>({id,aliases:[id]});
+ f.communityBoard={
+  list:async(_sock,group,person,opts)=>{assert.equal(group,A);assert.equal(person.id,a);return {config:{highlights:true,threshold:3,suggestions:true},canConfigure:opts.review,highlights:[],suggestions:[]};},
+  configure:async(_sock,group,person,patch)=>{writes.push({group,person,patch});return patch;},
+  suggestion:async(_sock,group,person,body)=>{writes.push({group,person,body});return {code:'abc123def456'};},
+  action:async(_sock,group,person,code,body)=>{writes.push({group,person,code,body});return {ok:true};}
+ };
+ const req=await serve(t,f),base='/groups/'+A+'/board';
+ assert.equal((await req(base,{token:'profile'})).status,403);
+ assert.equal((await req('/groups/'+B+'/board')).status,403);
+ assert.equal((await req(base)).status,200);
+ f.plan='limited';assert.equal((await req(base+'/config',{method:'PATCH',body:{threshold:4}})).status,403);
+ f.plan='full';assert.equal((await req(base+'/config',{method:'PATCH',body:{threshold:4}})).status,200);
+ assert.equal(writes[0].group,A);
+ assert.equal((await req(base+'/suggestions',{method:'POST',body:{text:'Teste',consent:true,group:B}})).status,400);
+ assert.equal((await req(base+'/suggestions',{method:'POST',body:{text:'Teste de ideia',consent:true,requestId:'test'}})).status,201);
+ const url=base+'/abc123def456/action';
+ assert.equal((await req(url,{method:'POST',body:{action:'accept'}})).status,200);
+ f.current[A].participants[0].admin=null;f.cfg[A].moderadores=[a];
+ assert.equal((await req(base)).data.canConfigure,false);
+ assert.equal((await req(url,{method:'POST',body:{action:'remove'}})).status,403);
+ assert.equal((await req(url,{method:'POST',body:{action:'report',reason:'privacy'}})).status,200);
+ f.cfg[A].moderadores=[];assert.equal((await req(base)).status,403);
+ assert.ok(writes.every(w=>w.group===A));
+});
+
+test('relatórios e modelos usam grupo autenticado, período e prévia confirmada',async t=>{
+ const f=fixture(),calls=[];
+ f.cfg[A]={antiFloodAtivo:false,antiFloodLimite:10,slowModeAtivo:false};
+ f.statistics={report:async(group,days,meta)=>{calls.push({group,days,meta:meta.id});return {days:Number(days??7),from:'2026-12-23',through:'2026-12-29',observed:5,counted:4,attempts:2,outcomes:{dispatched:1,blocked:1,error:0,unhandled:0},categories:{messages:3,commands:1},commands:[{command:'/ping',category:'tools',attempts:2,dispatched:1,blocked:1,error:0,unhandled:0}],daily:[],hourly:[],members:[{name:'Nome privado do membro'}]};}};
+ const req=await serve(t,f),base='/groups/'+A+'/reports';
+ assert.equal((await req(base,{token:'profile'})).status,403);
+ assert.equal((await req('/groups/'+B+'/reports')).status,403);
+ const report=await req(base+'?days=14');assert.equal(report.status,200);assert.equal(report.data.days,14);assert.equal(calls[0].group,A);
+ const exported=await req(base+'/export?days=7');assert.equal(exported.status,200);assert.match(exported.data.csv,/ping/);assert.doesNotMatch(exported.data.csv,/Nome privado do membro/);
+ const models=await req(base+'/templates');assert.equal(models.data.canApply,true);
+ const model=models.data.templates.find(x=>x.id==='equilibrado'),post=body=>req(base+'/templates',{method:'POST',body});
+ assert.equal((await post({id:model.id,fingerprint:model.fingerprint,confirm:false})).status,400);
+ f.cfg[A].antiFloodLimite=11;assert.equal((await post({id:model.id,fingerprint:model.fingerprint,confirm:true})).status,409);
+ const fresh=(await req(base+'/templates')).data.templates.find(x=>x.id==='equilibrado');
+ f.plan='limited';assert.equal((await post({id:fresh.id,fingerprint:fresh.fingerprint,confirm:true})).status,403);
+ f.plan='full';assert.equal((await post({id:fresh.id,fingerprint:fresh.fingerprint,confirm:true})).status,200);assert.equal(f.cfg[A].antiFloodLimite,12);
+ f.current[A].participants[0].admin=null;f.cfg[A].moderadores=[a];
+ assert.equal((await req(base)).status,200);assert.equal((await req(base+'/templates')).data.canApply,false);
+ assert.equal((await post({id:fresh.id,fingerprint:fresh.fingerprint,confirm:true})).status,403);
+ f.cfg[A].moderadores=[];assert.equal((await req(base)).status,403);
 });

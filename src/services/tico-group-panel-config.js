@@ -103,7 +103,7 @@ function publicConfig(config = {}) {
 
 function createGroupPanelConfig({ GrupoConfig, CarteiraGrupo, savePrefix = setGroupPrefix,
   invalidate = invalidateGrupoConfigCache, resetRateLimits, syncActivity }) {
-  async function update(access, body) {
+  async function update(access, body, {expected=null}={}) {
     if (!access?.canConfigure || !validGroupId(access.jid)) throw new GroupPanelError(403, 'Acesso negado.');
     const patch = parseConfigPatch(body);
     if (patch.autoFecharAtivo === true && !access.botAdmin) throw new GroupPanelError(409, 'O Tico precisa ser administrador para abrir e fechar o grupo.');
@@ -122,8 +122,12 @@ function createGroupPanelConfig({ GrupoConfig, CarteiraGrupo, savePrefix = setGr
       Object.assign(persisted, buildWelcomeModePatch(persisted.boasVindasModo));
       delete persisted.boasVindasModo;
     }
-    await GrupoConfig.findOneAndUpdate({ idGrupo: jid }, { $set: persisted },
-      { upsert: true, setDefaultsOnInsert: true, runValidators: true });
+    const filter={idGrupo:jid,...(expected||{})};
+    // Template previews compare only the selected fields; do not overwrite concurrent edits.
+    let written;try{written=await GrupoConfig.findOneAndUpdate(filter,{ $set: persisted },
+      { upsert:!expected||!access.config, setDefaultsOnInsert:true, runValidators:true,...(expected?{returnDocument:'after'}:{}) });}
+    catch(error){if(expected&&error.code===11000)throw new GroupPanelError(409,'A configuração mudou. Atualize a prévia.');throw error;}
+    if(expected&&written==null)throw new GroupPanelError(409,'A configuração mudou. Atualize a prévia.');
     invalidate(jid);
     if (Object.keys(patch).some(key => /^(slowMode|antiFlood)/u.test(key))) resetRateLimits(jid, patch);
     const legacy = {};

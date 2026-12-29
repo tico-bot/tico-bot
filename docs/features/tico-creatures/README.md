@@ -36,4 +36,26 @@ A implementação local cobre catálogo, progressão, modelos, consultas, encont
 
 ## Próxima etapa de execução
 
-Os oito lotes técnicos locais e a primeira fatia de integração isolada estão concluídos. A próxima fase é ampliar a validação com replica set e testes de falha/reinício, ensaiar backup/rollback num ambiente persistente, ligar a recolha operacional de métricas e aprovar formalmente as regras e os limites. Só depois se decide se haverá um piloto opt-in. Nenhuma funcionalidade foi activada e o Tico Pets legado permanece preservado.
+Os dez lotes técnicos da evolução 2.0 estão concluídos localmente. O motor foi balanceado, a integração replica set e o reinício isolado foram validados e a telemetria agregada foi preparada. O lançamento requer autorização, backup e restauração reais, configuração do acervo verificado e piloto opt-in. Nenhuma funcionalidade foi ativada em produção.
+
+## Evolução 2.0
+
+[Lote 1 — Fundação e estabilidade](11-lote1-fundacao-v2.md): reforço de identidade, ativação, recuperação e validação isolada. Não autoriza piloto ou lançamento.
+
+[Lote 2 — Catálogo e experiência inicial](12-lote2-catalogo-experiencia.md): ilustrações originais, menu e consultas pelo WhatsApp.
+
+[Lote 3 — Exploração e captura](13-lote3-exploracao-captura.md): regiões, encontros, esferas e incubação.
+
+[Lote 4 — Cuidados e evolução](14-lote4-cuidados-evolucao.md): tutoria, bem-estar, formas, treino e técnicas.
+
+[Lote 5 — Batalhas e chefões cooperativos](15-lote5-batalhas-chefoes.md): duelos, PvE, duplas, recuperação e recompensas limitadas.
+
+[Lote 6 — Economia, itens e expedições](16-lote6-economia-itens-expedicoes.md): carteira central, inventário persistente, loja e missões pessoais.
+
+[Lote 7 — Mercado, trocas e doações](17-lote7-mercado-trocas-doacoes.md): transações estritas, consentimento, propriedade e proteção de reservas.
+
+[Lote 8 — Ligas, temporadas e progressão social](18-lote8-ligas-temporadas.md): participantes voluntários, pontuação autoritativa, pódio congelado e títulos cosméticos.
+
+[Lote 9 — Migração e acervo histórico](19-lote9-migracao-pets.md): retirada controlada do sistema antigo, snapshots verificáveis e compatibilidade temporária. A ativação real depende do Lote 10 e da aprovação de lançamento.
+
+[Lote 10 — Validação final e lançamento](20-lote10-validacao-lancamento.md): simulação, ajustes de balanceamento, métricas, migração controlada e plano de lançamento.

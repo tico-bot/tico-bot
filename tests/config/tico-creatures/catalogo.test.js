@@ -109,3 +109,22 @@ test('o validador detecta orçamento e IDs duplicados', () => {
   assert.ok(resultado.erros.some(erro => erro.includes('speciesId duplicado')));
   assert.ok(resultado.erros.some(erro => erro.includes('Orçamento de atributos diferente de 200')));
 });
+
+test('artes são locais, distintas e 512x512, sem referência externa', async () => {
+ const path=require('node:path'),fs=require('node:fs/promises'),sharp=require('sharp');
+ const hashes=new Set();
+ for(const e of CATALOGO_ESPECIES){
+  const buffer=await fs.readFile(path.resolve(__dirname,'../../../image/Creatures',e.assetKey));
+  const meta=await sharp(buffer).metadata();
+  assert.equal(meta.format,'png');assert.equal(meta.width,512);assert.equal(meta.height,512);assert.ok(buffer.length<512*1024);
+  hashes.add(require('crypto').createHash('sha256').update(buffer).digest('hex'));
+ }
+ assert.equal(hashes.size,CATALOGO_ESPECIES.length);
+});
+test('busca compartilhada reconhece acentos, habitat, nome e número',()=>{
+ const {buscarEspecies,resolverEspecieExata}=require('../../../src/config/tico-creatures/catalogo');
+ assert.equal(resolverEspecieExata(' 01 ').name,'Cendril');
+ assert.equal(resolverEspecieExata('LUTRIM').name,'Lutrim');
+ assert.deepEqual(buscarEspecies('mare').map(e=>e.name),['Lutrim','Nacoral']);
+ assert.deepEqual(buscarEspecies('grutas de geodo').map(e=>e.name),['Pedrux','Geodino']);
+});

@@ -579,7 +579,12 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
   }
 
   let petText = '';
+  const legacyPets=require('../../config/tico-creatures/legado').petsLegadoAtivo();
   try {
+    if(!legacyPets){
+      const companion=perfilPorGrupo?await require('../../utils/games/tico-creatures/perfil').consultarCompanheiroPerfil(alvoJid,jid):null;
+      if(companion)petText='🐉 '+textoPerfilSeguro(companion.name,35)+' · Nível '+companion.level+' · Vínculo '+companion.bond;
+    }else{
     // Pets são persistidos por grupo em CarteiraGrupo. A leitura agregada acima
     // já combina aliases PN/LID sem alterar os documentos originais.
     const petPerfil = walletInfo?.pet && (walletInfo.pet.name || walletInfo.pet.nome)
@@ -597,6 +602,7 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     }
 
     petText = montarTextoPetPerfil(petPerfil, spawnAtivo);
+    }
   } catch (error) {
     logError('handlePerfil', error, 'Falha ao montar secção de pet');
   }
@@ -681,8 +687,10 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
 
   const adicionarSecao = (titulo, linhas) => adicionarSecaoPerfil(L, titulo, linhas);
 
+  const cosmeticTitle=await require('../../services/tico-achievement-service').achievements.publicTitle(alvoJid,{allowExperience:!perfilPorGrupo||xpAtivo});
   adicionarSecao('🪪 IDENTIFICAÇÃO', [
     `👤 *Nome:* ${nome}`,
+    cosmeticTitle?`🏅 *Título:* ${cosmeticTitle.emoji} ${cosmeticTitle.name}`:null,
     `📞 *Número:* ${displayPhone}`,
     groupName ? `🏠 *Grupo:* ${groupName}` : null,
     perfilPorGrupo ? `👑 *Admin:* ${isAdmin ? '✅ Sim' : '❌ Não'}` : null,
@@ -708,7 +716,7 @@ async function handlePerfil(sock, msg, content, jid, contactNames, msgCount, cmd
     `🏦 Banco: ${bankText}`,
   ]);
 
-  adicionarSecao('🐾 PET ATIVO', [petText]);
+  adicionarSecao(legacyPets?'🐾 PET ATIVO':'🐉 COMPANHEIRO', [petText]);
 
   if (birthdayText) adicionarSecao('🎂 ANIVERSÁRIO', [birthdayText]);
 

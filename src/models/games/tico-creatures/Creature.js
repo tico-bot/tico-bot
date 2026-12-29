@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const { obterEspeciePorId } = require('../../../config/tico-creatures/catalogo');
+const { TEMPERAMENTOS, obterForma }=require('../../../config/tico-creatures/desenvolvimento');
 const {
   NIVEL_INICIAL,
   NIVEL_MAXIMO,
@@ -25,6 +26,7 @@ const careStateSchema = new mongoose.Schema({
   fullness: { type: Number, default: 100, min: 0, max: 100 },
   hygiene: { type: Number, default: 100, min: 0, max: 100 },
   happiness: { type: Number, default: 60, min: 0, max: 100 },
+  lastNeedsUpdate: { type: Date, default: null },
 }, { _id: false });
 
 const evolutionHistorySchema = new mongoose.Schema({
@@ -32,6 +34,7 @@ const evolutionHistorySchema = new mongoose.Schema({
   toFormId: { type: String, required: true, trim: true },
   changedAt: { type: Date, default: Date.now },
   source: { type: String, default: 'PROGRESSION', enum: ['PROGRESSION', 'EVENT', 'ADMIN'] },
+  ownerKey:{type:String,default:null},
 }, { _id: false });
 
 const creatureSchema = new mongoose.Schema({
@@ -51,6 +54,9 @@ const creatureSchema = new mongoose.Schema({
       message: 'A espécie informada não existe no catálogo Tico Creatures.',
     },
   },
+  commerceReservation: { type: String, default: null },
+  ownershipRevision: { type: Number, default: 0, min: 0 },
+  transferHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
   ownerKey: { type: String, required: true, trim: true, lowercase: true },
   groupId: { type: String, required: true, trim: true, lowercase: true },
 
@@ -69,7 +75,7 @@ const creatureSchema = new mongoose.Schema({
     type: String,
     required: true,
     default: 'CAPTURE',
-    enum: ['CAPTURE', 'EVENT', 'ADMIN_GRANT', 'LEGACY_IMPORT'],
+    enum: ['CAPTURE', 'INCUBATION', 'EVENT', 'ADMIN_GRANT', 'LEGACY_IMPORT'],
   },
   capturedAt: { type: Date, default: Date.now },
   encounterId: { type: String, default: null, trim: true },
@@ -113,10 +119,17 @@ const creatureSchema = new mongoose.Schema({
   temperamentId: {
     type: String,
     default: null,
-    enum: [null, 'sereno', 'curioso', 'impetuoso', 'cauteloso', 'afetuoso'],
+    enum: [null, ...Object.keys(TEMPERAMENTOS)],
   },
   currentFormId: { type: String, default: null, trim: true },
   evolutionHistory: { type: [evolutionHistorySchema], default: () => [] },
+  evolutionOffer: { formId: {type:String,default:null}, token:{type:String,default:null}, expiresAt:{type:Date,default:null} },
+  careDay:{type:String,default:null}, careCount:{type:Number,default:0,min:0,max:5},
+  careLastActions:{type:Map,of:Date,default:()=>({})},
+  careReceipts:{type:[String],default:()=>[],validate:v=>v.length<=128&&new Set(v).size===v.length},
+  careTutors:{type:[new mongoose.Schema({actorKey:{type:String,required:true},code:{type:String,required:true},grantedAt:{type:Date,required:true}},{_id:false})],default:()=>[],validate:v=>v.length<=2},
+  careInvites:{type:[new mongoose.Schema({actorKey:{type:String,required:true},code:{type:String,required:true},expiresAt:{type:Date,required:true}},{_id:false})],default:()=>[],validate:v=>v.length<=2},
+
 
   learnedTechniqueIds: {
     type: [String],
@@ -146,8 +159,13 @@ const creatureSchema = new mongoose.Schema({
 });
 
 creatureSchema.index({ ownerKey: 1, groupId: 1, createdAt: -1 });
+creatureSchema.index({acquisitionMethod:1,ownerKey:1});
+creatureSchema.index({acquisitionMethod:1,'transferHistory.0.from':1});
+creatureSchema.index({'evolutionHistory.ownerKey':1});
 creatureSchema.index({ ownerKey: 1, groupId: 1, speciesId: 1 });
 creatureSchema.index({ ownerKey: 1, groupId: 1, level: -1 });
+creatureSchema.index({groupId:1,"careTutors.actorKey":1,"careTutors.code":1});
+creatureSchema.index({groupId:1,"careInvites.actorKey":1,"careInvites.code":1});
 
 // Uma captura só pode originar um indivíduo, sem indexar documentos legados sem encounterId.
 creatureSchema.index(
@@ -156,6 +174,7 @@ creatureSchema.index(
 );
 
 creatureSchema.pre('validate', function () {
+  if(this.currentFormId&&this.currentFormId!=='base'&&!obterForma(this.speciesId,this.currentFormId))this.invalidate('currentFormId','Forma incompatível.');
   if (Number.isSafeInteger(this.xp) && this.xp >= 0) {
     this.level = nivelPorXp(this.xp);
   }

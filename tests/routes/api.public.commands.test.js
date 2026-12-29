@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const express = require('express');
-const { getPublicCommandCatalog, serializePublicCommandCatalog } =
+const { getPublicCommandCatalog, serializePublicCommandCatalog, countPublicCommands, getPublicCommandCounts, getTotalCommands } =
   require('../../src/services/tico-commands/public-catalog');
 const { createPublicCommandsRouter } = require('../../src/routes/api.public.commands');
 const { CATEGORIAS, COMMANDS_SITE_URL } = require('../../src/config/tico-menu-categories');
@@ -30,7 +30,7 @@ function declaredCommands() {
       names.add(match[1].trim().split(/\s+/)[0]);
     }
     for (const match of source.matchAll(/\bcase\s*['"]([^'"]+)['"]\s*:/g)) names.add(match[1]);
-    for (const match of source.matchAll(/\[((?:\s*['"][\p{L}\p{N}_-]+['"]\s*,?)+)\]\.some\(\(name\)\s*=>\s*matchCmd\(cmdWord,\s*name\)\)/gu)) {
+    for (const match of source.matchAll(/\[((?:\s*['"][\p{L}\p{N}_-]+['"]\s*,?)+)\]\.(?:some|find)\(\(name\)\s*=>\s*matchCmd\(cmdWord,\s*name\)\)/gu)) {
       quoted(match[1]).forEach(name => names.add(name));
     }
   }
@@ -50,6 +50,7 @@ function declaredCommands() {
   const football = read('src/handlers/futebol/futebol-api.js').match(/const FOOTBALL_LEAGUE_ALIASES = Object\.freeze\(\{([\s\S]*?)\}\);/)[1];
   for (const match of football.matchAll(/\b([\w-]+):/g)) { names.add(match[1]); names.add(match[1] + 'jg'); }
   names.add('brasileiraojg');
+  Object.keys(require('../../src/config/tico-community-games').COMMAND_GAMES).forEach(name=>names.add(name));
   const vip = read('src/handlers/financeiro/tico-vip.js');
   const vipPublic = vip.match(/!\['backupvip', 'restaurarvip'\]\.includes\(command\.name\)/);
   assert.ok(vipPublic, 'declaração de comandos públicos VIP');
@@ -62,7 +63,7 @@ test('catálogo editorial tem entradas públicas válidas, únicas por ação, e
   const { names, ownerOnly } = declaredCommands();
   assert.equal(catalog.schemaVersion, 1);
   assert.equal(catalog.prefix, '/');
-  assert.deepEqual(Object.keys(catalog), ['schemaVersion', 'prefix', 'categories', 'commands']);
+  assert.deepEqual(Object.keys(catalog), ['schemaVersion', 'prefix', 'categories', 'commands', 'counts']);
   assert.ok(catalog.categories.length >= 12);
   assert.ok(catalog.commands.length >= 400, 'cobertura das áreas públicas documentadas');
   const categories = new Set(catalog.categories.map(category => category.id));
@@ -100,6 +101,27 @@ test('catálogo editorial tem entradas públicas válidas, únicas por ação, e
   const serialized = JSON.stringify(catalog);
   assert.doesNotMatch(serialized, /(?:ownerJid|inviteCode|PIX_KEY|@s\.whatsapp\.net|@g\.us|pixKey|adminKey|https:\/\/chat\.whatsapp\.com\/[a-zA-Z0-9]+)/iu);
   assert.deepEqual(Object.keys(catalog.categories[0]), ['id', 'label', 'description']);
+});
+
+test('contagem central deduplica variantes, aliases e nomes com caixa distinta', () => {
+  const commands = [
+    { command: 'level', aliases: ['nivel', 'LEVEL'] },
+    { command: 'level', aliases: ['nivel'] },
+    { command: 'nível', aliases: ['NIVEL', 'perfil'] },
+    { command: 'perfil', aliases: [] },
+  ];
+  assert.deepEqual(countPublicCommands(commands, [{id:'tools'}]), {
+    primaryCommands: 3, aliases: 1, totalNames: 4, documentedActions: 4, categories: 1,
+  });
+  assert.deepEqual(countPublicCommands([], []), {
+    primaryCommands: 0, aliases: 0, totalNames: 0, documentedActions: 0, categories: 0,
+  });
+  const catalog = getPublicCommandCatalog();
+  const names = new Set(catalog.commands.flatMap(entry => [entry.command, ...entry.aliases]).map(name => name.toLowerCase()));
+  assert.equal(catalog.counts.totalNames, names.size);
+  assert.equal(catalog.counts.documentedActions, catalog.commands.length);
+  assert.deepEqual(getPublicCommandCounts(), catalog.counts);
+  assert.equal(getTotalCommands(), names.size);
 });
 
 test('permissões de variantes e acesso gratuito são explícitos e não confundem o Admin global', () => {

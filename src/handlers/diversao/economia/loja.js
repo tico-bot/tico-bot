@@ -1,4 +1,5 @@
 'use strict';
+const {petsLegadoAtivo,comandoPetLegado,mensagemPetLegado,itemPetLegado}=require('../../../config/tico-creatures/legado');
 
 const path = require('path');
 const Usuario       = require(path.join(__dirname, '..', '..', '..', 'models', 'Usuario'));
@@ -103,6 +104,7 @@ async function handleMenuLojaInterativo(sock, msg, jid, getPrefix) {
       '💰 *COMPRAR POR COMANDO:* ' + P + 'buy <item>.',
       '💸 *VENDER:* ' + P + 'vender <item>.',
       '',
+      ...(petsLegadoAtivo()?[]:['🐉 Criaturas: '+P+'lojacriatura']),
       'Nenhum produto é comprado nesta etapa. A escolha da categoria apenas abre o catálogo.',
     ].join('\n'),
     footer: 'Tico Loja · Escolhe uma categoria para continuar',
@@ -111,7 +113,7 @@ async function handleMenuLojaInterativo(sock, msg, jid, getPrefix) {
       title: 'Categorias',
       rows: [
         { title: '🍔 Comida', description: 'Alimentos e bebidas', id: 'tico:shop:category:food' },
-        { title: '🐾 Pets', description: 'Cuidados e acessórios', id: 'tico:shop:category:pets' },
+        ...(petsLegadoAtivo()?[{ title: '🐾 Pets', description: 'Cuidados e acessórios', id: 'tico:shop:category:pets' }]:[]),
         { title: '👨‍👩‍👧‍👦 Família', description: 'Alimentos e brinquedos infantis', id: 'tico:shop:category:family' },
         { title: '💕 Casal', description: 'Presentes e acessórios', id: 'tico:shop:category:couple' },
         { title: '💻 Tecnologia', description: 'Equipamentos e acessórios', id: 'tico:shop:category:tech' },
@@ -137,6 +139,7 @@ function limparComprasInterativasExpiradas() {
 }
 
 async function handleLojaCategoria(sock, msg, jid, categoria, pagina = 1, getPrefix, interfaceOptions = {}) {
+  if(categoria==='pets'&&!petsLegadoAtivo())return sock.sendMessage(jid,{text:mensagemPetLegado('lojapet')},{quoted:msg});
   if (interfaceOptions?.modoInterface !== 'interativo') {
     return sock.sendMessage(jid, {
       text: 'Use /loja para consultar as categorias disponíveis.',
@@ -214,6 +217,7 @@ async function handleSelecionarItemLoja(sock, msg, jid, itemKey, interfaceOption
   const item = ITENS_LOJA[String(itemKey || '').toLowerCase()];
   if (!item) return sock.sendMessage(jid, { text: '⚠️ Este produto não está mais disponível.' }, { quoted: msg });
 
+  if(itemPetLegado(item)&&!petsLegadoAtivo())return sock.sendMessage(jid,{text:mensagemPetLegado('lojapet')},{quoted:msg});
   const userId = obterIdentidadeCompraInterativa(msg);
   if (!userId) return sock.sendMessage(jid, { text: '⚠️ Não consegui identificar quem iniciou a compra.' }, { quoted: msg });
 
@@ -377,7 +381,7 @@ async function handleLoja(sock, msg, jid, getPrefix, interfaceOptions = {}) {
     `🛒 *LOJA Tico* 🛒\n\n` +
     `📂 *CATEGORIAS DISPONÍVEIS*\n\n` +
     `🍔 *COMIDA* → ${P}lojafood\n` +
-    `🐾 *PETS* → ${P}lojapet\n` +
+    (petsLegadoAtivo()?'🐾 *PETS* → '+P+'lojapet\n':'🐉 *CRIATURAS* → '+P+'lojacriatura\n') +
     `👨‍👩‍👧‍👦 *FAMÍLIA* → ${P}lojafamilia\n` +
     `💕 *CASAL* → ${P}lojacasal\n` +
     `💻 *TECNOLOGIA* → ${P}lojatec\n` +
@@ -426,6 +430,8 @@ async function handleLojaFood(sock, msg, jid, getPrefix, interfaceOptions = {}) 
 
 // !lojapet
 async function handleLojaPet(sock, msg, jid, getPrefix, interfaceOptions = {}) {
+  if(!petsLegadoAtivo())return sock.sendMessage(jid,{text:mensagemPetLegado('lojapet')},{quoted:msg});
+
   if (interfaceOptions?.modoInterface === 'interativo') return handleLojaCategoria(sock, msg, jid, 'pets', 1, getPrefix, interfaceOptions);
   const formatMoney = await getMoneyFormatter(msg);
   const P = typeof getPrefix === 'function' ? getPrefix(jid) : '!';
@@ -597,7 +603,8 @@ async function handleComprar(sock, msg, jid, caption) {
   const impostoConsumo = tributacao.imposto;
   const totalCompra = preco + impostoConsumo;
   const ehPesca = !!(VARAS_PESCA?.[itemNome] || ISCAS?.[itemNome]);
-  const ehPet = String(itemInfo.categoria || '').startsWith('pet');
+  const ehPet = itemPetLegado(itemInfo);
+  if(ehPet&&!petsLegadoAtivo())return sock.sendMessage(jid,{text:mensagemPetLegado('lojapet')},{quoted:msg});
   const ehFamilia = String(itemInfo.categoria || '').startsWith('familia');
 
   const resultado = await comprarComGold({
@@ -707,7 +714,8 @@ async function handleVender(sock, msg, jid, caption) {
   // gold do nada, quebrando toda a economia do bot.
   const preco = Math.min(precoDigitado, itemInfo.preco);
 
-  const ehPet = String(itemInfo.categoria || '').startsWith('pet');
+  const ehPet = itemPetLegado(itemInfo);
+  if(ehPet&&!petsLegadoAtivo())return sock.sendMessage(jid,{text:mensagemPetLegado('lojapet')},{quoted:msg});
   const ehFamilia = String(itemInfo.categoria || '').startsWith('familia');
   const inventarioAtual = (ehPet || ehFamilia)
     ? await CarteiraGrupo.findOne({ idWhatsApp: userId, idGrupo: jid })
@@ -796,14 +804,14 @@ async function handleInventario(sock, msg, jid) {
   ]);
 
   const globalItems = Object.entries(user?.inventory ?? {})
-    .filter(([key, qtd]) => qtd > 0 && ITENS_LOJA[key]);
+    .filter(([key, qtd]) => qtd > 0 && ITENS_LOJA[key]&&(petsLegadoAtivo()||!itemPetLegado(ITENS_LOJA[key])));
   const itensPetRaw = carteira?.itensPets instanceof Map
     ? Object.fromEntries(carteira.itensPets.entries())
     : (carteira?.itensPets || {});
   const itensFamiliaRaw = carteira?.itensFamilia instanceof Map
     ? Object.fromEntries(carteira.itensFamilia.entries())
     : (carteira?.itensFamilia || {});
-  const groupPetItems = Object.entries(itensPetRaw)
+  const groupPetItems = Object.entries(petsLegadoAtivo()?itensPetRaw:{})
     .filter(([key, qtd]) => qtd > 0 && ITENS_LOJA[key]);
   const groupFamilyItems = Object.entries(itensFamiliaRaw)
     .filter(([key, qtd]) => qtd > 0 && ITENS_LOJA[key]);

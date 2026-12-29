@@ -4,16 +4,11 @@ const os = require('node:os');
 const { performance } = require('node:perf_hooks');
 const mongoose = require('mongoose');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
+const { getTotalCommands } = require('../../services/tico-commands/public-catalog');
 
 const BYTE = 1024;
 const MEGABYTE = BYTE ** 2;
 const GIGABYTE = BYTE ** 3;
-
-// Contagem auditada de nomes públicos distintos, incluindo aliases:
-// 556 rotas directas/filtros + 25 PPP + 5 VIP + 12 cobranças +
-// 35 atalhos de futebol + 1 alias de imagem (cinemaimg). IDs internos
-// de botões e subcomandos não são contados; aliases têm contagem própria.
-const TOTAL_COMANDOS_TICO = 556 + 25 + 5 + 12 + 35 + 1;
 
 function formatBytes(bytes) {
   const value = Number(bytes);
@@ -35,10 +30,6 @@ function formatUptime(seconds) {
     String(minutes).padStart(2, '0') + 'm',
     String(remainingSeconds).padStart(2, '0') + 's',
   ].join(' ');
-}
-
-function getTotalCommands() {
-  return TOTAL_COMANDOS_TICO;
 }
 
 async function getGroupCount(sock) {

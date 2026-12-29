@@ -1,4 +1,5 @@
 'use strict';
+require('../helpers/group-moderation-store').install();
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -140,6 +141,9 @@ test('saída de membro resolve aliases, encerra relações e remove entradas do 
       },
     },
     GrupoConfig: { deleteOne: async filter => calls.push(['delete-config', filter]) },
+    onCommunityGameLeave:async(id,ids,options)=>calls.push(['game-leave',id,ids,options]),
+    onCommunityBoardLeave:async(id,ids,options)=>calls.push(['board-leave',id,ids,options]),
+    onGroupReportLeave:async(id,ids,options)=>calls.push(['report-leave',id,ids,options]),
     logger: { log: (...args) => calls.push(['log', ...args]), error() {} },
   };
 
@@ -150,6 +154,9 @@ test('saída de membro resolve aliases, encerra relações e remove entradas do 
   await listener({ id: 'grupo@g.us', participants, action: 'remove' });
 
   assert.ok(calls.some(call => call[0] === 'relationship-leave'));
+  assert.ok(calls.some(call=>call[0]==='game-leave'&&call[2].includes('resolved@s.whatsapp.net')&&!call[3].botLeft));
+  assert.ok(calls.some(call=>call[0]==='board-leave'&&call[2].includes('resolved@s.whatsapp.net')&&!call[3].botLeft));
+  assert.ok(calls.some(call=>call[0]==='report-leave'&&call[2].includes('resolved@s.whatsapp.net')&&!call[3].botLeft));
   assert.ok(calls.some(call => call[0] === 'save-data'));
   assert.ok(calls.some(call => call[0] === 'resolve-aliases' &&
     call[1].includes('member@lid') &&
@@ -179,6 +186,9 @@ test('saída de membro resolve aliases, encerra relações e remove entradas do 
   });
 
   assert.ok(calls.some(call => call[0] === 'clear-activity'));
+  assert.ok(calls.some(call=>call[0]==='game-leave'&&call[3].botLeft));
+  assert.ok(calls.some(call=>call[0]==='board-leave'&&call[3].botLeft));
+  assert.ok(calls.some(call=>call[0]==='report-leave'&&call[3].botLeft));
   assert.ok(calls.some(call => call[0] === 'delete-wallet'));
   assert.ok(calls.some(call => call[0] === 'delete-config'));
 });
@@ -236,4 +246,35 @@ test('saída de participante delega ao Tico Família quando o serviço novo est�
   assert.ok(chamadaFamilia[1].identidades.includes('resolved@s.whatsapp.net'));
   assert.equal(socket.messages.length, 1);
   assert.match(socket.messages[0].payload.text, /Caio.*saiu do grupo/su);
+});
+test('bloqueio de retorno só registra remoção confirmada e protege administradores', async () => {
+  const governance = require('../../src/services/tico-group-governance');
+  const identity = require('../../src/utils/identity');
+  const group = '90909@g.us', member = '5511000000004@s.whatsapp.net', bot = '5511000000003@s.whatsapp.net';
+  await governance.restrict(group, [member], { kind: 'return', actor: bot });
+  const socket = createSocket({ id: bot });
+  let confirmed = false, elevated = false, removals = 0;
+  socket.groupMetadata = async () => ({ id: group, participants: [{ id: member, admin: elevated ? 'admin' : null }, { id: bot, admin: 'admin' }] });
+  socket.groupParticipantsUpdate = async () => { removals++; return [{ jid: member, status: confirmed ? '200' : '403' }]; };
+  const dispose = registerGroupParticipantsUpdateEvent(socket, {
+    invalidateGroupMetadataCached() {}, atividadeSemanalHandler: { registrarEntradaGrupo: async () => {} },
+    relacionamentoHandler: {}, relacionamentos: {}, saveData() {}, processarBemVindo: async () => {},
+    getParticipantJids: identity.getParticipantJids, normalizarJidUsuario: identity.normalizarJidUsuario,
+    normalizarJidComDominio: identity.normalizarJidComDominio, resolveIdentityAliases: async ids => ids,
+    Filho: {}, CarteiraGrupo: {}, GrupoConfig: {}, logger: { error() {} },
+  });
+  const listener = socket.ev.listeners('group-participants.update')[0];
+  await listener({ id: group, participants: [{ id: member }], action: 'add' });
+  assert.equal((await governance.read(group)).history.at(-1).status, 'failed');
+  confirmed = true;
+  await listener({ id: group, participants: [{ id: member }], action: 'add' });
+  assert.equal((await governance.read(group)).history.at(-1).status, 'confirmed');
+  elevated = true;
+  await listener({ id: group, participants: [{ id: member }], action: 'add' });
+  assert.equal(removals, 2);
+  await governance.revoke(group, [member], 'return');
+  elevated = false;
+  await listener({ id: group, participants: [{ id: member }], action: 'add' });
+  assert.equal(removals, 2);
+  dispose();
 });

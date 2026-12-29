@@ -299,6 +299,8 @@ function isFreeGroupCommandAllowed(commandText, options = {}) {
   // Menus are read-only navigation. Commands displayed in them remain gated.
   if (FREE_GROUP_MENU_COMMANDS.has(nome)) return true;
   if (nome === 'planos') return argumentos.length === 0;
+  // Retirada de consentimento não exige renovação do plano.
+  if (['destaque','sugestaogrupo'].includes(nome)&&/^retirar\s+[a-f0-9]{12}$/iu.test(argumentos))return true;
 
   // Quiz and shop buttons use Tico-owned callbacks, not public free commands.
   if (FREE_GROUP_INTERNAL_INTERACTIVE_COMMANDS.has(nome)) {

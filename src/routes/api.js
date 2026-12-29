@@ -639,7 +639,10 @@ require('./api/admin-relacionamentos')(router, {
   adminAuth,
 });
 require('./api/admin-pets')(router, { Usuario, CarteiraGrupo, resolveDisplayName, nomeGrupo, nomeGrupoFallback, adminAuth });
+const { createStickerGallery } = require('../services/tico-media/sticker-gallery');
+const stickerGallery = createStickerGallery();
 require('./api/contas')(router, {
+  withdrawGallery: stickerGallery.withdrawAccount,
   Usuario,
   extrairNumero,
   resolvePhoneAndJid,
@@ -680,5 +683,14 @@ const { createGroupPanelRouter } = require('./api/group-panel');
 router.use('/group-panel', createGroupPanelRouter({ auth, getBotSock, Usuario, getJwtSecret }));
 const { createCheckoutRouter } = require('./api/checkout');
 router.use('/checkout', createCheckoutRouter({ auth, accountAuth, getBotSock, Usuario }));
+const { createStudioRouter } = require('./api/studio');
+const { createStickerGalleryRouter, createAdminStickerGalleryRouter } = require('./api/sticker-gallery');
+router.use('/studio', createStudioRouter({ auth, Usuario, getBotSock, gallery: stickerGallery }));
+router.use('/gallery', createStickerGalleryRouter({ auth, Usuario, getBotSock, gallery: stickerGallery }));
+const { createAgendaRouter } = require('./api/agenda');
+router.use('/agenda', createAgendaRouter({ auth, Usuario }));
+const { createProgressRouter } = require('./api/progress');
+router.use('/progress',createProgressRouter({auth,Usuario,getBotSock}));
+router.use('/admin/stickers', createAdminStickerGalleryRouter({ adminAuth, gallery: stickerGallery }));
 
 module.exports = router;

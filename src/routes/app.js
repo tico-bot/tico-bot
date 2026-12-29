@@ -11,7 +11,12 @@ function createApp({ getBotSock }) {
 
   app.use(require('../services/tico-security/cors').corsMiddleware);
 
-  app.use(express.json({ limit: '1mb' }));
+  const ordinaryJson = express.json({ limit: '1mb' });
+  app.use((req,res,next) => {
+    // Apenas upload do Studio possui parser próprio, após autenticação e limite de concorrência.
+    if (req.method === 'POST' && /^\/api\/studio\/render\/?$/i.test(req.path)) return next();
+    return ordinaryJson(req,res,next);
+  });
 
   const { createInternalBotRouter } = require('./internal-bot');
   app.use('/internal/bot', createInternalBotRouter({

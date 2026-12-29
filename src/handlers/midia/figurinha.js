@@ -21,6 +21,7 @@ const { execFile } = require('child_process');
 
 const {
   convertImageToSticker,
+  prepareStickerImage,
   convertVideoToSticker,
   convertBratSticker,
   convertTextoSticker,
@@ -200,7 +201,7 @@ async function convertVideoFrames(inputBuffer, inputExt = 'mp4', durationHint = 
    */
   function runFfmpeg(args, timeoutMs = 60_000) {
     return new Promise((resolve) => {
-      execFile(ffmpegBin, args, { timeout: timeoutMs }, (err, _stdout, stderr) => {
+      execFile(ffmpegBin, args, { timeout: timeoutMs, ...(options.signal?{signal:options.signal}:{}) }, (err, _stdout, stderr) => {
         if (err) console.log('ffmpeg err:', stderr?.slice(-300));
         resolve(!err);
       });
@@ -219,21 +220,24 @@ async function convertVideoFrames(inputBuffer, inputExt = 'mp4', durationHint = 
     try {
       const ffprobeBin = require('ffprobe-static').path;
       probedDuration = await new Promise((resolve) => {
-        execFile(ffprobeBin, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', inPath],
-          { timeout: 10_000 }, (err, stdout) => {
+        execFile(ffprobeBin, ['-v', 'error', ...(options.strictUpload ? require('../../services/tico-media/sticker-edit-policy').STRICT_UPLOAD_ARGS : []), '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', inPath],
+          { timeout: 10_000, ...(options.signal?{signal:options.signal}:{}) }, (err, stdout) => {
             const parsed = Number(String(stdout || '').trim());
             resolve(!err && Number.isFinite(parsed) && parsed > 0 ? parsed : 0);
           });
       });
     } catch { /* usa a duração informada pelo WhatsApp se ffprobe falhar */ }
-    const duration = probedDuration > 0
+    options.signal?.throwIfAborted();
+    const sourceDuration = probedDuration > 0
       ? probedDuration
       : (Number.isFinite(hintedDuration) && hintedDuration > 0 ? hintedDuration : 0);
-    if (duration > VIDEO_INPUT_MAX_SECONDS + 0.25) {
-      const error = new Error(`VIDEO_TOO_LONG:${Math.ceil(duration)}`);
+    if (sourceDuration > VIDEO_INPUT_MAX_SECONDS + 0.25) {
+      const error = new Error('VIDEO_TOO_LONG:'+Math.ceil(sourceDuration));
       error.code = 'VIDEO_TOO_LONG';
       throw error;
     }
+    const interval = options.interval ? require('../../services/tico-media/sticker-edit-policy').resolveStickerInterval(sourceDuration, Number(maxStickerSeconds), options.interval) : null;
+    const duration = interval ? interval.duration : sourceDuration;
     if (typeof onDurationDetected === 'function') {
       try {
         await onDurationDetected(duration);
@@ -246,7 +250,7 @@ async function convertVideoFrames(inputBuffer, inputExt = 'mp4', durationHint = 
     const allowsExperimental25 = options.compressionProfile === 'long25';
     const maximumStickerSeconds = allowsExperimental25 ? VIDEO_SOUND_EXPERIMENTAL_MAX_SECONDS : VIDEO_SOUND_LONG_MAX_SECONDS;
     const targetDuration = Math.max(1, Math.min(maximumStickerSeconds, Number(maxStickerSeconds) || VIDEO_STICKER_MAX_SECONDS));
-    const preserveSpeed = options.preserveSpeed === true;
+    const preserveSpeed = options.preserveSpeed === true || Boolean(interval);
     const playbackSpeed = preserveSpeed ? 1 : getVideoPlaybackSpeed(duration, targetDuration);
     const playbackFactor = 1 / playbackSpeed;
     const profileName = ['long', 'long25', 'hd'].includes(options.compressionProfile)
@@ -257,14 +261,15 @@ async function convertVideoFrames(inputBuffer, inputExt = 'mp4', durationHint = 
     const outputDuration = Math.min(targetDuration, duration > 0 ? duration / playbackSpeed : targetDuration);
     const maxFrames = Math.max(1, Math.min(VIDEO_MAX_FRAMES, Math.ceil(outputDuration * baseProfile.fps)));
     const videoFilter = [
-      ...(playbackFactor < 1 ? [`setpts=${playbackFactor.toFixed(8)}*PTS`] : []),
-      `fps=${baseProfile.fps}`,
-      `scale=${baseProfile.size}:${baseProfile.size}`,
+      ...(interval ? ['trim=start='+interval.start+':end='+interval.end, 'setpts=PTS-STARTPTS'] : []),
+      ...(playbackFactor < 1 ? ['setpts='+playbackFactor.toFixed(8)+'*PTS'] : []),
+      'fps='+baseProfile.fps,
+      'scale='+baseProfile.size+':'+baseProfile.size+(options.appearance ? ':force_original_aspect_ratio=decrease' : ''),
     ].join(',');
 
     // ─── Extração de frames ──────────────────────────────────
     const extractOk = await runFfmpeg([
-      '-y', '-i', inPath,
+      '-y', ...(options.strictUpload ? require('../../services/tico-media/sticker-edit-policy').STRICT_UPLOAD_ARGS : []), '-i', inPath,
       '-vf', videoFilter,
       '-frames:v', String(maxFrames),
       '-f', 'image2',
@@ -272,6 +277,7 @@ async function convertVideoFrames(inputBuffer, inputExt = 'mp4', durationHint = 
     ]);
 
     console.log(`🎬 FFmpeg extração: ${extractOk ? 'OK' : 'FALHA'}`);
+    options.signal?.throwIfAborted();
     if (!extractOk) return null;
 
     const frameFiles = fs
@@ -282,11 +288,20 @@ async function convertVideoFrames(inputBuffer, inputExt = 'mp4', durationHint = 
 
     console.log(`📹 Frames extraídos: ${frameFiles.length} (duração original:${duration ? duration.toFixed(2) + 's' : 'desconhecida'}, aceleração:${playbackFactor < 1 ? (1 / playbackFactor).toFixed(2) + 'x' : 'normal'}, fps:${baseProfile.fps}, size:${baseProfile.size}x${baseProfile.size})`);
     if (frameFiles.length === 0) return null;
+    if (options.appearance) {
+      for (const frame of frameFiles) {
+        options.signal?.throwIfAborted();
+        const file = path.join(framesDir,frame);
+        const prepared = await prepareStickerImage(fs.readFileSync(file), options.appearance, baseProfile.size);
+        fs.writeFileSync(file, prepared);
+      }
+    }
 
     // Reencoda progressivamente até o WebP ficar dentro de 1 MB.
     // A duração e a ordem dos frames não mudam entre as tentativas.
     let lastSize = 0;
     for (const profile of profiles) {
+      options.signal?.throwIfAborted();
       const profileFrames = Math.max(1, Math.min(frameFiles.length, Math.ceil(outputDuration * profile.fps)));
       const webpOk = await runFfmpeg([
         '-y',
@@ -304,6 +319,7 @@ async function convertVideoFrames(inputBuffer, inputExt = 'mp4', durationHint = 
         '-f', 'webp',
         outPath,
       ]);
+      options.signal?.throwIfAborted();
       if (!webpOk || !fs.existsSync(outPath)) continue;
 
       const result = fs.readFileSync(outPath);
@@ -383,6 +399,12 @@ async function avisarVisualizacaoUnica(sock, msg, jid) {
 }
 
 async function handleSticker(sock, msg, content, jid, author, stickerCount) {
+  const args=String(content.conversation||content.extendedTextMessage?.text||content.videoMessage?.caption||content.imageMessage?.caption||'').trim().replace(/^\S+\s*/, '');
+  let interval=null;
+  if (/^\d/u.test(args)) {
+    try { interval=require('../../services/tico-media/sticker-edit-policy').parseStickerInterval(args); }
+    catch(error){await sock.sendMessage(jid,{text:'❌ '+error.message},{quoted:msg});return true;}
+  }
   if (isViewOnceMessage(msg?.message) || isViewOnceMessage(content)) {
     await avisarVisualizacaoUnica(sock, msg, jid);
     return true;
@@ -393,7 +415,7 @@ async function handleSticker(sock, msg, content, jid, author, stickerCount) {
 
   if (imageMsg || videoMsg) {
     await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
-    await processMedia(sock, msg, content, jid, author, stickerCount);
+    await processMedia(sock, msg, content, jid, author, stickerCount, interval);
     return true;
   }
 
@@ -413,7 +435,7 @@ async function handleSticker(sock, msg, content, jid, author, stickerCount) {
       return false;
     }
     await sock.sendMessage(jid, { react: { text: '⏳', key: msg.key } });
-    await processMedia(sock, buildQuotedMsg(jid, contextInfo, quoted), quoted, jid, author, stickerCount);
+    await processMedia(sock, buildQuotedMsg(jid, contextInfo, quoted), quoted, jid, author, stickerCount, interval);
     return true;
   }
 
@@ -433,7 +455,7 @@ function getVideoAccelerationNotice(durationSeconds) {
   return `🎬 O vídeo tem *${durationLabel} segundos*, acima do limite de *${VIDEO_STICKER_MAX_SECONDS} segundos* para figurinhas. Vou acelerá-lo em *${speedLabel}x* para caber no limite, mantendo o vídeo inteiro.\n\nSe não quiser a figurinha acelerada, envie um vídeo de até *${VIDEO_STICKER_MAX_SECONDS} segundos*.`;
 }
 
-async function processMedia(sock, msg, content, jid, author, stickerCount) {
+async function processMedia(sock, msg, content, jid, author, stickerCount, interval = null) {
   // Também protege o Auto-Sticker e chamadas diretas que não passam por handleSticker.
   if (isViewOnceMessage(msg?.message) || isViewOnceMessage(content)) {
     await avisarVisualizacaoUnica(sock, msg, jid);
@@ -471,7 +493,14 @@ async function processMedia(sock, msg, content, jid, author, stickerCount) {
   const senderJid = msg.key.participant || msg.key.remoteJid;
   let sticker = null;
 
-  if (videoMsg) {
+  if (interval) {
+    try {
+      const result=await require('../../services/tico-media/sticker-studio').renderStudio({visual:buffer,audio:null,mode:'silent',soundSource:'none',appearance:{fit:'contain'},interval,audioInterval:null});
+      sticker=result.sticker;
+    } catch(error) {
+      await sock.sendMessage(jid,{text:'❌ '+(error instanceof MediaInputError?error.message:'Não consegui criar a figurinha desse trecho.')},{quoted:msg});return;
+    }
+  } else if (videoMsg) {
     const durSec = Number(videoMsg.seconds) || 0;
 
     try {
@@ -1786,6 +1815,8 @@ async function handleMenuFig(sock, msg, jid, getPrefix) {
 🔊 *ÁUDIO*
   ▸ ${P}sa
   • Padrão: até 10s; acelera vídeo e áudio juntos quando necessário.
+  ▸ ${P}sa15
+  • Até 15s, sem acelerar nem cortar; compressão de até 1 MB.
   ▸ ${P}sa20
   • Até 20s, sem acelerar nem cortar; reduz FPS, resolução e qualidade para caber em 1 MB.
   ▸ ${P}sa25

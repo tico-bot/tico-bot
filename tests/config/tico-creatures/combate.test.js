@@ -10,13 +10,13 @@ const {
 
 test('todas as técnicas iniciais têm parâmetros preliminares de combate', () => {
   assert.equal(validarCatalogoCombate().valido, true);
-  assert.equal(CATALOGO_TECNICAS.length, 13);
+  assert.equal(CATALOGO_TECNICAS.length, 16);
 });
 
 test('o catálogo cobre técnicas ofensivas, defesa, controlo e suporte', () => {
   const ids = CATALOGO_TECNICAS.map(item => item.moveId);
   const tecnicas = prepararTecnicasDeCombate(ids);
-  assert.equal(tecnicas.length, 13);
+  assert.equal(tecnicas.length, 16);
   assert.ok(tecnicas.some(item => item.category === 'OFFENSIVE'));
   assert.ok(tecnicas.some(item => item.category === 'DEFENSE'));
   assert.ok(tecnicas.some(item => item.category === 'CONTROL'));

@@ -19,12 +19,7 @@ function setBemVindo(jid, mensagem) {
   }
 }
 
-/**
- * Map<grupoJid, Set<userJid>> — isolado por grupo para evitar
- * que mutes de um grupo vazem para outro.
- * @type {Map<string, Set<string>>}
- */
-const mutedUsers = new Map();
+const governance = require('../../services/tico-group-governance');
 
 // ═══════════════════════════════════════════════════════════════
 // ─── CACHE DE METADATA DE GRUPO ────────────────────────────────
@@ -369,42 +364,15 @@ async function checkAdmin(sock, msg, jid, cmd = 'este comando', options = {}) {
 // ─── HELPERS DE MUTE (isolados por grupo) ─────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-function isMuted(groupJid, userJid, alternateJids = []) {
-  const aliases = Array.isArray(alternateJids) ? alternateJids : [alternateJids];
-  const candidates = new Set([userJid, ...aliases]
-    .filter(value => typeof value === 'string' && value.includes('@'))
-    .map(value => normalizarJidUsuario(value)).filter(Boolean));
-  const set = mutedUsers.get(groupJid);
-  if (!set || !candidates.size) return false;
-  for (const item of set) {
-    const normalized = normalizarJidUsuario(item);
-    if (normalized && candidates.has(normalized)) return true;
-  }
-  return false;
+async function isMuted(groupJid, userJid, alternateJids = []) {
+  return governance.has(groupJid, [userJid, ...alternateJids]);
 }
-
-function muteUser(groupJid, userJid) {
-  if (!mutedUsers.has(groupJid)) mutedUsers.set(groupJid, new Set());
-  mutedUsers.get(groupJid).add(userJid);
+async function muteUser(groupJid, userJid, options = {}) {
+  return governance.restrict(groupJid, [userJid, ...(options.identifiers || [])], options);
 }
-
-function unmuteUser(groupJid, userJid, alternateJids = []) {
-  const s = mutedUsers.get(groupJid);
-  if (!s) return false;
-  const aliases = Array.isArray(alternateJids) ? alternateJids : [alternateJids];
-  const candidates = new Set([userJid, ...aliases]
-    .filter(value => typeof value === 'string' && value.includes('@'))
-    .map(value => normalizarJidUsuario(value)).filter(Boolean));
-  if (!candidates.size) return false;
-  let removed = false;
-  for (const item of Array.from(s)) {
-    if (candidates.has(normalizarJidUsuario(item))) {
-      s.delete(item);
-      removed = true;
-    }
-  }
-  if (s.size === 0) mutedUsers.delete(groupJid);
-  // Cancel pending removals for every verified alias, including PN/LID.
+async function unmuteUser(groupJid, userJid, alternateJids = [], actor = null) {
+  const candidates = new Set([userJid, ...alternateJids].map(normalizarJidUsuario));
+  const removed = await governance.revoke(groupJid, [...candidates], 'mute', actor);
   if (global._muteTimers instanceof Map) {
     const prefix = 'mute:' + groupJid + ':';
     for (const [key, timer] of global._muteTimers) {
@@ -415,18 +383,9 @@ function unmuteUser(groupJid, userJid, alternateJids = []) {
   }
   return removed;
 }
-
-function mutedCount(groupJid) {
-  return mutedUsers.get(groupJid)?.size ?? 0;
-}
-
-function clearMuted(groupJid) {
-  mutedUsers.delete(groupJid);
-}
-
-function getMutedSet(groupJid) {
-  return new Set(mutedUsers.get(groupJid) ?? []);
-}
+async function mutedCount(groupJid) { return (await governance.muted(groupJid)).size; }
+async function clearMuted(groupJid, actor = null) { return governance.clear(groupJid, actor); }
+async function getMutedSet(groupJid) { return governance.muted(groupJid); }
 
 module.exports = {
   bemVindoGroups,

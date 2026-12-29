@@ -1,13 +1,13 @@
 'use strict';
 
 const catalogo = require('../../../config/tico-creatures');
-const { resolverContextoExplorador } = require('./consultas');
+const { resolverContextoExplorador, montarFichaIndividual } = require('./consultas');
 const { criarServicoEquipaTecnicas } = require('../../../utils/games/tico-creatures/equipa-tecnicas');
-const { obterAtivacao } = require('../../../utils/games/tico-creatures/ativacao');
-const { formatarCartaoCriatura, formatarFeedbackCriatura, textoSeguro } = require('./mensagens');
+const { obterAtivacaoGrupo } = require('../../../utils/games/tico-creatures/ativacao');
+const { formatarCartaoCriatura, formatarFeedbackCriatura, textoSeguro, enviarFichaComArte } = require('./mensagens');
 
 const servicoPadrao = criarServicoEquipaTecnicas({
-  isEnabled: groupId => obterAtivacao('team', groupId),
+  isEnabled: groupId => obterAtivacaoGrupo('team', groupId),
 });
 
 function prefixoSeguro() {
@@ -50,8 +50,8 @@ function analisarTecnicas(argumento) {
   };
 }
 
-function obterAtivacaoEquipaPadrao(groupId) {
-  return obterAtivacao('team', groupId);
+function obterAtivacaoEquipaPadrao(groupId, options) {
+  return obterAtivacaoGrupo('team', groupId, options);
 }
 
 function criarHandlersEquipaTecnicas({
@@ -83,7 +83,7 @@ function criarHandlersEquipaTecnicas({
       ));
       return null;
     }
-    if (!isEnabled(contexto.groupId)) {
+    if ((await isEnabled(contexto.groupId)) !== true) {
       await responder(sock, jid, msg, formatarFeedbackCriatura(
         'A gestão de equipa e técnicas ainda não foi activada neste grupo.',
         'info'
@@ -176,6 +176,13 @@ function criarHandlersEquipaTecnicas({
     try {
       const contexto = await validarContexto(sock, msg, jid, dependencias);
       if (!contexto) return;
+      if (!String(argumento || '').trim()) {
+        const info = await servico.consultarEquipe(contexto);
+        const criatura = (info.team || []).find(item => item.creatureId === info.companionCreatureId);
+        const especie = criatura && catalogo.obterEspeciePorId(criatura.speciesId);
+        if (!especie) return responder(sock,jid,msg,formatarFeedbackCriatura('Você ainda não tem um companheiro principal. Use !equipe add <número> e depois !companheiro <número>.','info'));
+        return (dependencias.enviarFicha || enviarFichaComArte)(sock,jid,msg,especie.speciesId,montarFichaIndividual(criatura,especie,{companheiro:true}),{formId:criatura.currentFormId});
+      }
       const indice = interpretarIndice(argumento);
       if (!indice) {
         return responder(sock, jid, msg, formatarFeedbackCriatura(

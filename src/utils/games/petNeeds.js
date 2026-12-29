@@ -10,7 +10,7 @@ function dataValida(value) {
 }
 
 /** Aplica a deterioração em blocos de seis horas sem reiniciar o relógio a cada consulta. */
-function atualizarNecessidades(pet, agora = new Date()) {
+function atualizarNecessidades(pet, agora = new Date(), politica = {}) {
   if (!pet || typeof pet !== 'object') return pet;
   const now = dataValida(agora);
   if (!now) throw new TypeError('Data de atualização inválida.');
@@ -32,15 +32,20 @@ function atualizarNecessidades(pet, agora = new Date()) {
   let hygiene = clamp(pet.hygiene ?? 100);
   let health = clamp(pet.health ?? 100, 1);
 
-  for (let i = 1; i <= blocos; i++) {
-    fullness = clamp(fullness - 6);
-    energy = clamp(energy - 2);
+  // Política padrão intocada para Pets legados. O novo RPG limita a
+  // deterioração por ausência e recupera energia de forma passiva.
+  const efetivos = Math.min(blocos, Number.isSafeInteger(politica.maxBlocos) ? politica.maxBlocos : blocos);
+  const piso = Number(politica.pisoNecessidades) || 0;
+  const pisoSaude = Number(politica.pisoSaude) || 1;
+  for (let i = 1; i <= efetivos; i++) {
+    fullness = clamp(fullness - 6, piso);
+    energy = clamp(energy + (politica.recuperarEnergia ? 5 : -2), piso);
     if (i % 2 === 0) {
-      happiness = clamp(happiness - 2);
-      hygiene = clamp(hygiene - 5);
+      happiness = clamp(happiness - 2, piso);
+      hygiene = clamp(hygiene - 5, piso);
     }
     if ((fullness <= 20 || hygiene <= 20) && i % 2 === 0) {
-      health = clamp(health - 3, 1);
+      health = clamp(health - 3, pisoSaude);
     }
   }
 

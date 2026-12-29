@@ -40,7 +40,7 @@ test('exploração e captura validam novamente a flag dentro do caso de uso', as
 
 test('treino, resgate e distribuição validam novamente a flag antes de consultar ou alterar dados', async () => {
   const proibido = modeloProibido();
-  const service = criarServicoProgressao({
+  const service = criarServicoProgressao({ reserveOwnership: async (_targets, callback) => callback(null),
     CreatureModel: proibido,
     TrainingModel: proibido,
     RewardModel: proibido,
@@ -77,7 +77,7 @@ test('equipa, companheiro e técnicas validam novamente a flag dentro do serviç
 });
 
 test('desafio, aceite, recusa, consulta dinâmica e acção validam novamente a flag no serviço PvP', async () => {
-  const service = criarServicoBatalha({
+  const service = criarServicoBatalha({ reserveOwnership: async (_targets, callback) => callback(null),
     BattleModel: modeloProibido(),
     snapshots: { prepararEquipe: async () => { throw new Error('Não deveria preparar snapshots.'); } },
     isEnabled: () => false,
@@ -108,4 +108,17 @@ test('desafio, aceite, recusa, consulta dinâmica e acção validam novamente a 
     ownerKey: OWNER,
     type: 'GUARD',
   })).status, 'FEATURE_DISABLED');
+});
+
+test('política assíncrona negativa também bloqueia antes de persistir', async () => {
+  const denied = async () => false;
+  const models = modeloProibido();
+  const encounters = criarSistemaEncontros({ EncounterModel: models, CreatureModel: models, isEnabled: denied });
+  const training = criarServicoProgressao({ reserveOwnership: async (_targets, callback) => callback(null), CreatureModel: models, TrainingModel: models, RewardModel: models, isEnabled: denied });
+  const team = criarServicoEquipaTecnicas({ CreatureModel: models, CollectionModel: models, isEnabled: denied });
+  const battle = criarServicoBatalha({ reserveOwnership: async (_targets, callback) => callback(null), BattleModel: models, isEnabled: denied });
+  assert.equal((await encounters.criarEncontro(GROUP)).status, 'FEATURE_DISABLED');
+  assert.equal((await training.iniciarTreino({ ownerKey: OWNER, groupId: GROUP, creatureId: 'x' })).status, 'FEATURE_DISABLED');
+  assert.equal((await team.definirCompanheiro({ ownerKey: OWNER, groupId: GROUP, creatureId: 'x' })).status, 'FEATURE_DISABLED');
+  assert.equal((await battle.submeterAcao({ ownerKey: OWNER, groupId: GROUP, type: 'GUARD' })).status, 'FEATURE_DISABLED');
 });

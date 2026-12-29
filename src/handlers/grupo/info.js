@@ -14,6 +14,7 @@ const {
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
 const { formatarCartaoTicoOrnamentado, compactarCabecalhoCartaoTico } = require('../../utils/mensagens');
 const { obterRankingAtividadeGrupo } = require('../../services/tico-group-activity-ranking');
+const governance = require('../../services/tico-group-governance');
 const { formatarNumeroBR } = require('../../utils/numberFormat');
 const { enviarMensagemSemCartao } = require('../diversao/tico-ui');
 const { getGroupCommandPermissionStatus } = require('../../services/tico-group-moderators');
@@ -31,7 +32,6 @@ const {
   getGroupMetadataCached,
   getGroupOwner,
   normalizeJidBase,
-  isMuted,
   mutedCount,
 } = require('./helpers');
 
@@ -137,9 +137,9 @@ async function handleGrupInfo(sock, msg, jid, contactNames = {}) {
   const bvCfg    = cfgGrupo?.boasVindas === false ? '❌ Inativo' : '✅ Ativo';
   const antiLinkCfg = cfgGrupo?.antiLink ? '✅ Ativo' : '❌ Inativo';
 
-  const muteCfg  = mutedCount(jid) > 0
-    ? `✅ *${mutedCount(jid)} mutado(s)*`
-    : '❌ Nenhum';
+  const muteTotal = await mutedCount(jid).catch(() => null);
+  const muteCfg = muteTotal === null ? 'Indisponível' : muteTotal > 0
+    ? `✅ *${muteTotal} mutado(s)*` : '❌ Nenhum';
 
   await sock.sendMessage(jid, {
     text:
@@ -262,6 +262,7 @@ async function handleListaMembros(sock, msg, jid, contactNames) {
     return;
   }
 
+  const mutedRecords = await governance.read(jid).then(state => state.restrictions.filter(r => r.kind === 'mute' && governance.active(r))).catch(() => null);
   const MAX = 30;
   const chunks = [];
   for (let i = 0; i < membros.length; i += MAX) {
@@ -276,7 +277,7 @@ async function handleListaMembros(sock, msg, jid, contactNames) {
       const pn = getParticipantJids(p).find(value => value.endsWith('@s.whatsapp.net'));
       const telefone = pn ? `+${extrairNumero(pn)}` : 'telefone indisponível';
       const nome = await resolveDisplayName(p.id, sock, contactNames, { preferredName: p.notify || p.name, candidateJids: getParticipantJids(p) });
-      const mutado = isMuted(jid, p.id, getParticipantJids(p)) ? ' 🔇' : '';
+      const mutado = mutedRecords?.some(r => governance.matchesIdentity(r.ids, getParticipantJids(p))) ? ' 🔇' : '';
       const inicio = ci * MAX + i + 1;
       return `${inicio}. ${nome} (${telefone})${mutado}`;
     }))).join('\n');
@@ -289,6 +290,7 @@ async function handleListaMembros(sock, msg, jid, contactNames) {
         `_Exibindo ${de}–${ate} de ${membros.length} membros (${total} participantes no grupo)._`,
         '',
         ...linhas.split('\n'),
+        ...(mutedRecords === null ? ['', '_Estado dos silenciamentos indisponível._'] : []),
       ]),
       mentions,
     }, { quoted: msg });

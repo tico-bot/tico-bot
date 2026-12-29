@@ -31,6 +31,7 @@ function filtroAbrigoDoGrupo(idGrupo, agora = new Date()) {
  * percorrer todas as carteiras porque cada registro já carrega o próprio grupo.
  */
 async function limparPetsExpiradosDoAbrigo(CarteiraGrupo, agora = new Date()) {
+  if(!require('../../config/tico-creatures/legado').petsLegadoAtivo())return 0;
   if (!CarteiraGrupo || typeof CarteiraGrupo.updateMany !== 'function') {
     throw new TypeError('CarteiraGrupo precisa disponibilizar updateMany.');
   }

@@ -106,18 +106,18 @@ test('menu de técnicas apresenta comandos curtos e não usa o prefixo recebido'
   assert.doesNotMatch(texto, /\/tecnicas/u);
 });
 
-test('activação por grupo permanece desligada por padrão e exige allowlist exacta', () => {
+test('activação por grupo permanece desligada por padrão e exige allowlist exacta', async () => {
   const anteriorHabilitado = process.env.TICO_CREATURES_TEAM_ENABLED;
   const anteriorGrupos = process.env.TICO_CREATURES_TEAM_GROUPS;
   try {
     delete process.env.TICO_CREATURES_TEAM_ENABLED;
     delete process.env.TICO_CREATURES_TEAM_GROUPS;
-    assert.equal(obterAtivacaoEquipaPadrao('grupo@g.us'), false);
+    assert.equal(await obterAtivacaoEquipaPadrao('12345-67890@g.us', { loadConfig: async () => ({ ticoCriaturasAtivo: true, botAtivo: true }) }), false);
 
     process.env.TICO_CREATURES_TEAM_ENABLED = 'true';
-    process.env.TICO_CREATURES_TEAM_GROUPS = 'outro@g.us, grupo@g.us';
-    assert.equal(obterAtivacaoEquipaPadrao('grupo@g.us'), true);
-    assert.equal(obterAtivacaoEquipaPadrao('nao-autorizado@g.us'), false);
+    process.env.TICO_CREATURES_TEAM_GROUPS = '77777-66666@g.us, 12345-67890@g.us';
+    assert.equal(await obterAtivacaoEquipaPadrao('12345-67890@g.us', { loadConfig: async () => ({ ticoCriaturasAtivo: true, botAtivo: true }) }), true);
+    assert.equal(await obterAtivacaoEquipaPadrao('22222-11111@g.us', { loadConfig: async () => ({ ticoCriaturasAtivo: true, botAtivo: true }) }), false);
   } finally {
     if (anteriorHabilitado === undefined) delete process.env.TICO_CREATURES_TEAM_ENABLED;
     else process.env.TICO_CREATURES_TEAM_ENABLED = anteriorHabilitado;

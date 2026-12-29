@@ -6,6 +6,7 @@ const { spawnSync } = require('node:child_process');
 
 const INTEGRATION_ENV = new Map([
   ['tests/integration/tico-creatures/mongodb.integration.test.js', 'TICO_CREATURES_TEST_MONGO_URI'],
+  ['tests/integration/tico-creatures/comercio-standalone.integration.test.js','TICO_CREATURES_STANDALONE_TEST_URI'],
   ['tests/integration/tico-familia/mongodb.integration.test.js', 'TICO_FAMILIA_TEST_MONGO_URI'],
 ]);
 

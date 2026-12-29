@@ -12,7 +12,7 @@ async function handleMenuPrata(sock, msg, jid, getPrefix) {
     comando('prata (aliases: gold, real, reais)'),
     comando('loja'),
     comando('lojafood'),
-    comando('lojapet'),
+    comando('lojacriatura'),
     comando('lojatec'),
     comando('lojacasal'),
     comando('buy <item>'),

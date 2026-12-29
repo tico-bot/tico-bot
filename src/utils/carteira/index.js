@@ -1,6 +1,6 @@
 'use strict';
 
-const { getCarteira, alterarGold, alterarGoldSeguro } = require('./prata');
+const { getCarteira, resolverCarteiraCompra, alterarGold, alterarGoldSeguro } = require('./prata');
 const { rankingGold, rankingXp }                       = require('./ranking');
 const { transferirGold }                               = require('./transferencia');
 const { comprarComGold, venderComGold }                = require('./compras');
@@ -13,6 +13,7 @@ function formatarSaldo(valor, carteira) {
 
 module.exports = {
   getCarteira,
+  resolverCarteiraCompra,
   alterarGold,
   alterarGoldSeguro,
   rankingGold,

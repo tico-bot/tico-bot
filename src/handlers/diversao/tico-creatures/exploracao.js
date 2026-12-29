@@ -2,12 +2,20 @@
 
 const catalogo = require('../../../config/tico-creatures');
 const { resolverContextoExplorador } = require('./consultas');
-const { formatarCartaoCriatura, formatarFeedbackCriatura, textoSeguro } = require('./mensagens');
+const { formatarCartaoCriatura, formatarFeedbackCriatura, textoSeguro, enviarFichaComArte } = require('./mensagens');
+const { resolverInstrumento, resolverHabitat, HABITAT_ESPECIAL, INSTRUMENTOS } = require('../../../utils/games/tico-creatures/regras-encontros');
+const { criarServicoKit }=require('../../../utils/games/tico-creatures/kit-captura');
+const { criarServicoIncubacao }=require('../../../utils/games/tico-creatures/incubacao');
+const { formatarDuracao }=require('../../../utils/tempo');
+const { logError }=require('../../../utils/logging');
+const { invalidateGrupoConfigCache }=require('../../../services/tico-router/group-config-cache');
 const { criarSistemaEncontros } = require('../../../utils/games/tico-creatures/encontros');
-const { obterAtivacao } = require('../../../utils/games/tico-creatures/ativacao');
+const { obterAtivacaoGrupo } = require('../../../utils/games/tico-creatures/ativacao');
 
+const explorationEnabled=groupId=>obterAtivacaoGrupo('exploration',groupId);
 const sistemaPadrao = criarSistemaEncontros({
-  isEnabled: groupId => obterAtivacao('exploration', groupId),
+  isEnabled: explorationEnabled,
+  kit:criarServicoKit({isEnabled:explorationEnabled,inventoryEnabled:groupId=>obterAtivacaoGrupo('economy',groupId)}),
 });
 
 function prefixoSeguro() {
@@ -22,46 +30,54 @@ function formatarPrazo(data, agora = Date.now()) {
     : Math.floor(minutos / 60) + ' h ' + (minutos % 60) + ' min';
 }
 
-function obterAtivacaoPadrao(groupId) {
-  return obterAtivacao('exploration', groupId);
+function obterAtivacaoPadrao(groupId, options) {
+  return obterAtivacaoGrupo('exploration', groupId, options);
 }
+
+function formatarEncontro(encontro, prefixo = '!') {
+  const especie = catalogo.obterEspeciePorId(encontro.speciesId);
+  const habitat = catalogo.HABITATS.find(item => item.habitatId === encontro.habitatId);
+  const prazo = formatarPrazo(encontro.expiresAt);
+  const linhas = [
+    '🌍 *Habitat:* ' + textoSeguro(habitat?.nome || encontro.habitatId, 45),
+    '🐾 *Criatura:* ' + textoSeguro(especie?.name || 'Espécie desconhecida', 35),
+    '✦ *Afinidade:* ' + textoSeguro(especie?.affinity || '—', 20),
+    '◇ *Raridade:* ' + textoSeguro(especie?.rarity || '—', 20),
+    '⏳ *Permanece por:* ' + prazo,
+    '🎯 *Tentativas válidas:* ' + (Number(encontro.attemptCount) || 0) + '/3',
+    '',
+    encontro.status === 'RESERVED'
+      ? '⌛ Uma tentativa de sintonia está em andamento. Aguarde a conclusão ou a libertação da reserva.'
+      : 'O encontro é partilhado por todo o grupo. Cada membro pode tentar uma vez.',
+    '',
+    'Use *' + prefixoSeguro(prefixo) + 'sintonizar* ou *!sintonizar iris*.',
+    '🎁 !kitcriatura · Esferas diárias',
+  ];
+  if (especie?.behavior) {
+    linhas.splice(4, 0, '✧ ' + textoSeguro(especie.behavior, 110));
+  }
+  return formatarCartaoCriatura('🧭 EXPLORAÇÃO DE TERALUME', linhas);
+}
+
 
 function criarHandlersExploracao({
   sistemaEncontros = sistemaPadrao,
   resolverContexto = resolverContextoExplorador,
   isEnabled = obterAtivacaoPadrao,
+  kit=criarServicoKit({isEnabled}),
+  incubacao=criarServicoIncubacao({isEnabled}),
+  Config=require('../../../models/GrupoConfig'),
+  invalidate=invalidateGrupoConfigCache,
+  enviarArte=enviarFichaComArte,
 } = {}) {
   async function obterContexto(msg, jid, dependencias) {
     return resolverContexto(msg, jid, dependencias.identityContext || null);
   }
 
-  function garantirAtivado(groupId) {
-    return Boolean(isEnabled(groupId));
+  async function garantirAtivado(groupId) {
+    return (await isEnabled(groupId)) === true;
   }
 
-  function formatarEncontro(encontro, prefixo = '!') {
-    const especie = catalogo.obterEspeciePorId(encontro.speciesId);
-    const habitat = catalogo.HABITATS.find(item => item.habitatId === encontro.habitatId);
-    const prazo = formatarPrazo(encontro.expiresAt);
-    const linhas = [
-      '🌍 *Habitat:* ' + textoSeguro(habitat?.nome || encontro.habitatId, 45),
-      '🐾 *Criatura:* ' + textoSeguro(especie?.name || 'Espécie desconhecida', 35),
-      '✦ *Afinidade:* ' + textoSeguro(especie?.affinity || '—', 20),
-      '◇ *Raridade:* ' + textoSeguro(especie?.rarity || '—', 20),
-      '⏳ *Permanece por:* ' + prazo,
-      '🎯 *Tentativas válidas:* ' + (Number(encontro.attemptCount) || 0) + '/3',
-      '',
-      encontro.status === 'RESERVED'
-        ? '⌛ Uma tentativa de sintonia está em andamento. Aguarde a conclusão ou a libertação da reserva.'
-        : 'O encontro é partilhado por todo o grupo. Cada membro pode tentar uma vez.',
-      '',
-      'Use *' + prefixoSeguro(prefixo) + 'sintonizar* para tentar estabelecer o vínculo.',
-    ];
-    if (especie?.behavior) {
-      linhas.splice(4, 0, '✧ ' + textoSeguro(especie.behavior, 110));
-    }
-    return formatarCartaoCriatura('🧭 EXPLORAÇÃO DE TERALUME', linhas);
-  }
 
   async function responder(sock, jid, msg, texto) {
     return sock.sendMessage(jid, { text: texto }, { quoted: msg });
@@ -76,7 +92,7 @@ function criarHandlersExploracao({
           'aviso'
         ));
       }
-      if (!garantirAtivado(contexto.groupId)) {
+      if (!(await garantirAtivado(contexto.groupId))) {
         return responder(sock, jid, msg, formatarFeedbackCriatura(
           'A exploração ainda não foi activada neste grupo. O sistema está em fase de implementação controlada.',
           'info'
@@ -116,14 +132,29 @@ function criarHandlersExploracao({
           'aviso'
         ));
       }
-      if (!garantirAtivado(contexto.groupId)) {
+      if (!(await garantirAtivado(contexto.groupId))) {
         return responder(sock, jid, msg, formatarFeedbackCriatura(
           'A exploração ainda não foi activada neste grupo. Nenhum encontro foi criado.',
           'info'
         ));
       }
 
-      const resultado = await sistemaEncontros.criarEncontro(contexto.groupId);
+      const arg=String(dependencias.argumento || '').trim();
+      const auto=arg.match(/^auto(?:\s+(on|off|status))?$/iu);
+      if(auto) {
+        const action=(auto[1]||'status').toLowerCase();
+        if(action==='status') {
+          const cfg=await Config.findOne({idGrupo:contexto.groupId}).select('ticoCriaturasSpawnAuto').lean();
+          return responder(sock,jid,msg,formatarFeedbackCriatura('Encontros automáticos: '+(cfg?.ticoCriaturasSpawnAuto===true?'ATIVOS':'DESATIVADOS')+'. Use !expedicao auto on/off.'));
+        }
+        await Config.updateOne({idGrupo:contexto.groupId},{$set:{ticoCriaturasSpawnAuto:action==='on'}});
+        invalidate(contexto.groupId);
+        return responder(sock,jid,msg,formatarFeedbackCriatura(action==='on'?'Encontros automáticos configurados para 09h–22h (Brasília).':'Encontros automáticos desativados.','sucesso'));
+      }
+      const habitat=arg?resolverHabitat(arg):null;
+      if(arg&&!habitat)return responder(sock,jid,msg,formatarFeedbackCriatura('Região desconhecida. Consulte !regioescriatura.','aviso'));
+      const resultado = await sistemaEncontros.criarEncontro(contexto.groupId, habitat?{habitatId:habitat.habitatId,source:habitat.habitatId===HABITAT_ESPECIAL?'EVENT':'MANUAL'}:undefined);
+      if(resultado.status==='EVENT_COOLDOWN')return responder(sock,jid,msg,formatarFeedbackCriatura('As Ruínas do Eco só podem receber um evento por sete dias.','aviso'));
       if (resultado.status === 'ACTIVE_EXISTS') {
         return responder(sock, jid, msg, formatarFeedbackCriatura(
           'Já existe um encontro aberto neste grupo. Consulte ' + prefixoSeguro(prefixo) + 'encontro.',
@@ -143,7 +174,7 @@ function criarHandlersExploracao({
       }
 
       const texto = formatarEncontro(resultado.encounter, prefixo);
-      return responder(sock, jid, msg, texto);
+      return enviarArte(sock,jid,msg,resultado.encounter.speciesId,texto);
     } catch (error) {
       console.error('[TicoCreatures] Falha ao iniciar expedição:', error?.message || error);
       return responder(sock, jid, msg, formatarFeedbackCriatura(
@@ -162,19 +193,14 @@ function criarHandlersExploracao({
           'aviso'
         ));
       }
-      if (!garantirAtivado(contexto.groupId)) {
+      if (!(await garantirAtivado(contexto.groupId))) {
         return responder(sock, jid, msg, formatarFeedbackCriatura(
-          'A captura de Tico Creatures ainda não está activada neste grupo.',
+          'A captura de Tico Criaturas ainda não está activada neste grupo.',
           'info'
         ));
       }
-      if (String(argumento || '').trim()) {
-        return responder(sock, jid, msg, formatarFeedbackCriatura(
-          'Nesta versão, a sintonia é feita sem esfera especial. Use apenas ' +
-          prefixoSeguro(prefixo) + 'sintonizar. Nenhum item do inventário será consumido.',
-          'aviso'
-        ));
-      }
+      const instrument=resolverInstrumento(argumento);
+      if(!instrument)return responder(sock,jid,msg,formatarFeedbackCriatura('Esfera desconhecida. Use !sintonizar, !sintonizar iris, aurora ou eclipse.','aviso'));
 
       const encontro = await sistemaEncontros.consultarEncontro(contexto.groupId);
       if (!encontro) {
@@ -184,20 +210,20 @@ function criarHandlersExploracao({
         ));
       }
 
-      const requestId = String(msg?.key?.id || '').trim() ||
-        [contexto.ownerKey, Date.now(), Math.random()].join(':');
+      const requestId = String(msg?.key?.id || '').trim();
+      if (!requestId) return responder(sock, jid, msg, formatarFeedbackCriatura('Não foi possível identificar a mensagem. Envie o comando novamente.', 'aviso'));
       const resultado = await sistemaEncontros.sintonizar({
         encounterId: encontro.encounterId,
         groupId: contexto.groupId,
         ownerKey: contexto.ownerKey,
         requestId,
-        instrument: 'NONE',
+        instrument,
       });
 
       if (resultado.status === 'CAPTURED' || (
         resultado.status === 'REPLAYED' && resultado.attempt?.result === 'SUCCESS'
       )) {
-        const especie = catalogo.obterEspeciePorId(encontro.speciesId);
+        const especie = catalogo.obterEspeciePorId(resultado.encounter?.speciesId || encontro.speciesId);
         return responder(sock, jid, msg, formatarFeedbackCriatura(
           'A sintonia foi concluída! *' + textoSeguro(especie?.name || 'A criatura', 35) +
           '* agora pertence à sua coleção deste grupo. Consulte ' + prefixoSeguro(prefixo) +
@@ -237,7 +263,9 @@ function criarHandlersExploracao({
         EXPIRED: 'O prazo deste encontro terminou.',
         ATTEMPT_LIMIT: 'As três tentativas deste encontro já foram utilizadas.',
         RESERVATION_LOST: 'A reserva expirou antes da confirmação. A tentativa não foi contabilizada.',
-        INSTRUMENT_UNAVAILABLE: 'O instrumento escolhido ainda não está disponível.',
+        INSTRUMENT_UNAVAILABLE: 'Esferas temporariamente indisponíveis. A sintonia livre continua disponível.',
+        INSUFFICIENT_ITEM: 'Você não possui essa esfera no kit nem no estoque. Use !kitcriatura ou !inventariocriatura.',
+        REQUEST_CONFLICT: 'Esta mensagem já pertence a outra tentativa.',
         UNAVAILABLE: 'Este encontro já não aceita tentativas.',
       };
       return responder(sock, jid, msg, formatarFeedbackCriatura(
@@ -247,13 +275,44 @@ function criarHandlersExploracao({
     } catch (error) {
       console.error('[TicoCreatures] Falha na sintonia:', error?.message || error);
       return responder(sock, jid, msg, formatarFeedbackCriatura(
-        'Ocorreu uma falha técnica. A reserva será libertada quando o prazo terminar; a operação não consumiu itens do Tico Pets.',
+        'Ocorreu uma falha técnica. Consulte o encontro e seu kit antes de tentar novamente.',
         'erro'
       ));
     }
   }
 
+  async function handleRegioes(sock,jid,msg) {
+    const linhas=['Escolha uma região com !expedicao <número> (administradores).',''];
+    catalogo.HABITATS.forEach((habitat,i)=>{
+      linhas.push((i+1)+'. *'+habitat.nome+'*'+(habitat.habitatId===HABITAT_ESPECIAL?' · Evento semanal':''), '   '+catalogo.CATALOGO_ESPECIES.filter(e=>e.habitatIds.includes(habitat.habitatId)).map(e=>e.name).join(' · '));
+    });
+    return responder(sock,jid,msg,formatarCartaoCriatura('🗺️ REGIÕES DE TERALUME',linhas));
+  }
+  async function handleRecursos(sock,msg,jid,acao,argumento='',dependencias={}) {
+    try {
+      const contexto=await obterContexto(msg,jid,dependencias);
+      if(!contexto||!await garantirAtivado(contexto.groupId))return responder(sock,jid,msg,formatarFeedbackCriatura('Recurso disponível em grupos com exploração habilitada e identidade confirmada.','aviso'));
+      if(acao==='kit') {
+        const status=String(argumento).trim().toLowerCase()==='status';
+        const result=await (status?kit.consultar(contexto):kit.resgatar(contexto));
+        if(!result.kit)return responder(sock,jid,msg,formatarFeedbackCriatura('Resgate seu kit gratuito de hoje com !kitcriatura.','info'));
+        return responder(sock,jid,msg,formatarCartaoCriatura('🎁 KIT DE CAPTURA',[result.status==='CLAIMED'?'Kit diário resgatado!':'Kit de hoje','',...Object.entries(INSTRUMENTOS).filter(([id])=>id!=='NONE').map(([id,e])=>'• '+e.nome+': '+(result.kit[id.toLowerCase()]||0)+' · +'+e.bonus+' p.p.'),'','Use !sintonizar iris, aurora ou eclipse. O kit não acumula entre dias. O estoque persistente é separado: !inventariocriatura.']));
+      }
+      const result=await (acao==='incubar'?incubacao.iniciar(contexto):acao==='chocar'?incubacao.chocar(contexto):incubacao.consultar(contexto));
+      if(result.status==='HATCHED'){
+        const ficha=formatarFeedbackCriatura('O ovo eclodiu! '+catalogo.obterEspeciePorId(result.creature.speciesId)?.name+' agora está na sua coleção.','sucesso');
+        return enviarArte(sock,jid,msg,result.creature.speciesId,ficha);
+      }
+      const remaining=result.remainingMs ?? (result.egg?Math.max(0,new Date(result.egg.readyAt).getTime()-Date.now()):0);
+      const msgs={STARTED:'Incubação iniciada! O ovo fica pronto após seis horas.',ACTIVE_EXISTS:'Já existe um ovo em incubação.',OK:'Ovo em incubação.',EMPTY:'Sem ovo ativo. Use !incubarcriatura.',DAILY_LIMIT:'Você já recebeu um ovo neste dia.',NOT_READY:'O ovo ainda não está pronto.',ALREADY_HATCHED:'Esse ovo já eclodiu.',RECOVERY_PENDING:'A eclosão está pendente. Repita !chocarcriatura para recuperar.'};
+      const linhas=[msgs[result.status]||'Incubação indisponível.'];
+      if(result.egg||result.status==='NOT_READY')linhas.push('Tempo restante: '+(remaining>0?formatarDuracao(remaining):'pronto para chocar'),'!chocarcriatura · Eclodir','!incubadoracriatura · Consultar');
+      return responder(sock,jid,msg,formatarCartaoCriatura('🥚 INCUBADORA',linhas));
+    }catch(error){logError('TicoCriaturas.recursos',error);return responder(sock,jid,msg,formatarFeedbackCriatura('Não consegui concluir a ação agora. Tente novamente.','erro'));}
+  }
   return {
+    handleRegioes,
+    handleRecursos,
     handleVerEncontro,
     handleCriarExpedicao,
     handleSintonizar,
@@ -265,6 +324,8 @@ const handlers = criarHandlersExploracao();
 module.exports = {
   criarHandlersExploracao,
   formatarPrazo,
+  formatarEncontro,
+  sistemaPadrao,
   obterAtivacaoPadrao,
   ...handlers,
 };

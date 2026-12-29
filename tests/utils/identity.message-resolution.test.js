@@ -188,3 +188,35 @@ test('não inventa PN quando a metadata do grupo fornece somente LID', () => {
   assert.equal(identidade.lidJid, LID);
   assert.equal(identidade.canonicalUserId, LID);
 });
+
+test('modo estrito usa uma chave estável para PN/LID ainda sem cadastro', async () => {
+  const stub = substituirModelos({ rows: [{ lid: LID, pn: PN, source: 'group_metadata' }] });
+  try {
+    const lid = await resolveMessageIdentity(mensagemComPar(), { strict: true });
+    const pn = await resolveMessageIdentity({ key: { remoteJid: GRUPO, participant: PN, senderLid: LID } }, { strict: true });
+    assert.equal(lid.canonicalUserId, PN);
+    assert.equal(pn.canonicalUserId, PN);
+  } finally { stub.restaurar(); }
+});
+test('modo estrito bloqueia identidade não confirmada ou indisponível', async () => {
+  const stub = substituirModelos();
+  try {
+    assert.equal((await resolveMessageIdentity(mensagemComPar(), { strict: true })).identityUnavailable, true);
+    LidMapping.find = () => ({ select() { return this; }, async lean() { throw Error('offline'); } });
+    assert.equal((await resolveMessageIdentity({ key: { remoteJid: GRUPO, participant: LID } }, { strict: true })).identityUnavailable, true);
+    assert.equal((await resolveMessageIdentity({ key: { remoteJid: GRUPO, participant: LID } })).canonicalUserId, LID);
+  } finally { stub.restaurar(); }
+});
+
+test('contexto verificado estrito compartilha a mesma chave sem cadastro e propaga falhas', async () => {
+  const { resolveVerifiedUserContext } = require('../../src/services/tico-user-identity-context');
+  const User = { find() { return { select() { return this; }, async lean() { return []; } }; } };
+  const resolveMappings = async (_ids, opts) => {
+    assert.equal(opts.verifiedOnly, true); assert.equal(opts.throwOnError, true);
+    return [{ lid: LID, pn: PN }];
+  };
+  const fromLid = await resolveVerifiedUserContext(LID, { User, resolveMappings, strict: true });
+  const fromPn = await resolveVerifiedUserContext(PN, { User, resolveMappings, strict: true });
+  assert.equal(fromLid.id, PN); assert.equal(fromPn.id, PN);
+  await assert.rejects(resolveVerifiedUserContext(LID, { User, strict: true, resolveMappings: async () => { throw Error('offline'); } }), /offline/u);
+});

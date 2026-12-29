@@ -1,4 +1,7 @@
 'use strict';
+const {petsLegadoAtivo,itemPetLegado}=require('../../config/tico-creatures/legado');
+const {ITENS_LOJA}=require('../../config/economia');
+function isOldPetKey(key){const k=String(key||'').trim().toLowerCase();return Object.entries(ITENS_LOJA).some(([id,v])=>itemPetLegado(v)&&(id===k||String(v.nome||'').toLowerCase()===k));}
 
 module.exports = function registrarAdminInventario(router, {
   Usuario,
@@ -124,6 +127,7 @@ module.exports = function registrarAdminInventario(router, {
       const jidsBusca = await resolverIdentidadesUsuario(termoOriginal);
       if (!jidsBusca.length) return res.status(400).json({ error: 'Identificador inválido.' });
 
+      if(!petsLegadoAtivo()&&(destino.campo==='itensPets'||isOldPetKey(destino.key)))return res.status(409).json({error:'Acervo antigo preservado; edição indisponível.'});
       if (destino.escopo === 'global') {
         const usuario = await Usuario.findOneAndUpdate(
           { idWhatsApp: { $in: jidsBusca } },
@@ -181,6 +185,7 @@ module.exports = function registrarAdminInventario(router, {
       const jidsBusca = await resolverIdentidadesUsuario(termoOriginal);
       if (!jidsBusca.length) return res.status(400).json({ error: 'Identificador inválido.' });
 
+      if(!petsLegadoAtivo()&&isOldPetKey(item))return res.status(409).json({error:'Acervo antigo preservado; edição indisponível.'});
       // Itens personalizados criados pela versão anterior do painel podiam ter
       // sido guardados com o nome digitado (incluindo espaços) como chave literal.
       if (area === '__personalizado__') {
@@ -224,6 +229,7 @@ module.exports = function registrarAdminInventario(router, {
       const destino = resolverDestinoInventarioAdmin(area, item, item);
       if (!destino) return res.status(400).json({ error: 'O item não pertence à área escolhida.' });
 
+      if(!petsLegadoAtivo()&&(destino.campo==='itensPets'||isOldPetKey(destino.key)))return res.status(409).json({error:'Acervo antigo preservado; edição indisponível.'});
       if (destino.escopo === 'global') {
         await Usuario.updateOne(
           { idWhatsApp: { $in: jidsBusca } },

@@ -62,6 +62,7 @@ petSpawnSchema.statics.registrarSpawn = async function (idGrupo) {
 // A cada inicialização real do bot, a opção automática deve voltar para OFF
 // em todos os grupos, inclusive os que foram ativados manualmente antes.
 petSpawnSchema.statics.desativarTodosNoBoot = async function () {
+  if(!require('../../config/tico-creatures/legado').petsLegadoAtivo())return {matchedCount:0,modifiedCount:0};
   return this.updateMany({}, { $set: { spawnAtivo: false } });
 };
 

@@ -92,6 +92,8 @@ module.exports = async function dispatchGrupoCommands(context, {
     { await grupoHandler.handleFixarGrupo(sock, msg, content, jid, caption); return true; }
   if (matchCmd(cmdWord, 'sorteio') || matchCmdStart(cmd, 'sorteio '))
     { await grupoHandler.handleSorteio(sock, msg, content, jid, botJid, contactNames, caption); return true; }
+  if(matchCmd(cmdWord,'temporada')||matchCmd(cmdWord,'temporadas')){await require('../../../handlers/extras/temporada').handleTemporada(sock,msg,jid,senderJid,String(caption||'').trim().replace(/^\S+\s*/,''),getPrefix(jid));return true;}
+  if(matchCmd(cmdWord,'evento')||matchCmd(cmdWord,'eventos')){await require('../../../handlers/extras/agenda-eventos').handleEvento(sock,msg,jid,senderJid,String(caption||'').trim().replace(/^\S+\s*/,''),getPrefix(jid));return true;}
   if (matchCmd(cmdWord, 'enquete') || matchCmdStart(cmd, 'enquete '))
     { await grupoHandler.handleEnquete(sock, msg, jid, caption); return true; }
   if (matchPrefixCmd(caption, 'fotogp', jid) || matchPrefixCmd(caption, 'setfotogp', jid))

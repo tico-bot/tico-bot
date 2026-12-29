@@ -1,7 +1,9 @@
 'use strict';
 
-const { normalizarJidUsuario } = require('../../identity');
+const { normalizarContexto, lerDocumento, filtroRevisao } = require('./contexto');
+
 const catalogo = require('../../../config/tico-creatures');
+const {atributosBaseCriatura}=require('../../../config/tico-creatures/desenvolvimento');
 const Creature = require('../../../models/games/tico-creatures/Creature');
 const TrainingSession = require('../../../models/games/tico-creatures/CreatureTrainingSession');
 const RewardLedger = require('../../../models/games/tico-creatures/CreatureRewardLedger');
@@ -24,29 +26,12 @@ const MAX_TENTATIVAS_CAS = 12;
 const FOCOS_TREINO = Object.freeze(['potencia', 'guarda', 'mobilidade', 'equilibrio']);
 const ATRIBUTOS = Object.freeze(['vigor', 'attack', 'defense', 'agility']);
 
-function normalizarContexto(ownerKey, groupId) {
-  const owner = normalizarJidUsuario(ownerKey);
-  const grupo = typeof groupId === 'string' ? groupId.trim().toLowerCase() : '';
-  if (!owner || !grupo.endsWith('@g.us')) {
-    throw new TypeError('É necessário informar um explorador e um grupo válidos.');
-  }
-  return { ownerKey: owner, groupId: grupo };
-}
-
-function lerDocumento(consulta) {
-  return consulta && typeof consulta.lean === 'function' ? consulta.lean() : consulta;
-}
-
 function normalizarFoco(foco) {
   const valor = String(foco || 'equilibrio').trim().toLocaleLowerCase('pt-BR');
   if (!FOCOS_TREINO.includes(valor)) {
     throw new RangeError('O foco deve ser potência, guarda, mobilidade ou equilíbrio.');
   }
   return valor;
-}
-
-function filtroRevisao(revisao) {
-  return revisao === 0 ? { $in: [0, null] } : revisao;
 }
 
 function criarServicoProgressao({
@@ -56,6 +41,7 @@ function criarServicoProgressao({
   agora = () => new Date(),
   uuid = require('node:crypto').randomUUID,
   isEnabled = () => true,
+  reserveOwnership = require('./propriedade').comReservaPropriedade,
 } = {}) {
   function obterAgora() {
     const valor = agora();
@@ -76,11 +62,12 @@ function criarServicoProgressao({
     CreatureModel,
     RewardModel,
     agora: obterAgora,
+    reserveOwnership,
   });
 
   async function iniciarTreino({ ownerKey, groupId, creatureId, focus = 'equilibrio' }) {
     const contexto = normalizarContexto(ownerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
     const idCriatura = String(creatureId || '').trim();
     if (!idCriatura) throw new TypeError('É necessário indicar a criatura.');
     const foco = normalizarFoco(focus);
@@ -95,7 +82,8 @@ function criarServicoProgressao({
 
     const inicio = obterAgora();
     try {
-      const session = await TrainingModel.create({
+      const session = await reserveOwnership([{ ...contexto, creatureId: idCriatura }], async transaction => {
+        const payload = {
         sessionId: uuid(),
         creatureId: idCriatura,
         ownerKey: contexto.ownerKey,
@@ -105,7 +93,10 @@ function criarServicoProgressao({
         activeSlot: true,
         startedAt: inicio,
         completesAt: new Date(inicio.getTime() + DURACAO_TREINO_MS),
+      };
+        return transaction ? (await TrainingModel.create([payload], { session: transaction }))[0] : TrainingModel.create(payload);
       });
+
 
       return { status: 'STARTED', session };
     } catch (error) {
@@ -133,7 +124,7 @@ function criarServicoProgressao({
 
   async function resgatarTreino({ ownerKey, groupId, creatureId }) {
     const contexto = normalizarContexto(ownerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
     const idCriatura = String(creatureId || '').trim();
     if (!idCriatura) throw new TypeError('É necessário indicar a criatura.');
 
@@ -187,6 +178,7 @@ function criarServicoProgressao({
       groupId: contexto.groupId,
       creatureId: idCriatura,
       periodKey: obterPeriodoDiario(agoraData),
+      trainingFocus:sessao.focus,
     });
     if (reserva.status === 'DAILY_LIMIT') {
       return { status: 'DAILY_LIMIT', session: sessao, limit: MAX_RESGATES_TREINO_DIA };
@@ -246,7 +238,7 @@ function criarServicoProgressao({
 
   async function distribuirPontos({ ownerKey, groupId, creatureId, attribute, amount = 1 }) {
     const contexto = normalizarContexto(ownerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
     const idCriatura = String(creatureId || '').trim();
     const atributo = String(attribute || '').trim().toLowerCase();
     const quantidade = Number(amount);
@@ -270,7 +262,7 @@ function criarServicoProgressao({
         chave,
         Number(criatura.allocatedStats?.[chave]) || 0,
       ]));
-      const validacao = validarDistribuicaoAtributos(especie.baseStats, alocados, nivel);
+      const validacao = validarDistribuicaoAtributos(atributosBaseCriatura(criatura), alocados, nivel);
       if (validacao.pontosDisponiveis < quantidade) {
         return {
           status: 'NOT_ENOUGH_POINTS',
@@ -313,7 +305,7 @@ function criarServicoProgressao({
           status: 'ALLOCATED',
           level: nivel,
           allocatedStats: novosAlocados,
-          attributes: calcularAtributosDesenvolvidos(especie.baseStats, novosAlocados, nivel),
+          attributes: calcularAtributosDesenvolvidos(atributosBaseCriatura(criatura), novosAlocados, nivel),
           pointsRemaining: validacao.pontosDisponiveis - quantidade,
           creature: atualizada,
         };
@@ -333,7 +325,7 @@ function criarServicoProgressao({
       chave,
       Number(criatura.allocatedStats?.[chave]) || 0,
     ]));
-    const validacao = validarDistribuicaoAtributos(especie.baseStats, allocatedStats, nivel);
+    const validacao = validarDistribuicaoAtributos(atributosBaseCriatura(criatura), allocatedStats, nivel);
     return {
       creatureId: criatura.creatureId,
       species: especie.name,
@@ -343,7 +335,7 @@ function criarServicoProgressao({
       pointsAllocated: validacao.totalDistribuido,
       pointsAvailable: validacao.pontosDisponiveis,
       allocatedStats,
-      attributes: calcularAtributosDesenvolvidos(especie.baseStats, allocatedStats, nivel),
+      attributes: calcularAtributosDesenvolvidos(atributosBaseCriatura(criatura), allocatedStats, nivel),
     };
   }
 

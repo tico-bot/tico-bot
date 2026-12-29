@@ -1,4 +1,5 @@
 'use strict';
+require('../../helpers/group-moderation-store').install();
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -40,7 +41,7 @@ test('!mutados lista mutes manuais e restrições Anti-Flood ativas por grupo', 
   };
   const msg = { key: { remoteJid: group, participant: admin }, message: { conversation: '!mutados' } };
 
-  muteUser(group, manualUser);
+  (await muteUser(group, manualUser));
   antiFlood.limparGrupo(group);
   antiFlood.registrarViolacao(group, restrictedUser, []);
   antiFlood.registrarViolacao(group, restrictedUser, []);
@@ -56,7 +57,7 @@ test('!mutados lista mutes manuais e restrições Anti-Flood ativas por grupo', 
     assert.match(messages[0].text.replace(/┋/gu, ' ').replace(/\s+/gu, ' '), /Total de participantes mutados: \*2\*/);
     assert.deepEqual(messages[0].mentions?.sort(), [manualUser, restrictedUser].sort());
   } finally {
-    unmuteUser(group, manualUser);
+    (await unmuteUser(group, manualUser));
     antiFlood.limparGrupo(group);
     invalidateGroupMetadataCached(group);
   }

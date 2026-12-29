@@ -12,6 +12,7 @@ module.exports = function registrarContas(router, {
   adminAuth,
   contasAuth,
   OtpCadastro,
+  withdrawGallery,
 }) {
   // ─────────────────────────────────────────────────────────────────────────────
   // GET /api/user/telefone/:idWhatsApp
@@ -87,6 +88,8 @@ module.exports = function registrarContas(router, {
     if (req.user.tokenType !== undefined) return res.status(403).json({ error: 'Entre com usuário/email e senha para apagar a conta.' });
     try {
       const idWhatsApp = req.user.idWhatsApp;
+      // A retirada de acesso web não apaga dados de jogo, mas impede exposição pública do acervo.
+      await withdrawGallery?.(idWhatsApp);
 
       await Usuario.findOneAndUpdate(
         { idWhatsApp },

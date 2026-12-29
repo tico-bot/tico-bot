@@ -1,4 +1,5 @@
 'use strict';
+const {petsLegadoAtivo,comandoPetLegado,mensagemPetLegado,itemPetLegado}=require('../../../config/tico-creatures/legado');
 
 const path          = require('path');
 const Usuario       = require(path.join(__dirname, '..', '..', '..', 'models', 'Usuario'));
@@ -29,6 +30,7 @@ const { spawnedPets } = require('./captura');
  * Retorna true em sucesso, false em falha (sem lançar exceção).
  */
 async function grupoPodeReceberSpawn(groupJid) {
+  if(!petsLegadoAtivo())return false;
   const config = await GrupoConfig.findOne({ idGrupo: groupJid }).select('botAtivo').lean();
   // Grupo sem configuração ainda segue o padrão do roteador: bot ligado.
   return config?.botAtivo !== false;
@@ -149,6 +151,7 @@ const activeGroups = new Set();
  * Idempotente — chamar múltiplas vezes com o mesmo JID não duplica.
  */
 function registerActiveGroup(jid) {
+  if(!petsLegadoAtivo())return;
   if (!jid?.endsWith('@g.us')) return; // ignora JIDs inválidos silenciosamente
   activeGroups.add(jid);
 }
@@ -234,6 +237,7 @@ function dentroDaPausaDeSpawn(data = new Date()) {
  * (definido via !pet off) são pulados automaticamente.
  */
 function initPetScheduler(sock) {
+  if(!petsLegadoAtivo())return;
   let currentSock = sock;
   let cicloEmAndamento = false;
   let timerInicial = null;
@@ -245,7 +249,7 @@ function initPetScheduler(sock) {
   };
 
   async function cicloSpawn() {
-    if (cicloEmAndamento) return;
+    if (cicloEmAndamento||!petsLegadoAtivo()) return;
     cicloEmAndamento = true;
     try {
     // Atualiza a lista de grupos com limite de frequência. Consultar o WhatsApp

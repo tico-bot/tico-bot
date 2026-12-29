@@ -86,6 +86,10 @@ module.exports = async function dispatchMenusCommands(context, {
   { await diversaoHandler.handleSistemaPet(sock, msg, jid, getPrefix); return true; }
   if (matchCmd(cmdWord, 'menuprata') || matchCmd(cmdWord, 'menugold'))
     { await diversaoHandler.handleMenuPrata(sock, msg, jid, getPrefix); return true; }
+  if (matchCmd(cmdWord, 'menucriaturas')) {
+    await menuHandler.handleMenuCriaturas(sock, msg, jid, extractPrefixArgs(caption, 'menucriaturas', jid));
+    return true;
+  }
   if (matchCmd(cmdWord, 'menupet'))
     {
       const opcaoMenuPet = caption.trim().split(/\s+/).slice(1)[0] || '';

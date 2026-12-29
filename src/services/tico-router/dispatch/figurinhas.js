@@ -34,11 +34,15 @@ module.exports = async function dispatchFigurinhasCommands(context, {
   }
 
   // ── FIGURINHAS COM ÁUDIO ──────────────────────────────────────
-  if (matchCmd(cmdWord, 'sa25')) {
+  if (matchCmd(cmdWord, 'sa25') || matchCmdStart(cmd, 'sa25 ')) {
     await audioStickerHandler.handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, 'long25');
     return true;
   }
-  if (matchCmd(cmdWord, 'sa20')) {
+  if (matchCmd(cmdWord, 'sa15') || matchCmdStart(cmd, 'sa15 ')) {
+    await audioStickerHandler.handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, 'long15');
+    return true;
+  }
+  if (matchCmd(cmdWord, 'sa20') || matchCmdStart(cmd, 'sa20 ')) {
     await audioStickerHandler.handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, 'long');
     return true;
   }
@@ -46,7 +50,7 @@ module.exports = async function dispatchFigurinhasCommands(context, {
     await audioStickerHandler.handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, 'hd');
     return true;
   }
-  if (matchCmd(cmdWord, 'sa')) {
+  if (matchCmd(cmdWord, 'sa') || matchCmdStart(cmd, 'sa ')) {
     await audioStickerHandler.handleVideoSoundSticker(sock, msg, content, jid, author, stickerCount, 'standard');
     return true;
   }

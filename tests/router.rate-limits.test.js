@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/group-moderation-store').install();
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -63,7 +64,7 @@ function createSocket(removalResponse) {
   };
 }
 
-test.beforeEach(() => {
+test.beforeEach(async () => {
   config = { botAtivo: true, xpAtivo: false, antiLink: false, antiFloodAtivo: true };
   antiFloodPolicy.limpar(group, member);
   sent = [];

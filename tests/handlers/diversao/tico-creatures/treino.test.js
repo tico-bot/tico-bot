@@ -109,7 +109,7 @@ test('os parsers aceitam índices, focos e atributos previstos e rejeitam argume
   assert.equal(analisarDistribuicao('1 defesa 9'), null);
 });
 
-test('a progressão permanece desligada por padrão e só aceita grupos da allowlist', t => {
+test('a progressão permanece desligada por padrão e só aceita grupos da allowlist', async t => {
   const antigaFlag = process.env.TICO_CREATURES_PROGRESS_ENABLED;
   const antigaLista = process.env.TICO_CREATURES_PROGRESS_GROUPS;
   t.after(() => {
@@ -121,12 +121,12 @@ test('a progressão permanece desligada por padrão e só aceita grupos da allow
 
   delete process.env.TICO_CREATURES_PROGRESS_ENABLED;
   delete process.env.TICO_CREATURES_PROGRESS_GROUPS;
-  assert.equal(obterAtivacaoProgressaoPadrao(GROUP), false);
+  assert.equal(await obterAtivacaoProgressaoPadrao(GROUP, { loadConfig: async () => ({ ticoCriaturasAtivo: true, botAtivo: true }) }), false);
 
   process.env.TICO_CREATURES_PROGRESS_ENABLED = 'true';
   process.env.TICO_CREATURES_PROGRESS_GROUPS = GROUP + ',99999-88888@g.us';
-  assert.equal(obterAtivacaoProgressaoPadrao(GROUP), true);
-  assert.equal(obterAtivacaoProgressaoPadrao('88888-77777@g.us'), false);
+  assert.equal(await obterAtivacaoProgressaoPadrao(GROUP, { loadConfig: async () => ({ ticoCriaturasAtivo: true, botAtivo: true }) }), true);
+  assert.equal(await obterAtivacaoProgressaoPadrao('88888-77777@g.us', { loadConfig: async () => ({ ticoCriaturasAtivo: true, botAtivo: true }) }), false);
 });
 
 test('o comando inicia treino com foco escolhido e cartão no estilo Tico', async () => {

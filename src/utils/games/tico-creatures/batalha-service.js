@@ -1,32 +1,28 @@
 'use strict';
 
+const { normalizarContexto, lerDocumento } = require('./contexto');
+
 const crypto = require('node:crypto');
 const { normalizarJidUsuario } = require('../../identity');
 const Battle = require('../../../models/games/tico-creatures/CreatureBattle');
 const { criarFabricaSnapshots } = require('./batalha-snapshots');
 const { resolverTurnoBatalha } = require('./combate-motor');
+const { CHEFES, modoNpc, controlador, criarChefe, acaoChefe } = require('./chefes');
 
 const DURACAO_CONVITE_MS = 2 * 60 * 1000;
 const DURACAO_TURNO_MS = 60 * 1000;
 const LIMITE_HISTORICO = 5;
 
-function normalizarContexto(ownerKey, groupId) {
-  const owner = normalizarJidUsuario(ownerKey);
-  const grupo = typeof groupId === 'string' ? groupId.trim().toLowerCase() : '';
-  if (!owner || !grupo.endsWith('@g.us')) {
-    throw new TypeError('É necessário informar um explorador e um grupo válidos.');
-  }
-  return { ownerKey: owner, groupId: grupo };
-}
-
-function lerDocumento(consulta) {
-  return consulta && typeof consulta.lean === 'function' ? consulta.lean() : consulta;
-}
-
 function ladoDoParticipante(batalha, ownerKey) {
+  if (batalha.mode === 'COOP' && batalha.opponentKey === ownerKey) return 'challenger';
   if (batalha.challengerKey === ownerKey) return 'challenger';
   if (batalha.opponentKey === ownerKey) return 'opponent';
   return null;
+}
+
+function prontaParaResolver(batalha) {
+  return batalha.status === 'RESOLVING' || (batalha.status === 'WAITING_ACTIONS' &&
+    (batalha.actions || []).length >= (modoNpc(batalha) ? 1 : 2));
 }
 
 function montarResumoPublico(batalha, ownerKey) {
@@ -53,12 +49,15 @@ function montarResumoPublico(batalha, ownerKey) {
   const minhasAcoes = (batalha.actions || []).some(item => item.participantKey === ownerKey);
   const ultima = (batalha.history || []).at(-1) || null;
   return {
+    mode: batalha.mode || 'PVP',
+    bossId: batalha.bossId || null,
+    canAct: !modoNpc(batalha) || controlador(batalha) === ownerKey,
     battleId: batalha.battleId,
     groupId: batalha.groupId,
     status: batalha.status,
     turnNumber: batalha.turnNumber,
     role: lado,
-    opponentKey: lado === 'challenger' ? batalha.opponentKey : batalha.challengerKey,
+    opponentKey: modoNpc(batalha) ? (CHEFES[batalha.bossId]?.name || 'Chefe') : lado === 'challenger' ? batalha.opponentKey : batalha.challengerKey,
     teamSize: batalha.challengerTeam?.length || 0,
     team: lado === 'challenger' ? equipa(batalha.challengerTeam, 'challenger') : equipa(batalha.opponentTeam, 'opponent'),
     opponentTeam: lado === 'challenger' ? equipa(batalha.opponentTeam, 'opponent') : equipa(batalha.challengerTeam, 'challenger'),
@@ -81,6 +80,8 @@ function criarServicoBatalha({
   agora = () => new Date(),
   uuid = crypto.randomUUID,
   isEnabled = () => true,
+  reserveOwnership = require('./propriedade').comReservaPropriedade,
+  rewards=null,
 } = {}) {
   function obterAgora() {
     const valor = agora();
@@ -144,11 +145,12 @@ function criarServicoBatalha({
       ));
     }
   }
-  async function criarDesafio({ groupId, challengerKey, opponentKey, requestId = null }) {
+  async function criarDesafio({ groupId, challengerKey, opponentKey, requestId = null, mode='PVP', bossId=null }) {
     const contexto = normalizarContexto(challengerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
-    const alvo = normalizarJidUsuario(opponentKey);
-    if (!alvo) throw new TypeError('O adversário não possui uma identidade WhatsApp válida.');
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
+    if (!['PVP','PVE','COOP'].includes(mode) || (mode!=='PVP'&&!Object.hasOwn(CHEFES,bossId))) return {status:'BOSS_INVALID'};
+    const alvo = mode==='PVE'?null:normalizarJidUsuario(opponentKey);
+    if (mode!=='PVE'&&!alvo) throw new TypeError('O adversário não possui uma identidade WhatsApp válida.');
     if (alvo === contexto.ownerKey) return { status: 'SELF_CHALLENGE' };
     const requestKey = requestId ? String(requestId).trim().slice(0, 128) : null;
 
@@ -169,6 +171,15 @@ function criarServicoBatalha({
       [contexto.ownerKey, alvo],
       inicio
     );
+    const participantes = [contexto.ownerKey, ...(alvo ? [alvo] : [])];
+    // Recupere partidas antigas antes de negar uma nova vaga.
+    const existentes = await lerDocumento(BattleModel.find({
+      groupId: contexto.groupId, participantKeys: { $in: participantes }, activeSlot: true,
+    }));
+    for (const antiga of existentes || []) {
+      if (prontaParaResolver(antiga)) await resolverPendente(antiga.battleId, antiga.groupId);
+      else if (antiga.status === 'WAITING_ACTIONS') await processarPrazoTurno(antiga);
+    }
     const ocupado = await lerDocumento(BattleModel.findOne({
       groupId: contexto.groupId,
       participantKeys: { $in: [contexto.ownerKey, alvo] },
@@ -178,24 +189,30 @@ function criarServicoBatalha({
 
     const battleId = uuid();
     try {
-      const battle = await BattleModel.create({
+      const battle = await reserveOwnership((mode==='PVP'?equipe.team:equipe.team.slice(0,1)).map(item => ({ ...contexto, creatureId: item.creatureId })), async transaction => {
+        const payload = {
         battleId,
         groupId: contexto.groupId,
         challengerKey: contexto.ownerKey,
-        opponentKey: alvo,
-        participantKeys: [contexto.ownerKey, alvo],
-        challengerTeam: equipe.team,
-        opponentTeam: [],
+        opponentKey: alvo || 'npc:'+battleId,
+        mode,bossId:mode==='PVP'?null:bossId,
+        participantKeys: participantes,
+        challengerTeam: mode==='PVP'?equipe.team:equipe.team.slice(0,1),
+        opponentTeam: mode==='PVE'?[criarChefe(bossId,mode,equipe.team.slice(0,1),battleId)]:[],
         activeCreatureIds: {
           challenger: equipe.team[0].creatureId,
-          opponent: null,
+          opponent: mode==='PVE'?'boss:'+battleId:null,
         },
-        status: 'INVITED',
+        status: mode==='PVE'?'WAITING_ACTIONS':'INVITED',
+        ...(mode==='PVE'?{turnNumber:1,turnDeadline:new Date(inicio.getTime()+DURACAO_TURNO_MS)}:{}),
         activeSlot: true,
         invitationExpiresAt: new Date(inicio.getTime() + DURACAO_CONVITE_MS),
         randomSeed: uuid(),
         requestId: requestKey,
+      };
+        return transaction ? (await BattleModel.create([payload], { session: transaction }))[0] : BattleModel.create(payload);
       });
+
       return { status: 'CREATED', battle: montarResumoPublico(battle, contexto.ownerKey) };
     } catch (error) {
       if (error?.code !== 11000) throw error;
@@ -213,7 +230,7 @@ function criarServicoBatalha({
 
   async function aceitarDesafio({ groupId, ownerKey, battleId }) {
     const contexto = normalizarContexto(ownerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
     const atual = await lerDocumento(BattleModel.findOne({
       battleId: String(battleId || '').trim(),
       groupId: contexto.groupId,
@@ -246,7 +263,7 @@ function criarServicoBatalha({
 
     const equipe = await prepararEquipe(contexto);
     if (equipe.status !== 'OK') return { status: equipe.status, details: equipe };
-    if (equipe.team.length !== atual.challengerTeam.length) {
+    if (!modoNpc(atual) && equipe.team.length !== atual.challengerTeam.length) {
       return {
         status: 'TEAM_SIZE_MISMATCH',
         expected: atual.challengerTeam.length,
@@ -255,7 +272,8 @@ function criarServicoBatalha({
     }
 
     const prazo = new Date(agoraData.getTime() + DURACAO_TURNO_MS);
-    const batalha = await lerDocumento(BattleModel.findOneAndUpdate(
+    const batalha = await reserveOwnership((atual.mode==='COOP'?equipe.team.slice(0,1):equipe.team).map(item => ({ ...contexto, creatureId: item.creatureId })), async transaction => {
+      return lerDocumento(BattleModel.findOneAndUpdate(
       {
         battleId: atual.battleId,
         groupId: contexto.groupId,
@@ -266,10 +284,10 @@ function criarServicoBatalha({
       },
       {
         $set: {
-          opponentTeam: equipe.team,
+          ...(atual.mode==='COOP'?{challengerTeam:[atual.challengerTeam[0],equipe.team[0]],opponentTeam:[criarChefe(atual.bossId,'COOP',[atual.challengerTeam[0],equipe.team[0]],atual.battleId)]}:{opponentTeam:equipe.team}),
           activeCreatureIds: {
             challenger: atual.challengerTeam[0].creatureId,
-            opponent: equipe.team[0].creatureId,
+            opponent: atual.mode==='COOP'?'boss:'+atual.battleId:equipe.team[0].creatureId,
           },
           status: 'WAITING_ACTIONS',
           turnNumber: 1,
@@ -280,15 +298,16 @@ function criarServicoBatalha({
         },
         $inc: { revision: 1 },
       },
-      { returnDocument: 'after', runValidators: true }
+      { returnDocument: 'after', runValidators: true, ...(transaction ? { session: transaction } : {}) }
     ));
+    });
     if (!batalha) return { status: 'INVITE_NOT_FOUND' };
     return { status: 'ACCEPTED', battle: montarResumoPublico(batalha, contexto.ownerKey) };
   }
 
   async function recusarDesafio({ groupId, ownerKey, battleId }) {
     const contexto = normalizarContexto(ownerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
     const agoraData = obterAgora();
     const batalha = await lerDocumento(BattleModel.findOneAndUpdate(
       {
@@ -314,15 +333,51 @@ function criarServicoBatalha({
       : { status: 'INVITE_NOT_FOUND' };
   }
 
+  async function resgatarVitoria(batalha, ownerKey) {
+    if (!rewards || !modoNpc(batalha) || batalha.status !== 'FINISHED' ||
+        batalha.outcome !== 'CHALLENGER_WIN' || !batalha.contributedKeys?.includes(ownerKey) ||
+        !batalha.participantKeys.includes(ownerKey)) return null;
+    const settled = batalha.rewardSettlements?.find(item => item.ownerKey === ownerKey);
+    if (settled) return settled.status;
+    const index = batalha.mode === 'COOP' && ownerKey === batalha.opponentKey ? 1 : 0;
+    const criatura = batalha.challengerTeam[index];
+    if (!criatura) return null;
+    try {
+      const reserva = await rewards.reservarSlotBatalha({
+        sourceId: batalha.battleId, ownerKey, groupId: batalha.groupId,
+        creatureId: criatura.creatureId, finishedAt: batalha.finishedAt,
+      });
+      const status = reserva.reward ? (await rewards.aplicarRecompensaXp(reserva.reward)).status : reserva.status;
+      if (['APPLIED', 'DAILY_LIMIT'].includes(status)) await BattleModel.updateOne(
+        { battleId: batalha.battleId, groupId: batalha.groupId, rewardSettledKeys: { $ne: ownerKey } },
+        { $addToSet: { rewardSettledKeys: ownerKey }, $push: { rewardSettlements: { ownerKey, status } } });
+      return status;
+    } catch {
+      return 'RECOVERY_PENDING';
+    }
+  }
+
+  async function finalizarResumo(batalha, ownerKey) {
+    const resumo = montarResumoPublico(batalha, ownerKey);
+    if (resumo) resumo.rewardStatus = await resgatarVitoria(batalha, ownerKey);
+    return resumo;
+  }
+
   async function persistirResolucao(batalha) {
-    const resultado = resolverTurnoBatalha(batalha, batalha.actions || {});
+    const npc = modoNpc(batalha);
+    const acoes = npc ? [
+      ...(batalha.actions || []).map(a => ({ ...a, participantKey: batalha.challengerKey })),
+      acaoChefe(batalha),
+    ] : batalha.actions || [];
+    const estado = npc ? { ...batalha, opponentKey: 'npc:' + batalha.battleId } : batalha;
+    const resultado = resolverTurnoBatalha(estado, acoes);
     const agoraData = obterAgora();
     const terminal = resultado.status === 'FINISHED';
     const history = {
       turnNumber: batalha.turnNumber,
       resolvedAt: agoraData,
-      challengerAction: (batalha.actions || []).find(item => item.participantKey === batalha.challengerKey)?.type || 'PASS',
-      opponentAction: (batalha.actions || []).find(item => item.participantKey === batalha.opponentKey)?.type || 'PASS',
+      challengerAction: acoes.find(item => item.participantKey === batalha.challengerKey)?.type || 'PASS',
+      opponentAction: npc?acoes.at(-1).type:acoes.find(item => item.participantKey === batalha.opponentKey)?.type || 'PASS',
       events: resultado.events || [],
     };
     const $set = {
@@ -354,21 +409,25 @@ function criarServicoBatalha({
       },
       { returnDocument: 'after', runValidators: true }
     ));
-    return atualizada || await obterBatalhaPorId(batalha.battleId, batalha.groupId);
+    const definitiva=atualizada || await obterBatalhaPorId(batalha.battleId,batalha.groupId);
+    if (definitiva?.status === 'FINISHED' && modoNpc(definitiva)) {
+      for (const owner of definitiva.participantKeys) await resgatarVitoria(definitiva, owner);
+    }
+    return definitiva;
   }
 
   async function resolverPendente(battleId, groupId) {
     let batalha = await obterBatalhaPorId(battleId, groupId);
     if (!batalha) return null;
 
-    if (batalha.status === 'WAITING_ACTIONS' && (batalha.actions || []).length >= 2) {
+    if (batalha.status === 'WAITING_ACTIONS' && (batalha.actions || []).length >= (modoNpc(batalha)?1:2)) {
       const reivindicada = await lerDocumento(BattleModel.findOneAndUpdate(
         {
           battleId,
           groupId,
           status: 'WAITING_ACTIONS',
           turnNumber: batalha.turnNumber,
-          'actions.1': { $exists: true },
+          [modoNpc(batalha)?'actions.0':'actions.1']: { $exists: true },
         },
         {
           $set: { status: 'RESOLVING' },
@@ -392,7 +451,7 @@ function criarServicoBatalha({
       new Date(batalha.turnDeadline).getTime() > agoraData.getTime()
     ) return batalha;
 
-    for (const ownerKey of [batalha.challengerKey, batalha.opponentKey]) {
+    for (const ownerKey of modoNpc(batalha)?[controlador(batalha)]:[batalha.challengerKey, batalha.opponentKey]) {
       const submeteu = (batalha.actions || []).some(item => item.participantKey === ownerKey);
       if (submeteu) continue;
       await BattleModel.findOneAndUpdate(
@@ -423,7 +482,7 @@ function criarServicoBatalha({
 
   async function consultarBatalha({ groupId, ownerKey, battleId = null }) {
     const contexto = normalizarContexto(ownerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
     let batalha = await encontrarBatalhaDoParticipante(contexto, battleId);
     if (!batalha) return { status: 'NOT_FOUND' };
 
@@ -447,22 +506,21 @@ function criarServicoBatalha({
       batalha.turnDeadline &&
       new Date(batalha.turnDeadline).getTime() <= agoraData.getTime()) {
       batalha = await processarPrazoTurno(batalha);
-    } else if (batalha.status === 'RESOLVING') {
+    } else if (prontaParaResolver(batalha)) {
       batalha = await resolverPendente(batalha.battleId, batalha.groupId);
     }
 
     return {
       status: 'OK',
-      battle: montarResumoPublico(batalha, contexto.ownerKey),
+      battle: await finalizarResumo(batalha, contexto.ownerKey),
     };
   }
 
   function normalizarAcao(batalha, ownerKey, type, value) {
     const lado = ladoDoParticipante(batalha, ownerKey);
     if (!lado) return { status: 'NOT_PARTICIPANT' };
-    if (type === 'SURRENDER') {
-      return { status: 'OK', action: { type: 'SURRENDER' } };
-    }
+    if (type === 'SURRENDER') return { status: 'OK', action: { type: 'SURRENDER' } };
+    if (modoNpc(batalha) && controlador(batalha) !== ownerKey) return { status: 'ALLY_TURN' };
     if (type === 'GUARD') return { status: 'OK', action: { type: 'GUARD' } };
 
     const equipe = lado === 'challenger' ? batalha.challengerTeam : batalha.opponentTeam;
@@ -497,11 +555,10 @@ function criarServicoBatalha({
     return { status: 'ACTION_INVALID' };
   }
 
-  async function desistirImediatamente(batalha, ownerKey) {
+  async function desistirImediatamente(batalha, ownerKey, receipt, agoraData) {
     const lado = ladoDoParticipante(batalha, ownerKey);
     if (!lado) return { status: 'NOT_PARTICIPANT' };
     const vencedor = lado === 'challenger' ? 'opponent' : 'challenger';
-    const agoraData = obterAgora();
     const acaoDesafiante = lado === 'challenger'
       ? 'SURRENDER'
       : batalha.actions?.find(item => item.participantKey === batalha.challengerKey)?.type || 'PASS';
@@ -522,19 +579,22 @@ function criarServicoBatalha({
         status: 'WAITING_ACTIONS',
         turnNumber: batalha.turnNumber,
         activeSlot: true,
+        turnDeadline:{$gt:agoraData},
+        'actions.participantKey':{$ne:ownerKey},
+        ...(receipt?{actionReceipts:{$ne:receipt}}:{}),
       },
       {
         $set: {
           status: 'FINISHED',
           activeSlot: false,
-          winnerKey: vencedor === 'challenger' ? batalha.challengerKey : batalha.opponentKey,
+          winnerKey: modoNpc(batalha)?'npc:'+batalha.battleId:vencedor === 'challenger' ? batalha.challengerKey : batalha.opponentKey,
           outcome: vencedor === 'challenger' ? 'CHALLENGER_WIN' : 'OPPONENT_WIN',
           endReason: 'SURRENDER',
           finishedAt: agoraData,
           turnDeadline: null,
           actions: [],
         },
-        $push: { history: historia },
+        $push: { history: historia, ...(receipt?{actionReceipts:receipt}:{}) },
         $inc: { revision: 1 },
       },
       { returnDocument: 'after', runValidators: true }
@@ -545,12 +605,23 @@ function criarServicoBatalha({
       battle: montarResumoPublico(terminada, ownerKey),
     };
   }
-  async function submeterAcao({ groupId, ownerKey, type, value = null }) {
+  async function submeterAcao({ groupId, ownerKey, type, value = null, requestId=null }) {
     const contexto = normalizarContexto(ownerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
+    const receipt = requestId ? crypto.createHash('sha256')
+      .update(JSON.stringify([contexto.ownerKey, String(requestId)])).digest('hex') : null;
+    if (receipt) {
+      const repetida = await lerDocumento(BattleModel.findOne({
+        groupId: contexto.groupId, participantKeys: contexto.ownerKey, actionReceipts: receipt,
+      }));
+      if (repetida) return { status: 'ACTION_REPLAY', battle: await finalizarResumo(repetida, contexto.ownerKey) };
+    }
     let batalha = await encontrarBatalhaDoParticipante(contexto);
     if (!batalha) return { status: 'NO_ACTIVE_BATTLE' };
-    if (batalha.status === 'RESOLVING') batalha = await resolverPendente(batalha.battleId, batalha.groupId);
+    if (prontaParaResolver(batalha)) {
+      batalha=await resolverPendente(batalha.battleId,batalha.groupId);
+      return {status:'TURN_RECOVERED',battle:await finalizarResumo(batalha,contexto.ownerKey)};
+    }
     if (batalha?.status !== 'WAITING_ACTIONS') return { status: 'BATTLE_NOT_WAITING', battle: montarResumoPublico(batalha, contexto.ownerKey) };
 
     const agoraData = obterAgora();
@@ -558,7 +629,7 @@ function criarServicoBatalha({
       const resolvida = await processarPrazoTurno(batalha);
       return {
         status: 'TURN_EXPIRED',
-        battle: montarResumoPublico(resolvida, contexto.ownerKey),
+        battle: await finalizarResumo(resolvida, contexto.ownerKey),
       };
     }
     if ((batalha.actions || []).some(item => item.participantKey === contexto.ownerKey)) {
@@ -570,7 +641,10 @@ function criarServicoBatalha({
 
     const pedido = normalizarAcao(batalha, contexto.ownerKey, type, value);
     if (pedido.status !== 'OK') return pedido;
-    if (type === 'SURRENDER') return desistirImediatamente(batalha, contexto.ownerKey);
+    if (type === 'SURRENDER') {
+      try { return await desistirImediatamente(batalha, contexto.ownerKey, receipt, agoraData); }
+      catch (error) { if (error?.code === 11000) return { status: 'ACTION_REPLAY' }; throw error; }
+    }
     const action = {
       actionId: batalha.battleId + ':' + batalha.turnNumber + ':' + contexto.ownerKey,
       turnNumber: batalha.turnNumber,
@@ -580,20 +654,24 @@ function criarServicoBatalha({
       targetCreatureId: pedido.action.targetCreatureId || null,
       submittedAt: agoraData,
     };
-    const atualizada = await lerDocumento(BattleModel.findOneAndUpdate(
+    let atualizada;
+    try {atualizada = await lerDocumento(BattleModel.findOneAndUpdate(
       {
         battleId: batalha.battleId,
         groupId: contexto.groupId,
         status: 'WAITING_ACTIONS',
         turnNumber: batalha.turnNumber,
         'actions.participantKey': { $ne: contexto.ownerKey },
+        turnDeadline:{$gt:agoraData},
+        ...(receipt?{actionReceipts:{$ne:receipt}}:{}),
       },
       {
-        $push: { actions: action },
+        $push: { actions: action, ...(receipt?{actionReceipts:receipt}:{}) },
+        ...(modoNpc(batalha)&&type==='MOVE'?{$addToSet:{contributedKeys:contexto.ownerKey}}:{}),
         $inc: { revision: 1 },
       },
       { returnDocument: 'after', runValidators: true }
-    ));
+    ));}catch(e){if(e?.code===11000)return {status:'ACTION_REPLAY'};throw e;}
     if (!atualizada) {
       const concorrente = await obterBatalhaPorId(batalha.battleId, contexto.groupId);
       return {
@@ -604,11 +682,11 @@ function criarServicoBatalha({
       };
     }
 
-    if (atualizada.actions.length >= 2) {
+    if (atualizada.actions.length >= (modoNpc(atualizada)?1:2)) {
       const resolvida = await resolverPendente(batalha.battleId, contexto.groupId);
       return {
         status: resolvida?.status === 'FINISHED' ? 'BATTLE_FINISHED' : 'TURN_RESOLVED',
-        battle: montarResumoPublico(resolvida, contexto.ownerKey),
+        battle: await finalizarResumo(resolvida, contexto.ownerKey),
       };
     }
 
@@ -635,7 +713,8 @@ function criarServicoBatalha({
       winnerKey: batalha.winnerKey,
       endReason: batalha.endReason,
       turns: (batalha.history || []).length,
-      opponentKey: batalha.challengerKey === contexto.ownerKey ? batalha.opponentKey : batalha.challengerKey,
+      mode:batalha.mode||'PVP',
+      opponentKey: modoNpc(batalha)?(CHEFES[batalha.bossId]?.name||'Chefe'):batalha.challengerKey === contexto.ownerKey ? batalha.opponentKey : batalha.challengerKey,
     }));
   }
 

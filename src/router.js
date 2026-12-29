@@ -596,7 +596,13 @@ async function consultRecentGroupStatusesForInvisibleMessage(adminSock, triggerM
   });
 }
 
-async function handleMessage(sock, msg, runtimeContext = {}) {
+async function handleMessage(sock,msg,runtimeContext={}){
+  const metrics={track:null};
+  try{return await handleMessageCore(sock,msg,runtimeContext,metrics);}
+  catch(error){metrics.track?.failed();throw error;}
+  finally{if(metrics.track)await metrics.track.finish();}
+}
+async function handleMessageCore(sock, msg, runtimeContext = {}, metrics) {
   const jid = msg?.key?.remoteJid;
   if (!jid || msg?.key?.fromMe === true || isBroadcastJid(jid)) return;
   const jidType = getJidDomain(jid) || 'unknown';
@@ -723,6 +729,12 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
   const raw     = caption.toLowerCase();
   const cmdWord = raw.split(/\s+/)[0];
   const cmd     = raw;
+  // Apenas um registro por evento de grupo, após a deduplicação existente.
+  if(isGroup&&mensagemContavel&&!isGroupStatusPostEvent&&!isGroupStatusMentionEvent&&!isGroupPaymentEvent){
+    try{const {makeRouterTracker}=require('./services/tico-group-statistics');
+      metrics.track=makeRouterTracker({group:jid,eventId:msg.key.id,time:msg.messageTimestamp,sender:senderJid,token:isAnyCmd(raw)?cmdWord:'',prefixes:VALID_PREFIXES,interactive:!!interactivePlayCommand,category:classificarCategoriaAtividade(content)},runtimeContext.statisticsRecorder?{submit:runtimeContext.statisticsRecorder}:{});
+    }catch(error){logError('router',error,'Estatísticas indisponíveis; processamento preservado');}
+  }
   console.log(
     `[Router] Mensagem interpretada — jidType=${jidType} privado=${isPrivate} comando=${!isGroupStatusPostEvent && isAnyCmd(raw) ? cmdWord : 'none'} interativo=${Boolean(interactivePlayCommand)} tipos=${Object.keys(content || {}).join(',') || 'none'}`
   );
@@ -771,7 +783,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
     try {
       if (await isBotNumberBlocked(Usuario, identidadesRemetente)) {
         console.log(`[Router] Remetente bloqueado — jidType=${jidType}`);
-        return;
+        metrics.track?.blocked();return;
       }
     } catch (error) {
       // A indisponibilidade da consulta não deve interromper o roteador inteiro.
@@ -804,6 +816,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
     || matchCmd(cmdWord, 'recuperarsenha')
     || matchCmd(cmdWord, 'token')
   )) {
+    metrics.track?.blocked();
     await sock.sendMessage(jid, {
       text: '🔐 Por segurança, solicite o código de recuperação diretamente na conversa privada com o Tico. Este comando não pode ser usado em grupos.',
     }, { quoted: msg });
@@ -824,6 +837,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
         interactiveCommand: interactivePlayCommand,
       });
       if (!comandoPermitido) {
+        metrics.track?.blocked();
         await sock.sendMessage(jid, {
           text: buildLimitedGroupAccessNotice(getPrefix(jid)),
         }, { quoted: msg });
@@ -839,6 +853,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
       if (senderJid) contarCmd(senderJid, jid, identidadeContador);
       const isAdm = await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false);
       await grupoHandler.handleBotToggle(sock, msg, jid, args, isAdm);
+      if(isAdm)metrics.track?.handled(true);else metrics.track?.blocked();
       return;
     }
   }
@@ -873,6 +888,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
 
     const ehAdmin = await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false);
     if (!ehAdmin) {
+      metrics.track?.blocked();
       await sock.sendMessage(jid, {
         text: formatarMensagemPrefixo('⛔ *ACESSO RESTRITO*', [
           'Apenas administradores do grupo podem alterar o prefixo.',
@@ -882,6 +898,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
     }
 
     if (senderJid) contarCmd(senderJid, jid, identidadeContador);
+    metrics.track?.handled(true);
     const argumento = extractPrefixArgs(caption, 'prefixo', jid).trim();
     const prefixoAtual = getPrefix(jid);
 
@@ -918,6 +935,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
         ]),
       }, { quoted: msg });
     } catch (error) {
+      metrics.track?.failed();
       logError('router', error, 'Não foi possível atualizar o prefixo do grupo');
       await sock.sendMessage(jid, {
         text: formatarMensagemPrefixo('❌ *FALHA AO ATUALIZAR*', [
@@ -927,6 +945,35 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
       }, { quoted: msg });
     }
     return;
+  }
+
+  // Bloqueios de comandos não podem interromper filtros de conteúdo ou contagem de violações.
+  if (isGroup && cfgGrupo?.botAtivo !== false && senderJid && isAnyCmd(caption)) {
+    const governance = require('./services/tico-group-governance');
+    let blocked = false;
+    if (!governance.isProtectedCommand(cmdWord)) {
+      try {
+        const policy = await governance.readCached(jid);
+        if (governance.hasPolicy(policy)) {
+          const metadata = await sock.groupMetadata(jid);
+          const { participantFor, participantRole } = require('./services/tico-group-panel-access');
+          const participant = participantFor(metadata, senderJid);
+          if (participant && participantRole(participant, metadata) === 'member') {
+            const ids = governance.verifiedIds(metadata, participant);
+            blocked = await governance.blocked(jid, ids, cmdWord);
+          }
+        }
+      } catch (error) { logError('router', error, 'Não foi possível consultar bloqueio de comandos do grupo'); }
+    }
+    if (blocked) {
+      metrics.track?.blocked();
+      if (await processGroupRateLimits(sock, msg, content, jid, senderJid, senderAlternateJids,
+        botJid, author, raw, mensagemContavel, cfgGrupo)) return;
+      if (await processGroupMessageModeration(sock, msg, content, jid, caption, senderJid, senderAlternateJids, cfgGrupo, isAnyCmd(raw),
+        { antiLinkAudit: runtimeContext.antiLinkAudit || null, auditContext: runtimeContext.auditContext || null })) return;
+      await enviarMensagemTico(sock, jid, { text: 'Este comando está bloqueado pela administração do grupo.' });
+      return;
+    }
   }
 
   const modoInterfaceAtual = obterModoInterfaceConversa(cfgGrupo, isPrivate);
@@ -956,7 +1003,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
       isAdminNatal,
       getPrefix(jid),
     );
-    return;
+    metrics.track?.handled(true);return;
   }
 
   if (matchCmd(cmdWord, 'modomenu')) {
@@ -965,10 +1012,11 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
       return;
     }
     await sock.sendMessage(jid, { text: criarTextoModoInterface(modoInterfaceAtual, getPrefix(jid)) }, { quoted: msg });
-    return;
+    metrics.track?.handled(true);return;
   }
 
   if (matchCmd(cmdWord, 'modotradicional')) {
+    metrics.track?.handled(true);
     await sock.sendMessage(jid, {
       text: '🚫 O modo tradicional foi descontinuado. A interface interativa é o padrão obrigatório do Tico.',
     }, { quoted: msg });
@@ -983,12 +1031,14 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
     }
     const isAdm = await grupoHandler.isAdmin(sock, jid, senderJid, senderAlternateJids).catch(() => false);
     if (!isAdm) {
+      metrics.track?.blocked();
       await sock.sendMessage(jid, { text: '⛔ Apenas administradores do grupo podem reafirmar a configuração de interface.' }, { quoted: msg });
       return;
     }
     try {
       const GrupoConfig = require('./models/GrupoConfig');
       await salvarModoInterface(GrupoConfig, jid, modoSolicitado);
+      metrics.track?.handled(true);
       invalidateGrupoConfigCache(jid);
       const descricao = 'A interface interativa é obrigatória e está ativa neste grupo. /menu, /play, PPP, Quiz, lojas, pedidos de relacionamento e Tico Pets usam botões e listas.';
       const tituloModo = '✅ MODO INTERATIVO ATIVO';
@@ -999,6 +1049,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
         ]),
       }, { quoted: msg });
     } catch (error) {
+      metrics.track?.failed();
       logError('router', error, 'Não foi possível guardar o modo de interface do grupo');
       await sock.sendMessage(jid, { text: '❌ Não consegui guardar o modo de interface agora. Tenta novamente.' }, { quoted: msg });
     }
@@ -1007,17 +1058,19 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
 
   // ── BLOQUEIO DE FIGURINHAS POR GRUPO ──────────────────────────
   // Figurinhas são permitidas por padrão; somente hashes banidos recebem consequência.
-  if (isGroup && await grupoHandler.moderarFigurinhaBanida(sock, msg, content, jid)) return;
+  if (isGroup && await grupoHandler.moderarFigurinhaBanida(sock, msg, content, jid)) {metrics.track?.blocked();return;}
 
   // Gestão das figurinhas e da consequência permanece disponível com os comandos gerais desligados.
   if (matchPrefixCmd(caption, 'rmfig', jid)) {
     await grupoHandler.handleFigBanir(sock, msg, content, jid, getPrefix(jid));
+    metrics.track?.handled(true);
     return;
   }
   if (matchPrefixCmd(caption, 'permfig', jid)) {
     await grupoHandler.handleFigDesbanir(
       sock, msg, content, jid, extractPrefixArgs(caption, 'permfig', jid), getPrefix(jid),
     );
+    metrics.track?.handled(true);
     return;
   }
   if (matchPrefixCmd(caption, 'fig', jid)) {
@@ -1026,25 +1079,30 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
       await grupoHandler.configurarSistemaFigurinhas(
         sock, msg, jid, acaoFigurinhas === 'on', getPrefix(jid),
       );
+    metrics.track?.handled(true);
       return;
     }
   }
   if (matchPrefixCmd(caption, 'figadv', jid)) {
     await grupoHandler.configurarConsequencia(sock, msg, jid, 'advertencia', getPrefix(jid));
+    metrics.track?.handled(true);
     return;
   }
   if (matchPrefixCmd(caption, 'figban', jid)) {
     await grupoHandler.configurarConsequencia(sock, msg, jid, 'banimento', getPrefix(jid));
+    metrics.track?.handled(true);
     return;
   }
   if (matchPrefixCmd(caption, 'figbanidas', jid)) {
     await grupoHandler.handleFigBanidas(
       sock, msg, jid, extractPrefixArgs(caption, 'figbanidas', jid), getPrefix(jid), modoInterfaceAtual,
     );
+    metrics.track?.handled(true);
     return;
   }
 
   if (cfgGrupo?.botAtivo === false) {
+    metrics.track?.blocked();
     // A ordem é a mesma do fluxo normal: Slow Mode/Anti-Flood antes dos filtros
     // de conteúdo, para que uma violação de Anti-Link não os interrompa.
     if (await processGroupRateLimits(
@@ -1061,61 +1119,70 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
     return;
   }
 
-  // Reacções não contam como reincidência de mute: apenas mensagens enviadas
-  // pelo participante podem iniciar o temporizador de remoção.
+  // Apenas mensagens de um participante confirmado podem iniciar a remoção por mute.
   if (isGroup && senderJid && !isReactionMessageContent(msg)) {
-    const senderNorm = normalizarJid(senderJid);
-    if (senderNorm && isMuted(jid, senderNorm, senderAlternateJids)) {
-      const chaveTimer = `mute:${jid}:${senderNorm}`;
-
+    const governance = require('./services/tico-group-governance');
+    const { participantFor, participantRole } = require('./services/tico-group-panel-access');
+    const senderNorm = normalizarJidUsuario(senderJid);
+    let restriction = null;
+    try {
+      if (senderNorm && await governance.mayHave(jid, [senderNorm, ...senderAlternateJids])) {
+        const metadata = await sock.groupMetadata(jid);
+        const participant = participantFor(metadata, senderNorm);
+        if (participant) {
+          const verified = governance.verifiedIds(metadata, participant);
+          const botIds = [sock.user?.id, sock.user?.lid].map(normalizarJidUsuario).filter(Boolean);
+          if (participantRole(participant, metadata) === 'member' && !verified.some(id => botIds.includes(id)) &&
+              await governance.has(jid, verified)) restriction = { verified, participant };
+          // Metadata ambígua, falta de participante ou promoção nunca revogam automaticamente outro registro.
+        }
+      }
+    } catch (error) { logError('router', error, 'Não foi possível consultar o mute persistente'); }
+    if (restriction) {
+      metrics.track?.blocked();
+      const { verified } = restriction;
+      const chaveTimer = 'mute:' + jid + ':' + (verified.find(id => id.endsWith('@lid')) || verified[0]);
       if (!global._muteTimers) global._muteTimers = new Map();
-
       if (!global._muteTimers.has(chaveTimer)) {
-        await enviarMensagemTico(sock, jid, {
-          text: formatarCartaoTicoOrnamentado('🔇 PARTICIPANTE MUTADO', [
-            `${author} está mutado! Será removido em *20 segundos* se falar novamente.`,
-          ]),
-        }).catch(() => {});
-
         const timer = setTimeout(async () => {
-          // O desmute pode ter acontecido depois da mensagem que iniciou o timer.
-          // Só remove se este ainda for o timer activo e o participante continuar mutado.
-          const timersAtivos = global._muteTimers;
-          if (timersAtivos?.get(chaveTimer) !== timer) return;
-          if (!isMuted(jid, senderNorm, senderAlternateJids)) {
-            timersAtivos.delete(chaveTimer);
-            return;
-          }
-
+          const timers = global._muteTimers;
+          if (timers?.get(chaveTimer) !== timer) return;
+          let confirmed = false, attempted = false;
           try {
             const metadata = await sock.groupMetadata(jid);
-            const { participantFor, participantRole } = require('./services/tico-group-panel-access');
-            const participant = participantFor(metadata, senderJid);
-            if (!participant || participantRole(participant, metadata) !== 'member') {
-              unmuteUser(jid, senderNorm, senderAlternateJids);
-              return;
-            }
-            if (timersAtivos?.get(chaveTimer) !== timer || !isMuted(jid, senderNorm, senderAlternateJids)) return;
-            const response = await sock.groupParticipantsUpdate(jid, [senderJid], 'remove');
+            const participant = participantFor(metadata, senderNorm);
+            if (!participant || participantRole(participant, metadata) !== 'member') return;
+            const ids = governance.verifiedIds(metadata, participant);
+            const botIds = [sock.user?.id, sock.user?.lid].map(normalizarJidUsuario).filter(Boolean);
+            if (ids.some(id => botIds.includes(id)) || !governance.matchesIdentity(verified, ids) ||
+                timers.get(chaveTimer) !== timer || !await governance.has(jid, ids)) return;
+            const target = participant.id || senderJid;
+            attempted = true;
+            const response = await sock.groupParticipantsUpdate(jid, [target], 'remove');
             const { avaliarResultadoRemocao } = require('./handlers/grupo/moderacao/resultados');
             const { verifiedAliasesByTarget } = require('./utils/groups/participant-operation-result');
-            const result = { confirmado: avaliarResultadoRemocao(response, [senderJid], verifiedAliasesByTarget(metadata, [senderJid]))[0]?.ok === true };
-            if (!result.confirmado) throw new Error('O WhatsApp não confirmou a remoção.');
-            unmuteUser(jid, senderNorm, senderAlternateJids);
-          } catch (e) {
-            console.error('❌ Erro ao remover mutado após cooldown:', e.message);
-            await enviarMensagemTico(sock, jid, {
+            confirmed = avaliarResultadoRemocao(response, [target], verifiedAliasesByTarget(metadata, [target]))[0]?.ok === true;
+            if (!confirmed) throw new Error('O WhatsApp não confirmou a remoção.');
+            await unmuteUser(jid, ids[0], ids).catch(error => logError('router', error, 'Remoção confirmada; limpeza do mute indisponível'));
+          } catch (error) {
+            logError('router', error, 'Falha ao verificar ou remover participante mutado');
+            if (attempted && !confirmed) await enviarMensagemTico(sock, jid, {
               text: formatarCartaoTicoOrnamentado('⚠️ FALHA AO REMOVER PARTICIPANTE MUTADO', [
-                `Não consegui remover *${author}*. O *Tico Bot precisa ser administrador do grupo* para remover participantes.`,
+                'Não consegui confirmar a remoção de *' + author + '*. Verifique as permissões do Tico.',
               ]),
             }).catch(() => {});
+          } finally {
+            if (attempted) await governance.recordOutcome(jid, 'mute-removal', confirmed, verified).catch(error => logError('router', error, 'Auditoria de mute indisponível'));
+            if (timers.get(chaveTimer) === timer) timers.delete(chaveTimer);
           }
-          global._muteTimers.delete(chaveTimer);
         }, 20 * 1000);
-
         global._muteTimers.set(chaveTimer, timer);
+        await enviarMensagemTico(sock, jid, {
+          text: formatarCartaoTicoOrnamentado('🔇 PARTICIPANTE MUTADO', [
+            author + ' está mutado! Será removido em *20 segundos* se a restrição continuar ativa.',
+          ]),
+        }).catch(() => {});
       }
-
       return;
     }
   }
@@ -1131,9 +1198,10 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
   if (await processGroupRateLimits(
     sock, msg, content, jid, senderJid, senderAlternateJids,
     botJid, author, raw, mensagemContavel, cfgGrupo,
-  )) return;
+  )) {metrics.track?.blocked();return;}
 
   if (senderJid && mensagemContavel) {
+    metrics.track?.counted();
     contarMensagem(identidadeContador, author, isGroup ? jid : null);
     if (isGroup && !isAnyCmd(raw)) {
       registrarAtividadeGrupo(identidadeContador, jid, classificarCategoriaAtividade(content));
@@ -1206,6 +1274,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
   // ── Substituição estilo vim (s/antigo/novo/) ─────────────────
   const subMatch = caption.match(/^[!.]s\/([^\/]+)\/([^\/]+)\/?/i);
   if (subMatch && (isPrivate || content.extendedTextMessage?.contextInfo?.quotedMessage)) {
+    metrics.track?.handled(true);
     if (senderJid) contarCmd(senderJid, isGroup ? jid : null, identidadeContador);
     const pattern     = subMatch[1];
     const replacement = subMatch[2];
@@ -1238,8 +1307,18 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
       antiLinkAudit: runtimeContext.antiLinkAudit || null,
       auditContext: runtimeContext.auditContext || null,
     },
-  )) return;
+  )) {metrics.track?.blocked();return;}
 
+  // O mural guarda somente digest de textos elegíveis, nunca uma cópia do chat.
+  if(isGroup&&cfgGrupo?.muralDestaquesAtivo&&mensagemContavel&&!isAnyCmd(raw)&&!isGroupPaymentEvent){
+    require('./services/tico-community-board').communityBoard.capture(msg,cfgGrupo);
+  }
+  // Pontuação cosmética: somente mensagens elegíveis que passaram por todos os filtros.
+  // Não altera os contadores centrais, carteira, XP ou classificação global.
+  if(isGroup&&cfgGrupo?.temporadaAtivaId&&mensagemContavel&&!isAnyCmd(raw)&&!isGroupPaymentEvent){
+    try{await require('./services/tico-season-service').seasons.record({group:jid,seasonId:cfgGrupo.temporadaAtivaId,actor:senderJid,time:msg.messageTimestamp,category:classificarCategoriaAtividade(content),text:textMsg,isCommand:false});}
+    catch(error){logError('router',error,'Falha ao registrar participação sazonal');}
+  }
   // Gatilhos personalizados: apenas texto normal, depois dos filtros de moderação.
   if (isGroup && cfgGrupo?.gatilhosAtivo === true && textMsg && !isAnyCmd(raw) && senderJid) {
     const gatilhoRespondido = await processarMensagemGatilho({
@@ -1265,7 +1344,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
       prefixes: VALID_PREFIXES,
       instanceId: process.env.TICO_INSTANCE_ID || null,
     });
-  if (communityHandled) return;
+  if (communityHandled) {metrics.track?.handled(true);return;}
 
   // ── Planos, pagamentos e convites para adicionar o Tico a grupos ──
   const billingHandled = await require('./handlers/cobranca').handleBillingMessage(sock, msg, {
@@ -1277,7 +1356,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
     prefixes: VALID_PREFIXES,
     messageContent: content,
   });
-  if (billingHandled) return;
+  if (billingHandled) {metrics.track?.handled(true);return;}
 
   // A continuação de /saudio é desactivada no acesso gratuito; apenas !sa e !s ficam disponíveis.
   if (!grupoAcessoLimitado) {
@@ -1385,7 +1464,7 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
   };
 
   for (const dispatch of commandDispatchers) {
-    if (await dispatch(contextoComando)) return;
+    if (await dispatch(contextoComando)) {metrics.track?.handled(true);return;}
   }
 
   const commandDispatchContext = {
@@ -1401,8 +1480,8 @@ async function handleMessage(sock, msg, runtimeContext = {}) {
     modoInterfaceAtual,
     contactNames,
   };
-  if (await dispatchFootballCommand(commandDispatchContext)) return;
-  if (await dispatchQuizCommand(commandDispatchContext)) return;
+  if (await dispatchFootballCommand(commandDispatchContext)) {metrics.track?.handled();return;}
+  if (await dispatchQuizCommand(commandDispatchContext)) {metrics.track?.handled();return;}
 }
 
 function bindDispatcher(dispatch, dependencies) {

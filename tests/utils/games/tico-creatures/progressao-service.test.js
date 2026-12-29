@@ -177,7 +177,7 @@ function criarAmbiente({ xp = 0, now = '2026-12-16T12:00:00.000Z' } = {}) {
   };
 
   let sequencia = 0;
-  const servico = criarServicoProgressao({
+  const servico = criarServicoProgressao({ reserveOwnership: async (_targets, callback) => callback(null),
     CreatureModel,
     TrainingModel,
     RewardModel,

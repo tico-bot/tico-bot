@@ -217,7 +217,8 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
       if (i + 5 < targets.length) await new Promise(r => setTimeout(r, 500));
     }
 
-    for (const participante of removidos) unmuteUser(jid, participante);
+    for (const participante of removidos) await unmuteUser(jid, participante).catch(error =>
+      console.warn('[handleBan @all] Remoção confirmada; limpeza do mute indisponível:', error.message));
 
     const linhasResumo = [
       `Removidos confirmados: *${ok}*`,
@@ -356,7 +357,8 @@ async function handleBan(sock, msg, content, jid, botJid, contactNames, configBa
     sock, msg, jid, 'ban', 'individual', 'sucesso',
     'whatsapp-confirmou-status-200-para-o-participante-validado', [targetJid], content,
   ).catch(error => console.warn('[handleBan] Remoção confirmada, mas a auditoria falhou:', error?.message || error));
-  unmuteUser(jid, targetJid, getContextTargetJids(content));
+  await unmuteUser(jid, targetJid, [...(targetValidation.identifiers || []), ...(aliases.get(targetJid) || [])]).catch(error =>
+    console.warn('[handleBan] Remoção confirmada; limpeza do mute indisponível:', error.message));
   // A personalização é consultada depois da remoção, para nunca atrasar a ação de moderação.
   void (async () => {
     let configBan = null;

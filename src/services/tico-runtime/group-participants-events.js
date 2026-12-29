@@ -20,6 +20,11 @@ function registerGroupParticipantsUpdateEvent(sock, dependencies = {}) {
     CarteiraGrupo,
     GrupoConfig,
     tratarSaidaPessoaAdotada,
+    onAgendaLeave,
+    onSeasonLeave,
+    onCommunityGameLeave,
+    onCommunityBoardLeave,
+    onGroupReportLeave,
     logger = console,
   } = dependencies;
 
@@ -53,6 +58,33 @@ function registerGroupParticipantsUpdateEvent(sock, dependencies = {}) {
           || participantIds[0];
         if (!participantJid) continue;
 
+        try {
+          const governance = require('../tico-group-governance');
+          if (await governance.has(id, participantIds, 'return')) {
+            const metadata = await sock.groupMetadata(id);
+            const { participantFor, participantRole } = require('../tico-group-panel-access');
+            const target = participantFor(metadata, typeof participant === 'object' ? participant.id || participantJid : participantJid);
+            const bot = participantFor(metadata, sock.user.id) || participantFor(metadata, sock.user.lid);
+            if (target && bot && participantRole(target, metadata) === 'member' &&
+                participantRole(bot, metadata) !== 'member' && target !== bot) {
+              const ids = governance.verifiedIds(metadata, target);
+              if (await governance.has(id, ids, 'return')) {
+                const { applyModerationConsequence } = require('../tico-security/moderation-consequence');
+                const result = await applyModerationConsequence({
+                  sock, jid: id, msg: { key: { remoteJid: id, participant: participantJid } },
+                  mode: 'ban', participantJid: target.id || participantJid, participantAlternateJids: ids,
+                  warningText: 'Retorno bloqueado pela administração do grupo.', failureLabel: 'bloqueio de retorno',
+                });
+                await governance.recordOutcome(id, 'return-removal', result.removed, ids).catch(error =>
+                  logger.error('[Moderação] Auditoria indisponível:', error?.message || error));
+                if (result.removed) continue;
+              }
+            }
+          }
+        } catch (error) {
+          logger.error('[Moderação] Falha ao verificar bloqueio de retorno:', error?.message || error);
+        }
+
         const displayName = typeof participant === 'object'
           ? (participant.notify || participant.name || participant.verifiedName)
           : undefined;
@@ -71,6 +103,14 @@ function registerGroupParticipantsUpdateEvent(sock, dependencies = {}) {
       getParticipantJids(participant).some(participantId => botIds.has(participantId))
     );
 
+    if(typeof onAgendaLeave==='function'||typeof onSeasonLeave==='function'||typeof onCommunityGameLeave==='function'||typeof onCommunityBoardLeave==='function'||typeof onGroupReportLeave==='function')try{
+      const ids=botLeft?[]:await resolveIdentityAliases(participants.flatMap(getParticipantJids),{verifiedOnly:true});
+      if(typeof onAgendaLeave==='function')await onAgendaLeave(id,ids,{botLeft}).catch(error=>logger.error('[Agenda] Falha ao atualizar presenças:',error?.code||error?.name));
+      if(typeof onSeasonLeave==='function')await onSeasonLeave(id,ids,{botLeft}).catch(error=>logger.error('[Temporadas] Falha ao atualizar participantes:',error?.code||error?.name));
+      if(typeof onCommunityGameLeave==='function')await onCommunityGameLeave(id,ids,{botLeft}).catch(error=>logger.error('[Jogos comunitários] Falha ao atualizar participantes:',error?.code||error?.name));
+      if(typeof onCommunityBoardLeave==='function')await onCommunityBoardLeave(id,ids,{botLeft}).catch(error=>logger.error('[Mural] Falha ao atualizar participantes:',error?.code||error?.name));
+      if(typeof onGroupReportLeave==='function')await onGroupReportLeave(id,ids,{botLeft}).catch(error=>logger.error('[Relatórios] Falha ao atualizar participantes:',error?.code||error?.name));
+    }catch(error){logger.error('[Grupo] Falha ao verificar identidades de saída:',error?.code||error?.name);}
     if (botLeft) {
       logger.log(`🚪 Bot foi removido ou saiu do grupo ${id}. Limpando dados do ranking e integrantes do grupo...`);
       await atividadeSemanalHandler.limparGrupoAtividade(id).catch(error => {

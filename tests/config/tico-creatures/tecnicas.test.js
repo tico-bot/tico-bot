@@ -13,7 +13,7 @@ const {
 } = require('../../../src/config/tico-creatures');
 
 test('catálogo estático tem uma técnica básica e uma assinatura por espécie', () => {
-  assert.equal(CATALOGO_TECNICAS.length, CATALOGO_ESPECIES.length + 1);
+  assert.equal(CATALOGO_TECNICAS.length, CATALOGO_ESPECIES.length + 4);
   assert.equal(validarCatalogoTecnicas().valido, true);
   assert.ok(obterTecnicaPorId(TECNICA_BASICA.moveId));
   for (const especie of CATALOGO_ESPECIES) {

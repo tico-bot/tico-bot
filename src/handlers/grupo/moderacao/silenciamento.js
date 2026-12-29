@@ -55,7 +55,7 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
   if (isAll) {
     let meta;
     try {
-      meta = await getGroupMetadataCached(sock, jid);
+      meta = await sock.groupMetadata(jid);
     } catch (err) {
       console.error('[handleMute @all] Erro:', err.message);
       await enviarCartaoModeracaoGeral(sock, jid, msg, '❌ FALHA AO BUSCAR MEMBROS', [
@@ -75,7 +75,7 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
       .filter(p => {
         if (!p) return false;
         if (isBotJid(p.id, botJid, getParticipantJids(p))) return false;
-        if (p.admin) return false; // Proteção: ignora admins!
+        if (require('../../../services/tico-group-panel-access').participantRole(p, meta) !== 'member') return false;
         const participantIds = getParticipantJids(p);
         return !participantIds.some(id => senderBases.has(id));
       })
@@ -89,10 +89,19 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
       return;
     }
 
-    for (const t of targets) muteUser(jid, t);
+    let saved = 0;
+    for (const t of targets) {
+      try {
+        const participant = meta.participants.find(p => p.id === t);
+        const identifiers = require('../../../services/tico-group-governance').verifiedIds(meta, participant);
+        await muteUser(jid, t, { identifiers, actor: senderJid });
+        saved++;
+      } catch (error) { console.warn('[Mute] Participante não confirmado:', error.message); }
+    }
 
     await enviarCartaoModeracaoGeral(sock, jid, msg, '🔇 PARTICIPANTES SILENCIADOS', [
-      `${targets.length} participante(s) foram silenciados.`,
+      `${saved} participante(s) foram silenciados.`,
+      ...(saved < targets.length ? [`${targets.length - saved} não confirmado(s); nenhuma outra punição aplicada.`] : []),
       'Administradores e o próprio Tico foram preservados.',
       'Se falarem, o Tico tentará removê-los em 20 segundos.',
       '_Para isso, o Tico precisa ser administrador do grupo._',
@@ -101,7 +110,7 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
   }
 
   // ── Mute individual ────────────────────────────────────────
-  const targetValidation = await resolverAlvoModeracao(sock, msg, content, jid);
+  const targetValidation = await resolverAlvoModeracao(sock, msg, content, jid, { protectElevated: true, botJid });
   if (targetValidation.status === 'missing') {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
     await enviarAjudaModeracao(sock, msg, jid, {
@@ -132,7 +141,7 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
 
   const nomeAlvo = await resolveDisplayName(targetJid, sock, contactNames, { fallback: 'Participante' });
 
-  if (isMuted(jid, targetJid)) {
+  if (await isMuted(jid, targetJid, targetValidation.identifiers || [])) {
     await registrarResultadoModeracao(
       sock, msg, jid, 'mute', 'individual', 'ignorada',
       'participante-ja-estava-silenciado', [targetJid], content,
@@ -143,7 +152,7 @@ async function handleMute(sock, msg, content, jid, botJid, contactNames) {
     return;
   }
 
-  muteUser(jid, targetJid);
+  await muteUser(jid, targetJid, { identifiers: targetValidation.identifiers, actor: senderJid });
   await registrarResultadoModeracao(
     sock, msg, jid, 'mute', 'individual', 'sucesso',
     'participante-adicionado-a-lista-de-mute-do-grupo', [targetJid], content,
@@ -186,7 +195,7 @@ async function handleMutados(sock, msg, jid, contactNames = {}) {
     return;
   }
 
-  const manualIds = [...getMutedSet(jid)].map(normalizarJidUsuario).filter(Boolean);
+  const manualIds = [...await getMutedSet(jid)].map(normalizarJidUsuario).filter(Boolean);
   const temporaryRestrictions = antiFloodPolicy.listarRestricoesAtivas(jid);
   const entries = [];
 
@@ -271,7 +280,7 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
 
   // ── Desmute em massa (@all) ────────────────────────────────
   if (isAll) {
-    const count = mutedCount(jid);
+    const count = (await mutedCount(jid));
     if (count === 0) {
       await registrarResultadoModeracao(
         sock, msg, jid, 'desmute', 'mass', 'ignorada',
@@ -294,7 +303,7 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
       }
     }
 
-    clearMuted(jid);
+    await clearMuted(jid, msg.key.participant || msg.key.remoteJid);
     await registrarResultadoModeracao(
       sock, msg, jid, 'desmute', 'mass', 'sucesso',
       'lista-de-mutes-do-grupo-limpa', [], content,
@@ -307,7 +316,7 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
   }
 
   // ── Desmute individual ─────────────────────────────────────
-  const targetValidation = await resolverAlvoModeracao(sock, msg, content, jid);
+  const targetValidation = await resolverAlvoModeracao(sock, msg, content, jid, { protectElevated: true, botJid });
   if (targetValidation.status === 'missing') {
     const textoComando = content?.conversation || content?.extendedTextMessage?.text || '';
     await enviarAjudaModeracao(sock, msg, jid, {
@@ -330,7 +339,7 @@ async function handleDesmute(sock, msg, content, jid, botJid, contactNames) {
 
   const nome = await resolveDisplayName(targetJid, sock, contactNames, { candidateJids: targetValidation.identifiers || getContextTargetJids(content) });
 
-  if (!unmuteUser(jid, targetJid, targetValidation.identifiers || [])) {
+  if (!(await unmuteUser(jid, targetJid, targetValidation.identifiers || [], msg.key.participant || msg.key.remoteJid))) {
     await registrarResultadoModeracao(
       sock, msg, jid, 'desmute', 'individual', 'ignorada',
       'participante-nao-estava-silenciado', [targetJid], content,

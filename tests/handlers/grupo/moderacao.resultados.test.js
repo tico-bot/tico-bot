@@ -1,4 +1,5 @@
 'use strict';
+require('../../helpers/group-moderation-store').install();
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { evaluateParticipantResults, verifiedAliasesByTarget } = require('../../../src/utils/groups/participant-operation-result');

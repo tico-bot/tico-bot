@@ -3,6 +3,7 @@
 const mongoose = require('mongoose');
 const { logError } = require('../logging');
 const CarteiraGrupo = require('../../models/CarteiraGrupo');
+const {alterarGold}=require('./prata');
 
 /**
  * Compra genérica: debita gold da CarteiraGrupo e credita `quantidade` de um
@@ -29,7 +30,19 @@ async function comprarComGold({
   filtroInventario,
   campoInventario,
   quantidade = 1,
+  transacao = null,
 }) {
+  // Fluxo estrito para domínios com recibo, limites e transação externa.
+  // Não executa fallback, nem finaliza a sessão pertencente ao chamador.
+  if(transacao){
+    const {session,creditarInventario}=transacao;
+    if(!session?.inTransaction?.()||typeof creditarInventario!=='function'||!Number.isSafeInteger(preco)||preco<=0||!Number.isSafeInteger(quantidade)||quantidade<=0)throw Error('Compra transacional inválida');
+    let carteira;
+    try{carteira=await alterarGold(idWhatsApp,idGrupo,-preco,descricaoGold,{session,exactWallet:true});}
+    catch(error){if(error instanceof RangeError){error.code='GOLD_INSUFICIENTE';}throw error;}
+    const inventory=await creditarInventario(session);
+    return {ok:true,carteira,inventory};
+  }
   if (!idWhatsApp || !idGrupo || typeof preco !== 'number' || isNaN(preco) || preco < 0) {
     return { ok: false, motivo: 'PARAMETROS_INVALIDOS' };
   }

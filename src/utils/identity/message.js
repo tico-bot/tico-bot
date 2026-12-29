@@ -17,7 +17,7 @@ const {
  * O router persiste o vínculo verificado antes de despachar comandos.
  * A consulta verifiedOnly impede recuperar mapeamentos não verificados.
  */
-async function resolveMessageIdentity(msg) {
+async function resolveMessageIdentity(msg, { strict = false } = {}) {
   const senderJid = normalizarJidUsuario(getSenderJid(msg));
   if (!senderJid) return null;
 
@@ -27,10 +27,11 @@ async function resolveMessageIdentity(msg) {
       .filter(value => value && value !== senderJid)
   )];
 
+  const unavailable = () => ({ senderJid, alternateJids, verifiedIdentityMappings: [], canonicalUserId: null, identityUnavailable: true });
   let identityMappings = [];
   try {
     const candidates = [...new Set([senderJid, ...alternateJids])];
-    const verifiedMappings = await resolveIdentityMappings(candidates, { verifiedOnly: true });
+    const verifiedMappings = await resolveIdentityMappings(candidates, { verifiedOnly: true, throwOnError: strict });
     const mappingsForSender = verifiedMappings.filter(mapping =>
       mapping?.lid === senderJid || mapping?.pn === senderJid
     );
@@ -44,7 +45,9 @@ async function resolveMessageIdentity(msg) {
 
       if (alternatesConsistent) identityMappings = [{ lid: mapping.lid, pn: mapping.pn }];
     }
+    if (strict && (alternateJids.length > 0 || mappingsForSender.length > 1) && identityMappings.length !== 1) return unavailable();
   } catch {
+    if (strict) return unavailable();
     // Sem disponibilidade do mapeamento, conserva apenas o identificador principal.
   }
 
@@ -52,9 +55,10 @@ async function resolveMessageIdentity(msg) {
   try {
     canonicalUserId = normalizarJidUsuario(await resolveCanonicalUserId(
       senderJid,
-      { identityMappings }
+      { identityMappings, strict }
     )) || senderJid;
   } catch {
+    if (strict) return unavailable();
     // Falha no perfil/cadastro não apaga a identidade principal da mensagem.
   }
 

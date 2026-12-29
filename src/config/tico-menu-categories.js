@@ -37,9 +37,9 @@ const CATEGORIAS = Object.freeze([
   },
   {
     id: 'pets',
-    titulo: '🐾 Pets & Modos',
+    titulo: '🐾 Criaturas & Modos',
     menus: [
-      { titulo: 'Tico Pets', comando: 'menupet' },
+      { titulo: 'Tico Criaturas', comando: 'menucriaturas' },
       { titulo: 'Modo medieval', comando: 'menumediev' },
     ],
   },

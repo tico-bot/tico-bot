@@ -109,6 +109,15 @@ menusec~~Consulta o menu de proteção dos recursos virtuais do jogo.
 ` },
   { category: "tools", context: "both", permission: "everyone", rows: `
 ping~~Consulta indicadores de resposta e funcionamento do bot.
+diario~~Registra presença diária para títulos cosméticos, sem Prata ou XP.
+conquistas~[página]~Consulta suas conquistas e progresso a partir dos dados existentes.~1
+titulo,titulos~lista~Consulta títulos cosméticos desbloqueados.~lista
+titulo~equipar <código>~Exibe um título desbloqueado no perfil.~equipar tagarela
+titulo~remover~Retira o título do perfil.~remover
+lembrete~<tempo> <texto>~Agenda um lembrete na conversa atual.~30m Reunião~conditional
+lembrete,lembretes~lista~Consulta seus lembretes desta conversa.~lista~everyone
+lembrete~cancelar <código>~Cancela um lembrete próprio da conversa.~cancelar abc12345~everyone
+lembrete~em <data | texto>~Agenda um lembrete em data e hora de Brasília.~em 2027-01-01 10:00 | Estudar~conditional
 cep~<CEP>~Consulta endereço pelo CEP.~01001000
 clima~<cidade>~Consulta as condições do tempo.~Cuiabá
 calcular~<expressão>~Resolve uma expressão matemática.~25*4
@@ -137,6 +146,7 @@ atividade,actividade~~Consulta sua atividade pessoal no grupo.~~~group
 ` },
   { category: "stickers", context: "both", permission: "everyone", rows: `
 s,f~~Transforma uma imagem ou vídeo em figurinha.~~~both~Envie a mídia com o comando ou responda à mídia.
+s~<início-fim>~Cria uma figurinha a partir do trecho selecionado do vídeo, sem acelerar.~00:02-00:07~~both~Envie ou responda a um vídeo cujo trecho esteja dentro do limite do modo.
 roubarfig~~Altera metadados da figurinha respondida.~~~both~Responda a uma figurinha cuja edição seja autorizada.
 rename~<texto>~Personaliza o texto nos metadados da figurinha respondida.~Meu pacote
 attp~<texto>~Cria uma figurinha de texto animado.~Bom dia!
@@ -156,8 +166,13 @@ gif~~Converte um vídeo em GIF.~~~both~Envie ou responda ao vídeo.
 desfig,toimg~~Converte figurinha em imagem ou vídeo.
 togif~~Transforma figurinha animada em vídeo em loop.
 sa~~Cria figurinha sonora.
+sa~<início-fim>~Cria uma figurinha a partir do trecho selecionado do vídeo, sem acelerar.~00:02-00:07~~both~Envie ou responda a um vídeo cujo trecho esteja dentro do limite do modo.
+sa15~~Cria figurinha sonora de até 15 segundos, sem acelerar nem cortar.~~~both~Envie ou responda a um vídeo com áudio de até 15 segundos.
+sa15~<início-fim>~Cria uma figurinha a partir do trecho selecionado do vídeo, sem acelerar.~00:02-00:07~~both~Envie ou responda a um vídeo cujo trecho esteja dentro do limite do modo.
 sa20~~Cria figurinha sonora com opção de duração de 20 segundos.
+sa20~<início-fim>~Cria uma figurinha a partir do trecho selecionado do vídeo, sem acelerar.~00:02-00:07~~both~Envie ou responda a um vídeo cujo trecho esteja dentro do limite do modo.
 sa25~~Cria figurinha sonora com opção de duração de 25 segundos.
+sa25~<início-fim>~Cria uma figurinha a partir do trecho selecionado do vídeo, sem acelerar.~00:02-00:07~~both~Envie ou responda a um vídeo cujo trecho esteja dentro do limite do modo.
 sahd~~Cria figurinha sonora em alta qualidade.
 saudio~~Cria figurinha com áudio conforme o fluxo do comando.
 splay~<som>~Pesquisa som para uma figurinha sonora.~~~both~Use mídia cuja utilização seja autorizada.
@@ -349,6 +364,46 @@ demissao,demitir,pedirdemissao~~Consulta ou solicita desligamento do emprego vir
 bolsa~[solicitar/status]~Consulta ou solicita benefício virtual.~status
 ` },
   { category: "games", context: "conditional", permission: "everyone", rows: `
+stop~[ajuda/status]~Stop de três categorias com vocabulário próprio.~ajuda~everyone~group
+stop~criar~Abre uma partida de stop no grupo.~criar~everyone~group
+stop~entrar <código>~Entra na partida antes do início.~entrar abc12345~everyone~group
+stop~iniciar <código>~Inicia a partida como organizador ou administrador.~iniciar abc12345~conditional~group
+stop~responder <código> <rodada> <resposta>~Registra a resposta em conversa privada com o Tico, usando o código e a rodada do grupo.~responder abc12345 1 animal | fruta | objeto~everyone~both
+stop~avançar <código> <rodada>~Encerra a rodada após o prazo.~avançar abc12345 1~conditional~group
+stop~sair <código>~Retira participação e pontuação.~sair abc12345~everyone~group
+stop~cancelar <código> confirmar~Cancela a partida como organizador ou administrador.~cancelar abc12345 confirmar~conditional~group
+cacapalavras~[ajuda/status]~Caça-palavras em uma grade de nove por nove.~ajuda~everyone~group
+cacapalavras~criar~Abre uma partida de cacapalavras no grupo.~criar~everyone~group
+cacapalavras~entrar <código>~Entra na partida antes do início.~entrar abc12345~everyone~group
+cacapalavras~iniciar <código>~Inicia a partida como organizador ou administrador.~iniciar abc12345~conditional~group
+cacapalavras~responder <código> <rodada> <resposta>~Registra a jogada da rodada informada.~responder abc12345 1 RIO 1 1 1 3~everyone~group
+cacapalavras~avançar <código> <rodada>~Encerra a rodada após o prazo.~avançar abc12345 1~conditional~group
+cacapalavras~sair <código>~Retira participação e pontuação.~sair abc12345~everyone~group
+cacapalavras~cancelar <código> confirmar~Cancela a partida como organizador ou administrador.~cancelar abc12345 confirmar~conditional~group
+sudoku~[ajuda/status]~Sudoku cooperativo de nove por nove.~ajuda~everyone~group
+sudoku~criar~Abre uma partida de sudoku no grupo.~criar~everyone~group
+sudoku~entrar <código>~Entra na partida antes do início.~entrar abc12345~everyone~group
+sudoku~iniciar <código>~Inicia a partida como organizador ou administrador.~iniciar abc12345~conditional~group
+sudoku~responder <código> <rodada> <resposta>~Registra a jogada da rodada informada.~responder abc12345 1 1 3 4~everyone~group
+sudoku~avançar <código> <rodada>~Encerra a rodada após o prazo.~avançar abc12345 1~conditional~group
+sudoku~sair <código>~Retira participação e pontuação.~sair abc12345~everyone~group
+sudoku~cancelar <código> confirmar~Cancela a partida como organizador ou administrador.~cancelar abc12345 confirmar~conditional~group
+historiacoletiva~[ajuda/status]~Aventura coletiva com escolhas por votação.~ajuda~everyone~group
+historiacoletiva~criar~Abre uma partida de historiacoletiva no grupo.~criar~everyone~group
+historiacoletiva~entrar <código>~Entra na partida antes do início.~entrar abc12345~everyone~group
+historiacoletiva~iniciar <código>~Inicia a partida como organizador ou administrador.~iniciar abc12345~conditional~group
+historiacoletiva~responder <código> <rodada> <resposta>~Registra a resposta em conversa privada com o Tico, usando o código e a rodada do grupo.~responder abc12345 1 1~everyone~both
+historiacoletiva~avançar <código> <rodada>~Encerra a rodada após o prazo.~avançar abc12345 1~conditional~group
+historiacoletiva~sair <código>~Retira participação e pontuação.~sair abc12345~everyone~group
+historiacoletiva~cancelar <código> confirmar~Cancela a partida como organizador ou administrador.~cancelar abc12345 confirmar~conditional~group
+torneio~[ajuda/status]~Torneio de cinco perguntas do banco de quiz.~ajuda~everyone~group
+torneio~criar~Abre uma partida de torneio no grupo.~criar~everyone~group
+torneio~entrar <código>~Entra na partida antes do início.~entrar abc12345~everyone~group
+torneio~iniciar <código>~Inicia a partida como organizador ou administrador.~iniciar abc12345~conditional~group
+torneio~responder <código> <rodada> <resposta>~Registra a resposta em conversa privada com o Tico, usando o código e a rodada do grupo.~responder abc12345 1 A~everyone~both
+torneio~avançar <código> <rodada>~Encerra a rodada após o prazo.~avançar abc12345 1~conditional~group
+torneio~sair <código>~Retira participação e pontuação.~sair abc12345~everyone~group
+torneio~cancelar <código> confirmar~Cancela a partida como organizador ou administrador.~cancelar abc12345 confirmar~conditional~group
 quiz~~Inicia uma pergunta de tema aleatório.
 quizhelp~~Consulta as regras do quiz.
 quizfut,quizfutebol~~Inicia quiz de futebol.
@@ -425,27 +480,66 @@ pet~status~Consulta a configuração do sistema de pets no grupo.~status~conditi
 pet~<on/off/spawn>~Administra a ativação ou o aparecimento de pets no grupo.~on~group-admin~group~O sistema pode estar desativado.
 ` },
   { category: "creatures", context: "conditional", permission: "conditional", rows: `
-bestiario,dex~~Consulta o bestiário do universo Tico Criaturas.
-criaturas~~Consulta sua coleção de criaturas.
-criatura,ver~<identificador>~Consulta detalhes de uma criatura.
+acervocriatura~[página]~Consulta seu acervo histórico de pets preservados.~~everyone~both
+menucriaturas~[seção]~Abre o menu de Tico Criaturas e suas áreas.~~everyone~both
+bestiario,dex~[número/nome/afinidade/raridade/habitat]~Consulta o bestiário e as fichas ilustradas de Teralume.~1~everyone~both~Use minhas ou faltam no grupo para consultar sua coleção.
+criaturas~[página]~Consulta sua coleção de criaturas.~~everyone~group~Use buscar + termo para filtrar.
+criaturas~buscar <termo> [| página]~Pesquisa a coleção por espécie, apelido, afinidade, raridade ou habitat.~buscar chama~everyone~group
+criatura,ver~<número>~Consulta a ficha ilustrada de uma criatura da sua coleção.~1~everyone~group
 terralume,encontro~~Consulta informações sobre um encontro.
-sintonizar~~Interage com um encontro do sistema de criaturas.
-expedicao~~Cria expedição quando o grupo e a permissão permitem.~~group-admin~group
-treinocriatura~~Consulta ou inicia treinamento de criatura.
-resgatartreinocriatura~~Resgata treinamento de criatura concluído.
-distribuirpontoscriatura,atributos~~Consulta ou distribui atributos da criatura.
-progressocriatura,progresso~~Consulta a progressão da criatura.
-treino~~Consulta o treino do sistema de criaturas.
-equipe~~Consulta ou configura a equipe de criaturas.
-companheiro~~Consulta ou seleciona companheiro.
-tecnicas~~Consulta técnicas do sistema de criaturas.
-desafiocriatura~~Inicia desafio de criatura quando habilitado.
-aceitarbatalha~~Aceita batalha de criatura pendente.
-recusarbatalha~~Recusa batalha de criatura pendente.
+regioescriatura~~Lista regiões de exploração e a região de evento.~~everyone~both
+sintonizar~[iris/aurora/eclipse]~Tenta capturar a criatura, com sintonia livre ou esfera.~~everyone~group
+expedicao~[região]~Cria encontro na região escolhida, ou no ciclo regular.~1~group-admin~group
+expedicao~auto <on/off/status>~Configura encontros automáticos por grupo.~auto status~group-admin~group
+ligacriaturas~[código]~Consulta liga de Teralume, divisões e regras.~~everyone~group
+rankcriaturas~[código]~Consulta a classificação de criaturas da temporada do grupo.~~everyone~group
+minhaliga~[código]~Mostra o desempenho do participante na liga.~~everyone~group
+temporadacriaturas~[iniciar/entrar/sair/cancelar]~Administra ou participa voluntariamente de temporadas de criaturas.~~everyone~group
+conquistascriatura~~Consulta as conquistas e títulos de criaturas.~~everyone~group
+titulocriatura~<id/remover>~Equipa um título cosmético de criatura desbloqueado.~~everyone~group
+mercadocriaturas~[busca] [pagina=N] [min=N] [max=N] [nivel=N] [raridade=Raro]~Pesquisa ofertas por Prata no grupo.~~everyone~group
+anunciarcriatura~<número> <preço>~Anuncia uma criatura por Prata do grupo.~~everyone~group
+comprarcriatura~<código>~Compra a criatura de uma oferta disponível.~~everyone~group
+cancelaranunciocriatura~<código>~Cancela uma oferta própria de venda, troca ou doação.~~everyone~group
+meusanuncioscriatura~[pagina=N]~Consulta suas ofertas e recibos.~~everyone~group
+ofertacriatura~<código>~Consulta detalhes e validade de uma oferta.~~everyone~group
+proportrocacriatura~<seu número> <número desejado> @membro~Propõe troca de dois indivíduos com consentimento.~~everyone~group
+doarcriatura~<número> @membro~Oferece uma criatura com aceite obrigatório do destinatário.~~everyone~group
+aceitartrocacriatura~<código>~Aceita a troca e transfere os dois indivíduos atomicamente.~~everyone~group
+recusartrocacriatura~<código>~Recusa uma proposta de troca recebida.~~everyone~group
+aceitardoacaocriatura~<código>~Aceita uma criatura oferecida por outro membro do grupo.~~everyone~group
+recusardoacaocriatura~<código>~Recusa uma doação recebida.~~everyone~group
+lojacriatura~~Consulta a loja de itens por Prata do grupo.~~everyone~group
+inventariocriatura~~Consulta o estoque de itens persistentes de criaturas.~~everyone~group
+compraritemcriatura~<item> [quantidade]~Compra itens com a Prata da carteira do grupo.~~everyone~group
+usaritemcriatura~<racao/curativo> <número>~Utiliza um item de cuidado na própria criatura.~~everyone~group
+expedicaocriatura~[rotas/status/iniciar/resgatar]~Envia uma criatura para expedição pessoal e resgata recursos.~~everyone~group
+kitcriatura~[status]~Resgata ou consulta o kit diário gratuito de esferas.~~everyone~group
+incubarcriatura~~Inicia uma incubação gratuita diária.~~everyone~group
+incubadoracriatura~~Consulta o ovo ativo e o tempo restante.~~everyone~group
+chocarcriatura~~Choca um ovo cuja incubação terminou.~~everyone~group
+treinocriatura~<número> [foco]~Inicia treinamento de criatura.~1 equilibrio
+resgatartreinocriatura~<número>~Resgata treinamento de criatura concluído.~1
+distribuirpontoscriatura,atributos~<número> <atributo> [quantidade]~Distribui atributos da criatura.~1 ataque 1
+progressocriatura,progresso~<número>~Consulta a progressão da criatura.~1
+treino~<número> [foco/resgatar]~Inicia ou resgata o treino de uma criatura.~1 equilibrio
+equipe~[add/rm número]~Consulta ou configura a equipe de criaturas.~~conditional~group
+companheiro~[número]~Consulta ou seleciona o companheiro da equipe.
+cuidarcriatura~<número> [ação]~Consulta ou realiza cuidados gratuitos na criatura, com limites diários.~1~everyone~group
+cuidarcriatura~tutor <código> <ação>~Realiza cuidados em uma criatura cuja tutoria foi autorizada.~~everyone~group
+apelidocriatura~<número> <nome>~Altera o apelido da criatura própria.~1 Faísca~everyone~group
+tutorcriatura~<número> [convidar/remover]~Consulta, convida ou remove tutores da criatura própria.~~everyone~group
+tutorcriatura~aceitar/sair <código>~Aceita convite ou encerra sua tutoria.~~everyone~group
+evoluircriatura~<número> [forma/confirmar código]~Consulta, prepara e confirma a transformação de uma criatura.~1~everyone~group
+tecnicas~<número> [equipar/retirar técnica]~Consulta ou configura técnicas da criatura.~1
+chefecriatura~[eco/rocha] [@aliado]~Enfrente um chefão sozinho ou em dupla.
+desafiocriatura~@membro~Inicia desafio de criatura quando habilitado.
+aceitarbatalha~<ID>~Aceita batalha de criatura pendente.
+recusarbatalha~<ID>~Recusa batalha de criatura pendente.
 batalha~~Consulta batalha de criatura.
-tecnica~~Seleciona técnica em batalha quando disponível.
-guardar~~Consulta ação de guardar criatura.
-trocarcriatura~~Consulta troca de criatura em batalha.
+tecnica~<posição>~Seleciona técnica em batalha quando disponível.~1
+guardar~~Protege a criatura durante o turno.
+trocarcriatura~<posição>~Alterna a criatura ativa durante a batalha.~2
 desistirbatalha~~Encerra participação em batalha.
 historicojogos~~Consulta histórico de jogos de criaturas.
 ` },
@@ -592,7 +686,40 @@ pinned,mensagemfixada~~Consulta mensagens fixadas.
 todos~<mensagem>~Envia uma mensagem de comunicação coletiva no grupo.~~conditional
 adms,marcaradms,chamaradms~[motivo]~Chama administradores do grupo.
 avisar~<texto>~Envia aviso ao grupo.~~group-admin
-enquete~<pergunta|opção1|opção2>~Cria enquete no grupo.~Qual cor? | Azul | Verde~conditional
+enquete~<pergunta|opção1|opção2>~Cria enquete nativa com acompanhamento persistente por 24 horas.~Qual cor? | Azul | Verde~conditional
+enquete~lista~Consulta as enquetes acompanhadas nesta conversa.~lista~conditional
+enquete~resultado <código>~Consulta a contagem de votos registrada.~resultado abc12345~conditional
+enquete~fechar <código>~Encerra apenas a contagem do Tico, não a enquete nativa.~fechar abc12345~conditional
+evento,eventos~[lista]~Consulta os próximos eventos do grupo.~lista~conditional
+evento~criar <data | título>~Cria um evento no grupo no fuso de Brasília.~criar 2027-01-01 19:00 | Reunião~group-admin
+evento~confirmar <código> [lembrete]~Confirma presença e permite optar por lembrete privado.~confirmar abc12345 lembrete~conditional
+evento~sair <código>~Retira sua confirmação de presença.~sair abc12345~conditional
+evento~nao <código>~Registra que não participará do evento.~nao abc12345~conditional
+evento~cancelar <código>~Cancela um evento e suas repetições.~cancelar abc12345~group-admin
+evento~remarcar <código | data | confirmar>~Remarca o evento e redefine presenças.~remarcar abc12345 | 2027-01-02 19:00 | confirmar~group-admin
+mural~[listar/ajuda]~Consulta destaques e sugestões voluntárias deste grupo.~listar~everyone~group
+mural~configurar destaques <on/off>~Ativa ou desativa destaques; desativar retira conteúdos existentes.~configurar destaques on~group-admin~group
+mural~configurar sugestoes <on/off>~Ativa ou desativa sugestões coletivas.~configurar sugestoes on~group-admin~group
+mural~configurar limiar <2-20>~Define quantas reações distintas são necessárias para publicar.~configurar limiar 3~group-admin~group
+mural~revisar~Consulta itens autorizados e denúncias para revisão.~revisar~group-admin~group
+mural~denunciar <código> <motivo>~Denuncia um item do próprio grupo.~denunciar <código> privacy~everyone~group
+mural~remover <código> confirmar~Remove um conteúdo do mural.~remover <código> confirmar~group-admin~group
+mural~restaurar <código> confirmar~Encerra revisão e restaura item elegível.~restaurar <código> confirmar~group-admin~group
+destaque~[listar/ajuda]~Consulta destaques; indique mensagens com reação de estrela.~listar~everyone~group
+destaque~publicar confirmar~Autoriza a publicação respondendo à própria mensagem de texto original.~publicar confirmar~everyone~group
+destaque~retirar <código>~Revoga a autorização de um destaque próprio no grupo ou no privado.~retirar abc123def456~everyone~both
+sugestaogrupo~[listar/ajuda]~Consulta ideias da comunidade, sem abrir chamado privado de suporte.~listar~everyone~group
+sugestaogrupo~criar confirmar <texto>~Compartilha uma sugestão voluntariamente com os membros do grupo.~criar confirmar Organizar uma noite de jogos.~everyone~group
+sugestaogrupo~votar <código>~Apoia uma sugestão de outro membro.~votar <código>~everyone~group
+sugestaogrupo~desvotar <código>~Retira seu voto da sugestão.~desvotar <código>~everyone~group
+sugestaogrupo~retirar <código>~Retira uma sugestão própria no grupo ou no privado.~retirar abc123def456~everyone~both
+sugestaogrupo~aceitar <código> [motivo]~Registra a decisão de aceitar uma ideia coletiva.~aceitar <código>~group-admin~group
+sugestaogrupo~recusar <código> [motivo]~Registra a decisão de recusar uma ideia coletiva.~recusar <código>~group-admin~group
+temporada,temporadas~[ranking]~Consulta a classificação e os destaques da temporada do grupo.~ranking~conditional
+temporada~criar <7/14/30 | nome>~Inicia competição cosmética por tempo determinado.~criar 14 | Comunidade ativa~group-admin
+temporada~entrar [código]~Opta por participar da temporada e aparecer no ranking.~entrar abc12345~conditional
+temporada~sair [código]~Retira a participação e a pontuação da temporada.~sair abc12345~conditional
+temporada~cancelar <código> confirmar~Cancela temporada sem conceder títulos finais.~cancelar abc12345 confirmar~group-admin
 sorteio~[nome]~Realiza sorteio entre participantes.~~conditional
 level~<on/off>~Ativa ou desativa o sistema de XP e níveis do grupo.~on~group-admin
 ` },

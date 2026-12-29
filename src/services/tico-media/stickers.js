@@ -175,10 +175,10 @@ function isAnimatedWebp(buf) {
  * @param {Buffer} buffer
  * @returns {Promise<Buffer>}
  */
-async function toStickerWebp(buffer) {
-  return sharp(buffer)
-    .flatten({ background: { r: 0, g: 0, b: 0 } })
-    .resize(STICKER_SIZE, STICKER_SIZE, {
+async function toStickerWebp(buffer, { preserveAlpha = false } = {}) {
+  const pipeline = sharp(buffer, { limitInputPixels: 16_000_000 });
+  if (!preserveAlpha) pipeline.flatten({ background: { r: 0, g: 0, b: 0 } });
+  return pipeline.resize(STICKER_SIZE, STICKER_SIZE, {
       fit: 'fill',
       withoutEnlargement: false,
     })
@@ -196,12 +196,17 @@ async function toStickerWebp(buffer) {
  * @param {Buffer} buffer
  * @returns {Promise<Buffer>}
  */
-async function convertImageToSticker(buffer) {
+async function convertImageToSticker(buffer, options = {}) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     throw new TypeError('convertImageToSticker: buffer inválido ou vazio.');
   }
   if (!isSupportedRasterImage(buffer)) {
     throw new TypeError('convertImageToSticker: formato de imagem não permitido.');
+  }
+
+  if (options.appearance) {
+    const prepared = await prepareStickerImage(buffer, options.appearance);
+    return toStickerWebp(prepared, { preserveAlpha: true });
   }
 
   // Normaliza para PNG antes de redimensionar — evita problemas com
@@ -212,6 +217,39 @@ async function convertImageToSticker(buffer) {
     .toBuffer();
 
   return toStickerWebp(normalized);
+}
+
+// Edição visual compartilhada por imagens e frames; conserva o conversor WebP existente.
+async function prepareStickerImage(buffer, appearance = {}, size = STICKER_SIZE) {
+  const { fit, shape, border, text } = require('./sticker-edit-policy').normalizeAppearance(appearance);
+  const bg = { r: 0, g: 0, b: 0, alpha: 0 };
+  const inset = border && shape === 'square' ? Math.max(3, Math.round(size * .035)) : 0;
+  const inner = size - 2 * inset;
+  let image = await sharp(buffer, { limitInputPixels: 16_000_000 }).rotate().ensureAlpha()
+    .resize(inner, inner, { fit, background: bg }).png().toBuffer();
+  if (inset) {
+    const borderSvg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'"><rect x="'+inset/2+'" y="'+inset/2+'" width="'+(size-inset)+'" height="'+(size-inset)+'" fill="none" stroke="white" stroke-width="'+inset+'"/></svg>');
+    image=await sharp({create:{width:size,height:size,channels:4,background:bg}}).composite([{input:image,top:inset,left:inset},{input:borderSvg}]).png().toBuffer();
+  }
+  if (text) {
+    const lines = splitLines(text.split(/\s+/u).flatMap(word=>word.match(/.{1,20}/gu)||[]), 22).slice(0, 6);
+    const font = Math.max(Math.round(size*.045), Math.round(size * Math.min(.08, .34/Math.max(1, lines.length))));
+    const start = size*.82 - (lines.length-1)*font*1.15;
+    const elements = lines.map((line,i)=>'<text x="'+size/2+'" y="'+Math.round(start+i*font*1.15)+'" font-family="Arial,sans-serif" font-size="'+font+'" font-weight="bold" text-anchor="middle" stroke="#111" stroke-width="'+Math.max(2,Math.round(font*.12))+'" paint-order="stroke" fill="#fff">'+escapeXml(line)+'</text>').join('');
+    const overlay = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'">'+elements+'</svg>');
+    image = await sharp(image).composite([{input:overlay}]).png().toBuffer();
+  }
+  if (shape === 'circle') {
+    const radius = size/2;
+    const mask = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'"><circle cx="'+radius+'" cy="'+radius+'" r="'+(radius-1)+'" fill="white"/></svg>');
+    image = await sharp(image).ensureAlpha().composite([{input:mask,blend:'dest-in'}]).png().toBuffer();
+    if (border) {
+      const stroke = Math.max(3,Math.round(size*.07));
+      const ring = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'"><circle cx="'+radius+'" cy="'+radius+'" r="'+(radius-stroke/2-1)+'" fill="none" stroke="white" stroke-width="'+stroke+'"/></svg>');
+      image = await sharp(image).composite([{input:ring}]).png().toBuffer();
+    }
+  }
+  return image;
 }
 
 function isSupportedRasterImage(buffer) {
@@ -521,6 +559,7 @@ async function roubarSticker(buffer) {
 
 module.exports = {
   convertImageToSticker,
+  prepareStickerImage,
   isSupportedRasterImage,
   convertVideoToSticker,
   convertBratSticker,

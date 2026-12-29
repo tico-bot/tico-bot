@@ -1,6 +1,7 @@
 'use strict';
 
-const { normalizarJidUsuario } = require('../../identity');
+const { normalizarContexto, lerDocumento, filtroRevisao, garantirColecao } = require('./contexto');
+
 const Creature = require('../../../models/games/tico-creatures/Creature');
 const CreatureCollection = require('../../../models/games/tico-creatures/CreatureCollection');
 const {
@@ -10,23 +11,6 @@ const {
 
 const MAX_TENTATIVAS_CAS = 12;
 const MAX_MEMBROS_EQUIPA = 3;
-
-function normalizarContexto(ownerKey, groupId) {
-  const owner = normalizarJidUsuario(ownerKey);
-  const grupo = typeof groupId === 'string' ? groupId.trim().toLowerCase() : '';
-  if (!owner || !grupo.endsWith('@g.us')) {
-    throw new TypeError('É necessário informar um explorador e um grupo válidos.');
-  }
-  return { ownerKey: owner, groupId: grupo };
-}
-
-function lerDocumento(consulta) {
-  return consulta && typeof consulta.lean === 'function' ? consulta.lean() : consulta;
-}
-
-function filtroRevisao(revisao) {
-  return revisao === 0 ? { $in: [0, null] } : revisao;
-}
 
 function calcularEspacosTecnica(level) {
   const nivel = Number.isSafeInteger(Number(level)) ? Number(level) : 1;
@@ -52,22 +36,10 @@ function criarServicoEquipaTecnicas({
     return lerDocumento(CollectionModel.findOne(contexto));
   }
 
-  async function garantirColecao(contexto) {
-    let colecao = await obterColecao(contexto);
-    if (colecao) return colecao;
-    try {
-      return await CollectionModel.create(contexto);
-    } catch (error) {
-      if (error?.code !== 11000) throw error;
-      colecao = await obterColecao(contexto);
-      if (colecao) return colecao;
-      throw error;
-    }
-  }
-
-  async function alterarColecao(contexto, preparar) {
+  async function alterarColecao(contexto, preparar, creatureId = null) {
     for (let tentativa = 0; tentativa < MAX_TENTATIVAS_CAS; tentativa++) {
-      const colecao = await garantirColecao(contexto);
+      const colecao = await garantirColecao(CollectionModel, contexto);
+      if (creatureId && !await obterCriatura(contexto, creatureId)) return { status: 'CREATURE_NOT_FOUND' };
       const alteracao = preparar(colecao);
       if (alteracao.status) {
         return { status: alteracao.status, collection: colecao };
@@ -121,7 +93,7 @@ function criarServicoEquipaTecnicas({
 
   async function adicionarCriatura({ ownerKey, groupId, creatureId }) {
     const contexto = normalizarContexto(ownerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
     const id = String(creatureId || '').trim();
     if (!id) throw new TypeError('É necessário indicar a criatura.');
     if (!await obterCriatura(contexto, id)) return { status: 'CREATURE_NOT_FOUND' };
@@ -135,12 +107,12 @@ function criarServicoEquipaTecnicas({
         resultado: 'ADDED',
         set: { teamCreatureIds: team },
       };
-    });
+    }, id);
   }
 
   async function removerCriatura({ ownerKey, groupId, creatureId }) {
     const contexto = normalizarContexto(ownerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
     const id = String(creatureId || '').trim();
     if (!id) throw new TypeError('É necessário indicar a criatura.');
 
@@ -162,7 +134,7 @@ function criarServicoEquipaTecnicas({
 
   async function definirCompanheiro({ ownerKey, groupId, creatureId }) {
     const contexto = normalizarContexto(ownerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
     const id = String(creatureId || '').trim();
     if (!id) throw new TypeError('É necessário indicar a criatura.');
 
@@ -174,7 +146,7 @@ function criarServicoEquipaTecnicas({
         resultado: 'COMPANION_SET',
         set: { companionCreatureId: id },
       };
-    });
+    }, id);
   }
 
   function consultarTecnicas({ ownerKey, groupId, creatureId }) {
@@ -183,8 +155,8 @@ function criarServicoEquipaTecnicas({
         if (!criatura) return { status: 'CREATURE_NOT_FOUND' };
         const learned = new Set(criatura.learnedTechniqueIds || []);
         const equipped = new Set(criatura.equippedTechniqueIds || []);
-        const tecnicas = obterTecnicasDaEspecie(criatura.speciesId)
-          .filter(tecnica => learned.has(tecnica.moveId))
+        const tecnicas = obterTecnicasDaEspecie(criatura.speciesId,criatura.level)
+          .filter(tecnica => learned.has(tecnica.moveId)||tecnica.type==='DEVELOPMENT')
           .map(tecnica => ({
             ...tecnica,
             equipped: equipped.has(tecnica.moveId),
@@ -201,7 +173,7 @@ function criarServicoEquipaTecnicas({
 
   async function alterarTecnica({ ownerKey, groupId, creatureId, techniqueId, action }) {
     const contexto = normalizarContexto(ownerKey, groupId);
-    if (!isEnabled(contexto.groupId)) return { status: 'FEATURE_DISABLED' };
+    if ((await isEnabled(contexto.groupId)) !== true) return { status: 'FEATURE_DISABLED' };
     const id = String(creatureId || '').trim();
     const moveId = String(techniqueId || '').trim();
     if (!id || !moveId) throw new TypeError('É necessário indicar a criatura e a técnica.');
@@ -217,7 +189,10 @@ function criarServicoEquipaTecnicas({
       }
 
       const learned = [...(criatura.learnedTechniqueIds || [])];
-      if (!learned.includes(moveId)) return { status: 'NOT_LEARNED' };
+      if (!learned.includes(moveId)) {
+        if(tecnica.type!=='DEVELOPMENT'||Number(criatura.level)<tecnica.unlockLevel)return {status:'NOT_LEARNED'};
+        learned.push(moveId);
+      }
       const equipped = [...(criatura.equippedTechniqueIds || [])];
       const jaEquipada = equipped.includes(moveId);
 
@@ -247,7 +222,7 @@ function criarServicoEquipaTecnicas({
           progressionRevision: filtroRevisao(revision),
         },
         {
-          $set: { equippedTechniqueIds: next },
+          $set: { equippedTechniqueIds: next, learnedTechniqueIds: learned },
           $inc: { progressionRevision: 1 },
         },
         { returnDocument: 'after', runValidators: true }

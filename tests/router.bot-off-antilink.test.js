@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/group-moderation-store').install();
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -48,7 +49,7 @@ function makeSocket() {
   };
 }
 
-test.beforeEach(() => {
+test.beforeEach(async () => {
   currentConfig = { botAtivo: false, antiLink: true, linksPermitidos: [] };
   sentMessages = [];
   participantRemovals = [];

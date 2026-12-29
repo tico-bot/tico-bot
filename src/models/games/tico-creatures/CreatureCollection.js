@@ -1,6 +1,7 @@
 'use strict';
 
 const mongoose = require('mongoose');
+const {ITENS,LIMITE_ESTOQUE}=require('../../../config/tico-creatures/economia');
 
 const creatureCollectionSchema = new mongoose.Schema({
   ownerKey: { type: String, required: true, trim: true, lowercase: true },
@@ -25,6 +26,14 @@ const creatureCollectionSchema = new mongoose.Schema({
       },
     ],
   },
+  // Kit diário de exploração, separado do inventário legado e sem valor monetário.
+  captureKit: {
+    day: { type: String, default: null },
+    iris: { type: Number, min: 0, default: 0, validate: Number.isSafeInteger },
+    aurora: { type: Number, min: 0, default: 0, validate: Number.isSafeInteger },
+    eclipse: { type: Number, min: 0, default: 0, validate: Number.isSafeInteger },
+  },
+  inventory: Object.fromEntries(Object.keys(ITENS).map(id=>[id,{type:Number,min:0,max:LIMITE_ESTOQUE,default:0,validate:Number.isSafeInteger}])),
   revision: {
     type: Number,
     default: 0,

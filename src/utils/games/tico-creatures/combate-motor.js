@@ -53,7 +53,7 @@ function obterAcao(acoes, lado) {
 }
 
 function calcularDano({ power, attack, defense, affinityMultiplier = 1, variance = 1, guard = false, exposed = false }) {
-  const guardMultiplier = guard ? MULTIPLICADOR_GUARDA : 1;
+  const guardMultiplier = typeof guard==='number'&&Number.isFinite(guard)?Math.max(0.35,Math.min(MULTIPLICADOR_GUARDA,guard)):(guard ? MULTIPLICADOR_GUARDA : 1);
   const exposureMultiplier = exposed ? BONUS_EXPOSICAO : 1;
   const dano = Math.round(
     power *
@@ -97,7 +97,7 @@ function trocarAtivo(batalha, lado, creatureId, eventos) {
   const substituto = encontrarCombatente(equipe, creatureId);
   if (!substituto || substituto.defeated || substituto.vigor <= 0) return false;
   batalha.activeCreatureIds[chave] = substituto.creatureId;
-  eventos.push('🐾 ' + substituto.nickname + ' entrou em campo.');
+  eventos.push('🐾 ' + (substituto.nickname || substituto.speciesId) + ' entrou em campo.');
   return true;
 }
 
@@ -171,7 +171,8 @@ function aplicarAcao(batalha, action, guardas, eventos) {
   const nomeAtacante = atacante.nickname || atacante.speciesId;
   const nomeDefensor = defensor.nickname || defensor.speciesId;
   if (tecnica.category === 'DEFENSE') {
-    guardas[lado] = true;
+    // O snapshot preserva a força da técnica; snapshots antigos mantêm a Guarda normal.
+    guardas[lado] = Number(tecnica.effectPower)>35?1-Math.min(65,Number(tecnica.effectPower))/100:true;
     eventos.push('🛡️ ' + nomeAtacante + ' usou ' + tecnica.name + ' e preparou a defesa.');
   } else if (tecnica.category === 'SUPPORT') {
     const recuperado = Math.min(
@@ -205,7 +206,7 @@ function aplicarAcao(batalha, action, guardas, eventos) {
       ' de dano a ' + nomeDefensor + (afinidade > 1 ? ' (vantagem)' : afinidade < 1 ? ' (resistência)' : '') + '.'
     );
 
-    if (tecnica.effectType && tecnica.effectType !== 'GUARD' && tecnica.effectType !== 'HEAL') {
+    if (!defensor.defeated && tecnica.effectType && tecnica.effectType !== 'GUARD' && tecnica.effectType !== 'HEAL') {
       const aplicadoEfeito = aplicarEfeito(defensor, {
         type: tecnica.effectType,
         duration: tecnica.effectDuration,
@@ -268,10 +269,16 @@ function determinarResultado(batalha) {
 }
 
 function normalizarAcoesBatalha(batalha, actions) {
-  return (actions || []).map(action => ({
+  const known=new Set([batalha.challengerKey,batalha.opponentKey]);
+  const seen=new Set();
+  return (actions || []).map(action => {
+    if(!known.has(action?.participantKey)||seen.has(action.participantKey))throw new TypeError('Ação de batalha fora do participante ou duplicada.');
+    seen.add(action.participantKey);
+    return ({
     ...action,
     side: action.participantKey === batalha.challengerKey ? 'challenger' : 'opponent',
-  }));
+    actorId: batalha.activeCreatureIds?.[action.participantKey === batalha.challengerKey?'challenger':'opponent'],
+  });});
 }
 
 function resolverTurnoBatalha(batalha, actions, options = {}) {
@@ -339,6 +346,10 @@ function resolverTurnoBatalha(batalha, actions, options = {}) {
   }
 
   for (const action of ordenarAcoes(estado, acoes)) {
+    if (action.type==='MOVE' && action.actorId!==estado.activeCreatureIds[action.side]) {
+      eventos.push('💫 A criatura que havia escolhido a técnica ficou sem Vigor; a reserva não executa a ação anterior.');
+      continue;
+    }
     aplicarAcao(estado, action, guardas, eventos);
     const fimIntermedio = determinarResultado(estado);
     if (fimIntermedio) {

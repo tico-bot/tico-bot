@@ -178,13 +178,25 @@ function createGroupModeratorService(overrides = {}) {
         sock,
       );
       const isModerator = moderatorRoleStatus === 'active';
-      const allowed = isModerator && isModeratorCommandAllowed(command, operation);
+      const legacyAllowed = isModerator && isModeratorCommandAllowed(command, operation);
+      let granted = false;
+      // O cargo legado não depende da coleção nova. Cargos novos falham fechados.
+      if (!legacyAllowed && typeof sock?.groupMetadata === 'function') {
+        try {
+          const governance = require('./tico-group-governance');
+          const metadata = await sock.groupMetadata(groupJid);
+          const current = require('./tico-group-panel-access').participantFor(metadata, userJid);
+          const verified = governance.verifiedIds(metadata, current);
+          granted = await governance.permits(groupJid, verified, normalizeCommandName(command), operation);
+        } catch { /* nunca concede o cargo novo sem verificação */ }
+      }
+      const allowed = legacyAllowed || granted;
 
       return {
         allowed,
         isAdmin: false,
-        isModerator,
-        moderatorRoleStatus,
+        isModerator: isModerator || granted,
+        moderatorRoleStatus: granted ? 'custom' : moderatorRoleStatus,
       };
     } catch {
       return denied;

@@ -9,7 +9,8 @@ const nomes = {
   exploration: 'Exploração e captura',
   progression: 'Progressão e treino',
   team: 'Equipa e técnicas',
-  battle: 'Batalhas PvP',
+  battle: 'Batalhas e chefões',
+  league:'Ligas e temporadas',commerce:'Mercado e trocas',economy:'Economia e expedições',
 };
 const estados = {
   DISABLED: 'DESLIGADA',
@@ -32,11 +33,17 @@ function executarPreflight(env = process.env, output = console) {
       item.invalidGroupEntries + ' entrada(s) inválida(s); ' +
       item.duplicateGroupEntries + ' duplicada(s))'
     );
-    if (item.status === 'INVALID') configInvalida = true;
+    if (['INVALID','BLOCKED'].includes(item.status)) configInvalida = true;
   }
 
+  const {modoPets}=require('../config/tico-creatures/legado');
+  const mode=modoPets(env);
+  const archiveReady=/^[a-z0-9][a-z0-9_-]{7,79}$/u.test(String(env.TICO_PETS_ARCHIVE_RUN_ID||''));
+  const legacyModeValid=['legacy','frozen','retired'].includes(String(env.TICO_PETS_MODE||'legacy').trim().toLowerCase());
+  if(!legacyModeValid||(mode==='retired'&&!archiveReady))configInvalida=true;
+  output.log('Tico Pets: '+mode+' | identificador de acervo: '+(archiveReady?'configurado (não verificado)':'ausente'));
   output.log('A pré-verificação não activa nem desactiva funcionalidades.');
-  return { ok: !configInvalida, results: resultados };
+  return { ok: !configInvalida, results: resultados, legacyMode:mode, archiveConfigured:archiveReady };
 }
 
 if (require.main === module) {

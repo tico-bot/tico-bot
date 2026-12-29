@@ -3,7 +3,7 @@
 const { resolverContextoExplorador, criarConsultas } = require('./consultas');
 const catalogo = require('../../../config/tico-creatures');
 const { criarServicoProgressao } = require('../../../utils/games/tico-creatures/progressao-service');
-const { obterAtivacao } = require('../../../utils/games/tico-creatures/ativacao');
+const { obterAtivacaoGrupo } = require('../../../utils/games/tico-creatures/ativacao');
 const {
   DURACAO_TREINO_MS,
   XP_POR_TREINO,
@@ -20,11 +20,12 @@ const {
 const {
   formatarCartaoCriatura,
   formatarFeedbackCriatura,
+  mensagemReservaPropriedade,
   textoSeguro,
 } = require('./mensagens');
 
 const servicoPadrao = criarServicoProgressao({
-  isEnabled: groupId => obterAtivacao('progression', groupId),
+  isEnabled: groupId => obterAtivacaoGrupo('progression', groupId),
 });
 const consultasPadrao = criarConsultas();
 
@@ -32,8 +33,8 @@ function prefixoSeguro() {
   return '!';
 }
 
-function obterAtivacaoProgressaoPadrao(groupId) {
-  return obterAtivacao('progression', groupId);
+function obterAtivacaoProgressaoPadrao(groupId, options) {
+  return obterAtivacaoGrupo('progression', groupId, options);
 }
 
 function criarHandlersProgressao({
@@ -61,14 +62,14 @@ function criarHandlersProgressao({
     const contexto = await obterContexto(msg, jid, dependencias);
     if (!contexto) {
       await responder(sock, jid, msg, formatarFeedbackCriatura(
-        'A progressão de Tico Creatures deve ser utilizada dentro do grupo da coleção.',
+        'A progressão de Tico Criaturas deve ser utilizada dentro do grupo da coleção.',
         'aviso'
       ));
       return null;
     }
-    if (!isEnabled(contexto.groupId)) {
+    if ((await isEnabled(contexto.groupId)) !== true) {
       await responder(sock, jid, msg, formatarFeedbackCriatura(
-        'A progressão de Tico Creatures ainda não foi activada neste grupo.',
+        'A progressão de Tico Criaturas ainda não foi activada neste grupo.',
         'info'
       ));
       return null;
@@ -124,7 +125,7 @@ function criarHandlersProgressao({
     } catch (error) {
       console.error('[TicoCreatures] Falha ao iniciar treino:', error?.message || error);
       return responder(sock, jid, msg, formatarFeedbackCriatura(
-        'Ocorreu uma falha técnica ao iniciar o treino. Nenhum XP foi concedido.', 'erro'
+        mensagemReservaPropriedade(error)||'Ocorreu uma falha técnica ao iniciar o treino. Nenhum XP foi concedido.', 'erro'
       ));
     }
   }

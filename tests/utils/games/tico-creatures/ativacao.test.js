@@ -9,7 +9,7 @@ const {
 
 test('todas as funcionalidades permanecem desligadas sem configuração explícita', () => {
   const env = {};
-  for (const feature of ['exploration', 'progression', 'team', 'battle']) {
+  for (const feature of ['exploration', 'progression', 'team', 'battle', 'economy']) {
     assert.equal(obterAtivacao(feature, 'grupo@g.us', env), false);
   }
   assert.equal(analisarConfiguracaoAtivacao(env).every(item => item.status === 'DISABLED'), true);
@@ -46,4 +46,24 @@ test('entradas inválidas ou duplicadas invalidam toda a configuração da funci
 
 test('nomes de funcionalidades desconhecidos são rejeitados', () => {
   assert.throws(() => obterAtivacao('unknown', 'grupo@g.us', {}), RangeError);
+});
+
+test('rollout e opt-in do grupo são obrigatórios; desativação e erro fecham o acesso', async () => {
+  const { obterAtivacaoGrupo } = require('../../../../src/utils/games/tico-creatures/ativacao');
+  const group = '120363000001@g.us';
+  const env = { TICO_CREATURES_BATTLE_ENABLED: 'true', TICO_CREATURES_BATTLE_GROUPS: group };
+  let loads = 0;
+  const loadConfig = async () => { loads++; return { ticoCriaturasAtivo: true, botAtivo: true }; };
+  assert.equal(await obterAtivacaoGrupo('battle', group, { env: {}, loadConfig }), false);
+  assert.equal(loads, 0);
+  assert.equal(await obterAtivacaoGrupo('battle', group, { env, loadConfig }), true);
+  assert.equal(await obterAtivacaoGrupo('battle', group, { env, loadConfig: async () => null }), false);
+  assert.equal(await obterAtivacaoGrupo('battle', group, { env, loadConfig: async () => ({ ticoCriaturasAtivo: true, botAtivo: false }) }), false);
+  assert.equal(await obterAtivacaoGrupo('battle', group, { env, loadConfig: async () => ({ ticoCriaturasAtivo: false, botAtivo: true }) }), false);
+  assert.equal(await obterAtivacaoGrupo('battle', group, { env, loadConfig: async () => { throw Error('indisponível'); }, logger: () => {} }), false);
+});
+test('contexto rejeita JID ambíguo e preserva domínio PN/LID', () => {
+  const { normalizarContexto } = require('../../../../src/utils/games/tico-creatures/contexto');
+  assert.throws(() => normalizarContexto('12345678901@lid', 'mal@formado@g.us'), TypeError);
+  assert.deepEqual(normalizarContexto('12345678901:4@lid', '120363000001@g.us'), { ownerKey: '12345678901@lid', groupId: '120363000001@g.us' });
 });

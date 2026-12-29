@@ -20,18 +20,10 @@ const MENU_INTERACTION_IDS = Object.freeze({
   supportPlans: 'tico:menu:support:plans',
 });
 
-const MENU_CATEGORY_IDS = new Set([
-  'stickers', 'admin', 'games', 'economy', 'pets',
-  'relationships', 'tools', 'downloads', 'football',
-]);
-
-const MENU_COMMANDS = new Set([
-  'menufig', 'menuefeitos', 'alteradores', 'menuadm',
-  'menujogos', 'brincadeiras', 'menuppp', 'menuprata', 'menumarket', 'lojasementes',
-  'menuroubar', 'menusec', 'menupet', 'menumediev', 'menucasal',
-  'menuaniversario', 'menufilho', 'menuutil', 'menuwork', 'menuvip',
-  'meupainel', 'menubaixar', 'menufutebol',
-]);
+// A lista de menus é a mesma da navegação principal.
+const { CATEGORIAS } = require('../../config/tico-menu-categories');
+const MENU_CATEGORY_IDS = new Set(CATEGORIAS.map(category => category.id));
+const MENU_COMMANDS = new Set([...CATEGORIAS.flatMap(category => category.menus.map(menu => menu.comando)), 'brincadeiras']);
 
 function buildMenuCategoryInteractionId(categoryId) {
   const slug = String(categoryId || '').trim().toLowerCase();
@@ -86,6 +78,9 @@ function commandFromButtonId(value) {
   if (fazendaCompra) return '/lojasementes comprar ' + fazendaCompra[1] + ' ' + fazendaCompra[2] + ' ' + fazendaCompra[3];
   const fazendaCultura = id.match(/^tico:fazenda:cultura:([a-z0-9]+):([12])$/);
   if (fazendaCultura) return '/lojasementes cultura ' + fazendaCultura[1] + ' ' + fazendaCultura[2];
+
+  const creaturesMenu = id.match(/^tico:criaturas:menu:(inicio|colecao|exploracao|cuidados|treino|economia|combate|comercio|liga)$/u);
+  if (creaturesMenu) return '/menucriaturas' + (creaturesMenu[1] === 'inicio' ? '' : ' ' + creaturesMenu[1]);
 
   if (id === 'tico:menuppp:back') return '/menuppp';
   let match = id.match(/^tico:play:(mp4|doc):([a-f0-9]{16})$/);

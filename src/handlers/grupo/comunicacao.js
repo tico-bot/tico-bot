@@ -1,6 +1,5 @@
 'use strict';
 
-const { getAggregateVotesInPollMessage } = require('@whiskeysockets/baileys');
 const { resolveDisplayName, getParticipantJids } = require('../../utils/identity');
 const { normalizarJidUsuario } = require('../../utils/identity');
 const { prefixoDoComando, enviarAjudaTico } = require('../../utils/tico-help');
@@ -86,154 +85,39 @@ async function handleSorteio(sock, msg, content, jid, botJid, contactNames, capt
 // ─── !enquete ──────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════
 
-const MAX_POLL_OPTIONS = 12;
-
-// Map<messageKeyId, { message, question, options, jid, tallies, createdAt }>
-const activePolls = new Map();
-
-const POLL_TTL_MS = 24 * 60 * 60 * 1000; // enquetes "expiram" da memória após 24h
-
-function limparPollsAntigos() {
-  const agora = Date.now();
-  for (const [id, poll] of activePolls.entries()) {
-    if (agora - (poll.createdAt || 0) > POLL_TTL_MS) {
-      activePolls.delete(id);
+const {polls,pollInput}=require('../../services/tico-scheduler/agenda-polls');
+const {agendaIdentity,authorizeAgendaGroup}=require('../../services/tico-scheduler/agenda-access');
+const {GroupPanelError,validGroupId}=require('../../services/tico-group-panel-access');
+async function handleEnquete(sock,msg,jid,caption){
+  const texto=String(caption||'').trim().replace(/^\S+\s*/u,'');
+  const P=prefixoDoComando(caption,'enquete');
+  const reply=(titulo,linhas)=>sock.sendMessage(jid,{text:formatarCartaoTicoOrnamentado(titulo,linhas)},{quoted:msg});
+  if(!texto){return enviarAjudaTico(sock,msg,jid,{comando:'enquete',prefixo:P,titulo:'CRIAR UMA ENQUETE',descricao:'Crie enquetes nativas com acompanhamento persistente por 24 horas.',formato:'<pergunta> | <opção 1> | <opção 2>',exemplos:['Pizza ou hambúrguer?','Pizza ou hambúrguer? | Pizza | Hambúrguer','Cinema hoje? | Sim | Não | multi'],observacoes:['Sem opções: Sim, Não e Talvez.','Use lista ou resultado <código> para consultar; fechar <código> encerra a contagem do Tico.']});}
+  try{
+    const person=await agendaIdentity(msg.key.participant||msg.key.remoteJid),group=validGroupId(jid),[sub,code]=texto.split(/\s+/u);
+    if(group)await authorizeAgendaGroup(sock,jid,person,{full:false});
+    if(sub.toLowerCase()==='lista'&&texto.toLowerCase()==='lista'){
+      const rows=await polls.list(jid);
+      return reply('📊 ENQUETES',rows.length?rows.map(row=>'• '+row.code+' · '+row.question+' · '+row.participants+' votantes · '+(row.status==='open'?'aberta':row.status==='closed'?'encerrada':'envio incerto')):['Nenhuma enquete registrada.']);
     }
-  }
+    if(sub.toLowerCase()==='resultado'&&code){
+      const row=(await polls.list(jid)).find(item=>item.code===code.toLowerCase());if(!row)throw new GroupPanelError(404,'Enquete não encontrada.');
+      return reply('📊 RESULTADO DA ENQUETE',[row.question,...row.options.map((op,i)=>'• '+op+': '+(row.counts[i]||0)+' voto(s)'),'Votantes: '+row.participants,'Contagem do Tico: '+(row.status==='closed'?'encerrada':'em acompanhamento')]);
+    }
+    if(sub.toLowerCase()==='fechar'&&code){
+      let admin=false;if(group){const ctx=await authorizeAgendaGroup(sock,jid,person,{full:false});admin=ctx.role!=='member';}
+      await polls.close(jid,code,person,{admin});return reply('✅ CONTAGEM ENCERRADA',['O Tico não registrará novos votos. A enquete nativa pode continuar aceitando escolhas no WhatsApp.']);
+    }
+    const parts=texto.split('|').map(x=>x.trim()),question=parts.shift(),options=parts.filter(Boolean);
+    let multi=false;if(options.length&&/^multi(pla)?$/iu.test(options.at(-1))){multi=true;options.pop();}
+    const input=pollInput(question,options,multi);
+    if(input.warnings.length)await reply('📊 ENQUETE',input.warnings);
+    if(group)await authorizeAgendaGroup(sock,jid,person,{send:true});
+    const row=await polls.create(sock,jid,person,{question:input.question,options:input.options,selectable:input.selectable},{requestId:msg.key.id,quoted:msg});
+    return reply('📊 ENQUETE REGISTRADA',['Código: '+row.code,'Acompanhamento por 24 horas.',P+'enquete resultado '+row.code]);
+  }catch(error){return reply('⚠️ ENQUETE',[error instanceof GroupPanelError?error.message:'Não foi possível confirmar a enquete. Confira o WhatsApp antes de tentar novamente.']);}
 }
-
-// Limpeza agendada automática a cada 30 minutos (evita vazamento de memória)
-const pollCleanupTimer = setInterval(limparPollsAntigos, 30 * 60 * 1000);
-// O temporizador não deve impedir o processo de encerrar em testes ou scripts.
-pollCleanupTimer.unref?.();
-
-async function handleEnquete(sock, msg, jid, caption) {
-  limparPollsAntigos();
-
-  const texto = String(caption || '').replace(/^[!.,\/#]enquete\s*/i, '').trim();
-  if (!texto) {
-    await enviarAjudaTico(sock, msg, jid, {
-      comando: 'enquete',
-      prefixo: prefixoDoComando(caption, 'enquete'),
-      titulo: 'CRIAR UMA ENQUETE',
-      descricao: 'Faça uma pergunta para o grupo e receba votos dos participantes.',
-      formato: '<pergunta> | <opção 1> | <opção 2>',
-      exemplos: ['Pizza ou hambúrguer?', 'Pizza ou hambúrguer? | Pizza | Hambúrguer', 'Cinema hoje? | Sim | Não | multi'],
-      observacoes: ['Sem opções, o Tico cria automaticamente: Sim, Não e Talvez.', 'Adicione multi ao final para permitir múltiplas escolhas.', 'O WhatsApp aceita até 12 opções.'],
-    });
-    return;
-  }
-
-  const partes = texto.split('|').map(p => p.trim());
-  const pergunta = partes.shift() || '';
-  let opcoesBrutas = partes.filter(Boolean);
-
-  if (pergunta.length > 255) {
-    await sock.sendMessage(jid, { text: '⚠️ A pergunta da enquete deve ter no máximo 255 caracteres.' }, { quoted: msg });
-    return;
-  }
-  if (opcoesBrutas.some(op => op.length > 100)) {
-    await sock.sendMessage(jid, { text: '⚠️ Cada opção deve ter no máximo 100 caracteres.' }, { quoted: msg });
-    return;
-  }
-
-  let isMulti = false;
-  if (opcoesBrutas.length && /^multi(pla)?$/i.test(opcoesBrutas[opcoesBrutas.length - 1])) {
-    isMulti = true;
-    opcoesBrutas = opcoesBrutas.slice(0, -1);
-  }
-
-  const avisos = [];
-  let opcoesFinais;
-
-  if (opcoesBrutas.length === 0) {
-    opcoesFinais = ['Sim', 'Não', 'Talvez'];
-  } else {
-    if (opcoesBrutas.length === 1) {
-      await sock.sendMessage(jid, {
-        text: '⚠️ Enquete precisa de pelo menos 2 opções (ou nenhuma, para Sim/Não/Talvez).',
-      }, { quoted: msg });
-      return;
-    }
-
-    const vistos = new Set();
-    const semDuplicatas = [];
-    const duplicatasRemovidas = [];
-    for (const op of opcoesBrutas) {
-      const chave = op.toLowerCase();
-      if (vistos.has(chave)) {
-        duplicatasRemovidas.push(op);
-      } else {
-        vistos.add(chave);
-        semDuplicatas.push(op);
-      }
-    }
-    if (duplicatasRemovidas.length) {
-      avisos.push(`🔁 Opções duplicadas removidas: ${duplicatasRemovidas.join(', ')}`);
-    }
-
-    if (semDuplicatas.length > MAX_POLL_OPTIONS) {
-      avisos.push(
-        `✂️ WhatsApp permite no máximo ${MAX_POLL_OPTIONS} opções. ` +
-        `Removidas: ${semDuplicatas.slice(MAX_POLL_OPTIONS).join(', ')}`
-      );
-    }
-    opcoesFinais = semDuplicatas.slice(0, MAX_POLL_OPTIONS);
-
-    if (opcoesFinais.length < 2) {
-      await sock.sendMessage(jid, {
-        text: '⚠️ Depois de remover duplicatas, sobrou menos de 2 opções válidas.',
-      }, { quoted: msg });
-      return;
-    }
-  }
-
-  if (avisos.length) {
-    await sock.sendMessage(jid, { text: avisos.join('\n') }, { quoted: msg });
-  }
-
-  const sent = await sock.sendMessage(jid, {
-    poll: {
-      name: pergunta,
-      values: opcoesFinais,
-      selectableCount: isMulti ? opcoesFinais.length : 1,
-    },
-  }, { quoted: msg });
-
-  activePolls.set(sent.key.id, {
-    message: sent,
-    question: pergunta,
-    options: opcoesFinais,
-    jid,
-    tallies: new Map(opcoesFinais.map(o => [o, 0])),
-    createdAt: Date.now(),
-  });
-}
-
-// ─── Vote tallying ────────────────────────────────────────────
-function registerPollVoteHandler(sock) {
-  sock.ev.on('messages.update', (updates) => {
-    for (const { key, update } of updates) {
-      if (!update.pollUpdates) continue;
-
-      const poll = activePolls.get(key.id);
-      if (!poll) continue;
-
-      try {
-        const aggregated = getAggregateVotesInPollMessage({
-          message: poll.message,
-          pollUpdates: update.pollUpdates,
-        });
-
-        for (const result of aggregated) {
-          poll.tallies.set(result.name, result.voters.length);
-        }
-      } catch (err) {
-        console.error('[registerPollVoteHandler] Erro ao computar voto de enquete:', err?.message || err);
-      }
-    }
-  });
-}
+function registerPollVoteHandler(sock){polls.register(sock);}
 
 // ═══════════════════════════════════════════════════════════════
 // ─── !todos ────────────────────────────────────────────────────
@@ -431,7 +315,7 @@ module.exports = {
   handleSorteio,
   handleEnquete,
   registerPollVoteHandler,
-  activePolls,
+
   handleTodos,
   handleAvisar,
   handleFixarGrupo,

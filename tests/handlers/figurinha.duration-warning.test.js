@@ -70,6 +70,8 @@ test('menufig lista os modos de figurinha sonora, incluindo o teste experimental
 
   const menu = sent.find(payload => typeof payload?.text === 'string')?.text || '';
   assert.ok(menu.includes('┋⟡ !sa'), 'o menu deve listar o modo padrão');
+  assert.ok(menu.includes('┋⟡ !sa15'), 'o menu deve listar o modo de 15 segundos');
+  assert.match(menu, /Até 15s, sem acelerar nem cortar/);
   assert.ok(menu.includes('┋⟡ !sa20'), 'o menu deve listar o modo de 20 segundos');
   assert.ok(menu.includes('┋⟡ !sa25'), 'o menu deve listar o modo experimental de 25 segundos');
   assert.ok(menu.includes('┋⟡ !sahd'), 'o menu deve listar o modo HD');

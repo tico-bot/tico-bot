@@ -1,4 +1,5 @@
 'use strict';
+require('../../helpers/group-moderation-store').install();
 
 const assert = require('node:assert/strict');
 const { assertTituloCabecalhoContem } = require('../../helpers/cabecalho-cartao');

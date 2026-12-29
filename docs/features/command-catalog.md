@@ -12,7 +12,7 @@ já configurados.
   de uma mesma palavra, como `level` e `level on/off`, têm IDs distintos.
 - `src/config/tico-menu-categories.js`: estrutura original de navegação do menu,
   compartilhada com a verificação do catálogo e com a URL da documentação.
-- `src/services/tico-commands/public-catalog.js`: projeção da API; utiliza
+- `src/services/tico-commands/public-catalog.js`: projeção da API e fonte central de contagem; utiliza
   `isFreeGroupCommandAllowed` para as etiquetas de acesso dos grupos.
 - `src/routes/api.public.commands.js`: montagem pública de consulta.
 - `src/scripts/export-command-catalog.cjs`: exportação determinística.
@@ -33,6 +33,14 @@ callbacks internos, ferramentas privadas ou de maior risco. Comandos com
 parâmetros que dependem de uma conta ou grupo usam modelos a preencher, e não
 dados reais. Os módulos de criaturas/pets continuam sujeitos à habilitação
 existente; este lote não altera sua implementação.
+
+## Contagem centralizada
+
+O campo `counts` é recalculado a partir do catálogo a cada projeção.
+Contém nomes principais distintos, aliases adicionais distintos, total de nomes,
+ações documentadas e categorias. Variantes do mesmo nome não aumentam o total
+de nomes; o prefixo e o número de execuções não interferem. O /ping utiliza
+a mesma função; a API e o snapshot incluem os totais sem números fixos.
 
 ## Sincronização
 

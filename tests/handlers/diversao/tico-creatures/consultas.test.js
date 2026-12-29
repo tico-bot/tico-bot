@@ -215,8 +215,8 @@ test('o bestiário apresenta o catálogo com a moldura e a identidade visual do 
   assert.match(juntarContinuacoesVisuais(texto), /Teralume/u);
   assert.match(juntarContinuacoesVisuais(texto), /Cendril/u);
   assert.match(juntarContinuacoesVisuais(texto), /Geodino/u);
-  assert.match(juntarContinuacoesVisuais(texto), /Catálogo inicial 0\.1/u);
-  assert.equal((texto.match(/— (?:Chama|Maré|Flora|Pulso|Sombra|Rocha) ·/gu) || []).length, ESPECIES.length);
+  assert.match(juntarContinuacoesVisuais(texto), /Catálogo 1\.0/u);
+  assert.equal((texto.match(/— (?:Comum|Incomum|Raro|Singular)/gu) || []).length, ESPECIES.length);
   assert.deepEqual(mensagens[0][2], { quoted: msg });
 });
 
@@ -277,7 +277,7 @@ test('o comando de coleção apresenta apenas os indivíduos recebidos do escopo
   assert.match(juntarContinuacoesVisuais(texto), /^┏━ 🐾 SUA COLEÇÃO DE CRIATURAS ━┓/u);
   assert.match(juntarContinuacoesVisuais(texto), /Faísca/u);
   assert.match(juntarContinuacoesVisuais(texto), /Companheiro principal/u);
-  assert.match(juntarContinuacoesVisuais(texto), /Na equipa/u);
+  assert.match(juntarContinuacoesVisuais(texto), /Na equipe/u);
   assert.match(juntarContinuacoesVisuais(texto), /!ver <número>/u);
 });
 
@@ -289,8 +289,8 @@ test('a ficha combina atributos-base e distribuição sem alterar a criatura', a
       creatureId: 'criatura-1',
       speciesId: 'tc_chama_cendril',
       nickname: 'Faísca',
-      level: 10,
-      xp: 558,
+      level: 15,
+      xp: 1078,
       bond: 24,
       allocatedStats: { vigor: 1, attack: 2, defense: 0, agility: 0 },
     },
@@ -315,7 +315,8 @@ test('a ficha combina atributos-base e distribuição sem alterar a criatura', a
     '12345-67890@g.us',
     1,
   ]);
-  const texto = mensagens[0][1].text;
+  assert.ok(Buffer.isBuffer(mensagens[0][1].image));
+  const texto = mensagens[0][1].caption;
   assert.ok(jaEstaFormatada(texto));
   assert.match(juntarContinuacoesVisuais(texto), /^┏━ 📖 FICHA DA CRIATURA ━┓/u);
   assert.match(juntarContinuacoesVisuais(texto), /Faísca/u);
@@ -323,7 +324,7 @@ test('a ficha combina atributos-base e distribuição sem alterar a criatura', a
   assert.match(juntarContinuacoesVisuais(texto), /Vigor:\* 51/u);
   assert.match(juntarContinuacoesVisuais(texto), /Brasa Guardada/u);
   assert.match(juntarContinuacoesVisuais(texto), /Campos de Braseiro/u);
-  assert.equal(consulta.criatura.xp, 558);
+  assert.equal(consulta.criatura.xp, 1078);
   assert.equal(consulta.criatura.allocatedStats.attack, 2);
 });
 
@@ -395,3 +396,51 @@ test('a cole��o vazia aponta para os novos comandos de explora��o sem af
   assert.doesNotMatch(juntarContinuacoesVisuais(texto), /etapa posterior/u);
 });
 
+
+test('recusa contexto de grupo diferente da conversa real', async () => {
+  const result = await resolverContextoExplorador(
+    { key: { participant: '5511999999999@s.whatsapp.net', remoteJid: '12345-67890@g.us' } },
+    '98765-43210@g.us',
+    async () => { throw Error('não deve resolver'); }
+  );
+  assert.equal(result, null);
+});
+
+test('não cria proprietário quando identidade estrita está indisponível', async () => {
+ const msg = { key: { participant: '123456789012345@lid', remoteJid: '12345-67890@g.us' } };
+ assert.equal(await resolverContextoExplorador(msg, '12345-67890@g.us', {
+   senderJid: msg.key.participant, identityUnavailable: true, canonicalUserId: null,
+ }), null);
+});
+
+test('dex abre arte original por nome ou número, com fallback textual', async () => {
+  const msgs=[]; const sock={async sendMessage(jid,body){msgs.push(body);}};
+  await handleBestiario(sock,{},'12345-67890@g.us','Nacoral');
+  assert.ok(Buffer.isBuffer(msgs[0].image)); assert.match(juntarContinuacoesVisuais(msgs[0].caption),/Nacoral/u);
+  await handleBestiario(sock,{},'12345-67890@g.us','12');
+  assert.ok(Buffer.isBuffer(msgs[1].image)); assert.match(juntarContinuacoesVisuais(msgs[1].caption),/Geodino/u);
+  const falha={async sendMessage(jid,body){if(body.image)throw Error('falha de imagem');msgs.push(body);}};
+  await handleBestiario(falha,{},'12345-67890@g.us','1');
+  assert.match(juntarContinuacoesVisuais(msgs[2].text),/Cendril/u);
+});
+test('bestiário pessoal apresenta espécies que faltam, sem misturar grupos', async () => {
+  const msgs=[];const scope={ownerKey:'5511999999999@s.whatsapp.net',groupId:'12345-67890@g.us'};
+  await handleBestiario({async sendMessage(jid,body){msgs.push(body);}}, {}, scope.groupId,'faltam','!',{
+    resolverContexto:async()=>scope,
+    consultarEspecies:async(owner,group)=>{assert.deepEqual({ownerKey:owner,groupId:group},scope);return ['tc_chama_cendril'];},
+  });
+  assert.doesNotMatch(juntarContinuacoesVisuais(msgs[0].text),/Cendril/u);
+  assert.match(juntarContinuacoesVisuais(msgs[0].text),/11\/12/u);
+});
+test('busca encaminha filtro e preserva número real da coleção', async () => {
+ const msgs=[];const scope={ownerKey:'5511999999999@s.whatsapp.net',groupId:'12345-67890@g.us'};
+ await handleListarCriaturas({async sendMessage(jid,body){msgs.push(body);}}, {}, scope.groupId,'buscar chama | 2','!',{
+  resolverContexto:async()=>scope,
+  consultarColecao:async(...args)=>{
+    assert.deepEqual(args,[scope.ownerKey,scope.groupId,2,{busca:'chama'}]);
+    return {criaturas:[{creatureId:'x',speciesId:'tc_chama_cendril',level:1,xp:0}],posicoes:[27],speciesIds:['tc_chama_cendril'],total:21,paginas:3,colecao:null};
+  },
+ });
+ assert.match(juntarContinuacoesVisuais(msgs[0].text),/27\. \*Cendril\*/u);
+ assert.match(juntarContinuacoesVisuais(msgs[0].text),/buscar chama \| 3/u);
+});

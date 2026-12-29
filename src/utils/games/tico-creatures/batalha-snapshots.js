@@ -1,21 +1,22 @@
 'use strict';
 
+const { lerDocumento, normalizarContexto } = require('./contexto');
+
 const Creature = require('../../../models/games/tico-creatures/Creature');
 const CreatureCollection = require('../../../models/games/tico-creatures/CreatureCollection');
 const { obterEspeciePorId } = require('../../../config/tico-creatures/catalogo');
+const {atributosBaseCriatura}=require('../../../config/tico-creatures/desenvolvimento');
 const { prepararTecnicasDeCombate } = require('../../../config/tico-creatures/combate');
 const { calcularAtributosDesenvolvidos } = require('./progressao');
-
-function lerDocumento(consulta) {
-  return consulta && typeof consulta.lean === 'function' ? consulta.lean() : consulta;
-}
 
 function criarFabricaSnapshots({
   CreatureModel = Creature,
   CollectionModel = CreatureCollection,
 } = {}) {
   async function prepararEquipe({ ownerKey, groupId }) {
-    const colecao = await lerDocumento(CollectionModel.findOne({ ownerKey, groupId }));
+    const contexto = normalizarContexto(ownerKey, groupId);
+    ({ ownerKey, groupId } = contexto);
+    const colecao = await lerDocumento(CollectionModel.findOne(contexto));
     const ids = Array.isArray(colecao?.teamCreatureIds) ? colecao.teamCreatureIds : [];
     if (!ids.length) return { status: 'TEAM_EMPTY' };
     if (ids.length > 3 || new Set(ids).size !== ids.length) return { status: 'TEAM_INVALID' };
@@ -50,7 +51,7 @@ function criarFabricaSnapshots({
       let stats;
       try {
         stats = calcularAtributosDesenvolvidos(
-          especie.baseStats,
+          atributosBaseCriatura(criatura),
           criatura.allocatedStats || {},
           Number(criatura.level) || 1
         );

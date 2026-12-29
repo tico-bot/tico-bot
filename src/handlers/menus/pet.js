@@ -1,10 +1,13 @@
 'use strict';
+const {petsLegadoAtivo,comandoPetLegado,mensagemPetLegado,itemPetLegado}=require('../../config/tico-creatures/legado');
 
 const { obterPrefixo, enviarMenu } = require('./helpers');
 
 const { sendNativeFlowMenu, sendNativeFlowList } = require('../utilidade/play-interactive');
 
 async function handleMenuPet(sock, msg, jid, getPrefix, opcao = '', _interfaceOptions = {}) {
+  if(!petsLegadoAtivo())return sock.sendMessage(jid,{text:mensagemPetLegado('menupet')},{quoted:msg});
+
   const P = obterPrefixo(jid, getPrefix);
   const partes = [
     {
@@ -151,6 +154,8 @@ async function handleMenuPet(sock, msg, jid, getPrefix, opcao = '', _interfaceOp
 }
 
 async function handleSistemaPet(sock, msg, jid, getPrefix) {
+  if(!petsLegadoAtivo())return sock.sendMessage(jid,{text:mensagemPetLegado('sistempet')},{quoted:msg});
+
   const P = obterPrefixo(jid, getPrefix);
   const menu = [
     'Capture personagens que surgem no grupo, forme sua coleção, treine-os e dispute desafios contra outros membros.',

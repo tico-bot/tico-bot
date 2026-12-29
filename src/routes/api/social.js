@@ -85,6 +85,7 @@ module.exports = function registrarSocial(router, {
           bio: usuario.bio || null,
           profilePrivate,
           locked,
+          cosmeticTitle:locked?null:await require('../../services/tico-achievement-service').achievements.publicTitle(usuario.idWhatsApp),
           isOwner,
           followStatus: isOwner ? 'self' : (blockStatus !== 'none' ? 'none' : (relacao?.status || 'none')),
           blockStatus,

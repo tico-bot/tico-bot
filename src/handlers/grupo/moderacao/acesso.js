@@ -55,14 +55,27 @@ async function resolverAlvoModeracao(sock, msg, content, jid, options = {}) {
   );
 
   if (!targetJid) return { status: 'missing', actorIsAdmin };
-  if (actorIsAdmin) return { status: 'ok', actorIsAdmin, targetJid, participant: null };
+  const { participantRole, participantFor } = require('../../../services/tico-group-panel-access');
+  const { verifiedIds, hasCustomRole } = require('../../../services/tico-group-governance');
+  const botIds = [options.botJid, sock.user?.id, sock.user?.lid].flat().map(normalizarJidUsuario).filter(Boolean);
+  if (botIds.includes(normalizarJidUsuario(targetJid))) return { status: 'bot', actorIsAdmin, targetJid };
+  if (actorIsAdmin && !options.protectElevated) return { status: 'ok', actorIsAdmin, targetJid, participant: null };
 
-  const participant = await getVerifiedGroupParticipant(sock, jid, targetJid);
-  if (!participant) return { status: 'unverified', actorIsAdmin, targetJid };
-
-  const identifiers = getParticipantJids(participant);
-  if (participanteEhAdministrador(participant)) {
-    return { status: 'admin', actorIsAdmin, targetJid, participant, identifiers };
+  let participant, identifiers;
+  try {
+    // Para punir, a metadata atual é obrigatória; não use cache stale-on-error.
+    const metadata = await sock.groupMetadata(jid);
+    participant = participantFor(metadata, targetJid);
+    if (!participant) return { status: 'unverified', actorIsAdmin, targetJid };
+    identifiers = verifiedIds(metadata, participant);
+    if (identifiers.some(id => botIds.includes(id))) return { status: 'bot', actorIsAdmin, targetJid, participant, identifiers };
+    if (participantRole(participant, metadata) !== 'member' || participanteEhAdministrador(participant)) {
+      return { status: 'admin', actorIsAdmin, targetJid, participant, identifiers };
+    }
+    if (actorIsAdmin) return { status: 'ok', actorIsAdmin, targetJid, participant, identifiers };
+    if (await hasCustomRole(jid, identifiers)) return { status: 'moderator', actorIsAdmin, targetJid, participant, identifiers };
+  } catch {
+    return { status: 'unverified', actorIsAdmin, targetJid };
   }
   const moderatorRoleStatus = await getModeratorRoleStatusForJids(jid, identifiers, sock);
   if (moderatorRoleStatus === 'active') {
@@ -87,6 +100,10 @@ async function resolverAlvoModeracao(sock, msg, content, jid, options = {}) {
 
 async function informarAlvoModeracaoBloqueado(sock, msg, jid, result, usarFormatadorGeral = false) {
   const enviarCartao = usarFormatadorGeral ? enviarCartaoModeracaoGeral : enviarCartaoModeracao;
+  if (result?.status === 'bot') {
+    await enviarCartao(sock, jid, msg, '🤖 BOT PROTEGIDO', ['Não é possível silenciar o próprio Tico.']);
+    return;
+  }
   if (result?.status === 'admin') {
     await enviarCartao(sock, jid, msg, '🛡️ ADMINISTRADOR PROTEGIDO', [
       'Moderadores do Tico não podem moderar administradores do grupo.',
@@ -202,6 +219,11 @@ async function registrarResultadoModeracao(
     command: comando,
     operation,
   });
+  if (comando === 'ban' && permissionStatus.allowed && ['sucesso', 'falha'].includes(resultado)) {
+    await require('../../../services/tico-group-governance').recordOutcome(jid, 'ban', resultado === 'sucesso',
+      Array.isArray(alvoJids) ? alvoJids : [alvoJids], { actor: atorJid, reason: motivo }).catch(error =>
+      console.warn('[Moderação] Histórico indisponível:', error.message));
+  }
   if (!permissionStatus.isModerator) return false;
 
   return registrarAuditoriaModerador({

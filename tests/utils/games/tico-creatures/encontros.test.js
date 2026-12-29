@@ -156,7 +156,9 @@ test('as chances e os pesos usam a raridade própria da espécie', () => {
   assert.equal(calcularChanceCaptura(catalogo.obterEspeciePorId('tc_chama_cendril')), 75);
   assert.equal(calcularChanceCaptura(catalogo.obterEspeciePorId('tc_mare_nacoral')), 58);
   assert.throws(() => calcularChanceCaptura(null), /raridade/u);
-  assert.throws(() => calcularChanceCaptura(catalogo.CATALOGO_ESPECIES[0], 'IRIS'), /instrumento especial/u);
+  assert.equal(calcularChanceCaptura(catalogo.CATALOGO_ESPECIES[0], 'IRIS'), 85);
+  assert.equal(calcularChanceCaptura(catalogo.CATALOGO_ESPECIES[0], 'ECLIPSE'), 95);
+  assert.throws(() => calcularChanceCaptura(catalogo.CATALOGO_ESPECIES[0], 'invalida'), /Instrumento especial/u);
 });
 
 test('a seleção filtra habitat, redistribui pesos disponíveis e exclui Ruínas do Eco', () => {
@@ -364,7 +366,7 @@ test('um encontro expirado liberta a vaga e deixa de aceitar sintonia', async ()
   assert.equal(memoria.encontros[0].activeSlot, false);
 });
 
-test('a cria��o de um novo encontro recupera uma captura anterior pendente', async () => {
+test('a cria��o de um novo encontro recupera uma captura anterior pendente', async () => {
   const memoria = criarModeloMemoria();
   const relogio = criarRelogio();
   const sistema = criarSistema(memoria, relogio, () => 0);

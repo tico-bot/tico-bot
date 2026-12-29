@@ -191,6 +191,23 @@ function createInternalBotRouter({
     }
   });
 
+  // A ponte HMAC recebe apenas a identidade autenticada pelo site, nunca grupos arbitrários.
+  router.post('/creatures/pilot-metrics',async(req,res)=>{
+    try{return res.json(await require('../utils/games/tico-creatures/telemetria').collectPilotMetrics());}
+    catch{return res.status(503).json({error:'Indicadores operacionais indisponíveis.'});}
+  });
+  router.post('/creatures/profile', async(req,res)=>{
+    const actor=req.body?.actorId;
+    if(!validParticipantJid(actor))return res.status(400).json({error:'Identidade inválida.'});
+    if(require('../config/tico-creatures/legado').petsLegadoAtivo())return res.json({creaturesMode:false,creatureCompanion:null});
+    try{
+      const identity=await require('../services/tico-user-identity-context').resolveVerifiedUserContext(actor,{strict:true});
+      const groups=await require('../models/CarteiraGrupo').distinct('idGrupo',{idWhatsApp:{$in:identity.aliases}});
+      const companion=await require('../utils/games/tico-creatures/perfil').consultarCompanheiroPerfil(identity.id,groups);
+      return res.json({creaturesMode:true,creatureCompanion:companion});
+    }catch(error){return res.status(503).json({error:'Companheiro indisponível.'});}
+  });
+
   router.post('/billing/overview', async (req, res) => {
     try {
       return res.json(await billingPanel.getOverview());

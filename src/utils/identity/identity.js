@@ -457,7 +457,8 @@ async function resolveIdentityMappings(rawJids = [], options = {}) {
     }
 
     return normalizeIdentityMappingRows(rows);
-  } catch {
+  } catch (error) {
+    if (options?.throwOnError === true) throw error;
     return [];
   }
 }
@@ -558,11 +559,15 @@ async function resolveCanonicalUserId(rawJid, context = {}) {
     }
     try {
       if (await Usuario.exists({ idWhatsApp: candidate })) return candidate;
-    } catch {
+    } catch (error) {
+      if (context.strict === true) throw error;
       break;
     }
   }
 
+  // Para uma operação que exige identidade verificada, use a mesma chave
+  // para o par PN/LID confirmado mesmo quando ainda não existe cadastro.
+  if (context.strict === true && mappings && info.pnJid && info.lidJid) return info.pnJid;
   return input.endsWith('@lid') ? input : (info.resolvedJid || input);
 }
 

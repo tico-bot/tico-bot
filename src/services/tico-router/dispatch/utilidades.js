@@ -27,6 +27,19 @@ module.exports = async function dispatchUtilidadesCommands(context, {
     modoInterfaceAtual,
   } = context;
 
+  if(matchCmd(cmdWord,'diario')||matchCmd(cmdWord,'conquistas')||matchCmd(cmdWord,'titulo')||matchCmd(cmdWord,'titulos')){
+    const progress=require('../../../handlers/extras/diario'),args=String(caption||'').trim().replace(/^\S+\s*/,'');
+    if(matchCmd(cmdWord,'diario'))await progress.handleDiario(sock,msg,jid);
+    else if(matchCmd(cmdWord,'conquistas'))await progress.handleConquistas(sock,msg,jid,args);
+    else await progress.handleTitulo(sock,msg,jid,args);return true;
+  }
+  if(matchCmd(cmdWord,'mural')||matchCmd(cmdWord,'destaque')||matchCmd(cmdWord,'sugestaogrupo')){
+    const kind=matchCmd(cmdWord,'mural')?'mural':matchCmd(cmdWord,'destaque')?'highlight':'suggestion';
+    await require('../../../handlers/extras/community-board').handleBoard(sock,msg,jid,senderJid,kind,String(caption||'').trim().replace(/^\S+\s*/,''),getPrefix(jid));return true;
+  }
+  if(matchCmd(cmdWord,'lembrete')||matchCmd(cmdWord,'lembretes')){
+    await require('../../../handlers/extras/lembretes').handleLembrete(sock,msg,jid,senderJid,String(caption||'').trim().replace(/^\S+\s*/,''),getPrefix(jid));return true;
+  }
   // ── UTILITÁRIOS ────────────────────────────────────────────────
   if (matchCmd(cmdWord, 'level') || matchCmd(cmdWord, 'nivel') || matchCmd(cmdWord, 'mylevel') || matchCmd(cmdWord, 'meunivel')) {
     const levelArgs = caption.trim().split(/\s+/).slice(1).join(' ').trim();

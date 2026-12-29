@@ -88,11 +88,15 @@ const battleSchema = new mongoose.Schema({
   },
   challengerKey: { type: String, required: true, trim: true, lowercase: true },
   opponentKey: { type: String, required: true, trim: true, lowercase: true },
+  mode: { type: String, enum: ['PVP','PVE','COOP'], default: 'PVP' },
+  bossId: { type: String, default: null },
+  actionReceipts: { type: [String], default: () => [], validate: a=>a.length<=401 },
+  contributedKeys: { type: [String], default: () => [], validate: a=>a.length<=2 },
   requestId: { type: String, default: null, trim: true, maxlength: 128 },
   participantKeys: {
     type: [String],
     required: true,
-    validate: values => values.length === 2 && new Set(values).size === 2,
+    validate: values => values.length >= 1 && values.length <= 2 && new Set(values).size === values.length,
   },
   challengerTeam: { type: [combatantSchema], default: () => [] },
   opponentTeam: { type: [combatantSchema], default: () => [] },
@@ -121,6 +125,8 @@ const battleSchema = new mongoose.Schema({
     default: () => [],
     validate: values => values.length <= 200,
   },
+  rewardSettledKeys: { type: [String], default: [] },
+  rewardSettlements: { type: [new mongoose.Schema({ ownerKey: String, status: { type: String, enum: ['APPLIED', 'DAILY_LIMIT'] } }, { _id: false })], default: [] },
   winnerKey: { type: String, default: null, trim: true, lowercase: true },
   outcome: { type: String, default: null, enum: [null, 'CHALLENGER_WIN', 'OPPONENT_WIN', 'DRAW'] },
   endReason: {
@@ -144,7 +150,10 @@ battleSchema.index(
     name: 'one_active_battle_per_participant_and_group',
   }
 );
+battleSchema.index({ groupId: 1, actionReceipts: 1 }, {unique:true, partialFilterExpression:{'actionReceipts.0':{$exists:true}}, name:'unique_battle_action_receipt'});
 battleSchema.index({ groupId: 1, status: 1, turnDeadline: 1 });
+battleSchema.index({groupId:1,status:1,finishedAt:1,battleId:1},{name:'league_battles_by_finish'});
+battleSchema.index({contributedKeys:1,status:1,mode:1,outcome:1},{name:'creature_boss_achievement'});
 battleSchema.index({ groupId: 1, challengerKey: 1, requestId: 1 }, { unique: true, partialFilterExpression: { requestId: { $type: 'string' } }, name: 'unique_battle_request_per_challenger' });
 battleSchema.index({ groupId: 1, challengerKey: 1, createdAt: -1 });
 battleSchema.index({ groupId: 1, opponentKey: 1, createdAt: -1 });
@@ -153,6 +162,8 @@ battleSchema.pre('validate', function () {
   if (this.challengerKey && this.opponentKey && this.challengerKey === this.opponentKey) {
     this.invalidate('opponentKey', 'O jogador não pode desafiar a própria identidade.');
   }
+  const expected = this.mode === 'PVE' ? 1 : 2;
+  if(this.participantKeys.length!==expected || !this.participantKeys.includes(this.challengerKey) || (expected===2&&!this.participantKeys.includes(this.opponentKey))) this.invalidate('participantKeys','Participantes incompatíveis com a modalidade.');
   const ids = [
     ...(this.challengerTeam || []).map(item => item.creatureId),
     ...(this.opponentTeam || []).map(item => item.creatureId),
@@ -173,7 +184,7 @@ battleSchema.pre('validate', function () {
     this.invalidate('challengerTeam', 'Um convite deve guardar apenas a equipa do desafiante.');
   }
   if (['WAITING_ACTIONS', 'RESOLVING'].includes(this.status)) {
-    if (!this.challengerTeam?.length || this.challengerTeam.length !== this.opponentTeam?.length) {
+    if (!this.challengerTeam?.length || !this.opponentTeam?.length || (this.mode === 'PVP' && this.challengerTeam.length !== this.opponentTeam.length)) {
       this.invalidate('opponentTeam', 'As duas equipas devem ter o mesmo tamanho entre um e três.');
     }
     if (!this.turnNumber || !this.turnDeadline) {

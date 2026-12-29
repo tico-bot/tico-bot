@@ -2,6 +2,9 @@
 
 module.exports = async function dispatchDiversaoCommands(context, { getPrefix, diversaoHandler, contactNames, matchCmd, matchCmdStart }) {
   const { sock, msg, jid, content, caption, senderJid, author, cmdWord, cmd } = context;
+  for (const [name, kind] of Object.entries(require('../../../config/tico-community-games').COMMAND_GAMES)) {
+    if (matchCmd(cmdWord, name)) { await require('../../../handlers/diversao/community-games').handleCommunityGame(sock,msg,jid,senderJid,kind,caption,getPrefix(jid)); return true; }
+  }
 
   // ── JOGOS EXTRAS ──────────────────────────────────────────────
   if (matchCmd(cmdWord, 'forca'))     { await diversaoHandler.handleForca(sock, msg, jid, caption, getPrefix); return true; }

@@ -99,8 +99,9 @@ test('um administrador autorizado pode criar expediÃ§Ã£o e a resposta segue o es
   );
 
   assert.deepEqual(ambiente.chamadas[0], ['criarEncontro', GRUPO]);
-  assert.ok(jaEstaFormatada(ambiente.mensagens[0][1].text));
-  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].text), /Cendril/u);
+  assert.ok(Buffer.isBuffer(ambiente.mensagens[0][1].image));
+  assert.ok(jaEstaFormatada(ambiente.mensagens[0][1].caption));
+  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].caption), /Cendril/u);
 });
 
 test('a sintonia encaminha a identidade e a chave idempotente da mensagem', async () => {
@@ -121,14 +122,14 @@ test('a sintonia encaminha a identidade e a chave idempotente da mensagem', asyn
   assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].text), /!criaturas/u);
 });
 
-test('recusa argumentos de esfera sem mexer no inventÃ¡rio antigo', async () => {
-  const ambiente = criarAmbiente();
-  await ambiente.handlers.handleSintonizar(
-    ambiente.sock, ambiente.msg, GRUPO, 'iris', '!'
-  );
-
-  assert.equal(ambiente.chamadas.length, 0);
-  assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].text), /Nenhum item do inventÃ¡rio serÃ¡ consumido/u);
+test('reconhece esfera do sistema novo e recusa argumento desconhecido', async () => {
+ const ambiente=criarAmbiente();
+ await ambiente.handlers.handleSintonizar(ambiente.sock,ambiente.msg,GRUPO,'iris','!');
+ assert.equal(ambiente.chamadas.find(c=>c[0]==='sintonizar')[1].instrument,'IRIS');
+ const invalido=criarAmbiente();
+ await invalido.handlers.handleSintonizar(invalido.sock,invalido.msg,GRUPO,'inexistente','!');
+ assert.equal(invalido.chamadas.length,0);
+ assert.match(juntarContinuacoesVisuais(invalido.mensagens[0][1].text),/Esfera desconhecida/u);
 });
 
 test('recusa comandos de exploraÃ§Ã£o fora de um grupo', async () => {
@@ -143,7 +144,7 @@ test('recusa comandos de exploraÃ§Ã£o fora de um grupo', async () => {
   assert.match(juntarContinuacoesVisuais(ambiente.mensagens[0][1].text), /acontece em grupos/u);
 });
 
-test('a exploração fica desligada por padrão e exige allowlist exacta por grupo', t => {
+test('a exploraï¿½ï¿½o fica desligada por padrï¿½o e exige allowlist exacta por grupo', async t => {
   const antigaFlag = process.env.TICO_CREATURES_EXPLORATION_ENABLED;
   const antigaLista = process.env.TICO_CREATURES_EXPLORATION_GROUPS;
   t.after(() => {
@@ -155,10 +156,10 @@ test('a exploração fica desligada por padrão e exige allowlist exacta por grupo'
 
   delete process.env.TICO_CREATURES_EXPLORATION_ENABLED;
   delete process.env.TICO_CREATURES_EXPLORATION_GROUPS;
-  assert.equal(obterAtivacaoPadrao(GRUPO), false);
+  assert.equal(await obterAtivacaoPadrao(GRUPO, { loadConfig: async () => ({ ticoCriaturasAtivo: true, botAtivo: true }) }), false);
 
   process.env.TICO_CREATURES_EXPLORATION_ENABLED = 'true';
   process.env.TICO_CREATURES_EXPLORATION_GROUPS = GRUPO + ',99999-88888@g.us';
-  assert.equal(obterAtivacaoPadrao(GRUPO), true);
-  assert.equal(obterAtivacaoPadrao('88888-77777@g.us'), false);
+  assert.equal(await obterAtivacaoPadrao(GRUPO, { loadConfig: async () => ({ ticoCriaturasAtivo: true, botAtivo: true }) }), true);
+  assert.equal(await obterAtivacaoPadrao('88888-77777@g.us', { loadConfig: async () => ({ ticoCriaturasAtivo: true, botAtivo: true }) }), false);
 });

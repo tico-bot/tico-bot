@@ -1,4 +1,5 @@
 'use strict';
+const moderationMemory = require('../../helpers/group-moderation-store').install();
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -95,7 +96,7 @@ function makeHarness({
 
   clearGroupMetadataCache();
   invalidateGrupoConfigCache(GROUP);
-  clearMuted(GROUP);
+  moderationMemory.docs.clear();
 
   return {
     sock,
@@ -109,7 +110,7 @@ function makeHarness({
       GrupoConfig.findOne = originalFindOne;
       clearGroupMetadataCache();
       invalidateGrupoConfigCache(GROUP);
-      clearMuted(GROUP);
+      moderationMemory.docs.clear();
     },
   };
 }
@@ -156,11 +157,11 @@ test('moderador pode silenciar e liberar individualmente um membro comum', async
   const h = makeHarness();
   try {
     await handleMute(h.sock, h.msg, h.content, GROUP, BOT, {});
-    assert.ok(getMutedSet(GROUP).has(MEMBER));
+    assert.ok((await getMutedSet(GROUP)).has(MEMBER));
 
     h.content.extendedTextMessage.text = '!desmute @membro';
     await handleDesmute(h.sock, h.msg, h.content, GROUP, BOT, {});
-    assert.equal(getMutedSet(GROUP).has(MEMBER), false);
+    assert.equal((await getMutedSet(GROUP)).has(MEMBER), false);
     assertTituloCabecalhoContem(h.replies.at(-1).text, /PARTICIPANTE LIBERADO/u);
   } finally {
     h.restore();
@@ -177,7 +178,7 @@ test('moderador não consegue silenciar administradores, outros moderadores ou a
       const h = makeHarness({ target });
       try {
         await handleMute(h.sock, h.msg, h.content, GROUP, BOT, {});
-        assert.equal(getMutedSet(GROUP).has(target), false);
+        assert.equal((await getMutedSet(GROUP)).has(target), false);
         assert.match(h.replies.at(-1).text, /PROTEGIDO/u);
       } finally {
         h.restore();
@@ -204,8 +205,8 @@ test('moderador não pode moderar um alvo cujo cargo depende de um PN duplicado'
 
   try {
     await handleMute(h.sock, h.msg, h.content, GROUP, BOT, {});
-    assert.equal(getMutedSet(GROUP).has(targetLid), false);
-    assert.equal(getMutedSet(GROUP).has(sharedPn), false);
+    assert.equal((await getMutedSet(GROUP)).has(targetLid), false);
+    assert.equal((await getMutedSet(GROUP)).has(sharedPn), false);
     assertTituloCabecalhoContem(h.replies.at(-1).text, /ALVO NÃO CONFIRMADO/u);
   } finally {
     h.restore();
@@ -218,7 +219,7 @@ test('moderador não consegue desmutar administradores ou outros moderadores', a
       const h = makeHarness({ target, text: '!desmute @membro' });
       try {
         await handleDesmute(h.sock, h.msg, h.content, GROUP, BOT, {});
-        assert.equal(getMutedSet(GROUP).has(target), false);
+        assert.equal((await getMutedSet(GROUP)).has(target), false);
         assert.match(h.replies.at(-1).text, /PROTEGIDO/u);
       } finally {
         h.restore();
@@ -252,7 +253,7 @@ test('moderador pode banir individualmente um membro comum, mas não @all', asyn
       try {
         await handler(h);
         assert.deepEqual(h.participantUpdates, []);
-        assert.equal(getMutedSet(GROUP).size, 0);
+        assert.equal((await getMutedSet(GROUP)).size, 0);
         assert.match(h.replies.at(-1).text, /Operações em massa.*exclusivas/su);
       } finally {
         h.restore();
@@ -339,7 +340,7 @@ test('não moderador continua sem acesso aos comandos de moderação', async () 
   const h = makeHarness({ sender: MEMBER, moderators: [], text: '!mute @membro' });
   try {
     await handleMute(h.sock, h.msg, h.content, GROUP, BOT, {});
-    assert.equal(getMutedSet(GROUP).size, 0);
+    assert.equal((await getMutedSet(GROUP)).size, 0);
     assert.match(h.replies.at(-1).text, /Apenas administradores ou.*moderadores autorizados/su);
   } finally {
     h.restore();

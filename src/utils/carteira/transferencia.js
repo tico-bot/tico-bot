@@ -29,7 +29,7 @@ function erroComCodigo(mensagem, code, Tipo = Error) {
 async function transferirGold(deIdWhatsApp, paraIdWhatsApp, idGrupo, valor, descricao = 'transferência', options = {}) {
   const exact = options.exactWallet === true ? { exactWallet: true } : {};
   const val = Math.floor(Number(valor));
-  if (!Number.isSafeInteger(val) || val <= 0) {
+  if (!Number.isSafeInteger(val) || val <= 0 || (options.strictTransaction && !Number.isSafeInteger(Number(valor)))) {
     throw new RangeError('transferirGold: valor deve ser um número inteiro positivo.');
   }
 
@@ -40,6 +40,16 @@ async function transferirGold(deIdWhatsApp, paraIdWhatsApp, idGrupo, valor, desc
   const label = (descricao || 'transferência').trim();
   const descricaoDebito = `${label} para ${formatarReferenciaHistorico(paraIdWhatsApp)}`;
   const descricaoCredito = `${label} de ${formatarReferenciaHistorico(deIdWhatsApp)}`;
+
+  if (options.session) {
+    if (options.strictTransaction !== true || !options.session.inTransaction()) {
+      throw erroComCodigo('A sessão externa precisa de uma transação ativa.', 'TRANSACTION_REQUIRED');
+    }
+    const de = await alterarGold(deIdWhatsApp, idGrupo, -val, descricaoDebito, { session: options.session, exactWallet: true });
+    const para = await alterarGold(paraIdWhatsApp, idGrupo, val, descricaoCredito, { session: options.session, exactWallet: true });
+    return { de, para };
+  }
+  if (options.strictTransaction) throw erroComCodigo('A transferência exige sessão externa.', 'TRANSACTION_REQUIRED');
 
   // Em replica set, débito e crédito são confirmados juntos no MongoDB.
   let session;

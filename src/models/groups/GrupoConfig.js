@@ -72,11 +72,22 @@ const grupoConfigSchema = new mongoose.Schema(
     // ── Sistemas ─────────────────────────────────────────────────
     sistemaAniversario: { type: Boolean, default: false },
     sistemaPet:         { type: Boolean, default: false },
+    // Opt-in independente dos pets antigos; flags de rollout continuam obrigatórias.
+    ticoCriaturasAtivo: { type: Boolean, default: false },
+    ticoCriaturasSpawnAuto: { type: Boolean, default: false },
     sistemaGold:        { type: Boolean, default: false },
     medievalAtivo:      { type: Boolean, default: false },
     republicaAtivo:     { type: Boolean, default: false },
     botAtivo:           { type: Boolean, default: true  },
     xpAtivo:            { type: Boolean, default: false },
+    // Referência interna da temporada; não é campo editável da configuração geral.
+    temporadaAtivaId: { type: String, default: null },
+    temporadaCriaturasAtivaId: {type:String,default:null},
+    muralDestaquesAtivo:{type:Boolean,default:false},
+    muralDestaquesLimiar:{type:Number,default:3,min:2,max:20},
+    muralDestaquesEpoch:{type:Number,default:0},
+    muralSugestoesAtivo:{type:Boolean,default:false},
+    muralSugestoesEpoch:{type:Number,default:0},
     rankingSemanal:     { type: Boolean, default: false },
     atividadeSemanalAtiva: { type: Boolean, default: false },
     atividadeMinimaSemanal: { type: Number, default: 100, min: 1, max: 10000 },

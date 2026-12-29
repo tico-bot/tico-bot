@@ -1,0 +1,11 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {criarHandlersLiga}=require('../../../../src/handlers/diversao/tico-creatures/ligas');
+const {juntarContinuacoesVisuais}=require('../../../helpers/texto-formatado');
+const ctx={ownerKey:'5511999999999@s.whatsapp.net',groupId:'120363000001@g.us'};
+const person={id:ctx.ownerKey,aliases:[ctx.ownerKey]};
+const season={code:'abcdef01',name:'Teralume',status:'active',endAt:new Date(Date.now()+86400000)};
+function env(service,extra={}){const messages=[],h=criarHandlersLiga({service,resolverContexto:async()=>ctx,identify:async()=>person,access:async()=>{},checkBlocked:async()=>{},isEnabled:async()=>true,...extra});const sock={sendMessage:async(_j,p)=>messages.push(juntarContinuacoesVisuais(p.text))};return {messages,run:(command,args='')=>h.handleLigaCriaturas(sock,{key:{id:'league-message'}},ctx.groupId,command,args)};}
+test('criação encaminha consentimento explícito, duração, nome e ID da mensagem',async()=>{let body;const e=env({start:async(_s,g,p,a)=>{assert.equal(g,ctx.groupId);assert.deepEqual(p,person);body=a;return season;}});await e.run('temporadacriaturas','iniciar 14 Liga Teste');assert.deepEqual(body,{name:'Liga Teste',duration:14,requestId:'league-message',consent:true});assert.match(e.messages[0],/TEMPORADA INICIADA/);});
+test('ranking usa DTO público, não revela telefone nem pontua não participante',async()=>{const e=env({view:async()=>({season,rank:[{rank:1,name:'Alice',points:8,division:'Explorador'}],mine:{joined:false,points:0},history:[]})});await e.run('ligacriaturas');assert.match(e.messages[0],/Alice/);assert.match(e.messages[0],/ainda não participa/);assert.equal(e.messages[0].includes(ctx.ownerKey),false);});
+test('saída continua disponível com gate desligado e títulos de outra categoria são recusados',async()=>{let left=0;const e=env({leave:async(_g,_p,code)=>{assert.equal(code,'abcdef01');left++;}},{isEnabled:async()=>false});await e.run('temporadacriaturas','sair abcdef01');assert.equal(left,1);const e2=env({}, {awards:{equip:async()=>{throw Error('não pode equipar')}}});await e2.run('titulocriatura','rico');assert.match(e2.messages[0],/Escolha um título/);});

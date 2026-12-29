@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const os = require('node:os');
 const mongoose = require('mongoose');
 const { handleBotPing, _helpers } = require('../../../src/handlers/extras/ping');
+const { getTotalCommands } = require('../../../src/services/tico-commands/public-catalog');
 
 test('formats memory values in MB and GB', () => {
   assert.equal(_helpers.formatBytes(1024 ** 3), '1.00 GB');
@@ -19,7 +20,8 @@ test('formats uptime with days, hours, minutes and seconds', () => {
 });
 
 test('reports the total number of available Tico commands, not usage counts', () => {
-  assert.equal(_helpers.getTotalCommands(), 634);
+  assert.equal(_helpers.getTotalCommands, getTotalCommands);
+  assert.ok(getTotalCommands() > 0);
 });
 
 test('counts only WhatsApp group JIDs', async () => {
@@ -62,7 +64,7 @@ test('sends the reference-style ping card with current metrics', async () => {
     assert.ok(payload.text.includes('> 📁 *memória do sistema* ~ *'));
     assert.ok(payload.text.includes('> 📉 *RAM do processo* ~ *'));
     assert.ok(payload.text.includes('> 🤖 *grupos conectados* ~ *2*'));
-    assert.ok(payload.text.includes('> 📋 *comandos* ~ *634*'));
+    assert.ok(payload.text.includes('> 📋 *comandos* ~ *' + getTotalCommands().toLocaleString('pt-BR') + '*'));
     assert.ok(payload.text.includes('> ⏱ *tempo online* ~ *'));
     assert.ok(payload.text.includes(os.totalmem() >= 1024 ** 3 ? 'GB' : 'MB'));
     assert.equal(options.quoted, msg);
@@ -87,7 +89,7 @@ test('keeps the ping card usable when remote diagnostics are unavailable', async
     await handleBotPing(sock, null, 'private@s.whatsapp.net');
     assert.ok(payload.text.includes('> 🌐 *latência* ~ *indisponível*'));
     assert.ok(payload.text.includes('> 🤖 *grupos conectados* ~ *—*'));
-    assert.ok(payload.text.includes('> 📋 *comandos* ~ *634*'));
+    assert.ok(payload.text.includes('> 📋 *comandos* ~ *' + getTotalCommands().toLocaleString('pt-BR') + '*'));
   } finally {
     mongoose.connection.db = originalDb;
   }

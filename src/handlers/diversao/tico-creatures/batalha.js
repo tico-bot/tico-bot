@@ -1,28 +1,21 @@
 'use strict';
 
-const { resolveCanonicalUserId } = require('../../../utils/identity');
+const {resolverMembroCriatura,extrairMencoesCriatura:extrairMencoes}=require('../../../utils/games/tico-creatures/contexto');
 const { resolverContextoExplorador } = require('./consultas');
 const { criarServicoBatalha } = require('../../../utils/games/tico-creatures/batalha-service');
-const { obterAtivacao } = require('../../../utils/games/tico-creatures/ativacao');
-const { formatarCartaoCriatura, formatarFeedbackCriatura, textoSeguro } = require('./mensagens');
+const { obterAtivacaoGrupo } = require('../../../utils/games/tico-creatures/ativacao');
+const { formatarCartaoCriatura, formatarFeedbackCriatura, textoSeguro, mensagemReservaPropriedade } = require('./mensagens');
 
+const { CHEFES }=require('../../../utils/games/tico-creatures/chefes');
+const {criarMotorRecompensas}=require('../../../utils/games/tico-creatures/recompensas');
+const {Creature,CreatureRewardLedger}=require('../../../models/games/tico-creatures');
 const servicoPadrao = criarServicoBatalha({
-  isEnabled: groupId => obterAtivacao('battle', groupId),
+  rewards:criarMotorRecompensas({CreatureModel:Creature,RewardModel:CreatureRewardLedger}),
+  isEnabled: groupId => obterAtivacaoGrupo('battle', groupId),
 });
 
-function obterAtivacaoBatalhaPadrao(groupId) {
-  return obterAtivacao('battle', groupId);
-}
-
-function extrairMencoes(msg) {
-  const possiveis = [
-    msg?.message?.extendedTextMessage?.contextInfo?.mentionedJid,
-    msg?.message?.ephemeralMessage?.message?.extendedTextMessage?.contextInfo?.mentionedJid,
-    msg?.message?.viewOnceMessage?.message?.extendedTextMessage?.contextInfo?.mentionedJid,
-    msg?.msg?.contextInfo?.mentionedJid,
-  ];
-  return [...new Set(possiveis.flatMap(valor => Array.isArray(valor) ? valor : [])
-    .filter(valor => typeof valor === 'string' && valor.includes('@')))];
+function obterAtivacaoBatalhaPadrao(groupId, options) {
+  return obterAtivacaoGrupo('battle', groupId, options);
 }
 
 function interpretarBattleId(valor) {
@@ -52,12 +45,13 @@ function formatarEquipa(equipe, titulo) {
 function formatarEstadoBatalha(batalha) {
   const linhas = [
     '🆔 *Batalha:* ' + batalha.battleId,
-    '🎯 *Estado:* ' + batalha.status,
+    '🎯 *Estado:* ' + ({INVITED:'Convite',WAITING_ACTIONS:'Em andamento',RESOLVING:'Resolvendo',FINISHED:'Concluída',CANCELLED:'Cancelada',EXPIRED:'Expirada'}[batalha.status]||batalha.status),
+    '🏟️ *Modalidade:* '+({PVE:'Solo',COOP:'Dupla cooperativa',PVP:'Duelo'}[batalha.mode]||'Duelo'),
   ];
 
   if (batalha.status === 'INVITED') {
     linhas.push(
-      '⚔️ O convite foi enviado. A equipa do desafiante já está reservada para esta sessão.',
+      batalha.mode==='COOP'?'🤝 Convite cooperativo enviado. O aliado deve aceitar para começar.':'⚔️ O convite foi enviado. A equipe do desafiante está reservada para esta sessão.',
       'Aceite com *!aceitarbatalha ' + batalha.battleId + '* ou recuse com *!recusarbatalha ' + batalha.battleId + '*.'
     );
     linhas.push(...formatarEquipa(batalha.team, ''));
@@ -65,7 +59,7 @@ function formatarEstadoBatalha(batalha) {
     linhas.push(
       '🔢 *Turno:* ' + batalha.turnNumber,
       '',
-      ...formatarEquipa(batalha.team, '🟦 *A sua equipa*'),
+      ...formatarEquipa(batalha.team, '🟦 *Sua equipe*'),
       '',
       ...formatarEquipa(batalha.opponentTeam, '🟥 *Equipa adversária*'),
       ''
@@ -73,11 +67,15 @@ function formatarEstadoBatalha(batalha) {
     const segundos = batalha.turnDeadline
       ? Math.max(0, Math.ceil((new Date(batalha.turnDeadline).getTime() - Date.now()) / 1000))
       : 0;
-    if (batalha.actionSubmitted) {
+    if (batalha.canAct===false) {
+      linhas.push('🤝 Seu aliado está em campo. Aguarde a troca ou a entrada automática.', 'Para encerrar a dupla, use *!desistirbatalha*.');
+    } else if (batalha.actionSubmitted) {
       linhas.push('🔒 A sua escolha foi registada e permanece oculta até à resolução da ronda.');
       linhas.push('Use *!batalha* para consultar o estado da sessão.');
     } else {
       linhas.push('⏱️ *Tempo restante:* ' + segundos + ' s');
+      const ativo=batalha.team.find(c=>c.active);
+      if(ativo?.techniques?.length)linhas.push('✨ *Técnicas disponíveis*',...ativo.techniques.map(t=>'• '+t.position+'. '+textoSeguro(t.name,35)+(t.cooldownRemaining?' · espera '+t.cooldownRemaining+' turno(s)':'')));
       linhas.push(
         'Use *!tecnica <posição>* para uma técnica, *!guardar* para proteger, ' +
         '*!trocarcriatura <posição>* para trocar ou *!desistirbatalha* para desistir.'
@@ -85,7 +83,10 @@ function formatarEstadoBatalha(batalha) {
     }
   } else if (batalha.status === 'FINISHED') {
     if (batalha.outcome === 'DRAW') linhas.push('🤝 *Resultado:* empate.');
-    else linhas.push('🏆 *Resultado:* ' + (batalha.winnerKey === batalha.opponentKey ? 'o adversário venceu.' : 'você venceu.'));
+    else linhas.push('🏆 *Resultado:* ' + (batalha.mode&&batalha.mode!=='PVP'?(batalha.outcome==='CHALLENGER_WIN'?'chefão derrotado!':'chefão venceu.'):(batalha.winnerKey === batalha.opponentKey ? 'o adversário venceu.' : 'você venceu.')));
+    if(batalha.rewardStatus==='APPLIED')linhas.push('✨ Recompensa desta vitória: 15 XP de criatura.');
+    if(batalha.rewardStatus==='DAILY_LIMIT')linhas.push('Recompensa diária de batalha já utilizada.');
+    if(batalha.rewardStatus==='RECOVERY_PENDING')linhas.push('Recompensa pendente. Consulte a batalha novamente pelo código.');
     linhas.push('✦ *Motivo:* ' + textoSeguro(batalha.endReason || '—', 40));
   } else {
     linhas.push('A sessão não está a aguardar uma acção.');
@@ -94,13 +95,13 @@ function formatarEstadoBatalha(batalha) {
   if (batalha.lastEvents?.length) {
     linhas.push('', '📜 *Última ronda*', ...batalha.lastEvents.map(item => '• ' + textoSeguro(item, 220)));
   }
-  return formatarCartaoCriatura('⚔️ BATALHA TICO CREATURES', linhas);
+  return formatarCartaoCriatura('⚔️ BATALHA TICO CRIATURAS', linhas);
 }
 
 function criarHandlersBatalha({
   servico = servicoPadrao,
   resolverContexto = resolverContextoExplorador,
-  targetResolver = resolveCanonicalUserId,
+  targetResolver = resolverMembroCriatura,
   isEnabled = obterAtivacaoBatalhaPadrao,
 } = {}) {
   async function obterContexto(msg, jid, dependencias) {
@@ -115,14 +116,14 @@ function criarHandlersBatalha({
     const contexto = await obterContexto(msg, jid, dependencias);
     if (!contexto) {
       await responder(sock, jid, msg, formatarFeedbackCriatura(
-        'O combate Tico Creatures só pode ocorrer dentro de um grupo.',
+        'O combate Tico Criaturas só pode ocorrer dentro de um grupo.',
         'aviso'
       ));
       return null;
     }
-    if (!isEnabled(contexto.groupId)) {
+    if ((await isEnabled(contexto.groupId)) !== true) {
       await responder(sock, jid, msg, formatarFeedbackCriatura(
-        'As batalhas Tico Creatures ainda não foram activadas neste grupo.',
+        'As batalhas Tico Criaturas ainda não foram activadas neste grupo.',
         'info'
       ));
       return null;
@@ -141,7 +142,7 @@ function criarHandlersBatalha({
           'aviso'
         ));
       }
-      const opponentKey = await targetResolver(mencoes[0]);
+      const opponentKey = await targetResolver(mencoes[0], sock, contexto.groupId);
       if (!opponentKey) {
         return responder(sock, jid, msg, formatarFeedbackCriatura(
           'Não consegui validar a identidade do adversário mencionado.', 'aviso'
@@ -171,6 +172,7 @@ function criarHandlersBatalha({
         ));
       }
       const battle = resultado.battle;
+      if(resultado.status==='EXISTING')return responder(sock,jid,msg,formatarEstadoBatalha(battle));
       return responder(sock, jid, msg, formatarCartaoCriatura('⚔️ DESAFIO ENVIADO', [
         'O adversário foi convidado para uma batalha PvP.',
         '📦 *Equipa:* ' + battle.teamSize + ' criatura(s) por jogador',
@@ -184,12 +186,27 @@ function criarHandlersBatalha({
     } catch (error) {
       console.error('[TicoCreatures] Falha ao criar desafio:', error?.message || error);
       return responder(sock, jid, msg, formatarFeedbackCriatura(
-        'Não consegui enviar o desafio agora. Nenhuma criatura foi alterada.',
+        mensagemReservaPropriedade(error)||'Não consegui enviar o desafio agora. Nenhuma criatura foi alterada.',
         'erro'
       ));
     }
   }
 
+  async function handleChefe(sock,msg,jid,argumento='',prefixo='!',dependencias={}){
+    try{const contexto=await validarContexto(sock,msg,jid,dependencias);if(!contexto)return;
+      const bossId=String(argumento).trim().split(/\s+/u)[0].toLowerCase();
+      if(!Object.hasOwn(CHEFES,bossId))return responder(sock,jid,msg,formatarCartaoCriatura('🐉 CHEFÕES',Object.entries(CHEFES).map(([id,c])=>'• *'+c.name+'* · '+prefixo+'chefecriatura '+id).concat(['','Solo: use o comando acima.','Dupla: acrescente uma menção ao aliado.','Cada jogador usa sua primeira criatura equipada; a dupla se alterna em campo.','Vitória com participação: 15 XP de criatura, uma vez ao dia.'])));
+      const mencoes=extrairMencoes(msg);
+      if(String(argumento).trim().split(/\s+/u).length>1&&!mencoes.length)return responder(sock,jid,msg,formatarFeedbackCriatura('Para uma dupla, marque o aliado corretamente.','aviso'));
+      if(mencoes.length>1)return responder(sock,jid,msg,formatarFeedbackCriatura('Marque apenas um aliado.','aviso'));
+      const aliado=mencoes.length?await targetResolver(mencoes[0],sock,contexto.groupId):null;
+      if(mencoes.length&&!aliado)return responder(sock,jid,msg,formatarFeedbackCriatura('Não consegui validar o aliado neste grupo.','aviso'));
+      if(!msg?.key?.id)return responder(sock,jid,msg,formatarFeedbackCriatura('Não consegui validar esta mensagem.','aviso'));
+      const r=await servico.criarDesafio({...contexto,challengerKey:contexto.ownerKey,opponentKey:aliado,mode:aliado?'COOP':'PVE',bossId,requestId:msg.key.id});
+      if(!r.battle)return responder(sock,jid,msg,formatarFeedbackCriatura(({SELF_CHALLENGE:'Escolha outro jogador como aliado.',PARTICIPANT_BUSY:'Um participante já está em batalha.',TEAM_EMPTY:'Configure sua equipe antes de batalhar.'})[r.status]||'Não foi possível preparar o combate.','aviso'));
+      return responder(sock,jid,msg,formatarEstadoBatalha(r.battle));
+    }catch(error){console.error('[TicoCreatures] Falha no chefão:',error?.message);return responder(sock,jid,msg,formatarFeedbackCriatura(mensagemReservaPropriedade(error)||'Não consegui preparar o chefão agora.','erro'));}
+  }
   async function handleAceitar(sock, msg, jid, argumento = '', prefixo = '!', dependencias = {}) {
     try {
       const contexto = await validarContexto(sock, msg, jid, dependencias);
@@ -225,6 +242,7 @@ function criarHandlersBatalha({
           'aviso'
         ));
       }
+      if(resultado.battle?.mode==='COOP')return responder(sock,jid,msg,formatarEstadoBatalha(resultado.battle));
       return responder(sock, jid, msg, formatarCartaoCriatura('✅ BATALHA INICIADA', [
         'As equipas foram confirmadas e a batalha começou.',
         '🔢 *Turno:* 1',
@@ -237,7 +255,7 @@ function criarHandlersBatalha({
     } catch (error) {
       console.error('[TicoCreatures] Falha ao aceitar desafio:', error?.message || error);
       return responder(sock, jid, msg, formatarFeedbackCriatura(
-        'Não consegui aceitar o desafio agora. A sessão será recuperável pelo código.',
+        mensagemReservaPropriedade(error)||'Não consegui aceitar o desafio agora. A sessão será recuperável pelo código.',
         'erro'
       ));
     }
@@ -307,13 +325,17 @@ function criarHandlersBatalha({
     try {
       const contexto = await validarContexto(sock, msg, jid, dependencias);
       if (!contexto) return;
+      if(!msg?.key?.id)return responder(sock,jid,msg,formatarFeedbackCriatura('Não consegui validar esta mensagem.','aviso'));
       const resultado = await servico.submeterAcao({
         groupId: contexto.groupId,
         ownerKey: contexto.ownerKey,
         type,
         value,
+        requestId:msg.key.id,
       });
       const mensagens = {
+        ALLY_TURN:'Seu aliado está em campo. Aguarde sua vez.',
+        ACTION_REPLAY:'Esta ação já foi registrada. Consulte a batalha.',
         NO_ACTIVE_BATTLE: 'Não existe uma batalha activa neste grupo.',
         BATTLE_NOT_WAITING: 'A batalha não está a aguardar uma acção. Consulte !batalha.',
         NO_ACTIVE_CREATURE: 'Não existe uma criatura activa disponível.',
@@ -325,7 +347,7 @@ function criarHandlersBatalha({
         TURN_EXPIRED: 'O prazo do turno terminou. A sessão foi resolvida com a regra de inactividade.',
         ALREADY_SUBMITTED: 'A sua escolha já foi registada e permanece oculta.',
       };
-      if (['ACTION_RECORDED', 'TURN_RESOLVED', 'BATTLE_FINISHED'].includes(resultado.status)) {
+      if (['ACTION_RECORDED', 'TURN_RESOLVED', 'BATTLE_FINISHED','TURN_RECOVERED'].includes(resultado.status)) {
         return responder(sock, jid, msg, formatarEstadoBatalha(resultado.battle));
       }
       if (resultado.status === 'BATTLE_NOT_WAITING' && resultado.battle) {
@@ -383,7 +405,7 @@ function criarHandlersBatalha({
         ? historico.map((item, indice) =>
           (indice + 1) + '. *' + (item.outcome === 'DRAW'
             ? 'Empate'
-            : item.winnerKey === contexto.ownerKey ? 'Vitória' : item.status === 'FINISHED' ? 'Derrota' : 'Sem resultado') +
+            : (item.winnerKey === contexto.ownerKey || (item.mode!=='PVP'&&item.outcome==='CHALLENGER_WIN')) ? 'Vitória' : item.status === 'FINISHED' ? 'Derrota' : 'Sem resultado') +
           '* · ' + textoSeguro(item.opponentKey, 32) + ' · ' + item.turns + ' turno(s)'
         )
         : ['Ainda não existem batalhas no seu histórico deste grupo.'];
@@ -398,6 +420,7 @@ function criarHandlersBatalha({
 
   return {
     handleDesafiar,
+    handleChefe,
     handleAceitar,
     handleRecusar,
     handleConsultar,

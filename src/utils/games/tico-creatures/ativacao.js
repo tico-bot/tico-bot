@@ -1,6 +1,12 @@
 'use strict';
 
+const { normalizarGroupId } = require('./contexto');
+const { isGroupJid } = require('../../identity');
+const { logError } = require('../../logging');
+
 const FEATURES = Object.freeze({
+  league:Object.freeze({enabledEnv:'TICO_CREATURES_LEAGUE_ENABLED',groupsEnv:'TICO_CREATURES_LEAGUE_GROUPS'}),
+  commerce: Object.freeze({ enabledEnv: 'TICO_CREATURES_COMMERCE_ENABLED', groupsEnv: 'TICO_CREATURES_COMMERCE_GROUPS' }),
   exploration: Object.freeze({
     enabledEnv: 'TICO_CREATURES_EXPLORATION_ENABLED',
     groupsEnv: 'TICO_CREATURES_EXPLORATION_GROUPS',
@@ -13,22 +19,20 @@ const FEATURES = Object.freeze({
     enabledEnv: 'TICO_CREATURES_TEAM_ENABLED',
     groupsEnv: 'TICO_CREATURES_TEAM_GROUPS',
   }),
+  economy:Object.freeze({enabledEnv:'TICO_CREATURES_ECONOMY_ENABLED',groupsEnv:'TICO_CREATURES_ECONOMY_GROUPS'}),
   battle: Object.freeze({
     enabledEnv: 'TICO_CREATURES_BATTLE_ENABLED',
     groupsEnv: 'TICO_CREATURES_BATTLE_GROUPS',
   }),
 });
 
-function normalizarGroupId(value) {
-  const groupId = String(value ?? '').trim().toLowerCase();
-  return /^[^@\s]+@g\.us$/u.test(groupId) ? groupId : null;
-}
-
 function lerConfiguracao(feature, env = process.env) {
   const definicao = FEATURES[feature];
   if (!definicao) throw new RangeError('Funcionalidade Tico Creatures desconhecida.');
 
-  const enabled = env[definicao.enabledEnv] === 'true';
+  const rawFlag=env[definicao.enabledEnv];
+  const enabled = rawFlag === 'true';
+  const flagValid=rawFlag===undefined||rawFlag===''||rawFlag==='true'||rawFlag==='false';
   const entradas = String(env[definicao.groupsEnv] ?? '')
     .split(',')
     .map(value => value.trim())
@@ -56,7 +60,8 @@ function lerConfiguracao(feature, env = process.env) {
     groupIds,
     invalidGroupEntries,
     duplicateGroupEntries,
-    configValid: invalidGroupEntries === 0 && duplicateGroupEntries === 0,
+    flagValid,
+    configValid: flagValid && invalidGroupEntries === 0 && duplicateGroupEntries === 0,
   };
 }
 
@@ -72,6 +77,29 @@ function obterAtivacao(feature, groupId, env = process.env) {
   );
 }
 
+// Flags ambientais são a trava de rollout; a configuração persistida é a
+// aprovação específica do grupo. Não consultar banco quando o rollout está off.
+async function obterAtivacaoGrupo(feature, groupId, {
+  env = process.env,
+  loadConfig = id => require('../../../models/GrupoConfig').findOne({ idGrupo: id }).select('ticoCriaturasAtivo botAtivo').lean(),
+  logger = logError,
+} = {}) {
+  const grupo = normalizarGroupId(groupId);
+  if (!grupo || !isGroupJid(grupo) || !obterAtivacao(feature, grupo, env)) return false;
+  try {
+    const config = await loadConfig(grupo);
+    return config?.ticoCriaturasAtivo === true && config.botAtivo !== false;
+  } catch (error) {
+    logger('TicoCriaturas.ativacao', error, 'Não foi possível confirmar a configuração do grupo');
+    return false;
+  }
+}
+
+function listarGruposRollout(feature, env = process.env) {
+  const config=lerConfiguracao(feature,env);
+  return config.enabled && config.configValid ? config.groupIds.filter(isGroupJid) : [];
+}
+
 function analisarConfiguracaoAtivacao(env = process.env) {
   return Object.keys(FEATURES).map(feature => {
     const config = lerConfiguracao(feature, env);
@@ -85,6 +113,7 @@ function analisarConfiguracaoAtivacao(env = process.env) {
       enabled: config.enabled,
       status,
       allowedGroupCount: config.groupIds.length,
+      flagValid:config.flagValid,
       invalidGroupEntries: config.invalidGroupEntries,
       duplicateGroupEntries: config.duplicateGroupEntries,
     };
@@ -95,5 +124,7 @@ module.exports = {
   FEATURES,
   normalizarGroupId,
   obterAtivacao,
+  obterAtivacaoGrupo,
+  listarGruposRollout,
   analisarConfiguracaoAtivacao,
 };

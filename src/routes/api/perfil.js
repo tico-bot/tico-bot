@@ -229,7 +229,10 @@ module.exports = function registrarPerfil(router, {
       const carteirasParaPet = (carteirasContadoras.length ? carteirasContadoras : carteirasGruposValidos)
         .filter(c => c.pet && (c.pet.name || c.pet.nome))
         .sort((a, b) => (Number(b.xp) || 0) - (Number(a.xp) || 0));
-      const petResolvido = petGlobal || carteirasParaPet[0]?.pet || null;
+      const legacyPets=require('../../config/tico-creatures/legado').petsLegadoAtivo();
+      const petResolvido = legacyPets?(petGlobal || carteirasParaPet[0]?.pet || null):null;
+      let creatureCompanion=null;
+      if(!legacyPets){try{creatureCompanion=await require('../../utils/games/tico-creatures/perfil').consultarCompanheiroPerfil(idWhatsApp,carteirasGruposValidos.map(c=>c.idGrupo));}catch(error){console.warn('[Perfil] Companheiro indisponível.');}}
 
       // Pontos globais podem ter sido gravados sob o outro identificador PN/LID.
       // A contagem dos documentos User e das carteiras é comparada, não somada entre fontes.
@@ -266,7 +269,9 @@ module.exports = function registrarPerfil(router, {
       const telefoneResolvido = telefoneExibicaoSeguro(usuario, idWhatsApp);
 
 
+      const cosmeticTitle=await require('../../services/tico-achievement-service').achievements.publicTitle(idWhatsApp);
       return res.json({
+        cosmeticTitle,
         nome:        nomeResolvido,
         username:    usuario.username || null,
         profileId:    usuario.uid || null,
@@ -295,6 +300,8 @@ module.exports = function registrarPerfil(router, {
         goldHistory:      (usuario.goldHistory || []).slice(-20),
 
         pet:              petResolvido,
+        creaturesMode: !legacyPets,
+        creatureCompanion,
 
         // Dados completos de relacionamento
         casamento:        casamentoInfo,

@@ -24,18 +24,24 @@ const TECNICAS_ASSINATURA = Object.freeze(CATALOGO_ESPECIES.map(especie =>
   })
 ));
 
+const TECNICAS_DESENVOLVIMENTO = Object.freeze([
+  {moveId:'tc_escudo_sereno',name:'Escudo Sereno',affinity:'Neutra',type:'DEVELOPMENT',description:'Protege durante o turno.',speciesId:null,unlockLevel:10},
+  {moveId:'tc_onda_impulso',name:'Onda de Impulso',affinity:'Neutra',type:'DEVELOPMENT',description:'Reduz o ritmo do adversário.',speciesId:null,unlockLevel:25},
+  {moveId:'tc_respiro_vital',name:'Respiro Vital',affinity:'Neutra',type:'DEVELOPMENT',description:'Recupera parte do vigor em combate.',speciesId:null,unlockLevel:40},
+].map(Object.freeze));
 const CATALOGO_TECNICAS = Object.freeze([
   TECNICA_BASICA,
   ...TECNICAS_ASSINATURA,
+  ...TECNICAS_DESENVOLVIMENTO,
 ]);
 
 function obterTecnicaPorId(moveId) {
   return CATALOGO_TECNICAS.find(tecnica => tecnica.moveId === moveId) || null;
 }
 
-function obterTecnicasDaEspecie(speciesId) {
+function obterTecnicasDaEspecie(speciesId,nivel=1) {
   return CATALOGO_TECNICAS.filter(tecnica =>
-    tecnica.speciesId === null || tecnica.speciesId === speciesId
+    (tecnica.speciesId === null || tecnica.speciesId === speciesId) && tecnica.unlockLevel<=nivel
   );
 }
 
@@ -57,6 +63,7 @@ function validarCatalogoTecnicas() {
 module.exports = {
   TECNICA_BASICA,
   TECNICAS_ASSINATURA,
+  TECNICAS_DESENVOLVIMENTO,
   CATALOGO_TECNICAS,
   obterTecnicaPorId,
   obterTecnicasDaEspecie,

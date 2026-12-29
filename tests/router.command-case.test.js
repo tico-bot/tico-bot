@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/group-moderation-store').install();
 
 process.env.TICO_TEST_MODE = '1';
 

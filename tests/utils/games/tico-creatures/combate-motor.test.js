@@ -400,3 +400,5 @@ test('duas ausências consecutivas de apenas um jogador dão vitória ao advers�
   assert.equal(segunda.winnerKey, CHALLENGER);
   assert.equal(segunda.endReason, 'INACTIVITY');
 });
+
+test('criatura substituta não executa técnica que foi escolhida pela criatura derrotada',()=>{const b=batalhaBase({attacker:combatente({creatureId:'c1',speciesId:'tc_chama_cendril',affinity:'Chama',attack:180,agility:180,techniques:[tecnica({power:100})]}),defender:combatente({creatureId:'c2',speciesId:'tc_flora_brotillo',affinity:'Flora',vigor:10,techniques:[tecnica()]})});b.opponentTeam.push(combatente({creatureId:'reserve',speciesId:'tc_flora_brotillo',affinity:'Flora',techniques:[tecnica()]}));const result=resolverTurnoBatalha(b,[acao(CHALLENGER,'MOVE',{moveId:'tc_impacto_basico'}),acao(OPPONENT,'MOVE',{moveId:'tc_impacto_basico'})]);assert.equal(result.activeCreatureIds.opponent,'reserve');assert.equal(result.challengerTeam[0].vigor,b.challengerTeam[0].vigor);assert.match(result.events.join(' '),/reserva não executa/);});

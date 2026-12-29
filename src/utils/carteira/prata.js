@@ -182,6 +182,18 @@ async function getCarteira(idWhatsApp, idGrupo) {
   return carteira;
 }
 
+// A loja transacional nunca consolida nem apaga carteiras legadas. É exigido um único registro dentre aliases verificados.
+async function resolverCarteiraCompra(idWhatsApp,idGrupo,{session,resolveIdentityContext}={}) {
+  const resolver=resolveIdentityContext||require('../../services/tico-user-identity-context').resolveVerifiedUserContext;
+  const identidade=await resolver(idWhatsApp,{strict:true});
+  if(identidade.id!==idWhatsApp) return {status:'IDENTITY_CHANGED'};
+  let query=CarteiraGrupo.find({idWhatsApp:{$in:identidade.aliases},idGrupo}).select('idWhatsApp gold').limit(2);
+  if(session)query=query.session(session);
+  const rows=await query.lean();
+  if(rows.length!==1)return {status:rows.length?'AMBIGUOUS_WALLET':'WALLET_NOT_FOUND'};
+  return {status:'OK',wallet:rows[0]};
+}
+
 async function alterarGold(idWhatsApp, idGrupo, valor, descricao = 'sistema', opts = {}) {
   assertJid(idWhatsApp, 'idWhatsApp');
   assertJid(idGrupo,    'idGrupo');
@@ -270,4 +282,4 @@ async function alterarGoldSeguro(idWhatsApp, idGrupo, valor, descricao = 'sistem
   return { carteira: carteiraAtualizada, debitado };
 }
 
-module.exports = { getCarteira, alterarGold, alterarGoldLocal, alterarGoldSeguro };
+module.exports = { getCarteira, resolverCarteiraCompra, alterarGold, alterarGoldLocal, alterarGoldSeguro };

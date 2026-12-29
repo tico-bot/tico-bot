@@ -194,7 +194,7 @@ function criarAmbiente({ now = new Date('2026-12-16T12:00:00.000Z'), sizes = {} 
       };
     },
   };
-  const service = criarServicoBatalha({
+  const service = criarServicoBatalha({ reserveOwnership: async (_targets, callback) => callback(null),
     BattleModel,
     snapshots,
     agora: () => agora,
@@ -464,3 +464,24 @@ test('dois prazos perdidos apenas pelo adversário terminam a batalha a favor do
   assert.equal(resultado.battle.outcome, 'CHALLENGER_WIN');
   assert.equal(env.BattleModel.documentos[0].endReason, 'INACTIVITY');
 });
+
+test('chefão solo resolve com o mesmo motor e impede replay em outro turno e partida',async()=>{
+ const env=criarAmbiente();const s=env.service;const c=await s.criarDesafio({groupId:GROUP,challengerKey:CHALLENGER,mode:'PVE',bossId:'eco',requestId:'solo'});
+ assert.equal(c.status,'CREATED');assert.equal(c.battle.mode,'PVE');assert.equal(c.battle.status,'WAITING_ACTIONS');
+ const a=await s.submeterAcao({groupId:GROUP,ownerKey:CHALLENGER,type:'MOVE',value:1,requestId:'turn-one'});assert.equal(a.status,'TURN_RESOLVED');assert.equal(a.battle.turnNumber,2);
+ const r=await s.submeterAcao({groupId:GROUP,ownerKey:CHALLENGER,type:'MOVE',value:1,requestId:'turn-one'});assert.equal(r.status,'ACTION_REPLAY');assert.equal(env.BattleModel.documentos[0].history.length,1);
+ await s.submeterAcao({groupId:GROUP,ownerKey:CHALLENGER,type:'SURRENDER',requestId:'give-up'});
+ const novo=await s.criarDesafio({groupId:GROUP,challengerKey:CHALLENGER,mode:'PVE',bossId:'rocha',requestId:'solo2'});assert.equal(novo.status,'CREATED');
+ assert.equal((await s.submeterAcao({groupId:GROUP,ownerKey:CHALLENGER,type:'SURRENDER',requestId:'give-up'})).status,'ACTION_REPLAY');assert.equal(env.BattleModel.documentos[1].status,'WAITING_ACTIONS');
+});
+test('dupla: convite explícito, vaga compartilhada, apenas dono da criatura ativa age e troca passa o controle',async()=>{
+ const env=criarAmbiente();const s=env.service;const c=await s.criarDesafio({groupId:GROUP,challengerKey:CHALLENGER,opponentKey:OPPONENT,mode:'COOP',bossId:'rocha',requestId:'duo'});assert.equal(c.status,'CREATED');assert.equal(c.battle.status,'INVITED');
+ assert.equal((await s.aceitarDesafio({groupId:'other@g.us',ownerKey:OPPONENT,battleId:c.battle.battleId})).status,'INVITE_NOT_FOUND');
+ assert.equal((await s.criarDesafio({groupId:GROUP,challengerKey:OPPONENT,mode:'PVE',bossId:'eco'})).status,'PARTICIPANT_BUSY');
+ const a=await s.aceitarDesafio({groupId:GROUP,ownerKey:OPPONENT,battleId:c.battle.battleId});assert.equal(a.status,'ACCEPTED');assert.equal(a.battle.canAct,false);assert.equal(a.battle.team.length,2);
+ assert.equal((await s.submeterAcao({groupId:GROUP,ownerKey:OPPONENT,type:'MOVE',value:1,requestId:'wrong-turn'})).status,'ALLY_TURN');
+ const swap=await s.submeterAcao({groupId:GROUP,ownerKey:CHALLENGER,type:'SWITCH',value:2,requestId:'swap'});assert.equal(swap.status,'TURN_RESOLVED');assert.equal(swap.battle.canAct,false);
+ const ally=await s.submeterAcao({groupId:GROUP,ownerKey:OPPONENT,type:'MOVE',value:1,requestId:'ally-move'});assert.equal(ally.status,'TURN_RESOLVED');
+ assert.equal((await s.consultarBatalha({groupId:GROUP,ownerKey:'5511777777777@s.whatsapp.net',battleId:c.battle.battleId})).status,'NOT_FOUND');
+});
+test('chefão de catálogo inválido não permite herança de protótipo',async()=>{const env=criarAmbiente();assert.equal((await env.service.criarDesafio({groupId:GROUP,challengerKey:CHALLENGER,mode:'PVE',bossId:'constructor'})).status,'BOSS_INVALID');});

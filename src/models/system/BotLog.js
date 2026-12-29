@@ -383,6 +383,7 @@ const BotLogSchema = new mongoose.Schema({
   // Blocos opcionais e específicos de domínio preservam os logs gerais legados.
   auditoriaAntiLink: { type: auditoriaAntiLinkSchema, default: undefined },
   auditoriaModerador: { type: auditoriaModeradorSchema, default: undefined },
+  auditoriaCriaturas: {type:Schema.Types.Mixed,default:undefined},
 }, {
   versionKey: false,
   minimize: true,
@@ -418,5 +419,7 @@ BotLogSchema.index(
     partialFilterExpression: { 'auditoriaAntiLink.etapa': { $exists: true } },
   }
 );
+
+BotLogSchema.index({origem:1,timestamp:1},{unique:true,name:'creatures_metrics_minute',partialFilterExpression:{origem:'tico-creatures-metrics'}});
 
 module.exports = mongoose.models.BotLog || mongoose.model('BotLog', BotLogSchema);

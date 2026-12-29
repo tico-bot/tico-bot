@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/group-moderation-store').install();
 
 const test = require('node:test');
 require('./helpers/grupo-com-assinatura')();
@@ -54,7 +55,7 @@ function makeSocket(groupParticipants = [{ id: member, admin: null, notify: 'Mem
   };
 }
 
-test.beforeEach(() => {
+test.beforeEach(async () => {
   currentConfig = { botAtivo: false, antiLink: true, linksPermitidos: [] };
   sentMessages = [];
   participantRemovals = [];
@@ -786,4 +787,55 @@ test('consulta os Status recentes quando a Sentinela informa uma mensagem não r
     'a consulta repetida não pode repetir a advertência');
 
   groupStatusWatch.dispose();
+});
+
+test('bloqueio de comando nao precede a moderacao Anti-Link', async () => {
+  const governance = require('../src/services/tico-group-governance');
+  currentConfig={botAtivo:true,antiLink:true,antiLinkMode:'ban',antiLinkGp:false,linksPermitidos:[]};
+  router.invalidateGrupoConfigCache(group);
+  await governance.configure(group,member,{action:'block',command:'ping'},[member]);
+  const id=(await governance.read(group)).blocks.find(b=>b.command==='ping').id;
+  try {
+    const msg=makeMessage('/ping https://example.invalid/link');
+    msg.key.id='block-command-with-link';
+    await router.handleMessage(makeSocket(),msg);
+    assert.equal(participantRemovals.length,1);
+    assert.ok(moderationOrder.includes('delete'));
+    assert.ok(!sentMessages.some(p=>p.text?.includes('Este comando está bloqueado')));
+  } finally { await governance.configure(group,member,{action:'unblock',id}); }
+});
+
+test('timer de mute revalida revogacao e cargo administrativo antes de remover', async () => {
+  const governance = require('../src/services/tico-group-governance');
+  currentConfig={botAtivo:true,antiLink:false,antiLinkGp:false};
+  router.invalidateGrupoConfigCache(group);
+  const participants=[{id:member,admin:null,notify:'Membro'}];
+  const sock=makeSocket(participants);
+  const origTimeout=global.setTimeout;
+  let due;
+  global.setTimeout=(fn,ms,...args)=>{
+    if(ms===20000){due=()=>fn(...args); return {testTimer:true};}
+    return origTimeout(fn,ms,...args);
+  };
+  try {
+    await governance.restrict(group,[member]);
+    const first=makeMessage('mensagem de teste'); first.key.id='mute-timer-test-1';
+    await router.handleMessage(sock,first);
+    assert.equal(typeof due,'function');
+    await governance.revoke(group,[member]);
+    await due();
+    assert.equal(participantRemovals.length,0);
+    await governance.restrict(group,[member]); due=null;
+    const second=makeMessage('outra mensagem de teste'); second.key.id='mute-timer-test-2';
+    await router.handleMessage(sock,second);
+    assert.equal(typeof due,'function');
+    participants[0].admin='admin';
+    await due();
+    assert.equal(participantRemovals.length,0);
+    assert.equal(await governance.has(group,[member]),true,'nao revoga restricao de identidade sem autorizacao');
+  } finally {
+    global.setTimeout=origTimeout;
+    await governance.revoke(group,[member]);
+    for (const key of global._muteTimers?.keys() || []) if(key.startsWith('mute:'+group+':')) global._muteTimers.delete(key);
+  }
 });

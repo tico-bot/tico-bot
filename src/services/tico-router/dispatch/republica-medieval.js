@@ -1,4 +1,5 @@
 'use strict';
+const {petsLegadoAtivo,comandoPetLegado,mensagemPetLegado,itemPetLegado}=require('../../../config/tico-creatures/legado');
 
 module.exports = async function dispatchRepublicaMedievalCommands(context, {
   getPrefix,
@@ -92,6 +93,7 @@ module.exports = async function dispatchRepublicaMedievalCommands(context, {
   // Menus pessoais da coleção de Pets: o token impede que outro participante
   // active um personagem usando o cartão aberto por alguém diferente.
   if (matchCmd(cmdWord, 'ticopet-collection-page') || matchCmd(cmdWord, 'ticopet-collection-activate')) {
+    if(!petsLegadoAtivo()){await sock.sendMessage(jid,{text:mensagemPetLegado(cmdWord)},{quoted:msg});return true;}
     const [, tokenColecao, valorColecao] = caption.trim().split(/\s+/);
     const acaoColecao = matchCmd(cmdWord, 'ticopet-collection-page') ? 'page' : 'activate';
     await diversaoHandler.handleInteracaoColecaoPet(sock, msg, jid, acaoColecao, tokenColecao, valorColecao);
