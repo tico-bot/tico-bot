@@ -122,3 +122,59 @@ test('redação remove credenciais de query string e números telefónicos', () 
   assert.match(result, /password=\[REDACTED\]/);
   assert.match(result, /\[TELEFONE\]/);
 });
+
+test('diagnósticos de tráfego e ciclos ociosos ficam somente no console', () => {
+  const { consoleRef, calls } = createConsoleStub();
+  const records = [];
+  const logger = createBotLogger({ consoleRef, mongoose: { connection: { readyState: 1 } }, BotLog: { create: r => records.push(r) } });
+  logger.install();
+  for (const line of [
+    '[Messages] upsert recebido — type=notify count=1 elegíveis=1',
+    '[Messages] append histórico ignorado — 1 mensagem sem comando recente',
+    '[Messages] Encaminhando ao roteador — jidType=g.us',
+    '[Router] Mensagem interpretada — jidType=g.us comando=none interativo=false',
+    '[PetScheduler] Nenhum grupo ativo, ciclo ignorado.',
+    '[PetScheduler] Ciclo concluído — 0 spawns',
+    '[PetScheduler] próximo spawn em 1min, pulando.',
+  ]) consoleRef.log(line);
+  assert.equal(records.length, 0);
+  assert.equal(calls.log.length, 7);
+  consoleRef.log('[Router] Mensagem interpretada — comando=perfil');
+  consoleRef.warn('[Messages] Mensagem elegível recebida sem payload descodificado.');
+  consoleRef.error('[PetScheduler] Falha no ciclo');
+  assert.deepEqual(records.map(r => r.tipo), ['cmd', 'warn', 'erro']);
+});
+
+test('bloqueio de quota suspende apenas persistência e recupera após cinco minutos', async () => {
+  const { consoleRef, calls } = createConsoleStub();
+  let time = 1000, writes = 0;
+  const logger = createBotLogger({
+    consoleRef, mongoose: { connection: { readyState: 1 } },
+    now: () => new Date(time),
+    BotLog: { create: () => ++writes === 1 ? Promise.reject(new Error('you are over your space quota')) : Promise.resolve() },
+  });
+  logger.install();
+  consoleRef.error('[Mongo] falha');
+  await new Promise(resolve => setImmediate(resolve));
+  consoleRef.warn('[Mongo] aguarda');
+  assert.equal(writes, 1);
+  assert.equal(calls.warn.length, 1);
+  time += 300001;
+  consoleRef.warn('[Mongo] recuperado');
+  assert.equal(writes, 2);
+});
+
+test('limita gravações pendentes sem bloquear o console', async () => {
+  const { consoleRef, calls } = createConsoleStub();
+  const pending = [];
+  const logger = createBotLogger({ consoleRef, mongoose: { connection: { readyState: 1 } }, BotLog: { create: () => new Promise(resolve => pending.push(resolve)) } });
+  logger.install();
+  for (let i = 0; i < 100; i++) consoleRef.log('evento ' + i);
+  assert.equal(pending.length, 64);
+  assert.equal(calls.log.length, 100);
+  pending.forEach(resolve => resolve());
+  await new Promise(resolve => setImmediate(resolve));
+  consoleRef.log('novo');
+  assert.equal(pending.length, 65);
+  pending.at(-1)();
+});

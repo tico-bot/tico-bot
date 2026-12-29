@@ -78,3 +78,16 @@ test('quando outra instância assume o lock, bloqueia o acesso e chama onLost', 
     restore();
   }
 });
+
+test('aquisição do lock diferencia chave duplicada e quota de armazenamento', async () => {
+  const duplicate = Object.assign(new Error('duplicate key'), { code: 11000 });
+  const quota = new Error('you are over your space quota');
+  let error = duplicate;
+  const restore = substituirMetodos({ findOneAndUpdate: async () => null, create: async () => { throw error; } });
+  try {
+    assert.equal(await acquireLock(), false);
+    error = quota;
+    await assert.rejects(acquireLock(), /space quota/);
+    assert.equal(isOwner(), false);
+  } finally { restore(); }
+});

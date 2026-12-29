@@ -27,6 +27,20 @@ const NOISE_FRAGMENTS = Object.freeze([
 ]);
 
 const CONSOLE_LEVELS = Object.freeze(['log', 'info', 'warn', 'error']);
+const { isMongoQuotaError } = require('../utils/runtime/mongo-storage-errors');
+const MAX_PENDING_LOGS = 64;
+const LOG_FAILURE_COOLDOWN_MS = 30_000;
+const QUOTA_COOLDOWN_MS = 300_000;
+
+// Diagnósticos de transporte e ciclos ociosos continuam no console, mas não
+// devem consumir a quota de persistência destinada aos eventos operacionais.
+function isConsoleOnlyDiagnostic(level, message) {
+  if (level !== 'info' && level !== 'log') return false;
+  return /^\[Messages\] (?:upsert recebido|append histórico ignorado|Mensagem duplicada ignorada|Encaminhando ao roteador)/u.test(message)
+    || (/^\[Router\] Mensagem interpretada/u.test(message) && /\bcomando=none\b/u.test(message))
+    || /^\[Router\] (?:Mensagem privada\/grupo ignorada|Mensagem duplicada ignorada|Mensagem privada chegou ao fim)/u.test(message)
+    || /^\[PetScheduler\] (?:Nenhum grupo ativo|Pausa noturna ativa|Ciclo iniciado|Ciclo concluído|.*próximo spawn em)/u.test(message);
+}
 
 function formatErrorDetails(error) {
   if (error?.stack && typeof error.stack === 'string') return error.stack;
@@ -126,14 +140,29 @@ function createBotLogger({
     consoleRef[level].bind(consoleRef),
   ]));
   let installed = false;
+  let pendingWrites = 0;
+  let storageRetryAt = 0;
+
+  function reportPersistenceFailure(error) {
+    const time = now().getTime();
+    const until = time + (isMongoQuotaError(error) ? QUOTA_COOLDOWN_MS : LOG_FAILURE_COOLDOWN_MS);
+    const wasCooling = storageRetryAt > time;
+    storageRetryAt = Math.max(storageRetryAt, until);
+    if (!wasCooling) {
+      raw.error('[BotLog] Persistência de logs temporariamente suspensa:',
+        isMongoQuotaError(error) ? 'quota de armazenamento MongoDB atingida' : redactLogMessage(error?.message || error));
+    }
+  }
 
   function persistLog(level, args) {
     try {
       if (mongoose?.connection?.readyState !== 1 || !BotLog?.create) return false;
+      if (pendingWrites >= MAX_PENDING_LOGS || now().getTime() < storageRetryAt) return false;
 
       const mensagem = redactLogMessage(
         serializeLogArguments(args).slice(0, maxMessageLength)
       );
+      if (isConsoleOnlyDiagnostic(level, mensagem)) return false;
       const prefixo = mensagem.startsWith('[')
         ? mensagem.split(']')[0].slice(1, 33)
         : '';
@@ -149,16 +178,24 @@ function createBotLogger({
             ? 'cmd'
             : 'info';
 
-      const result = BotLog.create({
-        tipo,
-        mensagem,
-        comando: ehComando ? mensagem.slice(0, 180) : null,
-        origem: prefixo || 'bot',
-        timestamp: now(),
-      });
+      pendingWrites++;
+      let result;
+      try {
+        result = BotLog.create({
+          tipo,
+          mensagem,
+          comando: ehComando ? mensagem.slice(0, 180) : null,
+          origem: prefixo || 'bot',
+          timestamp: now(),
+        });
+      } catch (error) {
+        pendingWrites--;
+        reportPersistenceFailure(error);
+        return false;
+      }
 
-      Promise.resolve(result).catch(error => {
-        raw.error('[BotLog] Falha ao persistir registro:', error?.message || error);
+      Promise.resolve(result).catch(reportPersistenceFailure).finally(() => {
+        pendingWrites--;
       });
       return true;
     } catch (error) {

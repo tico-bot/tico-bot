@@ -77,3 +77,18 @@ test('continua aguardando mesmo quando a consulta de diagnóstico falha', async 
   assert.equal(attempts, 2);
   assert.equal(errors, 1);
 });
+
+test('quota bloqueada aguarda um minuto sem simular disputa por lock', async () => {
+  let attempts = 0;
+  const waits = [], errors = [], messages = [];
+  assert.equal(await acquireLockWithRetry({
+    acquireLock: async () => { if (++attempts === 1) throw new Error('you are over your space quota'); return true; },
+    getLockInfo: async () => { throw new Error('não deveria consultar lock'); },
+    wait: async ms => waits.push(ms),
+    log: (...args) => messages.push(args),
+    logError: (...args) => errors.push(args.join(' ')),
+  }), true);
+  assert.deepEqual(waits, [60000]);
+  assert.equal(messages.length, 0);
+  assert.match(errors[0], /MongoDB sem espaço/);
+});

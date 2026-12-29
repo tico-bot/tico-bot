@@ -89,9 +89,11 @@ async function acquireLock() {
     owned = true;
     lastOkAt = Date.now();
     return true;
-  } catch {
-    // E11000 duplicate key: já existe e está com heartbeat vivo — outro processo tem o lock.
-    return false;
+  } catch (error) {
+    // Só uma colisão de chave significa que outro processo criou o lock.
+    // Quota, permissões e falhas de rede precisam chegar ao diagnóstico.
+    if (error?.code === 11000) return false;
+    throw error;
   }
 }
 

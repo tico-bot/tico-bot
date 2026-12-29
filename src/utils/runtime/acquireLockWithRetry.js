@@ -1,5 +1,7 @@
 'use strict';
 
+const { isMongoQuotaError } = require('./mongo-storage-errors');
+
 /**
  * Mantém a instância nova aguardando o lock até a instância antiga encerrar.
  * O Render pode manter a versão antiga ativa por cerca de 60s após a nova
@@ -21,7 +23,17 @@ async function acquireLockWithRetry({
     try {
       if (await acquireLock()) return true;
     } catch (err) {
+      // Uma quota bloqueada não é uma disputa por sessão. Aguarde sem
+      // insistir em gravações e sem iniciar o WhatsApp sem exclusividade.
+      if (isMongoQuotaError(err)) {
+        const quotaDelay = Math.max(delayMs, 60_000);
+        logError('⚠️ MongoDB sem espaço: gravações bloqueadas; WhatsApp aguarda liberação de quota.');
+        await wait(quotaDelay);
+        continue;
+      }
       logError('⚠️ Erro ao tentar adquirir o lock do WhatsApp:', err?.message || err);
+      await wait(delayMs);
+      continue;
     }
 
     let ownerDescription = '';
