@@ -3,8 +3,7 @@
 const { evaluateParticipantResults } = require('../../utils/groups/participant-operation-result');
 
 const GrupoConfig = require('../../models/GrupoConfig');
-const Usuario = require('../../models/Usuario');
-const { getAlternateSenderJids, normalizarJidUsuario } = require('../../utils/identity');
+const { getAlternateSenderJids, normalizarJidUsuario, resolveUsuarioInfo } = require('../../utils/identity');
 const { normalizeJidBase, isBotJid } = require('./helpers');
 const { formatarCartaoTicoOrnamentado } = require('../../utils/mensagens');
 const { verificarPermissaoGestaoFigurinhas } = require('./figurinha-permissoes');
@@ -15,7 +14,7 @@ const MODOS = Object.freeze({
   ADVERTENCIA: 'advertencia',
   BANIMENTO: 'banimento',
 });
-const LIMITE_ADVERTENCIAS = 3;
+const { LIMITE_ADVERTENCIAS, registrarAdvertenciaGrupo, limparAdvertenciasGrupo, enviarAdvertenciaGrupo, enviarResultadoLimiteAdvertencias } = require('./moderacao/advertencias');
 
 function formatarCartao(titulo, linhas) {
   return formatarCartaoTicoOrnamentado(titulo, linhas);
@@ -228,14 +227,17 @@ async function aplicarConsequenciaFigurinha(sock, msg, idGrupo, { mensagemRemovi
     }
   }
 
-  const groupKey = idGrupo.replace(/\./g, '_');
   try {
-    const usuario = await Usuario.findOneAndUpdate(
-      { idWhatsApp: autor.jidBanco },
-      { $inc: { ['warnings.' + groupKey]: 1 } },
-      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
-    );
-    const atual = Number(usuario?.warnings?.get?.(groupKey) ?? usuario?.warnings?.[groupKey] ?? 0);
+    // Use o mesmo registro de usuário consultado pelo /reportar, em vez
+    // de sempre gravar no PN mesmo quando o cadastro existente é LID.
+    const identidade = await resolveUsuarioInfo(autor.jidBanco, sock);
+    const ids = new Set([autor.jidBanco, identidade.resolvedJid, identidade.pnJid, identidade.lidJid]
+      .map(normalizarJidUsuario).filter(Boolean));
+    const armazenado = normalizarJidUsuario(identidade.userData?.idWhatsApp);
+    const idRegistro = armazenado && ids.has(armazenado)
+      ? armazenado
+      : identidade.resolvedJid || autor.jidBanco;
+    const atual = await registrarAdvertenciaGrupo(idGrupo, idRegistro);
 
     if (atual >= LIMITE_ADVERTENCIAS) {
       let removido = false;
@@ -244,38 +246,32 @@ async function aplicarConsequenciaFigurinha(sock, msg, idGrupo, { mensagemRemovi
       } catch (error) {
         console.error('[FigurinhasBanidas] Falha na remoção após três advertências:', error?.message || error);
       }
+      let advertenciasLimpas = true;
       if (removido) {
-        await Usuario.updateOne(
-          { idWhatsApp: autor.jidBanco },
-          { $unset: { ['warnings.' + groupKey]: '' } },
-        );
+        try {
+          await limparAdvertenciasGrupo(idGrupo, idRegistro);
+        } catch (error) {
+          advertenciasLimpas = false;
+          console.error('[FigurinhasBanidas] Remoção confirmada, mas a limpeza das advertências falhou:', error?.message || error);
+        }
       }
-      await notificarRemocao(
-        sock, msg, idGrupo, autor,
-        removido ? '🚫 LIMITE DE ADVERTÊNCIAS ATINGIDO' : '⚠️ LIMITE DE ADVERTÊNCIAS ATINGIDO',
-        'Motivo: acumular *' + LIMITE_ADVERTENCIAS + ' advertências no grupo*, incluindo o envio de figurinhas bloqueadas.',
-        removido,
-      );
+      const nome = autor.nome || '@' + autor.base;
+      await enviarResultadoLimiteAdvertencias(sock, idGrupo, autor.autorOriginal, nome, {
+        removido, advertenciasLimpas, msg,
+        detalheFalha: 'Verifique se o Tico é administrador do grupo.',
+        motivoExtra: 'Motivo adicional: envio de figurinha bloqueada neste grupo.',
+      }).catch(error => console.warn('[FigurinhasBanidas] Falha ao enviar resultado:', error?.message || error));
+
       if (detalheFalhaMensagem) {
         await enviarCartao(sock, idGrupo, '⚠️ MENSAGEM NÃO REMOVIDA', [detalheFalhaMensagem]);
       }
       return { modo, advertencias: atual, removido };
     }
 
-    const restantes = LIMITE_ADVERTENCIAS - atual;
-    const nome = autor.nome || (autor.base ? '@' + autor.base : 'Participante');
-    const linhas = [
-      'Participante: *' + nome + '*.',
-      'Advertências acumuladas no grupo: *' + atual + '/' + LIMITE_ADVERTENCIAS + '*.',
-      'Mais *' + restantes + '* para a remoção do grupo.',
-      'A figurinha foi bloqueada neste grupo.',
-    ];
-    if (detalheFalhaMensagem) linhas.push(detalheFalhaMensagem);
-    await enviarCartao(
-      sock, idGrupo, atual === 1 ? '⚠️ PRIMEIRA ADVERTÊNCIA' : '⚠️ SEGUNDA ADVERTÊNCIA',
-      linhas,
-      { quoted: msg, mentions: autor.autorOriginal ? [autor.autorOriginal] : [] },
-    );
+    await enviarAdvertenciaGrupo(sock, idGrupo, autor.autorOriginal, atual, [
+      'Motivo: figurinha bloqueada.',
+      detalheFalhaMensagem,
+    ]).catch(error => console.warn('[FigurinhasBanidas] Advertência registrada, mas o aviso falhou:', error?.message || error));
     return { modo, advertencias: atual, removido: false };
   } catch (error) {
     console.error('[FigurinhasBanidas] Falha ao registar advertência:', error?.message || error);

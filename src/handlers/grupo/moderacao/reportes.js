@@ -17,6 +17,7 @@ const {
   registrarResultadoModeracao,
   enviarAjudaModeracao,
 } = require('./acesso');
+const { LIMITE_ADVERTENCIAS, registrarAdvertenciaGrupo, limparAdvertenciasGrupo, enviarAdvertenciaGrupo, enviarResultadoLimiteAdvertencias } = require('./advertencias');
 const { avaliarResultadoRemocao, descreverFalhaRemocao } = require('./resultados');
 const { verifiedAliasesByTarget } = require('../../../utils/groups/participant-operation-result');
 
@@ -61,7 +62,6 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
     : (resolvedStoredJid && verifiedTargetIds.has(resolvedStoredJid)
       ? resolvedStoredJid
       : reportedJidRaw || resolvedJid);
-  const reportedBase = normalizeJidBase(reportedJid);
 
   const { senderBases } = getSenderIdentity(msg);
   if (senderBases.has(normalizarJidUsuario(reportedJid))) {
@@ -72,23 +72,14 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
     await sock.sendMessage(jid, { text: '🤖 Não é possível reportar o bot.' }, { quoted: msg }); return;
   }
 
-  // ─── Incrementa advertência no MongoDB ───────────────────────
-  const groupKey = jid.replace(/\./g, '_');
-
-  const usuario = await Usuario.findOneAndUpdate(
-    { idWhatsApp: reportedJid },
-    { $inc: { [`warnings.${groupKey}`]: 1 } },
-    { upsert: true, returnDocument: 'after' },
-  );
-
-  const current = usuario?.warnings?.get?.(groupKey) ?? usuario?.warnings?.[groupKey] ?? 0;
+  const current = await registrarAdvertenciaGrupo(jid, reportedJid);
   await registrarResultadoModeracao(
     sock, msg, jid, 'reportar', 'individual', 'sucesso',
     'advertencia-adicionada-ao-registo-do-grupo', [reportedJid], content,
   );
   const nome    = await resolveDisplayName(reportedJid, sock, contactNames, { candidateJids: getContextTargetJids(content) });
 
-  if (current >= 3) {
+  if (current >= LIMITE_ADVERTENCIAS) {
     let detalheFalha = 'O WhatsApp não confirmou a remoção. O Tico Bot precisa ser administrador do grupo para remover participantes.';
     try {
       let aliases = new Map();
@@ -118,22 +109,14 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
 
       let advertenciasLimpas = true;
       try {
-        await Usuario.updateOne(
-          { idWhatsApp: reportedJid },
-          { $unset: { [`warnings.${groupKey}`]: '' } },
-        );
+        await limparAdvertenciasGrupo(jid, reportedJid);
       } catch (error) {
         advertenciasLimpas = false;
         console.error('[handleReportar] Remoção confirmada, mas não foi possível limpar advertências:', error?.message || error);
       }
 
-      await enviarMensagemSemCartao(sock, jid, {
-        text: formatarCartaoModeracaoCompacto('🚫 PARTICIPANTE REMOVIDO', [
-          `👤 *${nome}* foi removido(a)!`,
-          '_Motivo: 3 advertências acumuladas. Mereceu!_ 👋',
-          ...(!advertenciasLimpas ? ['A remoção foi confirmada, mas a limpeza das advertências está pendente.'] : []),
-        ]),
-        mentions: [reportedJid],
+      await enviarResultadoLimiteAdvertencias(sock, jid, reportedJid, nome, {
+        removido: true, advertenciasLimpas,
       }).catch(error => console.warn('[handleReportar] Remoção confirmada, mas o aviso falhou:', error?.message || error));
     } catch (err) {
       await registrarResultadoModeracao(
@@ -141,27 +124,12 @@ async function handleReportar(sock, msg, content, jid, contactNames, botJid) {
         'erro-ao-remover-participante-apos-tres-advertencias', [reportedJid], content,
       );
       console.error('[handleReportar] Erro ao remover:', err.message);
-      await enviarMensagemSemCartao(sock, jid, {
-        text: formatarCartaoModeracaoCompacto('⚠️ FALHA NA REMOÇÃO', [
-          `*${nome}* chegou a 3 advertências, mas não consegui removê-lo(a).`,
-          'As advertências permanecem registradas. ' + detalheFalha,
-        ]),
-        mentions: [reportedJid],
-      }, { quoted: msg });
+      await enviarResultadoLimiteAdvertencias(sock, jid, reportedJid, nome, {
+        removido: false, detalheFalha, msg,
+      });
     }
   } else {
-    const remaining  = 3 - current;
-    const nivelEmoji = current === 1 ? '🟡' : '🟠';
-    const nivelLabel = current === 1 ? 'PRIMEIRA' : 'SEGUNDA';
-    await enviarMensagemSemCartao(sock, jid, {
-      text: formatarCartaoModeracaoCompacto(`⚠️ ${nivelLabel} ADVERTÊNCIA`, [
-        `👤 Usuário: *@${reportedBase}*`,
-        `${nivelEmoji} Advertências: *${current}/3*`,
-        `⏳ Mais *${remaining}* para ser removido!`,
-        '_Respeite as regras do grupo!_ 📜',
-      ]),
-      mentions: [reportedJid],
-    });
+    await enviarAdvertenciaGrupo(sock, jid, reportedJid, current);
   }
 }
 

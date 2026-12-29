@@ -319,3 +319,48 @@ test('status 403 ou confirmação de outro participante não apaga a terceira ad
   }
   assert.equal(limpezas, 0);
 });
+
+
+test('reportar e figurinha bloqueada compartilham a sequência de advertências do grupo', async t => {
+  const GrupoConfig = require('../../../src/models/GrupoConfig');
+  const { aplicarConsequenciaFigurinha } = require('../../../src/handlers/grupo/figurinha-consequencia');
+  let total = 0;
+  let removido = 0;
+  mockModels(t, {
+    findOne: () => ({ idWhatsApp: target, warnings: { [groupKey]: total } }),
+    findOneAndUpdate: async (filter, update) => {
+      assert.equal(filter.idWhatsApp, target);
+      total += update.$inc['warnings.' + groupKey];
+      return { warnings: { [groupKey]: total } };
+    },
+    updateOne: async (filter, update) => {
+      assert.equal(filter.idWhatsApp, target);
+      assert.deepEqual(update, { $unset: { ['warnings.' + groupKey]: '' } });
+      total = 0;
+      return { modifiedCount: 1 };
+    },
+  });
+  const originalConfig = GrupoConfig.findOne;
+  GrupoConfig.findOne = () => ({ select() { return this; }, lean: async () => null });
+  t.after(() => { GrupoConfig.findOne = originalConfig; });
+  const h = makeHarness({ command: '/reportar @5511999999999' });
+  h.sock.groupParticipantsUpdate = async (_jid, targets) => {
+    removido++;
+    return targets.map(id => ({ jid: id, status: '200' }));
+  };
+
+  await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
+  assert.equal(total, 1);
+  assertCabecalhoModeracao(h.replies.at(-1).text, '⚠️ PRIMEIRA ADVERTÊNCIA');
+  const sticker = { key: { remoteJid: group, participant: target, id: 'sticker-1' }, pushName: 'Teste' };
+  const resultado = await aplicarConsequenciaFigurinha(h.sock, sticker, group);
+  assert.equal(resultado.advertencias, 2);
+  assert.equal(total, 2);
+  assert.equal(removido, 0);
+  assertCabecalhoModeracao(h.replies.at(-1).text, '⚠️ SEGUNDA ADVERTÊNCIA');
+  assert.match(normalizarTextoFormatado(h.replies.at(-1).text), /2\/3/u);
+  await handleReportar(h.sock, h.msg, h.content, group, {}, bot);
+  assert.equal(removido, 1);
+  assert.equal(total, 0);
+  assertCabecalhoModeracao(h.replies.at(-1).text, '🚫 PARTICIPANTE REMOVIDO');
+});

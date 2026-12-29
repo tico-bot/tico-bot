@@ -4,6 +4,9 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const GrupoConfig = require('../../../src/models/GrupoConfig');
 const Usuario = require('../../../src/models/Usuario');
+const LidMapping = require('../../../src/models/LidMapping');
+const { assertLinhaCompacta } = require('../../helpers/cabecalho-cartao');
+const { normalizarTextoFormatado } = require('../../helpers/texto-formatado');
 const {
   MODOS,
   obterModoConsequencia,
@@ -23,11 +26,15 @@ const BOT = '5511777777777@s.whatsapp.net';
 function mockarBanco() {
   const configs = new Map();
   const warnings = new Map();
+  const mappings = [];
   const originais = {
     configFindOne: GrupoConfig.findOne,
     configFindOneAndUpdate: GrupoConfig.findOneAndUpdate,
     usuarioFindOneAndUpdate: Usuario.findOneAndUpdate,
     usuarioUpdateOne: Usuario.updateOne,
+    usuarioFindOne: Usuario.findOne,
+    lidFind: LidMapping.find,
+    lidFindOne: LidMapping.findOne,
   };
 
   GrupoConfig.findOne = filtro => ({
@@ -44,6 +51,13 @@ function mockarBanco() {
     configs.set(filtro.idGrupo, atual);
     return atual;
   };
+  LidMapping.find = () => ({ select() { return this; }, lean: async () => mappings });
+  LidMapping.findOne = () => ({ lean: async () => null });
+  Usuario.findOne = filtro => ({ lean: async () => {
+    const ids = (filtro.$or || [filtro]).map(condition => condition.idWhatsApp).filter(Boolean);
+    const id = ids.find(candidate => warnings.has(candidate));
+    return id ? { idWhatsApp: id, warnings: warnings.get(id) } : null;
+  } });
   Usuario.findOneAndUpdate = async (filtro, update) => {
     const atual = warnings.get(filtro.idWhatsApp) || {};
     const campo = Object.keys(update.$inc || {})[0];
@@ -64,11 +78,15 @@ function mockarBanco() {
   return {
     configs,
     warnings,
+    mappings,
     restaurar() {
       GrupoConfig.findOne = originais.configFindOne;
       GrupoConfig.findOneAndUpdate = originais.configFindOneAndUpdate;
       Usuario.findOneAndUpdate = originais.usuarioFindOneAndUpdate;
       Usuario.updateOne = originais.usuarioUpdateOne;
+      Usuario.findOne = originais.usuarioFindOne;
+      LidMapping.find = originais.lidFind;
+      LidMapping.findOne = originais.lidFindOne;
     },
   };
 }
@@ -233,7 +251,8 @@ test('modo de advertência incrementa a contagem por grupo sem remover na primei
   assert.equal(resultado.advertencias, 1);
   assert.equal(h.remocoes.length, 0);
   assert.equal(banco.warnings.get(MEMBRO)[chave], 1);
-  assert.match(h.mensagens.at(-1).payload.text, /PRIMEIRA ADVERTÊNCIA/u);
+  assertLinhaCompacta(h.mensagens.at(-1).payload.text, '┏━ ⚠️ PRIMEIRA ADVERTÊNCIA ━┓');
+  assert.match(h.mensagens.at(-1).payload.text, /1\/3/u);
 });
 
 test('terceira advertência remove o participante e limpa apenas o contador daquele grupo', async t => {
@@ -251,7 +270,7 @@ test('terceira advertência remove o participante e limpa apenas o contador daqu
   assert.deepEqual(h.remocoes, [{ jid: GRUPO_A, participantes: [MEMBRO], acao: 'remove' }]);
   assert.equal(banco.warnings.get(MEMBRO)[chaveA], undefined);
   assert.equal(banco.warnings.get(MEMBRO)[chaveB], 1);
-  assert.match(h.mensagens.at(-1).payload.text, /LIMITE DE ADVERTÊNCIAS ATINGIDO/u);
+  assertLinhaCompacta(h.mensagens.at(-1).payload.text, '┏━ 🚫 PARTICIPANTE REMOVIDO ━┓');
 });
 
 test('se o WhatsApp recusar a remoção na terceira advertência, mantém o contador', async t => {
@@ -293,4 +312,34 @@ test('banimento imediato só é confirmado quando o WhatsApp retorna sucesso', a
 
   assert.equal(resultado.removido, false);
   assert.match(h.mensagens.at(-1).payload.text, /FALHA NO BANIMENTO/u);
+});
+
+
+test('figurinha usa o contador do /reportar e seu modelo compacto na segunda advertência', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  const h = criarContexto({ remetente: MEMBRO, admin: false });
+  const chave = GRUPO_A.replace(/\./g, '_');
+  banco.warnings.set(MEMBRO, { [chave]: 1 });
+  const resultado = await aplicarConsequenciaFigurinha(h.sock, h.msg, GRUPO_A);
+  assert.equal(resultado.advertencias, 2);
+  assert.equal(banco.warnings.get(MEMBRO)[chave], 2);
+  assertLinhaCompacta(h.mensagens.at(-1).payload.text, '┏━ ⚠️ SEGUNDA ADVERTÊNCIA ━┓');
+  assert.match(h.mensagens.at(-1).payload.text, /2\/3/u);
+  assert.match(normalizarTextoFormatado(h.mensagens.at(-1).payload.text), /figurinha bloqueada/u);
+});
+
+
+test('figurinha em PN reaproveita a advertência de cadastro LID resolvido pelo identificador central', async t => {
+  const banco = mockarBanco();
+  t.after(banco.restaurar);
+  const lid = '123456789012346@lid';
+  const chave = GRUPO_A.replace(/\./g, '_');
+  banco.mappings.push({ lid, pn: MEMBRO, source: 'group_metadata' });
+  banco.warnings.set(lid, { [chave]: 1 });
+  const h = criarContexto({ remetente: MEMBRO, admin: false });
+  const resultado = await aplicarConsequenciaFigurinha(h.sock, h.msg, GRUPO_A);
+  assert.equal(resultado.advertencias, 2);
+  assert.equal(banco.warnings.get(lid)[chave], 2);
+  assert.equal(banco.warnings.has(MEMBRO), false);
 });
