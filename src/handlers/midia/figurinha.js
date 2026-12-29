@@ -1052,7 +1052,7 @@ async function handleEstourar(sock, msg, content, jid) {
 
   if (!ok || !fs.existsSync(outPath)) {
     cleanup();
-    await sock.sendMessage(jid, { text: '❌ Erro ao processar o áudio com FFmpeg.' }, { quoted: msg });
+    await sock.sendMessage(jid, { text: '❌ Não foi possível processar o áudio. Tente novamente.' }, { quoted: msg });
     await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } });
     return;
   }

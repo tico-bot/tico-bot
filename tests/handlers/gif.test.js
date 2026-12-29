@@ -154,3 +154,20 @@ test('/gif explica a utilização quando não há vídeo', async () => {
   assert.match(context.enviados[0][1].text, /COMO USAR O \/GIF/);
   assert.match(context.enviados[0][1].text, /responda ao vídeo/i);
 });
+
+test('/gif não expõe falhas internas e preserva orientações de validação', async () => {
+  const { MediaInputError } = require('../../src/services/tico-media/whatsapp-media');
+  for (const [failure, expected] of [
+    [new Error('FFmpeg command failed C:/internal/secret.tmp'), 'Verifique o vídeo e tente novamente.'],
+    [new MediaInputError('O vídeo ultrapassa o limite de 64 MB.'), 'O vídeo ultrapassa o limite de 64 MB.'],
+  ]) {
+    const context = criarContexto({videoMessage:{mimetype:'video/mp4',seconds:3}});
+    await handleGif(context.sock, context.msg, context.content, GROUP, {
+      downloadMediaMessage: async()=>Buffer.from('video-input'),
+      convertVideoToGifPlayback: async()=>{throw failure;},
+    });
+    const reply=context.enviados.find(item=>item[1]?.text)?.[1].text;
+    assert.ok(reply.includes(expected));
+    assert.doesNotMatch(reply,/FFmpeg|secret\.tmp/);
+  }
+});

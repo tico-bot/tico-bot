@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
-const { downloadWhatsappMedia, withVideoConversion, MAX_MEDIA_BYTES } = require('../../services/tico-media/whatsapp-media');
+const { downloadWhatsappMedia, withVideoConversion, MAX_MEDIA_BYTES, MediaInputError } = require('../../services/tico-media/whatsapp-media');
 const { getGroupPrefix } = require('../../utils/config/prefixos');
 const { VIDEO_INPUT_MAX_SECONDS } = require('../../services/tico-media/video-policy');
 const { unwrapMessageContent } = require('../../utils/messaging/message-content');
@@ -145,7 +145,7 @@ async function readDuration(inputPath, durationHint = 0) {
 
   const hinted = Number(durationHint);
   if (Number.isFinite(hinted) && hinted > 0) return hinted;
-  throw new Error('Não consegui identificar a duração do vídeo. Envie um vídeo MP4 ou WebM normal.');
+  throw new MediaInputError('Não consegui identificar a duração do vídeo. Envie um vídeo MP4 ou WebM normal.');
 }
 
 function buildConversionArgs(inputPath, outputPath, { size, fps, quality }) {
@@ -171,10 +171,10 @@ function buildConversionArgs(inputPath, outputPath, { size, fps, quality }) {
 
 async function convertVideoToGifPlayback(buffer, extension, durationHint = 0) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 100) {
-    throw new Error('O vídeo recebido está vazio ou inválido.');
+    throw new MediaInputError('O vídeo recebido está vazio ou inválido.');
   }
   if (buffer.length > MAX_INPUT_BYTES) {
-    throw new Error('O vídeo ultrapassa o limite de 64 MB para conversão.');
+    throw new MediaInputError('O vídeo ultrapassa o limite de 64 MB para conversão.');
   }
 
   const ffmpeg = getFfmpegPath();
@@ -186,7 +186,7 @@ async function convertVideoToGifPlayback(buffer, extension, durationHint = 0) {
     fs.writeFileSync(inputPath, buffer);
     const duration = await readDuration(inputPath, durationHint);
     if (duration > MAX_DURATION_SECONDS + 0.25) {
-      throw new Error('O vídeo tem ' + Math.ceil(duration) + ' segundos. O limite do /gif é ' + MAX_DURATION_SECONDS + ' segundos.');
+      throw new MediaInputError('O vídeo tem ' + Math.ceil(duration) + ' segundos. O limite do /gif é ' + MAX_DURATION_SECONDS + ' segundos.');
     }
 
     const profiles = [
@@ -208,7 +208,7 @@ async function convertVideoToGifPlayback(buffer, extension, durationHint = 0) {
     }
 
     if (fs.existsSync(outputPath) && fs.statSync(outputPath).size > MAX_OUTPUT_BYTES) {
-      throw new Error('O GIF ficou acima de 16 MB mesmo após a compressão. Envie um vídeo mais curto ou com resolução menor.');
+      throw new MediaInputError('O GIF ficou acima de 16 MB mesmo após a compressão. Envie um vídeo mais curto ou com resolução menor.');
     }
     throw new Error('O FFmpeg não conseguiu gerar a animação. Tente outro vídeo.');
   } finally {
@@ -268,7 +268,7 @@ async function handleGif(sock, msg, content, jid, dependencies = {}) {
   } catch (error) {
     console.error('[gif] Falha ao converter vídeo:', error.message);
     await sock.sendMessage(jid, {
-      text: '❌ *NÃO CONSEGUI CRIAR O GIF*\n' + (error.message || 'Verifique o vídeo e tente novamente.'),
+      text: '❌ *NÃO CONSEGUI CRIAR O GIF*\n' + (error instanceof MediaInputError ? error.message : 'Verifique o vídeo e tente novamente.'),
     }, { quoted: msg });
     await sock.sendMessage(jid, { react: { text: '❌', key: msg.key } }).catch(() => {});
   }

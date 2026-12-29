@@ -263,7 +263,7 @@ function criarRouterMinas({
             },
           );
           return res.status(503).json({
-            error: 'O MongoDB do Tico precisa operar como replica set para garantir débitos e saques atômicos. Nenhum saldo foi alterado.',
+            error: 'Não foi possível iniciar a partida com segurança. Nenhum saldo foi alterado.',
             pendente: false,
           });
         }
