@@ -232,6 +232,7 @@ const auditoriaAntiLinkSchema = new Schema({
     enum: ['tico-principal', 'sentinela'],
     default: null,
   },
+  sentinelaId:{type:String,enum:[null,'sentinela-1','sentinela-2'],default:null},
   acao: {
     type: String,
     enum: [
@@ -271,6 +272,7 @@ const auditoriaAntiLinkSchema = new Schema({
 // A Sentinela observa e encaminha. O esquema impede que um evento atribua
 // a ela qualquer consequência de moderação.
 auditoriaAntiLinkSchema.pre('validate', function validarPapelDaSentinela() {
+  if(this.sentinelaId&&this.origemSocket!=='sentinela')this.invalidate('sentinelaId','Identificador de observadora exige origem Sentinela.');
   if (this.ator !== 'sentinela') return;
 
   const acoesObservadoras = new Set([

@@ -40,3 +40,4 @@ A documentação do Tico Bot está separada por área para facilitar a manutenç
 ## Arquivo histórico
 
 - [Nota antiga sobre fixação de perfil](archive/README_FIXAR_PERFIL.md) — registo histórico preservado; não é uma especificação técnica vigente.
+- [Segunda Sentinela — preparação e ativação controlada](security/tico-sentinela-dupla.md) — namespaces independentes, proteção contra duplicidade e procedimento de pareamento autorizado.

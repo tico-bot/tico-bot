@@ -1,43 +1,65 @@
 'use strict';
 const {communityGames}=require('../../services/tico-community-games');
-const {GAMES}=require('../../config/tico-community-games');
 const {GroupPanelError,validGroupId}=require('../../services/tico-group-panel-access');
-const {formatarCartaoTicoOrnamentado}=require('../../services/tico-messages/formatting');
-const {compactarCabecalhoCartaoTico}=require('../../services/tico-messages/formatting');
-const commandName=kind=>kind==='historia'?'historiacoletiva':kind;
-function help(kind,P){
- const c=P+commandName(kind);
- return [c+' criar — abre partida',c+' entrar <código>',c+' iniciar <código>',c+' responder <código> <rodada> <resposta>',c+' avançar <código> <rodada> — quando todos responderem ou após o prazo',c+' sair <código>',c+' cancelar <código> confirmar','Sem apostar ou ganhar Prata.'];
-}
-function gameLines(kind,result,P){
- const c=P+commandName(kind),g=result.game,lines=result.message?[result.message]:[];
- if(!g)return [...lines,'Nenhuma partida disponível.',...help(kind,P)];
- if(g.kind!==kind)return [...lines,'Partida do grupo: '+GAMES[g.kind].title,'Use '+P+commandName(g.kind)+' para consultar.'];
- const status={lobby:'Aguardando participantes',playing:'Em andamento',finished:'Concluída',cancelled:'Cancelada',expired:'Expirada'};
- lines.push(status[g.status], 'Código: *'+g.code+'*','Participantes: '+g.count+' · Rodada '+g.round+'/'+g.total);
- if(g.status==='lobby'||g.status==='playing')lines.push('Tempo restante: '+g.remaining+' s');
- if(g.results.length)lines.push('',...g.results.slice(-3));
- if(g.status==='lobby')lines.push('',c+' entrar '+g.code,c+' iniciar '+g.code);
- if(g.status==='playing'){
-  const syntax={stop:'animal | fruta | objeto',torneio:'A/B/C/D',historia:'1/2/3',cacapalavras:'PALAVRA linha coluna linha coluna',sudoku:'linha coluna número'};
-  if(['stop','torneio','historia'].includes(kind))lines.push('Respostas: '+g.answeredCount+'/'+g.count);
-  if(['stop','torneio'].includes(kind))lines.push('Envie sua resposta no privado do Tico.');
-  lines.push('',...g.lines,'',c+' responder '+g.code+' '+g.round+' '+syntax[kind],c+' avançar '+g.code+' '+g.round);
- }
- if(g.status!=='lobby'&&g.rank.length)lines.push('','PLACAR',...g.rank.map(x=>x.rank+'. '+x.name+' · '+x.points+' pts'));
- if(g.status==='cancelled'||g.status==='finished'||g.status==='expired')lines.push('',c+' criar');
- return lines;
-}
-async function handleCommunityGame(sock,msg,jid,sender,kind,caption,P,{service=communityGames}={}){
- const reply=(lines,board)=>sock.sendMessage(jid,{text:compactarCabecalhoCartaoTico(formatarCartaoTicoOrnamentado('🎮 '+GAMES[kind].title.toUpperCase(),lines))+(board?'\n\n'+String.fromCharCode(96).repeat(3)+'\n'+board+'\n'+String.fromCharCode(96).repeat(3):'')},{quoted:msg});
- const group=validGroupId(jid)?jid:null;
+const {sendNativeFlowMenu}=require('../../services/tico-messages/native-flow');
+const {help,gameLines,privateLines,interactions,textCard,nativeCard}=require('./community-games-view');
+const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/gu,'').toLowerCase();
+const controls=['entrar','iniciar','placar','avancar','sair','cancelar'];
+const codePattern=/^[a-f0-9]{8}$/iu;
+function parseCommand(kind,caption,group){
  const parts=String(caption||'').trim().split(/\s+/u).slice(1);
- const action=(parts.shift()||'status').normalize('NFD').replace(/[\u0300-\u036f]/gu,'').toLowerCase();
- if(action==='ajuda')return reply(help(kind,P));
- if(!group&&(action!=='responder'||!['stop','torneio','historia'].includes(kind)))return reply(['Crie e consulte partidas em um grupo.']);
- const code=['status','criar'].includes(action)?undefined:(parts.shift()||'').toLowerCase();
- const round=['responder','avancar'].includes(action)?parts.shift():undefined;
- try{const result=await service.execute({sock,group,actor:sender,kind,action,code,round,input:parts.join(' '),requestId:msg.key?.id,eventTime:msg.messageTimestamp});return reply(group?gameLines(kind,result,P):[result.message||'Resposta registrada.','Consulte a rodada no grupo.'],group&&result.game?.kind===kind?result.game.board:null);}
- catch(e){if(!(e instanceof GroupPanelError))console.warn('[Jogos comunitários]',e?.name||'Erro');return reply([e instanceof GroupPanelError?e.message:'Não foi possível consultar a partida. Tente novamente.']);}
+ const first=normalize(parts[0]);
+ if(!first)return {action:kind==='hub'?'status':group?'open':['stop','torneio','historia'].includes(kind)?'privateRound':'ajuda',...(!group&&['stop','torneio','historia'].includes(kind)?{contextual:true}:{})};
+ if(first==='ajuda')return {action:'ajuda'};
+ if(first==='status'||first==='criar'){
+  if(kind==='hub'&&first==='criar')return {action:'ajuda'};
+  parts.shift();const code=codePattern.test(parts[0]||'')?parts.shift().toLowerCase():undefined;
+  if(parts.length||first==='criar'&&code)return {action:'invalid'};
+  if(first==='status'&&!group&&['stop','torneio','historia'].includes(kind))return {action:'privateRound',code,contextual:!code};
+  return code?{action:first,code}:{action:first};
+ }
+ if(controls.includes(first)){
+  parts.shift();
+  const code=codePattern.test(parts[0]||'')?parts.shift().toLowerCase():undefined;
+  const round=first==='avancar'&&code?parts.shift():undefined;
+  if(first==='cancelar'&&(!parts.length||!code&&normalize(parts[0])==='confirmar'&&parts.length===1)){
+   // A confirmação inclui o código para não cancelar uma partida sucessora.
+   return code?{action:'confirmCancel',code}:{action:'confirmCancel'};
+  }
+  if((first==='cancelar'&&(!code||parts.join(' ')!=='confirmar'))||(first!=='cancelar'&&parts.length)||(first==='avancar'&&code&&!/^\d+$/.test(round||'')))return {action:'invalid'};
+  return {action:first,code,round,input:parts.join(' '),contextual:!code};
+ }
+ if(kind==='hub')return {action:'ajuda'};
+ if(first==='responder')parts.shift();
+ const code=codePattern.test(parts[0]||'')?parts.shift().toLowerCase():undefined;
+ const round=code&&first==='responder'?parts.shift():undefined;
+ return {action:'responder',code,round,input:parts.join(' '),contextual:!code||!round};
 }
-module.exports={handleCommunityGame,gameLines,help};
+async function handleCommunityGame(sock,msg,jid,sender,kind,caption,P,{service=communityGames,modoInterface='texto',sendMenu=sendNativeFlowMenu}={}){
+ const group=validGroupId(jid)?jid:null;
+ const parsed=parseCommand(kind,caption,group);
+ const reply=(lines,board,title=kind)=>sock.sendMessage(jid,{text:textCard(title,lines,board)},{quoted:msg});
+ if(parsed.action==='ajuda')return reply(help(kind,P));
+ if(parsed.action==='invalid')return reply(['Formato inválido. Use '+P+'jogo para consultar as ações da partida.']);
+ if(!group&&(!['responder','privateRound'].includes(parsed.action)||!['stop','torneio','historia'].includes(kind)))return reply(['Crie e consulte partidas em um grupo.']);
+ try{
+  const result=await service.execute({sock,group,actor:sender,kind,...parsed,requestId:msg.key?.id,eventTime:msg.messageTimestamp});
+  const g=result.game,privateRound=result.privateRound;
+  const lines=privateRound?privateLines(privateRound,P):group?gameLines(kind,result,P,parsed.action):[result.message||'Resposta registrada.','A rodada avança automaticamente. Consulte o grupo.'];
+  const board=group&&g&&(kind==='hub'||g.kind===kind)&&!['placar','confirmCancel'].includes(parsed.action)?g.board:null;
+  const title=privateRound?.kind||(g&&(kind==='hub'||g.kind===kind)?g.kind:kind);
+  if(modoInterface==='interativo'){
+   const native=nativeCard(title,lines,board,interactions(kind,result,parsed.action));
+   if(native){
+    const sent=await sendMenu(sock,jid,native).catch(error=>{console.warn('[Jogos comunitários] Native Flow indisponível:',error?.name||'Erro');return false;});
+    if(sent)return;
+   }
+  }
+  return reply(lines,board,title);
+ }catch(e){
+  if(!(e instanceof GroupPanelError))console.warn('[Jogos comunitários]',e?.name||'Erro');
+  const message=e instanceof GroupPanelError?e.message:'Não foi possível consultar a partida. Tente novamente.';
+  return reply([message.replaceAll('{prefixo}',P)]);
+ }
+}
+module.exports={handleCommunityGame,gameLines,help,parseCommand};

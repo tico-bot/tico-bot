@@ -20,8 +20,10 @@ function makeWordSearch(){
  return {targets:[...targets],grid:grid.map(row=>row.map(ch=>ch||String.fromCharCode(65+randomInt(26))).join('')),found:[]};
 }
 function matchWord(puzzle,input){
- const m=String(input).trim().match(/^([a-zA-ZÀ-ÿ]+)\s+([1-9])\s+([1-9])\s+([1-9])\s+([1-9])$/u);
- if(!m)fail(400,'Use PALAVRA linhaInicial colunaInicial linhaFinal colunaFinal.');
+ const short=String(input).trim().match(/^([a-zA-ZÀ-ÿ]+)\s+([A-I])([1-9])\s+([A-I])([1-9])$/iu);
+ const expanded=short?[short[1],short[2].toUpperCase().charCodeAt(0)-64,short[3],short[4].toUpperCase().charCodeAt(0)-64,short[5]].join(' '):String(input).trim();
+ const m=expanded.match(/^([a-zA-ZÀ-ÿ]+)\s+([1-9])\s+([1-9])\s+([1-9])\s+([1-9])$/u);
+ if(!m)fail(400,'Use PALAVRA A1 A3 (linha e coluna inicial e final).');
  const target=word(m[1]).toUpperCase(),[r,c,y,x]=m.slice(2).map(n=>Number(n)-1);
  if(!puzzle.targets.includes(target)||puzzle.found.includes(target))fail(409,'Palavra indisponível ou já encontrada.');
  const dr=Math.sign(y-r),dc=Math.sign(x-c),dist=Math.max(Math.abs(y-r),Math.abs(x-c));
@@ -37,8 +39,10 @@ function makeSudoku(){
  return {board:rows.map(permute),solution:solved.map(permute)};
 }
 function placeSudoku(p,input){
- const m=String(input).trim().match(/^([1-9])\s+([1-9])\s+([1-9])$/u);
- if(!m)fail(400,'Use linha coluna número, de 1 a 9.');
+ const short=String(input).trim().match(/^([A-I])([1-9])\s+([1-9])$/iu);
+ const expanded=short?[short[1].toUpperCase().charCodeAt(0)-64,short[2],short[3]].join(' '):String(input).trim();
+ const m=expanded.match(/^([1-9])\s+([1-9])\s+([1-9])$/u);
+ if(!m)fail(400,'Use B3 4 (célula e número de 1 a 9).');
  const [r,c,v]=m.slice(1).map(Number),row=p.board[r-1];
  if(row[c-1]!=='0')fail(409,'Esta célula já está preenchida.');
  if(p.solution[r-1][c-1]!==String(v))return false;
@@ -102,12 +106,20 @@ function publicRound(state){
  if(state.kind==='stop')return ['Letra: *'+round.letter+'*','Categorias: animal | fruta | objeto','Respostas do vocabulário; 10 pontos únicas, 5 repetidas.'];
  if(state.kind==='torneio')return [round.question,...round.options.map((v,i)=>'ABCD'[i]+') '+v)];
  if(state.kind==='historia')return [round.scene,...round.options.map((v,i)=>(i+1)+') '+v)];
- if(state.kind==='cacapalavras')return ['Palavras: '+round.targets.filter(x=>!round.found.includes(x)).join(', '),'Encontradas: '+round.found.length+'/'+round.targets.length];
+ if(state.kind==='cacapalavras')return ['Palavras: '+round.targets.filter(x=>!round.found.includes(x)).join(' · '),'Encontradas: '+round.found.length+'/'+round.targets.length,...(round.found.length?['✓ '+round.found.join(' · ')]:[])];
  return ['Preencha as células vazias (·).'];
 }
 function publicBoard(state){
  const r=state.rounds[state.index];if(!r||!['sudoku','cacapalavras'].includes(state.kind))return null;
  const rows=state.kind==='sudoku'?r.board:r.grid;
- return ['   1 2 3 4 5 6 7 8 9',...rows.map((v,i)=>(i+1)+'  '+[...v].map(c=>c==='0'?'·':c).join(' '))].join('\n');
+ if(state.kind==='sudoku'){
+  const grid=['   1 2 3 │4 5 6 │7 8 9'];
+  rows.forEach((v,i)=>{
+   const cells=[...v].map(c=>c==='0'?'·':c);
+   grid.push(String.fromCharCode(65+i)+'  '+[cells.slice(0,3),cells.slice(3,6),cells.slice(6,9)].map(block=>block.join(' ')).join(' │'));
+   if(i===2||i===5)grid.push('   ──────┼──────┼─────');
+  });return grid.join('\n');
+ }
+ return ['   1 2 3 4 5 6 7 8 9',...rows.map((v,i)=>String.fromCharCode(65+i)+'  '+[...v].join(' '))].join('\n');
 }
 module.exports={makeRounds,makeWordSearch,matchWord,makeSudoku,placeSudoku,stopAnswer,evaluateRound,publicRound,publicBoard};

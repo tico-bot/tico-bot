@@ -83,6 +83,7 @@ const {
   contactNames,
 } = require('./router');
 const { createTicoSentinelaRuntime, normalizePairingPhoneNumber } = require('./services/tico-sentinela');
+const {createTicoSentinelaManager}=require('./services/tico-sentinela/manager');
 const republicaScheduler = require('./handlers/republica');
 const { processarBemVindo }       = require('./handlers/grupo');
 const { shouldProcessMessageUpsert } = require('./handlers/utilidade/play-interactive');
@@ -136,13 +137,8 @@ let _instanceLockLost = false;
 let _gracefulShutdownRequested = false;
 let _instanceHeartbeatTimer = null;
 
-function isSentinelaEnabled() {
-  return TICO_INSTANCE_CONFIG.role === 'primary' &&
-    String(process.env.TICO_SENTINELA_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
-}
-
 async function startTicoSentinelaRuntime() {
-  if (!isSentinelaEnabled() || _sentinelaRuntime) return false;
+  if (TICO_INSTANCE_CONFIG.role!=='primary'||_sentinelaRuntime||_gracefulShutdownRequested||_instanceLockLost) return false;
 
   const sentinelaLogger = {
     log: (...args) => console.log(...args),
@@ -150,25 +146,28 @@ async function startTicoSentinelaRuntime() {
     error: (...args) => console.error(...args),
     baileys: pino({ level: 'error' }),
   };
-  const runtime = createTicoSentinelaRuntime({
-    makeWASocket,
-    resolveWhatsAppVersion: () => resolveWhatsAppVersion({
-      fetchBaileysVersion: fetchLatestBaileysVersion,
-      excludeVersions: [..._rejectedWaVersions],
-    }),
-    useMongoAuthState,
-    clearMongoAuthState,
-    getAdminSocket: () => _botSock,
-    processObservedMessageForFilters,
-    consultRecentGroupStatusesForInvisibleMessage,
-    groupStatusWatch,
-    antiLinkAudit,
-    antiDeleteService,
-    antiEditService,
-    pairingPhoneNumber: process.env.TICO_SENTINELA_PHONE_NUMBER,
-    Boom,
-    DisconnectReason,
-    logger: sentinelaLogger,
+  const runtime = createTicoSentinelaManager({
+    role:TICO_INSTANCE_CONFIG.role,
+    createRuntime:createTicoSentinelaRuntime,
+    logger:sentinelaLogger,
+    dependencies:{
+      makeWASocket,
+      resolveWhatsAppVersion: () => resolveWhatsAppVersion({
+        fetchBaileysVersion: fetchLatestBaileysVersion,
+        excludeVersions: [..._rejectedWaVersions],
+      }),
+      useMongoAuthState,
+      clearMongoAuthState,
+      getAdminSocket: () => _botSock,
+      processObservedMessageForFilters,
+      consultRecentGroupStatusesForInvisibleMessage,
+      groupStatusWatch,
+      antiLinkAudit,
+      antiDeleteService,
+      antiEditService,
+      Boom,
+      DisconnectReason,
+    },
   });
   _sentinelaRuntime = runtime;
   try {
@@ -181,7 +180,6 @@ async function startTicoSentinelaRuntime() {
 
 async function stopTicoSentinelaRuntime() {
   const runtime = _sentinelaRuntime;
-  _sentinelaRuntime = null;
   if (!runtime) return false;
   try {
     await runtime.stop();
@@ -189,7 +187,7 @@ async function stopTicoSentinelaRuntime() {
   } catch (error) {
     console.error('[Tico Sentinela] Falha ao encerrar a sessão observadora:', error?.message || error);
     return false;
-  }
+  }finally{if(_sentinelaRuntime===runtime)_sentinelaRuntime=null;}
 }
 
 function reportInstanceHealth(connectionStatus) {
@@ -702,6 +700,8 @@ async function startBot() {
           await agendaReminders.processDue(sock,{isCurrent:isAgendaCurrent,validateEvent:agendaEvents.validateDelivery}).catch(error=>console.warn('[Agenda] Lembretes:',error?.code||error?.name));
           await agendaPolls.expire().catch(error=>console.warn('[Agenda] Enquetes:',error?.code||error?.name));
         },30000,{runImmediately:true,initialDelayMs:0});
+        const {TICK_MS:communityGameTickMs}=require('./services/tico-scheduler/community-games');
+        ticoScheduler.scheduleInterval('community-games:'+TICO_INSTANCE_CONFIG.instanceId,()=>require('./services/tico-community-games').communityGames.tick(sock,{isCurrent:isAgendaCurrent}),communityGameTickMs,{runImmediately:true,initialDelayMs:0});
         ticoScheduler.scheduleInterval('seasons:'+TICO_INSTANCE_CONFIG.instanceId,()=>require('./services/tico-season-service').seasonLifecycle.tick(sock,{isCurrent:isAgendaCurrent}),60000,{runImmediately:true,initialDelayMs:0});
         ticoScheduler.scheduleInterval('creature-encounters:'+TICO_INSTANCE_CONFIG.instanceId,()=>{const current=_botSock;return require('./services/tico-scheduler/creature-encounters').encounters.tick(current,{isCurrent:()=>current===_botSock&&!runtimeShutdown.isShuttingDown()&&!_instanceLockLost});},60000,{initialDelayMs:30000,runImmediately:false});
         initPetScheduler(sock);

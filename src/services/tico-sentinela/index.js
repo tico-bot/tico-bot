@@ -1,15 +1,13 @@
 'use strict';
 
-const SENTINELA_AUTH_NAMESPACE = 'tico-sentinela:';
+const { OBSERVERS, observerProfile, normalizePairingPhoneNumber, phonesFromPeer } = require('./profiles');
+const { getParticipantJids }=require('../../utils/identity');
+const SENTINELA_AUTH_NAMESPACE=OBSERVERS['sentinela-1'].namespace;
+const SENTINELA_2_AUTH_NAMESPACE=OBSERVERS['sentinela-2'].namespace;
 const BASE_RECONNECT_DELAY_MS = 3_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 const { isGroupStatusPost } = require('../tico-security/message-filter-moderation');
 const { isRecentGroupStatusPost } = require('../tico-messages/upsert-policy');
-
-function normalizePairingPhoneNumber(value) {
-  const digits = String(value ?? '').replace(/\D/g, '');
-  return /^[1-9]\d{7,14}$/.test(digits) ? digits : '';
-}
 
 function createTicoSentinelaRuntime({
   makeWASocket,
@@ -24,6 +22,10 @@ function createTicoSentinelaRuntime({
   groupStatusWatch = null,
   consultRecentGroupStatusesForInvisibleMessage = null,
   pairingPhoneNumber = '',
+  observerId='sentinela-1',
+  allowPairing,
+  verifyObserverIdentity=null,
+  runObservedOnce=(_message,operation)=>operation(),
   Boom,
   DisconnectReason,
   logger = console,
@@ -39,6 +41,14 @@ function createTicoSentinelaRuntime({
     throw new TypeError('Dependências inválidas para iniciar o Tico Sentinela.');
   }
 
+  const profile=observerProfile(observerId);
+  const isSecond=observerId==='sentinela-2';
+  const normalizedPairingPhoneNumber=normalizePairingPhoneNumber(pairingPhoneNumber);
+  if(isSecond&&(!normalizedPairingPhoneNumber||typeof verifyObserverIdentity!=='function'))throw new TypeError('A Sentinela 2 exige telefone válido e verificação explícita de identidade.');
+  const pairingAllowed=isSecond?allowPairing===true:allowPairing!==false;
+  if(isSecond){const base=logger;const adapt=args=>args.map(value=>typeof value==='string'?value.replaceAll('[Tico Sentinela]','[Tico Sentinela 2]').replaceAll('TICO_SENTINELA_PHONE_NUMBER',profile.phoneEnv):value);logger={baileys:base.baileys,log:(...args)=>base.log?.(...adapt(args)),warn:(...args)=>base.warn?.(...adapt(args)),error:(...args)=>base.error?.(...adapt(args))};}
+  let identityJids=[];
+  let verifiedConnection=false;
   let socket = null;
   let disposed = false;
   let connecting = false;
@@ -66,30 +76,43 @@ function createTicoSentinelaRuntime({
 
   async function start() {
     if (disposed || connecting || socket) return false;
+    verifiedConnection=false;
     connecting = true;
     const currentGeneration = ++generation;
     try {
+      // Não abrir chaves novas enquanto ainda houver gravações da reconexão anterior.
+      while(pendingCredsSaves.size)await Promise.all([...pendingCredsSaves]);
+      if(disposed||currentGeneration!==generation)return false;
+      if(isSecond&&!verifyObserverIdentity()){logger.warn('[Tico Sentinela] Identidades distintas não confirmadas; sessão não iniciada.');return false;}
       const { state, saveCreds } = await useMongoAuthState({
-        namespace: SENTINELA_AUTH_NAMESPACE,
+        namespace: profile.namespace,
         onStorageError: (error, operation) => logger.error(
           '[Tico Sentinela] Erro ao ' + operation + ':', error?.message || error,
         ),
       });
+      if(disposed||currentGeneration!==generation)return false;
+      identityJids=getParticipantJids(state?.creds?.me);
+      const knownPhones=phonesFromPeer(state?.creds?.me);
+      if(isSecond&&knownPhones.length&&(!knownPhones.includes(normalizedPairingPhoneNumber)||!verifyObserverIdentity(identityJids))){logger.error('[Tico Sentinela] Credenciais existentes não correspondem ao número configurado; sessão preservada e não iniciada.');return false;}
+      if(isSecond&&state?.creds?.registered!==true&&!pairingAllowed){logger.warn('[Tico Sentinela] Pareamento não autorizado; sessão permanece desligada.');return false;}
       const { version, source } = await resolveWhatsAppVersion();
       if (disposed || currentGeneration !== generation) return false;
-      const normalizedPairingPhoneNumber = normalizePairingPhoneNumber(pairingPhoneNumber);
 
       const nextSocket = makeWASocket({
         version,
         auth: state,
         logger: logger.baileys || logger,
-        browser: ['Ubuntu', 'Chrome-Sentinela', '1.0.0'],
+        browser: ['Ubuntu',isSecond?'Chrome-Sentinela-2':'Chrome-Sentinela','1.0.0'],
         markOnlineOnConnect: false,
       });
       socket = nextSocket;
       let pairingCodeRequested = false;
+      let identityAccepted=!isSecond;
+      const isCurrent=()=>!disposed&&generation===currentGeneration&&socket===nextSocket;
+      const canObserve=()=>isCurrent()&&identityAccepted&&(!isSecond||verifyObserverIdentity(identityJids));
 
       const onCredsUpdate = () => {
+        if(!isCurrent())return;
         // O EventEmitter não aguarda listeners assíncronos. Mantemos cada
         // gravação pendente para que o encerramento possa aguardar o MongoDB.
         const pendingSave = Promise.resolve()
@@ -103,8 +126,9 @@ function createTicoSentinelaRuntime({
         pendingSave.then(() => pendingCredsSaves.delete(pendingSave));
       };
       const onMessagesUpsert = async ({ messages, type } = {}) => {
-        if (!Array.isArray(messages)) return;
+        if (!canObserve()||!Array.isArray(messages)) return;
         for (const message of messages) {
+          if(!canObserve())return;
           if (!message?.key?.remoteJid?.endsWith('@g.us')) continue;
 
           const adminSocket = getAdminSocket();
@@ -113,7 +137,7 @@ function createTicoSentinelaRuntime({
           const visibilityObservation = groupStatusWatch?.registerSentinelaMessage?.(message, { type });
           if (visibilityObservation?.shouldHandle && typeof consultRecentGroupStatusesForInvisibleMessage === 'function') {
             visibilityObservation.promise.then(async result => {
-              if (!result?.sentinelaOnly) return null;
+              if (!canObserve()||!result?.sentinelaOnly) return null;
               const currentAdminSocket = getAdminSocket();
               if (!currentAdminSocket?.user) return null;
               const lookupResult = await consultRecentGroupStatusesForInvisibleMessage(currentAdminSocket, message);
@@ -155,6 +179,7 @@ function createTicoSentinelaRuntime({
           // recente pode atravessar a política de processamento.
           const contextoAuditoria = antiLinkAudit?.registrarRecepcaoSocket?.({
             origemSocket: 'sentinela',
+            sentinelaId:observerId,
             tipoUpsert: type,
             message,
             elegivelPorPolitica,
@@ -181,18 +206,18 @@ function createTicoSentinelaRuntime({
             }
           }
 
-          if (!adminSocket?.user) continue;
+          if (!canObserve()||!adminSocket?.user||adminSocket!==getAdminSocket()) continue;
           try {
-            const routerResult = await processObservedMessageForFilters(adminSocket, message, {
-              antiLinkAudit,
-              auditContext: contextoAuditoria || null,
+            let executed=false;
+            const routerResult=await runObservedOnce(message,async()=>{
+              if(!canObserve()||adminSocket!==getAdminSocket())throw new Error('Sentinela desligada antes do encaminhamento.');
+              executed=true;
+              return processObservedMessageForFilters(adminSocket,message,{antiLinkAudit,auditContext:contextoAuditoria||null});
             });
             antiLinkAudit?.registrarEncaminhamento?.({
               contexto: contextoAuditoria,
               sucesso: true,
-              motivo: routerResult === false
-                ? 'roteador-concluiu-sem-indicar-acao'
-                : 'roteador-concluiu',
+              motivo: !executed?'mensagem-ja-encaminhada-por-outra-sentinela':routerResult===false?'roteador-concluiu-sem-indicar-acao':'roteador-concluiu',
             });
           } catch (error) {
             antiLinkAudit?.registrarEncaminhamento?.({
@@ -207,7 +232,7 @@ function createTicoSentinelaRuntime({
 
       const onMessagesUpdate = async updates => {
         const adminSocket = getAdminSocket();
-        if (!adminSocket?.user || !Array.isArray(updates)) return;
+        if (!canObserve()||!adminSocket?.user || !Array.isArray(updates)) return;
         try {
           await antiDeleteService?.handleMessagesUpdate?.(adminSocket, updates);
         } catch (error) {
@@ -222,7 +247,7 @@ function createTicoSentinelaRuntime({
 
       const onConnectionUpdate = async ({ connection, lastDisconnect, qr } = {}) => {
         if (currentGeneration !== generation || socket !== nextSocket) return;
-        if (qr && state?.creds?.registered !== true && !pairingCodeRequested) {
+        if (qr && state?.creds?.registered !== true && !pairingCodeRequested && pairingAllowed) {
           pairingCodeRequested = true;
           if (!normalizedPairingPhoneNumber) {
             logger.error('[Tico Sentinela] Configure TICO_SENTINELA_PHONE_NUMBER com o número secundário em formato internacional (DDI + número, apenas dígitos) para gerar o código de pareamento.');
@@ -237,7 +262,9 @@ function createTicoSentinelaRuntime({
               const codePadding = Math.max(0, 56 - highlightedCode.length);
               const codeLeftPadding = Math.floor(codePadding / 2);
               logger.log('\n\x1b[1;96m╔' + border + '╗\x1b[0m');
-              logger.log('\x1b[1;96m║' + ' '.repeat(12) + 'TICO SENTINELA — PAREAMENTO WHATSAPP' + ' '.repeat(7) + '║\x1b[0m');
+              const heading=profile.title+' — PAREAMENTO WHATSAPP';
+              const left=Math.floor(Math.max(0,56-heading.length)/2);
+              logger.log('\x1b[1;96m║'+' '.repeat(left)+heading+' '.repeat(Math.max(0,56-heading.length-left))+'║\x1b[0m');
               logger.log('\x1b[1;96m╠' + border + '╣\x1b[0m');
               logger.log('\x1b[1;97;42m' + ' '.repeat(codeLeftPadding) + highlightedCode + ' '.repeat(codePadding - codeLeftPadding) + '\x1b[0m');
               logger.log('\x1b[1;96m╚' + border + '╝\x1b[0m');
@@ -249,12 +276,24 @@ function createTicoSentinelaRuntime({
           }
         }
         if (connection === 'open') {
+          identityJids=[...new Set([...getParticipantJids(nextSocket.user),...getParticipantJids(state?.creds?.me)])];
+          if(isSecond){
+            // Não usar LID como telefone; a própria sessão precisa confirmar o PN.
+            const actual=phonesFromPeer(nextSocket.user);
+            if(!actual.includes(normalizedPairingPhoneNumber)||!verifyObserverIdentity(identityJids)){
+              logger.error('[Tico Sentinela] Identidade não confirmada ou coincidente; sessão encerrada sem limpar credenciais.');
+              await stop();return;
+            }
+            identityAccepted=true;
+          }
+          verifiedConnection=true;
           reconnectAttempt = 0;
           logger.log('[Tico Sentinela] Conectado. Sessão observadora activa; nenhum comando será processado.');
           return;
         }
         if (connection !== 'close') return;
 
+        verifiedConnection=false;
         socket = null;
         unregisterEvents?.();
         unregisterEvents = null;
@@ -300,6 +339,7 @@ function createTicoSentinelaRuntime({
   async function stop() {
     if (disposed) return false;
     disposed = true;
+    verifiedConnection=false;
     generation += 1;
     if (reconnectTimer) {
       clearTimeoutFn(reconnectTimer);
@@ -323,9 +363,10 @@ function createTicoSentinelaRuntime({
     start,
     stop,
     getSocket: () => socket,
+    getIdentityJids:()=>[...identityJids],
     isRunning: () => Boolean(socket) && !disposed,
     getStatus: () => ({
-      connected: Boolean(socket?.user),
+      connected: Boolean(socket?.user)&&(!isSecond||verifiedConnection),
       connecting,
       reconnectScheduled: Boolean(reconnectTimer),
       reconnectAttempt,
@@ -336,6 +377,7 @@ function createTicoSentinelaRuntime({
 
 module.exports = {
   SENTINELA_AUTH_NAMESPACE,
+  SENTINELA_2_AUTH_NAMESPACE,
   normalizePairingPhoneNumber,
   BASE_RECONNECT_DELAY_MS,
   MAX_RECONNECT_DELAY_MS,

@@ -139,6 +139,7 @@ function createAntiLinkAuditLogger({
         etapa,
         ator,
         origemSocket,
+        sentinelaId: origemSocket==='sentinela'?(contexto.sentinelaId||null):null,
         acao,
         resultado,
         motivo: motivo || null,
@@ -171,6 +172,7 @@ function createAntiLinkAuditLogger({
 
   function registrarRecepcaoSocket({
     origemSocket,
+    sentinelaId=null,
     tipoUpsert,
     message,
     elegivelPorPolitica = false,
@@ -184,6 +186,7 @@ function createAntiLinkAuditLogger({
     const contexto = criarContextoAuditoria(message, () => recebidoEm || now());
     if (!contexto) return null;
     contexto.origemSocket = origemSocket;
+    contexto.sentinelaId=origemSocket==='sentinela'&&['sentinela-1','sentinela-2'].includes(sentinelaId)?sentinelaId:null;
 
     const recepcao = {
       ordemRecepcaoProcesso: ++ordemRecepcaoProcesso,

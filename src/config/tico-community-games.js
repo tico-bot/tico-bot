@@ -27,5 +27,6 @@ const GAMES = Object.freeze({
  historia:{title:'História coletiva',rounds:3,seconds:60},
  torneio:{title:'Torneio de quiz',rounds:5,seconds:60},
 });
-const COMMAND_GAMES=Object.freeze({stop:'stop',cacapalavras:'cacapalavras',sudoku:'sudoku',historiacoletiva:'historia',torneio:'torneio'});
-module.exports={STOP_WORDS,WORD_SETS,STORY,GAMES,COMMAND_GAMES};
+const PRIMARY_COMMANDS=Object.freeze({stop:'stop',cacapalavras:'caca',sudoku:'sudoku',historia:'historia',torneio:'tq'});
+const COMMAND_GAMES=Object.freeze({stop:'stop',caca:'cacapalavras',cacapalavras:'cacapalavras',sudoku:'sudoku',historia:'historia',historiacoletiva:'historia',tq:'torneio',torneio:'torneio',jogo:'hub'});
+module.exports={STOP_WORDS,WORD_SETS,STORY,GAMES,COMMAND_GAMES,PRIMARY_COMMANDS};

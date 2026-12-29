@@ -77,6 +77,8 @@ function createAntiDeleteService({
   // A chave inclui o grupo porque os IDs de mensagem só são únicos dentro do chat.
   const entries = new Map();
   const groupEntries = new Map();
+  // Revogações são consumidas por ID/grupo, mesmo se uma terceira sessão reentregar o original.
+  const revokedIds=new Map();
 
   function cacheKey(groupJid, messageId) {
     return JSON.stringify([groupJid, messageId]);
@@ -100,6 +102,7 @@ function createAntiDeleteService({
     for (const [key, entry] of entries) {
       if (entry.expiresAt <= timestamp) removeEntry(key);
     }
+    for(const [key,expires] of revokedIds)if(expires<=timestamp)revokedIds.delete(key);
   }
 
   function clearGroup(groupJid) {
@@ -118,7 +121,8 @@ function createAntiDeleteService({
     const messageId = String(message.key.id).trim();
     const key = cacheKey(groupJid, messageId);
 
-    // Uma reentrega do mesmo ID substitui a entrada, sem duplicar o cache.
+    // Uma reentrega posterior à revogação nunca restaura o cache.
+    if(revokedIds.has(key))return false;
     removeEntry(key);
 
     let groupKeys = groupEntries.get(groupJid);
@@ -194,6 +198,9 @@ function createAntiDeleteService({
 
       pruneExpired();
       const key = cacheKey(groupJid, messageId);
+      if(revokedIds.has(key))continue;
+      revokedIds.set(key,now()+ttlMs);
+      while(revokedIds.size>maxTotal)revokedIds.delete(revokedIds.keys().next().value);
 
       // No evento de revogação do Baileys, key.fromMe identifica quem apagou
       // (o autor da revogação), não o autor da mensagem original.

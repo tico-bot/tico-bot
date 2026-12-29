@@ -8,5 +8,8 @@ const schema = new mongoose.Schema({
   purgeAt: { type: Date, required: true },
 }, { timestamps: true, collection: 'community_games', minimize: false });
 schema.index({'state.code':1});
+schema.index({'state.kind':1,'state.status':1,'state.players.aliases':1});
+schema.index({'state.status':1,'state.autoDueAt':1});
+schema.index({'state.notice.status':1,'state.notice.retryAt':1});
 schema.index({ purgeAt: 1 }, { expireAfterSeconds: 0 });
 module.exports = mongoose.models.CommunityGame || mongoose.model('CommunityGame', schema);

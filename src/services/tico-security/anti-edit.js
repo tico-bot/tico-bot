@@ -116,7 +116,8 @@ function createAntiEditService({
   function storeMessage(message, groupJid, text) {
     const messageId = String(message.key.id).trim();
     const key = cacheKey(groupJid, messageId);
-    removeEntry(key);
+    // Uma cópia atrasada de outra observadora não pode restaurar o texto anterior à edição.
+    if(entries.has(key))return false;
 
     let groupKeys = groupEntries.get(groupJid);
     if (!groupKeys) {

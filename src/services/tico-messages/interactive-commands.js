@@ -79,6 +79,15 @@ function commandFromButtonId(value) {
   const fazendaCultura = id.match(/^tico:fazenda:cultura:([a-z0-9]+):([12])$/);
   if (fazendaCultura) return '/lojasementes cultura ' + fazendaCultura[1] + ' ' + fazendaCultura[2];
 
+  const communityOpen=id.match(/^tico:community:open:(stop|caca|sudoku|historia|tq)$/u);
+  if(communityOpen)return '/'+communityOpen[1];
+  const communityControl=id.match(/^tico:community:(entrar|iniciar|placar|sair|cancelar|confirmar|status):([a-f0-9]{8})$/u);
+  if(communityControl)return '/jogo '+(communityControl[1]==='confirmar'?'cancelar':communityControl[1])+' '+communityControl[2]+(communityControl[1]==='confirmar'?' confirmar':'');
+  const communityAdvance=id.match(/^tico:community:avancar:([a-f0-9]{8}):([1-5])$/u);
+  if(communityAdvance)return '/jogo avancar '+communityAdvance[1]+' '+communityAdvance[2];
+  const communityVote=id.match(/^tico:community:(historia|tq):([a-f0-9]{8}):([1-5]):([1-3a-d])$/u);
+  if(communityVote&&((communityVote[1]==='historia'&&/^[1-3]$/u.test(communityVote[4]))||(communityVote[1]==='tq'&&/^[a-d]$/u.test(communityVote[4]))))return '/'+communityVote[1]+' responder '+communityVote[2]+' '+communityVote[3]+' '+communityVote[4].toUpperCase();
+
   const creaturesMenu = id.match(/^tico:criaturas:menu:(inicio|colecao|exploracao|cuidados|treino|economia|combate|comercio|liga)$/u);
   if (creaturesMenu) return '/menucriaturas' + (creaturesMenu[1] === 'inicio' ? '' : ' ' + creaturesMenu[1]);
 

@@ -3,7 +3,7 @@
 module.exports = async function dispatchDiversaoCommands(context, { getPrefix, diversaoHandler, contactNames, matchCmd, matchCmdStart }) {
   const { sock, msg, jid, content, caption, senderJid, author, cmdWord, cmd } = context;
   for (const [name, kind] of Object.entries(require('../../../config/tico-community-games').COMMAND_GAMES)) {
-    if (matchCmd(cmdWord, name)) { await require('../../../handlers/diversao/community-games').handleCommunityGame(sock,msg,jid,senderJid,kind,caption,getPrefix(jid)); return true; }
+    if (matchCmd(cmdWord, name)) { await require('../../../handlers/diversao/community-games').handleCommunityGame(sock,msg,jid,senderJid,kind,caption,getPrefix(jid),{modoInterface:context.modoInterfaceAtual}); return true; }
   }
 
   // ── JOGOS EXTRAS ──────────────────────────────────────────────

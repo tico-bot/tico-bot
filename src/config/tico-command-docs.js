@@ -364,46 +364,28 @@ demissao,demitir,pedirdemissao~~Consulta ou solicita desligamento do emprego vir
 bolsa~[solicitar/status]~Consulta ou solicita benefício virtual.~status
 ` },
   { category: "games", context: "conditional", permission: "everyone", rows: `
-stop~[ajuda/status]~Stop de três categorias com vocabulário próprio.~ajuda~everyone~group
-stop~criar~Abre uma partida de stop no grupo.~criar~everyone~group
-stop~entrar <código>~Entra na partida antes do início.~entrar abc12345~everyone~group
-stop~iniciar <código>~Inicia a partida como organizador ou administrador.~iniciar abc12345~conditional~group
-stop~responder <código> <rodada> <resposta>~Registra a resposta em conversa privada com o Tico, usando o código e a rodada do grupo.~responder abc12345 1 animal | fruta | objeto~everyone~both
-stop~avançar <código> <rodada>~Encerra a rodada após o prazo.~avançar abc12345 1~conditional~group
-stop~sair <código>~Retira participação e pontuação.~sair abc12345~everyone~group
-stop~cancelar <código> confirmar~Cancela a partida como organizador ou administrador.~cancelar abc12345 confirmar~conditional~group
-cacapalavras~[ajuda/status]~Caça-palavras em uma grade de nove por nove.~ajuda~everyone~group
-cacapalavras~criar~Abre uma partida de cacapalavras no grupo.~criar~everyone~group
-cacapalavras~entrar <código>~Entra na partida antes do início.~entrar abc12345~everyone~group
-cacapalavras~iniciar <código>~Inicia a partida como organizador ou administrador.~iniciar abc12345~conditional~group
-cacapalavras~responder <código> <rodada> <resposta>~Registra a jogada da rodada informada.~responder abc12345 1 RIO 1 1 1 3~everyone~group
-cacapalavras~avançar <código> <rodada>~Encerra a rodada após o prazo.~avançar abc12345 1~conditional~group
-cacapalavras~sair <código>~Retira participação e pontuação.~sair abc12345~everyone~group
-cacapalavras~cancelar <código> confirmar~Cancela a partida como organizador ou administrador.~cancelar abc12345 confirmar~conditional~group
-sudoku~[ajuda/status]~Sudoku cooperativo de nove por nove.~ajuda~everyone~group
-sudoku~criar~Abre uma partida de sudoku no grupo.~criar~everyone~group
-sudoku~entrar <código>~Entra na partida antes do início.~entrar abc12345~everyone~group
-sudoku~iniciar <código>~Inicia a partida como organizador ou administrador.~iniciar abc12345~conditional~group
-sudoku~responder <código> <rodada> <resposta>~Registra a jogada da rodada informada.~responder abc12345 1 1 3 4~everyone~group
-sudoku~avançar <código> <rodada>~Encerra a rodada após o prazo.~avançar abc12345 1~conditional~group
-sudoku~sair <código>~Retira participação e pontuação.~sair abc12345~everyone~group
-sudoku~cancelar <código> confirmar~Cancela a partida como organizador ou administrador.~cancelar abc12345 confirmar~conditional~group
-historiacoletiva~[ajuda/status]~Aventura coletiva com escolhas por votação.~ajuda~everyone~group
-historiacoletiva~criar~Abre uma partida de historiacoletiva no grupo.~criar~everyone~group
-historiacoletiva~entrar <código>~Entra na partida antes do início.~entrar abc12345~everyone~group
-historiacoletiva~iniciar <código>~Inicia a partida como organizador ou administrador.~iniciar abc12345~conditional~group
-historiacoletiva~responder <código> <rodada> <resposta>~Registra a resposta em conversa privada com o Tico, usando o código e a rodada do grupo.~responder abc12345 1 1~everyone~both
-historiacoletiva~avançar <código> <rodada>~Encerra a rodada após o prazo.~avançar abc12345 1~conditional~group
-historiacoletiva~sair <código>~Retira participação e pontuação.~sair abc12345~everyone~group
-historiacoletiva~cancelar <código> confirmar~Cancela a partida como organizador ou administrador.~cancelar abc12345 confirmar~conditional~group
-torneio~[ajuda/status]~Torneio de cinco perguntas do banco de quiz.~ajuda~everyone~group
-torneio~criar~Abre uma partida de torneio no grupo.~criar~everyone~group
-torneio~entrar <código>~Entra na partida antes do início.~entrar abc12345~everyone~group
-torneio~iniciar <código>~Inicia a partida como organizador ou administrador.~iniciar abc12345~conditional~group
-torneio~responder <código> <rodada> <resposta>~Registra a resposta em conversa privada com o Tico, usando o código e a rodada do grupo.~responder abc12345 1 A~everyone~both
-torneio~avançar <código> <rodada>~Encerra a rodada após o prazo.~avançar abc12345 1~conditional~group
-torneio~sair <código>~Retira participação e pontuação.~sair abc12345~everyone~group
-torneio~cancelar <código> confirmar~Cancela a partida como organizador ou administrador.~cancelar abc12345 confirmar~conditional~group
+stop~~Abre ou consulta uma partida de Stop no grupo.~~everyone~group
+stop~<animal> | <fruta> | <objeto>~Responde à rodada atual no privado do Tico.~abelha | abacaxi | anel~everyone~private
+stop~status [código]~Exibe letra e categorias da rodada no privado; código opcional para escolher entre grupos.~status~everyone~private
+caca,cacapalavras~~Abre ou consulta o caça-palavras no grupo.~~everyone~group
+caca~<palavra> <início> <fim>~Indica a palavra e as coordenadas no tabuleiro.~RIO A1 A3~everyone~group
+sudoku~~Abre ou consulta o Sudoku cooperativo no grupo.~~everyone~group
+sudoku~<célula> <número>~Preenche uma célula da grade.~B3 4~everyone~group
+historia,historiacoletiva~~Abre ou consulta a história coletiva no grupo.~~everyone~group
+historia~<1/2/3>~Vota na opção da rodada atual.~2~everyone~both
+historia~status [código]~Consulta a aventura atual no privado e exibe alternativas interativas.~status~everyone~private
+tq,torneio~~Abre ou consulta o torneio de quiz no grupo.~~everyone~group
+tq~<A/B/C/D>~Responde à pergunta atual no privado do Tico.~B~everyone~private
+tq~status [código]~Exibe a pergunta atual e as alternativas no privado; código opcional para escolher entre grupos.~status~everyone~private
+jogo~~Consulta a partida ou lista os jogos disponíveis.~~everyone~group
+jogo~entrar~Entra na partida ativa.~entrar~everyone~group
+jogo~iniciar~Inicia a partida como organizador ou administrador.~iniciar~conditional~group
+jogo~placar~Consulta a classificação da partida.~placar~everyone~group
+jogo~avançar~Alternativa manual para encerrar uma rodada após todas as respostas ou o prazo; o Tico avança sozinho.~avançar~conditional~group
+jogo~sair~Sai da partida atual.~sair~everyone~group
+jogo~cancelar~Solicita confirmação para cancelar a partida ativa.~cancelar~conditional~group
+jogo~cancelar <código> confirmar~Confirma somente o cancelamento da partida indicada.~cancelar abc12345 confirmar~conditional~group
+jogo~status~Consulta detalhes e código da partida atual.~status~everyone~group
 quiz~~Inicia uma pergunta de tema aleatório.
 quizhelp~~Consulta as regras do quiz.
 quizfut,quizfutebol~~Inicia quiz de futebol.
