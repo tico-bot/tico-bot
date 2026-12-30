@@ -190,7 +190,9 @@ async function stopTicoSentinelaRuntime() {
   }finally{if(_sentinelaRuntime===runtime)_sentinelaRuntime=null;}
 }
 
+let primaryConnection;
 function reportInstanceHealth(connectionStatus) {
+  if (connectionStatus) primaryConnection = connectionStatus;
   if (TICO_INSTANCE_CONFIG.role !== 'secondary' ||
       typeof process.send !== 'function' ||
       !process.connected) return;
@@ -811,7 +813,7 @@ module.exports = {
 
 // ─── Servidor Web ─────────────────────────────────────────────────────────────
 const { createApp } = require('./routes/app');
-const app = createApp({ getBotSock });
+const app = createApp({ getBotSock, getConnection: () => primaryConnection });
 const port = process.env.PORT || 3000;
 
 if (TICO_INSTANCE_CONFIG.role === 'primary' || process.env.TICO_INSTANCE_WEB_SERVER === '1') {

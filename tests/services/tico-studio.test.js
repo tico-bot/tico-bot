@@ -47,3 +47,28 @@ test('Studio recusa arquivo disfarçado antes de qualquer conversão',async()=>{
   const fake=Buffer.from('not an actual media container').toString('base64');
   await assert.rejects(()=>renderStudio(parseStudioRequest({visual:fake,mode:'silent',soundSource:'none',rights:true})),/Formato visual/);
 });
+
+test('texto independente respeita estilo e posição e rejeita valores desconhecidos', async()=>{
+  for(const options of [{style:'<svg>'},{position:'left'}])assert.throws(()=>normalizeAppearance(options));
+  const render=(position,style)=>renderStudio(parseStudioRequest({mode:'silent',soundSource:'none',rights:true,appearance:{text:'Olá & Tico',position,style}}));
+  const top=await render('top','highlight'),bottom=await render('bottom','mint');
+  async function contrast(sticker,lower){
+    const source=sharp(sticker),{width,height}=await source.metadata();
+    const h=Math.floor(height/2);
+    return (await source.extract({left:0,top:lower?h:0,width,height:h}).png().toBuffer().then(b=>sharp(b).stats())).channels[0].max;
+  }
+  assert.ok(await contrast(top.sticker,false)>await contrast(top.sticker,true));
+  assert.ok(await contrast(bottom.sticker,true)>await contrast(bottom.sticker,false));
+});
+test('GIF com áudio separado conserva intervalo e aceita cancelamento',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-gif-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const gif=path.join(dir,'test.gif'),wav=path.join(dir,'test.wav');
+  execFileSync(require('ffmpeg-static'),['-f','lavfi','-i','testsrc=size=100x100:rate=8:duration=2',gif],{stdio:'ignore'});
+  execFileSync(require('ffmpeg-static'),['-f','lavfi','-i','sine=duration=3',wav],{stdio:'ignore'});
+  const input=parseStudioRequest({mode:'sa',soundSource:'file',rights:true,visual:fs.readFileSync(gif,'base64'),audio:fs.readFileSync(wav,'base64'),interval:{start:0,end:1},audioInterval:{start:1,end:2}});
+  const result=await renderStudio(input);
+  assert.ok(result.animated&&result.audio.buffer.length);assert.equal(result.duration,1);
+  await assert.rejects(renderStudio({...input,audioInterval:{start:0,end:2}}),/mesma duração/);
+  await assert.rejects(renderStudio(input,{signal:AbortSignal.abort()}),{name:'AbortError'});
+});

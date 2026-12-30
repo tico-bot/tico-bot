@@ -47,6 +47,7 @@ function parseStudioRequest(body) {
   const appearance=normalizeAppearance(body.appearance??{});
   const visual=decodeUpload(body.visual,STUDIO_VISUAL_LIMIT),audio=decodeUpload(body.audio,STUDIO_AUDIO_LIMIT);
   if((soundSource==='file')!==Boolean(audio))throw new MediaInputError('Selecione o arquivo de áudio.');
+  if(soundSource!=='file'&&body.audioInterval!=null)throw new MediaInputError('Selecione um arquivo para recortar o áudio separado.');
   if(!visual&&!appearance.text)throw new MediaInputError('Escolha uma imagem, um vídeo ou escreva um texto.');
   return {mode,soundSource,appearance,visual,audio,interval:parseInterval(body.interval),audioInterval:parseInterval(body.audioInterval)};
 }
@@ -83,7 +84,7 @@ async function renderStudio(input, dependencies={}) {
     if(appearance.removeBackground)throw new MediaInputError('Remoção de fundo está disponível somente para imagens estáticas.');
     clip=resolveStickerInterval(visual.duration,max,input.interval);
     if(input.soundSource==='video'&&!visual.hasAudio)throw new MediaInputError('O vídeo não possui áudio. Selecione Sem áudio ou envie um arquivo separado.');
-  }else if(input.interval)throw new MediaInputError('O recorte de tempo só é usado com vídeo ou GIF.');
+  }else if(input.interval&&!(visual.format==='gif'&&input.interval.start===0&&input.interval.end===null))throw new MediaInputError('O recorte de tempo só é usado com vídeo ou GIF.');
   if(input.soundSource==='video'&&!visual.animated)throw new MediaInputError('Selecione um vídeo com som ou um áudio separado.');
   let audioFormat=null;
   if(input.soundSource==='file'){

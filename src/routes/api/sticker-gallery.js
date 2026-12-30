@@ -33,6 +33,11 @@ function createStickerGalleryRouter({auth,Usuario,getBotSock,gallery=createStick
     const item=await gallery.getVisible(req.params.id,req.studioOwner,jid,{media:true,visualOnly:req.query.visual==='1'});
     res.json(mediaDto(item));
   }));
+  router.put('/collection',wrap(async(req,res)=>{
+    const body=req.body||{};
+    const jid=await group(req,body.groupId,true);
+    res.json(await gallery.organize(jid?groupScope(jid):personalScope(req.studioOwner),body));
+  }));
   router.patch('/:id',wrap(async(req,res)=>{
     const jid=await group(req,req.body.groupId,true);
     await gallery.edit(req.params.id,jid?groupScope(jid):personalScope(req.studioOwner),req.body);res.json({ok:true});

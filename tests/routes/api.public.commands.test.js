@@ -121,7 +121,8 @@ test('contagem central deduplica variantes, aliases e nomes com caixa distinta',
   assert.equal(catalog.counts.totalNames, names.size);
   assert.equal(catalog.counts.documentedActions, catalog.commands.length);
   assert.deepEqual(getPublicCommandCounts(), catalog.counts);
-  assert.equal(getTotalCommands(), names.size);
+  assert.equal(getTotalCommands(), new Set(catalog.commands.map(entry => entry.command.toLowerCase())).size);
+  assert.equal(getTotalCommands() + catalog.counts.aliases, names.size);
 });
 
 test('permissões de variantes e acesso gratuito são explícitos e não confundem o Admin global', () => {

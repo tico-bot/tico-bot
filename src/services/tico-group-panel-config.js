@@ -123,7 +123,7 @@ function createGroupPanelConfig({ GrupoConfig, CarteiraGrupo, savePrefix = setGr
       delete persisted.boasVindasModo;
     }
     const filter={idGrupo:jid,...(expected||{})};
-    // Template previews compare only the selected fields; do not overwrite concurrent edits.
+    // Check the preview version and selected values atomically before writing.
     let written;try{written=await GrupoConfig.findOneAndUpdate(filter,{ $set: persisted },
       { upsert:!expected||!access.config, setDefaultsOnInsert:true, runValidators:true,...(expected?{returnDocument:'after'}:{}) });}
     catch(error){if(expected&&error.code===11000)throw new GroupPanelError(409,'A configuração mudou. Atualize a prévia.');throw error;}

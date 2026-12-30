@@ -27,6 +27,13 @@ module.exports = async function dispatchUtilidadesCommands(context, {
     modoInterfaceAtual,
   } = context;
 
+  if(matchCmd(cmdWord,'afk')){
+    await require('../../tico-afk').handleAfk({
+      sock,msg,content,upsertType:context.upsertType,prefix:getPrefix(jid),
+      args:caption.trim().replace(/^\S+\s*/u,''),
+    });
+    return true;
+  }
   if(matchCmd(cmdWord,'diario')||matchCmd(cmdWord,'conquistas')||matchCmd(cmdWord,'titulo')||matchCmd(cmdWord,'titulos')){
     const progress=require('../../../handlers/extras/diario'),args=String(caption||'').trim().replace(/^\S+\s*/,'');
     if(matchCmd(cmdWord,'diario'))await progress.handleDiario(sock,msg,jid);

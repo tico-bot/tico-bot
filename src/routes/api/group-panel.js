@@ -437,7 +437,8 @@ function createGroupPanelRouter({ auth, getBotSock, Usuario, getJwtSecret,
     res.json({filename:'tico-relatorio-'+report.days+'-dias.csv',csv:reportCsv(report)});
   }));
   router.get('/groups/:jid/reports/templates',scoped('read',async(req,res,ctx)=>{
-    res.json({canApply:ctx.canConfigure&&await planStatus(ctx)==='full',templates:templates.preview(ctx.jid,ctx.config)});
+    const plan=await planStatus(ctx,true).catch(()=>'unavailable');
+    res.json({diagnostics:templates.diagnose(ctx,plan),canApply:ctx.canConfigure&&plan==='full',templates:templates.preview(ctx.jid,ctx.config)});
   }));
   router.post('/groups/:jid/reports/templates',scoped('configure',async(req,res,ctx)=>{
     await requireFullPlan(ctx);

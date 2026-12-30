@@ -96,6 +96,7 @@ function registerMessageUpsertEvent(sock, {
       logger.log(`[Messages] Encaminhando ao roteador — jidType=${message.key?.remoteJid?.split('@')[1] || 'unknown'}`);
       try {
         await handleMessage(sock, message, {
+          upsertType: type,
           antiLinkAudit,
           auditContext: auditContexts.get(message) || null,
         });

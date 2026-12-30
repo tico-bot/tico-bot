@@ -96,5 +96,6 @@ module.exports = {
   shouldProcessMessageUpsert,
   isRecentGroupStatusPost,
   isRecentGroupStatusAppend,
+  APPEND_COMMAND_MAX_AGE_SECONDS,
   APPEND_GROUP_STATUS_MAX_AGE_SECONDS,
 };

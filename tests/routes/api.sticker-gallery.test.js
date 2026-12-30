@@ -21,7 +21,7 @@ test('galeria remove EXIF e deduplica o mesmo visual com metadados diferentes',a
 test('galeria guarda animação de 25 segundos respeitando o limite de quadros e bytes',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tico-gallery-long-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const f=path.join(dir,'animated.webp');
  execFileSync(require('ffmpeg-static'),['-y','-f','lavfi','-i','testsrc=size=384x384:rate=10:duration=25','-c:v','libwebp','-quality','12','-loop','0',f],{stdio:'ignore'});
- const result=await prepareMedia(fs.readFileSync(f));assert.equal(result.duracao,25);assert.ok(result.webp.length<1_000_000);assert.equal((await sharp(result.webp,{animated:true}).metadata()).pages,250);
+ const result=await prepareMedia(fs.readFileSync(f));assert.equal(result.animada,true);assert.equal(result.duracao,25);assert.ok(result.webp.length<1_000_000);assert.equal((await sharp(result.webp,{animated:true}).metadata()).pages,250);
 });
 test('moderação exige proprietário configurado ou alias verificado',async()=>{
   await assertGalleryModerator({admin:{idWhatsApp:ONE}},{configured:ONE});
@@ -64,6 +64,23 @@ test('Galeria e Studio no MongoDB isolado: privacidade, som, cotas, revisão, re
    const media=await api('/gallery/'+privateId+'/media');assert.equal(media.audio.base64,audio.toString('base64'));assert.equal((await api('/gallery/'+privateId+'/media?visual=1')).audio,null);
    await assert.rejects(gallery.save({scope:personal,name:'duplicado',sticker:a,audio,duration:1}),/já está salva/);
    await api('/gallery/'+otherId,{method:'DELETE',status:404});
+ });
+ await t.test('coleções e etiquetas respeitam escopo e som não implica animação',async()=>{
+   const organize=(ids,collection,extra={})=>api('/gallery/collection',{method:'PUT',body:{ids,collection},...extra});
+   await organize([privateId,otherId],'teste',{status:404});
+   await organize([privateId,privateId],'teste',{status:400});
+   await organize([privateId],'pessoal');
+   await api('/gallery/collection',{method:'PUT',owner:TWO,body:{ids:[groupId],collection:'grupo',groupId:GROUP},status:403});
+   await api('/gallery/collection',{method:'PUT',body:{ids:[groupId],collection:'grupo',groupId:GROUP}});
+   assert.equal((await api('/gallery?tab=group&groupId='+GROUP+'&collection=grupo')).total,1);
+   const patch=tags=>({method:'PATCH',body:{name:'privado',category:'reacao',tags}});
+   await api('/gallery/'+privateId,{...patch(Array(6).fill('oi')),status:400});
+   await api('/gallery/'+privateId,patch(['Bom','bom','dia']));
+   const list=await api('/gallery?collection=pessoal&type=static&sound=yes&q=dia');
+   assert.deepEqual(list.collections,['pessoal']);assert.deepEqual(list.items[0].tags,['bom','dia']);
+   assert.equal((await api('/gallery?type=animated')).total,0);
+   assert.equal((await api('/gallery?collection=pessoal',{owner:TWO})).total,0);
+   assert.equal((await Pack.countDocuments({idGrupo:personal})),1);
  });
  await t.test('publicação explícita, revisão, favorito por referência e denúncia',async()=>{
    await api('/gallery/'+privateId+'/publish',{method:'POST',body:{enabled:true},status:400});

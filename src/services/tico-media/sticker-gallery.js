@@ -12,7 +12,7 @@ const {createTicoStickerMessage}=require('./sticker-metadata');
 
 const LIMITS=Object.freeze({group:30,personal:60,favorites:120,page:12,audio:512*1024});
 const PERSONAL_PREFIX='personal:';
-const META='nome categoria criadoPor autorPublico duracao usos visibilidade motivoRevisao createdAt updatedAt audioMime idGrupo';
+const META='nome categoria animada etiquetas colecao criadoPor autorPublico duracao usos visibilidade motivoRevisao createdAt updatedAt audioMime idGrupo';
 const fail=(status,message)=>{throw new GroupPanelError(status,message);};
 const validId=id=>typeof id==='string'&&/^[a-f0-9]{24}$/i.test(id);
 function stickerName(value){const text=typeof value==='string'?value.trim().toLowerCase():'';return /^[a-z0-9_-]{1,20}$/u.test(text)?text:null;}
@@ -25,9 +25,15 @@ function validateScope(scope){if(typeof scope!=='string'||(!scope.startsWith(PER
 function normalizePage(value){return Math.max(1,Math.min(100,Number.parseInt(value,10)||1));}
 function filterSearch(query={}) {
   const where={};
-  if(query.q!=null&&query.q!==''){const q=String(query.q).trim().toLowerCase();if(validId(q))where._id=q;else {if(!stickerName(q))fail(400,'Pesquise por nome, categoria ou código.');const pattern=new RegExp(q);where.$or=[{nome:pattern},{categoria:pattern}];}}
+  if(query.q!=null&&query.q!==''){const q=String(query.q).trim().toLowerCase();if(validId(q))where._id=q;else {if(!stickerName(q))fail(400,'Pesquise por nome, categoria ou código.');const pattern=new RegExp(q);where.$or=[{nome:pattern},{categoria:pattern},{etiquetas:pattern}];}}
   if(query.category)where.categoria=categoryOf(query.category);
   if(query.sound==='yes')where.audioMime={$ne:null};else if(query.sound==='no')where.audioMime=null;
+  if(query.type){
+    if(!['animated','static'].includes(query.type))fail(400,'Tipo de figurinha inválido.');
+    const animated=query.type==='animated';
+    // Itens antigos sem áudio têm duração visual. Não inferir movimento pela faixa sonora.
+    where.$and=[{$or:[{animada:animated},{animada:{$exists:false},audioMime:null,duracao:animated?{$gt:0}:{$in:[0,null]}}]}];
+  }
   return where;
 }
 // Strip arbitrary metadata (including hidden EXIF) before persistence and public preview.
@@ -49,11 +55,12 @@ async function prepareMedia(sticker,audioRaw=null,duration=0){
   const seconds=Math.max(visualSeconds,suppliedSeconds);
   if(!Number.isFinite(seconds)||suppliedSeconds<0||seconds>25.25)fail(400,'A duração da figurinha excede o limite.');
   const hash=createHash('sha256').update(clean).update('\0').update(audio||Buffer.alloc(0)).digest('hex');
-  return {webp:clean,audio,audioMime,duracao:seconds,hash};
+  return {animada:(metadata.pages||1)>1,webp:clean,audio,audioMime,duracao:seconds,hash};
 }
 function dto(item,owner,{admin=false,favorite=false}={}){
   const personal=String(item.idGrupo||'').startsWith(PERSONAL_PREFIX),mine=personal&&owner&&item.idGrupo===personalScope(owner);
-  return {id:String(item._id),name:item.nome,category:item.categoria||'',sound:Boolean(item.audioMime),duration:item.duracao||0,uses:item.usos||0,
+  return {animated:item.animada??(item.audioMime?null:item.duracao>0),tags:item.etiquetas||[],
+    ...(mine||!personal?{collection:item.colecao||''}:{}),id:String(item._id),name:item.nome,category:item.categoria||'',sound:Boolean(item.audioMime),duration:item.duracao||0,uses:item.usos||0,
     visibility:personal?(item.visibilidade||'private'):'group',own:Boolean(mine),favorite,createdAt:item.createdAt,updatedAt:item.updatedAt,
     ...(personal&&(item.visibilidade==='published'||mine||admin)?{author:item.autorPublico||'Criador'}:{}),
     ...(mine||admin?{reviewReason:item.motivoRevisao||null}:{})};
@@ -93,7 +100,10 @@ function createStickerGallery({Pack=StickerPack,Action=GalleryAction}={}){
   async function listScope(scope,query={},owner=null,{legacy=false}={}){
     const filter={idGrupo:validateScope(scope),...filterSearch(query)};
     if(legacy){return Pack.find(filter).select(META).sort({categoria:1,nome:1}).limit(LIMITS.group).lean();}
-    return list(filter,query,owner);
+    if(query.collection)filter.colecao=slugOf(query.collection);
+    const result=await list(filter,query,owner);
+    result.collections=(await Pack.distinct('colecao',{idGrupo:scope})).filter(Boolean).sort();
+    return result;
   }
   async function list(filter,query={},owner=null,{admin=false}={}){
     const page=normalizePage(query.page),sort=query.sort==='popular'?{usos:-1,_id:-1}:{updatedAt:-1,_id:-1};
@@ -132,9 +142,23 @@ function createStickerGallery({Pack=StickerPack,Action=GalleryAction}={}){
     }
     fail(409,'Favoritos atualizados por outra sessão. Tente novamente.');
   }
-  async function edit(id,scope,{name,category}){
+  async function organize(scope,{ids,collection}){
+    validateScope(scope);
+    if(!Array.isArray(ids)||!ids.length||ids.length>LIMITS.page||!ids.every(validId)||new Set(ids).size!==ids.length||typeof collection!=='string')fail(400,'Seleção inválida.');
+    const where={idGrupo:scope,_id:{$in:ids}};
+    const name=collection===''?null:slugOf(collection);
+    if(await Pack.countDocuments(where)!==ids.length)fail(404,'Seleção indisponível neste acervo.');
+    const result=await Pack.updateMany(where,name?{$set:{colecao:name}}:{$unset:{colecao:1}});
+    if(result.matchedCount!==ids.length)fail(409,'O acervo mudou. Confira a seleção.');
+    return {count:result.matchedCount};
+  }
+  async function edit(id,scope,{name,category,tags}){
     if(!validId(id))fail(404,'Figurinha indisponível.');
     const fields={nome:slugOf(name),categoria:categoryOf(category)};
+    if(tags!==undefined){
+      if(!Array.isArray(tags)||tags.length>5||tags.some(tag=>!stickerName(tag)))fail(400,'Use até cinco etiquetas de até 20 letras, números, _ ou -.');
+      fields.etiquetas=[...new Set(tags.map(stickerName))];
+    }
     if(scope.startsWith(PERSONAL_PREFIX))Object.assign(fields,{visibilidade:'private',motivoRevisao:null,revisaoEm:null});
     let result;try{result=await Pack.updateOne({_id:id,idGrupo:scope},{$set:fields});}catch(e){if(e.code===11000)fail(409,'Já existe uma figurinha com este nome.');throw e;}
     if(!result.matchedCount)fail(404,'Figurinha indisponível.');
@@ -173,7 +197,7 @@ function createStickerGallery({Pack=StickerPack,Action=GalleryAction}={}){
   async function recordUse(item){if(item._id)await Pack.updateOne({_id:item._id},{$inc:{usos:1}});}
   async function withdrawAccount(owner){await Pack.updateMany({idGrupo:personalScope(owner),visibilidade:{$ne:'private'}},{$set:{visibilidade:'private',motivoRevisao:null,revisaoEm:null}});}
   async function getNamed(scope,name){return Pack.findOne({idGrupo:scope,nome:slugOf(name)}).lean();}
-  return {save,listScope,listPublic,listFavorites,getVisible,favorite,edit,remove,removeNamed,publish,report,moderate,listReview,reviewMedia,recordUse,getNamed,withdrawAccount};
+  return {save,listScope,listPublic,listFavorites,getVisible,favorite,organize,edit,remove,removeNamed,publish,report,moderate,listReview,reviewMedia,recordUse,getNamed,withdrawAccount};
 }
 async function deliverGallerySticker(sock,jid,item,quoted=null){
   const sticker=bufferOf(item.webp),audio=bufferOf(item.audio);

@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {spawn}=require('node:child_process'),{once}=require('node:events'),{randomUUID}=require('node:crypto');
 const mongoose=require('mongoose'),Bucket=require('../../src/models/groups/GroupReportBucket'),Config=require('../../src/models/GrupoConfig');
 const {createGroupStatistics,makeRouterTracker,classifyCommand,metricEvent,period,reportCsv,UNKNOWN,NONPUBLIC,RETENTION}=require('../../src/services/tico-group-statistics');
-const {preview,prepare}=require('../../src/services/tico-group-report-templates');
+const {preview,prepare,diagnose}=require('../../src/services/tico-group-report-templates');
 const {createGroupPanelConfig}=require('../../src/services/tico-group-panel-config');
 const {getTotalCommands}=require('../../src/services/tico-commands/public-catalog');
 const A='5511000000001@s.whatsapp.net',L='123456789012345@lid',B='5511000000002@s.whatsapp.net',C='5511000000003@s.whatsapp.net',G='123456@g.us',H='123457@g.us';
@@ -15,7 +15,7 @@ test('catálogo canônico deduplica alias e distingue callbacks e comandos priva
  assert.equal(classifyCommand('/segredo-do-usuario',['/']).name,UNKNOWN);
  assert.equal(classifyCommand('/quizresposta',['/'],{interactive:true}),null);
  assert.equal(classifyCommand('/uma-resposta-interna',['/'],{interactive:true}),null);
- assert.equal(classifyCommand('mensagem',['/']),null);const catalog=require('../../src/services/tico-commands/public-catalog').getPublicCommandCatalog();assert.equal(getTotalCommands(),new Set(catalog.commands.flatMap(c=>[c.command,...c.aliases]).map(x=>x.toLowerCase())).size);assert.ok(!catalog.commands.some(c=>c.command==='menupet'));
+ assert.equal(classifyCommand('mensagem',['/']),null);const catalog=require('../../src/services/tico-commands/public-catalog').getPublicCommandCatalog();assert.equal(getTotalCommands(),new Set(catalog.commands.map(c=>c.command).map(x=>x.toLowerCase())).size);assert.ok(!catalog.commands.some(c=>c.command==='menupet'));
 });
 test('tracker finaliza exatamente uma contribuição por evento; argumentos e identificador bruto não armazenados',async()=>{
  const recorded=[],now=Date.now(),submit=async event=>recorded.push(event);
@@ -37,9 +37,33 @@ test('modelo mostra somente diferenças e rejeita confirmação ausente, substit
  const t=preview(G,cfg).find(t=>t.id==='equilibrado');
  assert.ok(t.changes.every(c=>['antiFloodAtivo','antiFloodLimite','antiFloodJanelaMs','slowModeAtivo'].includes(c.field)));
  assert.throws(()=>prepare(G,cfg,{id:t.id,fingerprint:t.fingerprint,confirm:false}),/confirme/i);
- assert.throws(()=>prepare(H,cfg,{id:t.id,fingerprint:t.fingerprint,confirm:true}),/mudou/);
- assert.throws(()=>prepare(G,{...cfg,antiFloodLimite:20},{id:t.id,fingerprint:t.fingerprint,confirm:true}),/mudou/);
- const ready=prepare(G,cfg,{id:t.id,fingerprint:t.fingerprint,confirm:true});assert.equal(ready.patch.antiFloodLimite,12);assert.equal(ready.expected.antiFloodLimite,10);assert.deepEqual(ready.expected.antiFloodJanelaMs,{$exists:false});
+ assert.throws(()=>prepare(H,cfg,{id:t.id,fingerprint:t.fingerprint,confirm:true,acceptRemoval:true}),/mudou/);
+ assert.throws(()=>prepare(G,{...cfg,antiFloodLimite:20},{id:t.id,fingerprint:t.fingerprint,confirm:true,acceptRemoval:true}),/mudou/);
+ const ready=prepare(G,cfg,{id:t.id,fingerprint:t.fingerprint,confirm:true,acceptRemoval:true});assert.equal(ready.patch.antiFloodLimite,12);assert.equal(ready.expected.antiFloodLimite,10);assert.deepEqual(ready.expected.antiFloodJanelaMs,{$exists:false});
+});
+test('modelos preservam opções personalizadas e invalidam revisões antigas',()=>{
+ const cfg={updatedAt:new Date(100),slowModeAtivo:false,antiFloodAtivo:true,antiFloodLimite:22};
+ const models=preview(G,cfg);
+ assert.equal(models.length,6);
+ for(const m of models)assert.ok(m.audience && m.description);
+ const study=models.find(m=>m.id==='estudos');
+ const body={id:study.id,fingerprint:study.fingerprint,confirm:true};
+ assert.deepEqual({...prepare(G,cfg,body).patch},{slowModeAtivo:true,slowModeSegundos:10});
+ assert.throws(()=>prepare(G,{...cfg,updatedAt:new Date(200)},body),/mudou/);
+ const friends=models.find(m=>m.id==='amigos');
+ assert.throws(()=>prepare(G,cfg,{id:friends.id,fingerprint:friends.fingerprint,confirm:true}),/já aplicado/);
+});
+test('diagnóstico consultivo distingue inatividade, incompatibilidade e dados incompletos',()=>{
+ const config=Object.freeze({antiLink:false,antiPalavraAtivo:true,antiPalavrasProibidas:[],autoFecharAtivo:true,
+   horaAbrir:'10:00',horaFechar:'10:00',atividadeSemanalAtiva:true,antiFloodAtivo:true});
+ const rows=diagnose({config,canConfigure:true,botAdmin:false},'limited');
+ const status=title=>rows.find(row=>row.title===title).status;
+ assert.equal(status('Anti-Link'),'ok');
+ assert.equal(status('Controle de mensagens'),'attention');
+ assert.equal(status('Permissões do Tico'),'attention');
+ assert.equal(status('Plano do grupo'),'attention');
+ assert.equal(status('Anti-Palavrão'),'setup');
+ assert.equal(status('Horário do grupo'),'setup');
 });
 const executable=process.env.TICO_TEST_MONGOD||'C:/Program Files/MongoDB/Server/9.0/bin/mongod.exe';
 test('agregados e modelos em MongoDB isolado',{skip:!fs.existsSync(executable),timeout:90000},async t=>{
@@ -68,7 +92,7 @@ test('agregados e modelos em MongoDB isolado',{skip:!fs.existsSync(executable),t
   await service.record(evt('another-group',A,'messages',null,'unhandled',true,H));
   const r=await report();assert.equal(r.observed,7);assert.equal(r.counted,6);assert.equal(r.attempts,5);assert.deepEqual(r.outcomes,{dispatched:2,blocked:1,error:1,unhandled:1});assert.equal(r.categories.commands,4);assert.equal(r.categories.images,1);assert.equal(r.categories.interactions,1);
   assert.equal(r.commands.find(x=>x.command==='/quizfut').attempts,4);assert.equal(r.commands.find(x=>x.command==='/quizfut').dispatched,2);
-  assert.equal(r.members.length,2);assert.equal(r.members[0].name,'Alice');assert.equal(r.members[0].total,4);assert.equal(r.members[1].total,2);assert.equal(r.accumulated.total,987);assert.equal(r.catalogCounts.totalNames,getTotalCommands());
+  assert.equal(r.members.length,2);assert.equal(r.members[0].name,'Alice');assert.equal(r.members[0].total,4);assert.equal(r.members[1].total,2);assert.equal(r.accumulated.total,987);assert.equal(r.catalogCounts.primaryCommands,getTotalCommands());
   assert.equal(r.daily.reduce((sum,d)=>sum+d.counted,0),6);assert.equal(r.hourly.reduce((sum,h)=>sum+h.attempts,0),5);assert.equal(r.daily.filter(d=>d.available).length,1);
   assert.equal((await report(H)).counted,1);assert.doesNotMatch(JSON.stringify(r),/@s.whatsapp.net|@lid|same-event|receipts/);
   const stored=await Bucket.findOne({group:G}).select('+receipts').lean();assert.ok(stored.receipts.every(x=>/^[a-f0-9]{64}$/.test(x)));assert.equal((stored.expiresAt-stored.bucketStart)/DAY,RETENTION);
@@ -86,12 +110,15 @@ test('agregados e modelos em MongoDB isolado',{skip:!fs.existsSync(executable),t
  });
  await t.test('modelos aplicam CAS, mantêm demais configurações e não sobrescrevem edição concurrente',async()=>{
   await Config.collection.insertOne({idGrupo:G,antiFloodAtivo:false,antiFloodLimite:10,slowModeAtivo:false,prefixo:'#',antiLink:true,botAtivo:true});
-  let cfg=await Config.findOne({idGrupo:G}).lean(),p=preview(G,cfg).find(t=>t.id==='equilibrado'),ready=prepare(G,cfg,{id:p.id,fingerprint:p.fingerprint,confirm:true});
+  let cfg=await Config.findOne({idGrupo:G}).lean(),p=preview(G,cfg).find(t=>t.id==='equilibrado'),ready=prepare(G,cfg,{id:p.id,fingerprint:p.fingerprint,confirm:true,acceptRemoval:true});
   const changes=[],config=createGroupPanelConfig({GrupoConfig:Config,CarteiraGrupo:{updateMany:async()=>{}},invalidate:()=>{},resetRateLimits:(_id,patch)=>changes.push(patch)});
   await Config.updateOne({idGrupo:G},{$set:{antiFloodLimite:11}});
   await assert.rejects(config.update({jid:G,canConfigure:true,config:cfg},ready.patch,{expected:ready.expected}),/mudou/);
-  cfg=await Config.findOne({idGrupo:G}).lean();p=preview(G,cfg).find(t=>t.id==='equilibrado');ready=prepare(G,cfg,{id:p.id,fingerprint:p.fingerprint,confirm:true});
-  await config.update({jid:G,canConfigure:true,config:cfg},ready.patch,{expected:ready.expected});
+  cfg=await Config.findOne({idGrupo:G}).lean();p=preview(G,cfg).find(t=>t.id==='equilibrado');ready=prepare(G,cfg,{id:p.id,fingerprint:p.fingerprint,confirm:true,acceptRemoval:true});
+  const apply=()=>config.update({jid:G,canConfigure:true,config:cfg},ready.patch,{expected:ready.expected});
+  const attempts=await Promise.allSettled([apply(),apply()]);
+  assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1);
+  assert.match(attempts.find(x=>x.status==='rejected').reason.message,/mudou/);
   const current=await Config.findOne({idGrupo:G}).lean();assert.equal(current.antiFloodLimite,12);assert.equal(current.antiLink,true);assert.equal(current.prefixo,'#');assert.equal(changes.length,1);
  });
 });

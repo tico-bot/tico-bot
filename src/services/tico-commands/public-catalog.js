@@ -102,7 +102,7 @@ function getPublicCommandCounts() {
 }
 
 function getTotalCommands() {
-  return getPublicCommandCounts().totalNames;
+  return getPublicCommandCounts().primaryCommands;
 }
 
 module.exports = { getPublicCommandCatalog, serializePublicCommandCatalog, countPublicCommands, getPublicCommandCounts, getTotalCommands };

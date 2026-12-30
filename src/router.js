@@ -1309,6 +1309,12 @@ async function handleMessageCore(sock, msg, runtimeContext = {}, metrics) {
     },
   )) {metrics.track?.blocked();return;}
 
+  // AFK só observa conversas ao vivo já aprovadas pelos filtros do grupo.
+  if (isGroup && mensagemContavel && !isGroupPaymentEvent && !isGroupStatusMentionEvent &&
+      !isGroupStatusPostEvent && !isAnyCmd(raw) && !interactivePlayCommand && !grupoAcessoLimitado) {
+    await require('./services/tico-afk').handleAfk({sock,msg,content,upsertType:runtimeContext.upsertType});
+  }
+
   // O mural guarda somente digest de textos elegíveis, nunca uma cópia do chat.
   if(isGroup&&cfgGrupo?.muralDestaquesAtivo&&mensagemContavel&&!isAnyCmd(raw)&&!isGroupPaymentEvent){
     require('./services/tico-community-board').communityBoard.capture(msg,cfgGrupo);
@@ -1441,6 +1447,7 @@ async function handleMessageCore(sock, msg, runtimeContext = {}, metrics) {
 
   const interfaceOptions = { modoInterface: modoInterfaceAtual };
   const contextoComando = {
+    upsertType: runtimeContext.upsertType,
     sock,
     msg,
     jid,

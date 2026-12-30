@@ -108,6 +108,8 @@ menuroubar~~Consulta regras do modo de recursos virtuais do jogo.
 menusec~~Consulta o menu de proteção dos recursos virtuais do jogo.
 ` },
   { category: "tools", context: "both", permission: "everyone", rows: `
+afk~[motivo]~Avisa quem mencionar você ou responder no grupo. Dura até 24 h e termina ao conversar.~estudando~everyone~group
+afk~voltar~Encerra sua ausência neste grupo.~voltar~everyone~group
 ping~~Consulta indicadores de resposta e funcionamento do bot.
 diario~~Registra presença diária para títulos cosméticos, sem Prata ou XP.
 conquistas~[página]~Consulta suas conquistas e progresso a partir dos dados existentes.~1

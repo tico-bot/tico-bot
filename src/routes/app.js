@@ -3,7 +3,7 @@
 const express = require('express');
 const { invalidateGroupAccessCache } = require('../services/tico-group-access-policy');
 
-function createApp({ getBotSock }) {
+function createApp({ getBotSock, getConnection }) {
   const app = express();
 
   app.set('trust proxy', 1);
@@ -31,6 +31,8 @@ function createApp({ getBotSock }) {
     },
     setWelcome: (jid, text) => require('../handlers/grupo').setBemVindo(jid, text),
   }));
+
+  app.use('/api/public/status', require('./public-status')({ getBotSock, getConnection }));
 
   app.get('/', (req, res) => res.send('Bot Online!'));
 

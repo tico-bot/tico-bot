@@ -221,7 +221,7 @@ async function convertImageToSticker(buffer, options = {}) {
 
 // Edição visual compartilhada por imagens e frames; conserva o conversor WebP existente.
 async function prepareStickerImage(buffer, appearance = {}, size = STICKER_SIZE) {
-  const { fit, shape, border, text } = require('./sticker-edit-policy').normalizeAppearance(appearance);
+  const { fit, shape, border, text, position, style } = require('./sticker-edit-policy').normalizeAppearance(appearance);
   const bg = { r: 0, g: 0, b: 0, alpha: 0 };
   const inset = border && shape === 'square' ? Math.max(3, Math.round(size * .035)) : 0;
   const inner = size - 2 * inset;
@@ -232,11 +232,19 @@ async function prepareStickerImage(buffer, appearance = {}, size = STICKER_SIZE)
     image=await sharp({create:{width:size,height:size,channels:4,background:bg}}).composite([{input:image,top:inset,left:inset},{input:borderSvg}]).png().toBuffer();
   }
   if (text) {
-    const lines = splitLines(text.split(/\s+/u).flatMap(word=>word.match(/.{1,20}/gu)||[]), 22).slice(0, 6);
-    const font = Math.max(Math.round(size*.045), Math.round(size * Math.min(.08, .34/Math.max(1, lines.length))));
-    const start = size*.82 - (lines.length-1)*font*1.15;
-    const elements = lines.map((line,i)=>'<text x="'+size/2+'" y="'+Math.round(start+i*font*1.15)+'" font-family="Arial,sans-serif" font-size="'+font+'" font-weight="bold" text-anchor="middle" stroke="#111" stroke-width="'+Math.max(2,Math.round(font*.12))+'" paint-order="stroke" fill="#fff">'+escapeXml(line)+'</text>').join('');
-    const overlay = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'">'+elements+'</svg>');
+    const round = shape === 'circle';
+    const width = size * (round ? .62 : .88);
+    const lines = splitLines(text.split(/\s+/u).flatMap(word => word.match(/.{1,16}/gu) || []), 16);
+    const longest = Math.max(...lines.map(line => Array.from(line).length));
+    const font = Math.min(size * .095, width / longest, size * .46 / (lines.length * 1.2));
+    const height = lines.length * font * 1.2;
+    const margin = size * (round ? .18 : .07);
+    const top = position === 'middle' ? (size-height)/2 : position === 'top' ? margin : size-margin-height;
+    const fill = style === 'mint' ? '#acf5cd' : '#fff';
+    const plate = style === 'highlight' ?
+      '<rect x="'+(size-width)/2+'" y="'+(top-font*.12)+'" width="'+width+'" height="'+(height+font*.24)+'" rx="8" fill="#101613" fill-opacity=".90"/>' : '';
+    const elements = lines.map((line,i)=>'<text x="'+size/2+'" y="'+(top+font*(.9+i*1.2))+'" font-family="Arial,sans-serif" font-size="'+font+'" font-weight="bold" text-anchor="middle" stroke="#101613" stroke-width="'+font*.11+'" paint-order="stroke" fill="'+fill+'">'+escapeXml(line)+'</text>').join('');
+    const overlay = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'">'+plate+elements+'</svg>');
     image = await sharp(image).composite([{input:overlay}]).png().toBuffer();
   }
   if (shape === 'circle') {
