@@ -7,6 +7,7 @@ const billingPanel = require('../handlers/financeiro/painel-admin');
 const { adminEconomy, adminEconomyResponse } = require('../services/tico-admin-economy');
 const { handlePanelAdminAction } = require('../handlers/financeiro/cobranca');
 const { formatarSaidaTico } = require('../services/tico-messages/socket');
+const { decodeBroadcastImage } = require('../utils/broadcast-image');
 
 const MAX_NONCES = 5000;
 const NONCE_TTL_MS = 2 * 60 * 1000;
@@ -84,7 +85,7 @@ function createInternalBotRouter({
 
   router.post('/status', (req, res) => {
     const sock = typeof getBotSock === 'function' ? getBotSock() : null;
-    return res.json({ online: Boolean(sock && typeof sock.sendMessage === 'function') });
+    return res.json({ online: Boolean(sock && typeof sock.sendMessage === 'function'), imageBroadcast: true });
   });
 
   router.post('/preview-message', (req, res) => {
@@ -117,6 +118,32 @@ function createInternalBotRouter({
       return res.json({ ok: true });
     } catch {
       return res.status(502).json({ error: 'Não foi possível enviar a mensagem.' });
+    }
+  });
+
+  // A separate endpoint fails closed on older bot versions; no text-only fallback.
+  router.post('/send-image-message', async (req, res) => {
+    const { jid, text, imageBase64 } = req.body || {};
+    if (!validGroupJid(jid)) return res.status(400).json({ error: 'Destino WhatsApp inválido.' });
+    if (typeof text !== 'string' || !text.trim() || text.length > 4000) {
+      return res.status(400).json({ error: 'Mensagem inválida.' });
+    }
+    const sock = typeof getBotSock === 'function' ? getBotSock() : null;
+    if (!sock || typeof sock.sendMessage !== 'function') {
+      return res.status(503).json({ error: 'Bot não conectado.' });
+    }
+    let image;
+    try {
+      image = await decodeBroadcastImage(imageBase64);
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+    try {
+      // The decorated socket applies the centralized formatter to caption as well as text.
+      await sock.sendMessage(jid, { image, caption: text, mimetype: 'image/jpeg' });
+      return res.json({ ok: true });
+    } catch {
+      return res.status(502).json({ error: 'Não foi possível enviar o comunicado com imagem.' });
     }
   });
 

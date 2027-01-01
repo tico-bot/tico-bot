@@ -83,6 +83,22 @@ test('a ponte aceita HMAC válido e encaminha somente texto para o socket', asyn
   assert.deepEqual(instance.sent, [{ jid: body.jid, message: { text: body.text } }]);
 });
 
+test('envia imagem e legenda juntos em uma única chamada e nunca texto avulso', async t => {
+  const instance = await createServer();
+  t.after(instance.close);
+  const jpeg = await require('sharp')({ create: { width: 48, height: 48, channels: 3, background: '#ffcc00' } }).jpeg().toBuffer();
+  const path = '/internal/bot/send-image-message';
+  const body = { jid: '120363000000000001@g.us', text: 'Feliz 2027!', imageBase64: jpeg.toString('base64') };
+  assert.equal((await post(instance, path, body)).status, 401);
+  assert.equal((await post(instance, path, body, signedHeaders(path, body))).status, 200);
+  assert.deepEqual(instance.sent, [{ jid: body.jid, message: { image: jpeg, caption: body.text, mimetype: 'image/jpeg' } }]);
+  for (const imageBase64 of ['not base64!', Buffer.from('svg').toString('base64'), 'A'.repeat(900000)]) {
+    const invalid = { ...body, imageBase64 };
+    assert.equal((await post(instance, path, invalid, signedHeaders(path, invalid))).status, 400);
+  }
+  assert.equal(instance.sent.length, 1);
+});
+
 test('a ponte pré-visualiza comunicados com o mesmo formatador geral do socket', async t => {
   const instance = await createServer();
   t.after(instance.close);
@@ -135,7 +151,7 @@ test('a ponte responde indisponível quando o WhatsApp está desconectado', asyn
   const body = {};
   const response = await post(instance, path, body, signedHeaders(path, body));
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { online: false });
+  assert.deepEqual(await response.json(), { online: false, imageBroadcast: true });
 });
 
 test.after(() => {
