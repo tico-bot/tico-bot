@@ -29,7 +29,7 @@ const msg = { key: { remoteJid: GROUP } };
 const sock = { user: { id: '5511999999999@s.whatsapp.net' } };
 const getPrefix = () => '/';
 
-test('modo interativo envia o cartão principal com TicoNatal2.png e dados dinâmicos', async () => {
+test('modo interativo envia o cartão principal com Tico_Perfil_Reveillon_2027.jpg e dados dinâmicos', async () => {
   chamadas.length = 0;
 
   await principal.handleMenu(
@@ -44,8 +44,8 @@ test('modo interativo envia o cartão principal com TicoNatal2.png e dados dinâ
   assert.equal(options.title, '🔥 TICO BOT 🔥');
   assert.ok(Buffer.isBuffer(options.imageBuffer));
   assert.ok(options.imageBuffer.length > 0);
-  const imagemNatal = fs.readFileSync(require('node:path').resolve(__dirname, '../../../TicoNatal2.png'));
-  assert.deepEqual(options.imageBuffer, imagemNatal);
+  const imagemAnoNovo = fs.readFileSync(require('node:path').resolve(__dirname, '../../../image/Tico_Perfil_Reveillon_2027.jpg'));
+  assert.deepEqual(options.imageBuffer, imagemAnoNovo);
   assert.match(options.bodyText, /📅 Data:/);
   assert.match(options.bodyText, /🕒 Hora:/);
   assert.match(options.bodyText, /⏱️ Tempo ativo:/);
@@ -77,8 +77,8 @@ test('o menu principal privado usa o mesmo cartão ilustrado do grupo com dois b
   assert.equal(options.title, '🔥 TICO BOT 🔥');
   assert.ok(Buffer.isBuffer(options.imageBuffer));
   assert.ok(options.imageBuffer.length > 0);
-  const imagemNatal = fs.readFileSync(require('node:path').resolve(__dirname, '../../../TicoNatal2.png'));
-  assert.deepEqual(options.imageBuffer, imagemNatal);
+  const imagemAnoNovo = fs.readFileSync(require('node:path').resolve(__dirname, '../../../image/Tico_Perfil_Reveillon_2027.jpg'));
+  assert.deepEqual(options.imageBuffer, imagemAnoNovo);
   assert.match(options.bodyText, /MENU PRINCIPAL/);
   assert.deepEqual(options.buttons.map(button => button.id), [
     'tico:menu:categories',

@@ -13,7 +13,7 @@ const {
   buildMenuOpenInteractionId,
 } = require('../utilidade/play-interactive');
 const { formatarData, formatarHora } = require('../../utils/tempo');
-const CAMINHO_IMAGEM_TICO = path.resolve(__dirname, '../../../TicoNatal2.png');
+const CAMINHO_IMAGEM_TICO = path.resolve(__dirname, '../../../image/Tico_Perfil_Reveillon_2027.jpg');
 
 const { CATEGORIAS, COMMANDS_SITE_URL } = require('../../config/tico-menu-categories');
 
@@ -51,7 +51,7 @@ async function carregarImagemTico() {
   try {
     return await fs.readFile(CAMINHO_IMAGEM_TICO);
   } catch (error) {
-    console.warn('[menu] Não foi possível carregar TicoNatal2.png:', error.message);
+    console.warn('[menu] Não foi possível carregar Tico_Perfil_Reveillon_2027.jpg:', error.message);
     return null;
   }
 }
