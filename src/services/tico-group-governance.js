@@ -7,7 +7,7 @@ const { participantFor } = require('./tico-group-panel-access');
 const { normalizarJidUsuario, getParticipantJids, isGroupJid } = require('../utils/identity');
 
 const PERMISSIONS = Object.freeze(['mute', 'desmute', 'mutados', 'ban', 'delete', 'filtros']);
-const RECOVERY = new Set(['help', 'ajuda', 'menu', 'bot', 'moderador', 'moderadores', 'desmute', 'prefixo', 'meupainel', 'painel', 'bloqcmd']);
+const RECOVERY = new Set(['help', 'ajuda', 'menu', 'bot', 'moderador', 'moderadores', 'desmute', 'prefixo', 'meupainel', 'painel', 'blockcmd']);
 function active(record, now = Date.now()) {
   return record.status === 'active' && (!record.expiresAt || new Date(record.expiresAt).getTime() > now);
 }

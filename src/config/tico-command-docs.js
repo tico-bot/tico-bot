@@ -622,9 +622,9 @@ setregras~<texto>~Define regras do grupo.~Respeite os participantes.~group-admin
 linkgrupo,linkgp~~Consulta o link do grupo conforme permissões.
 fotogp,setfotogp~~Consulta ou configura a foto do grupo.~~conditional
 filtros~~Consulta filtros disponíveis.~~group-moderator
-bloqcmd~~Consulta os comandos bloqueados para todo o grupo.~~group-admin
-bloqcmd~add <comando>~Bloqueia um comando e seus aliases para os membros.~add play~group-admin
-bloqcmd~del <comando>~Libera o bloqueio geral de um comando e seus aliases.~del play~group-admin
+blockcmd~~Consulta os comandos bloqueados para todo o grupo.~~group-admin
+blockcmd~add <comando>~Bloqueia um comando e seus aliases para os membros.~add play~group-admin
+blockcmd~del <comando>~Libera o bloqueio geral de um comando e seus aliases.~del play~group-admin
 bot~<on/off>~Ativa ou desativa o bot no grupo.~on~group-admin
 prefixo~[novo prefixo]~Consulta ou configura o prefixo do grupo.~~conditional
 fechar~[HH:MM]~Fecha o grupo ou programa o fechamento.~22:00~group-admin

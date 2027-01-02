@@ -925,9 +925,9 @@ test('indices de comandos preservam sintaxe do autorename e retiram descricoes',
   assert.doesNotMatch(result, /configurar|mais PEGO|abrir o painel/u);
 });
 test('menu adm consulta bloqueios pelo comando sem argumentos', async () => {
-  const menu = await renderMenu('bloqcmd', () => grupo.handleMenuAdm(sock,msg,jid,getPrefix));
-  assert.ok(menu.split('\n').includes('\u250b\u27e1 !bloqcmd'));
-  assert.ok(menu.includes('!bloqcmd add <comando>'));
-  assert.ok(menu.includes('!bloqcmd del <comando>'));
-  assert.doesNotMatch(menu, /!bloqcmd lista/u);
+  const menu = await renderMenu('blockcmd', () => grupo.handleMenuAdm(sock,msg,jid,getPrefix));
+  assert.ok(menu.split('\n').includes('\u250b\u27e1 !blockcmd'));
+  assert.ok(menu.includes('!blockcmd add <comando>'));
+  assert.ok(menu.includes('!blockcmd del <comando>'));
+  assert.doesNotMatch(menu, /!blockcmd lista/u);
 });

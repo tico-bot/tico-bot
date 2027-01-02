@@ -17,12 +17,12 @@ function parseBlockCommand(input, prefix = '!') {
   return { action, command: raw };
 }
 
-async function handleBloqcmd(sock, msg, jid, input, prefix = '!', deps = {}) {
+async function handleBlockcmd(sock, msg, jid, input, prefix = '!', deps = {}) {
   const service = deps.service || governance;
   const admin = deps.checkAdmin || checkAdmin;
   const reply = text => sock.sendMessage(jid, { text }, { quoted: msg });
   if (!somenteGrupo(jid)) { await reply('\u26a0\ufe0f Use este comando dentro de um grupo.'); return false; }
-  if (!await admin(sock, msg, jid, 'bloqcmd', { forceRefresh: true })) return false;
+  if (!await admin(sock, msg, jid, 'blockcmd', { forceRefresh: true })) return false;
   const actor = normalizarJidUsuario(msg?.key?.participant);
   if (!actor) { await reply('\u26a0\ufe0f N\u00e3o foi poss\u00edvel confirmar sua identidade.'); return false; }
   try {
@@ -33,7 +33,7 @@ async function handleBloqcmd(sock, msg, jid, input, prefix = '!', deps = {}) {
       const shown = global.slice(0, 50).map(entry => '\u2022 ' + prefix + entry.command);
       await reply('\ud83d\udee1\ufe0f *BLOQUEIO DE COMANDOS*\n' +
         (shown.length ? '\n' + shown.join('\n') + (global.length > shown.length ? '\n... Total: ' + global.length : '') : '\nNenhum comando bloqueado para todo o grupo.') +
-        '\n\n' + prefix + 'bloqcmd add <comando>\n' + prefix + 'bloqcmd del <comando>\n' +
+        '\n\n' + prefix + 'blockcmd add <comando>\n' + prefix + 'blockcmd del <comando>\n' +
         'Administradores mant\u00eam o acesso conforme a pol\u00edtica do grupo.');
       return true;
     }
@@ -49,10 +49,10 @@ async function handleBloqcmd(sock, msg, jid, input, prefix = '!', deps = {}) {
       : ' liberado no bloqueio geral do grupo. Restri\u00e7\u00f5es individuais do painel n\u00e3o foram alteradas.'));
     return true;
   } catch (error) {
-    console.warn('[Bloqcmd] Falha:', error.message);
+    console.warn('[Blockcmd] Falha:', error.message);
     await reply('\u274c N\u00e3o consegui alterar/consultar os bloqueios. ' +
       (error instanceof TypeError || error instanceof RangeError ? error.message : 'Tente novamente.'));
     return false;
   }
 }
-module.exports = { parseBlockCommand, handleBloqcmd };
+module.exports = { parseBlockCommand, handleBlockcmd };

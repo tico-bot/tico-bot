@@ -28,8 +28,8 @@ module.exports = async function dispatchGrupoCommands(context, {
   } = context;
 
   // ── GRUPO & MODERAÇÃO ──────────────────────────────────────────
-  if (matchCmd(cmdWord, 'bloqcmd')) {
-    await require('../../../handlers/grupo/bloqcmd').handleBloqcmd(sock, msg, jid, extractPrefixArgs(caption, 'bloqcmd', jid), getPrefix(jid));
+  if (matchCmd(cmdWord, 'blockcmd')) {
+    await require('../../../handlers/grupo/blockcmd').handleBlockcmd(sock, msg, jid, extractPrefixArgs(caption, 'blockcmd', jid), getPrefix(jid));
     return true;
   }
   if (matchCmd(cmdWord, 'aceitar') || matchCmdStart(cmd, 'aceitar '))
