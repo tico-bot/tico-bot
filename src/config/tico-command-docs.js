@@ -150,7 +150,7 @@ atividade,actividade~~Consulta sua atividade pessoal no grupo.~~~group
 s,f~~Transforma uma imagem ou vídeo em figurinha.~~~both~Envie a mídia com o comando ou responda à mídia.
 s~<início-fim>~Cria uma figurinha a partir do trecho selecionado do vídeo, sem acelerar.~00:02-00:07~~both~Envie ou responda a um vídeo cujo trecho esteja dentro do limite do modo.
 roubarfig~~Altera metadados da figurinha respondida.~~~both~Responda a uma figurinha cuja edição seja autorizada.
-rename~[texto]~Renomeia a figurinha respondida manualmente; sem texto, usa a preferência salva.~Meu pacote
+rename,r~[texto]~Renomeia a figurinha respondida manualmente; sem texto, usa a preferência salva.~Meu pacote
 autorename~[pacote / autor ou off]~Consulta, configura ou desativa o pacote pessoal para novas figurinhas.~Meu Pacote / Meu autor
 attp~<texto>~Cria uma figurinha de texto animado.~Bom dia!
 attp2~<texto>~Cria uma variante de figurinha de texto animado.~Olá

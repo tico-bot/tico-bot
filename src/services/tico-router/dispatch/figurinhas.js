@@ -74,7 +74,7 @@ async function dispatchFigurinhasCommands(context, {
     return true;
   }
 
-  if (matchCmd(cmdWord, 'rename') || matchCmdStart(cmd, 'rename ')) {
+  if (matchCmd(cmdWord, 'rename') || matchCmdStart(cmd, 'rename ') || matchCmd(cmdWord, 'r')) {
     await renomearFigHandler.handleRenameSticker(sock, msg, content, jid, caption, author, stickerCount, {
       autoRename: packArgs ? null : await require('../../tico-media/auto-rename').getAutoRename(context.senderJid),
     });

@@ -73,9 +73,12 @@ test('rename sem texto aplica preferencia e rename manual conserva prioridade', 
   assert.equal(await handleRenameSticker(sock,msg,content,jid,'/rename','Teste',new Map(),deps),true);
   let metadata=await exif(sock.sent[0].sticker);
   assert.equal(metadata['sticker-pack-name'],'Salvo'); assert.equal(metadata['sticker-pack-publisher'],'Autor');
-  assert.equal(await handleRenameSticker(sock,msg,content,jid,'/rename Manual','Teste',new Map(),deps),true);
+  assert.equal(await handleRenameSticker(sock,msg,content,jid,'/r Manual','Teste',new Map(),deps),true);
   metadata=await exif(sock.sent[2].sticker);
   assert.equal(metadata['sticker-pack-name'],'Manual'); assert.equal(metadata['sticker-pack-publisher'],'Tico Bot');
+  assert.equal(await handleRenameSticker(sock,msg,content,jid,'/r','Teste',new Map(),deps),true);
+  metadata=await exif(sock.sent[4].sticker);
+  assert.equal(metadata['sticker-pack-name'],'Salvo'); assert.equal(metadata['sticker-pack-publisher'],'Autor');
 });
 
 test('roteador de figurinhas usa a preferencia nos comandos de criacao e rename sem argumentos', async t => {
@@ -87,10 +90,14 @@ test('roteador de figurinhas usa a preferencia nos comandos de criacao e rename 
   const source=await sticker(), sock=socket();
   const deps={...commands,getPrefix:()=> '/',stickerCount:new Map(),
     figurinhaHandler:{handleSticker:async socket=>socket.sendMessage(jid,createTicoStickerMessage(source))},
-    renomearFigHandler:{handleRenameSticker:async (...args)=>{assert.deepEqual(args.at(-1).autoRename,stored);}}};
+    renomearFigHandler:{handleRenameSticker:async (...args)=>{assert.deepEqual(args.at(-1).autoRename,args[4].endsWith(' Manual')?null:stored);}}};
   for(const command of ['s','f']){
     assert.equal(await dispatch({sock,msg,jid,senderJid:user,caption:'/'+command,cmd:'/'+command,cmdWord:'/'+command,content:{},imageMsg:{}},deps),true);
   }
   for(const result of sock.sent){const metadata=await exif(result.sticker);assert.equal(metadata['sticker-pack-name'],'Meu pack');}
   assert.equal(await dispatch({sock,msg,jid,senderJid:user,caption:'/rename',cmd:'/rename',cmdWord:'/rename',content:{}},deps),true);
+  assert.equal(await dispatch({sock,msg,jid,senderJid:user,caption:'/r',cmd:'/r',cmdWord:'/r',content:{}},deps),true);
+  assert.equal(await dispatch({sock,msg,jid,senderJid:user,caption:'/r Manual',cmd:'/r manual',cmdWord:'/r',content:{}},deps),true);
+  const {canonicalCommand}=require('../../../src/services/tico-group-governance');
+  assert.equal(canonicalCommand('r'),'rename');
 });

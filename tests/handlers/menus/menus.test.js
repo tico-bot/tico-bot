@@ -549,7 +549,7 @@ test('menufig mantém comandos de stickers, conversão e áudio sem descrições
     figurinha.handleMenuFig(sock, msg, jid, getPrefix));
   assertFormatoOficial(menu, 'menufig');
   for (const comando of [
-    '!s', '!f', '!roubarfig', '!rename <texto>',
+    '!s', '!f', '!roubarfig', '!rename <texto>', '!r <texto>',
     '!attp', '!attp2', '!attp3', '!brat <texto>', '!figtexto <texto>',
     '!qc <texto>', '!qc2 <texto>', '!emojimix <emoji+emoji>', '!emoji <emoji>',
     '!gif', '!desfig', '!toimg', '!togif', '!sa', '!saudio', '!splay <som>',
