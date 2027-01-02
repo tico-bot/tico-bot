@@ -1,7 +1,7 @@
 'use strict';
 const {petsLegadoAtivo,comandoPetLegado,mensagemPetLegado,itemPetLegado}=require('../../config/tico-creatures/legado');
 
-const { obterPrefixo, enviarMenu } = require('./helpers');
+const { obterPrefixo, enviarMenu, compactarLinhasComandos } = require('./helpers');
 
 const { sendNativeFlowMenu, sendNativeFlowList } = require('../utilidade/play-interactive');
 
@@ -135,7 +135,7 @@ async function handleMenuPet(sock, msg, jid, getPrefix, opcao = '', _interfaceOp
     '📲 *COMO UTILIZAR*',
     'Escreve no grupo um dos comandos abaixo e substitui os campos entre < > pelas informações pedidas.',
     '',
-    ...parte.linhas,
+    ...compactarLinhasComandos(parte.linhas, P),
     '',
     '↩️ Voltar ao menu principal: ' + P + 'menupet',
   ].join('\n');

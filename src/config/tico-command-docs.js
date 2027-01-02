@@ -150,7 +150,8 @@ atividade,actividade~~Consulta sua atividade pessoal no grupo.~~~group
 s,f~~Transforma uma imagem ou vídeo em figurinha.~~~both~Envie a mídia com o comando ou responda à mídia.
 s~<início-fim>~Cria uma figurinha a partir do trecho selecionado do vídeo, sem acelerar.~00:02-00:07~~both~Envie ou responda a um vídeo cujo trecho esteja dentro do limite do modo.
 roubarfig~~Altera metadados da figurinha respondida.~~~both~Responda a uma figurinha cuja edição seja autorizada.
-rename~<texto>~Personaliza o texto nos metadados da figurinha respondida.~Meu pacote
+rename~[texto]~Renomeia a figurinha respondida manualmente; sem texto, usa a preferência salva.~Meu pacote
+autorename~[pacote / autor ou off]~Consulta, configura ou desativa o pacote pessoal para novas figurinhas.~Meu Pacote / Meu autor
 attp~<texto>~Cria uma figurinha de texto animado.~Bom dia!
 attp2~<texto>~Cria uma variante de figurinha de texto animado.~Olá
 attp3~<texto>~Cria uma figurinha de texto animado colorido.~Tudo bem?
@@ -621,6 +622,9 @@ setregras~<texto>~Define regras do grupo.~Respeite os participantes.~group-admin
 linkgrupo,linkgp~~Consulta o link do grupo conforme permissões.
 fotogp,setfotogp~~Consulta ou configura a foto do grupo.~~conditional
 filtros~~Consulta filtros disponíveis.~~group-moderator
+bloqcmd~~Consulta os comandos bloqueados para todo o grupo.~~group-admin
+bloqcmd~add <comando>~Bloqueia um comando e seus aliases para os membros.~add play~group-admin
+bloqcmd~del <comando>~Libera o bloqueio geral de um comando e seus aliases.~del play~group-admin
 bot~<on/off>~Ativa ou desativa o bot no grupo.~on~group-admin
 prefixo~[novo prefixo]~Consulta ou configura o prefixo do grupo.~~conditional
 fechar~[HH:MM]~Fecha o grupo ou programa o fechamento.~22:00~group-admin

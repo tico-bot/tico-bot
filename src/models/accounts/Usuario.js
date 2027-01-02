@@ -76,6 +76,13 @@ const usuarioSchema = new mongoose.Schema({
   uid:          { type: String, unique: true,   sparse: true, default: () => new mongoose.Types.ObjectId().toHexString() },
   bio:          { type: String, default: null,  trim: true, maxlength: 150 },
   profilePrivate: { type: Boolean, default: false, index: true },
+  autoRenameSticker: {
+    type: new mongoose.Schema({
+      packName: { type: String, required: true, maxlength: 120 },
+      packPublisher: { type: String, default: '', maxlength: 48 },
+    }, { _id: false }),
+    default: undefined,
+  },
 
   // ── Conta do painel (login com usuário e senha) ──────────────
   // Sem `default: null` aqui de propósito: com sparse:true no índice, o Mongo

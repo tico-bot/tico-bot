@@ -21,12 +21,13 @@ const MAX_DESCRIPTION_LENGTH = 120;
 async function handleRenomearFig(sock, msg, content, jid, caption, author, stickerCount, dependencies = {}) {
   const description = String(caption || '')
     .trim()
-    .replace(/^[!.,/]*(?:roubarfig|rename)\b/i, '')
+    .replace(/^\S+\s*/, '')
     .trim();
 
   const creatorOnly = dependencies.creatorOnly === true;
   const renameOnly = dependencies.renameOnly === true;
-  if ((!creatorOnly && !description) || (creatorOnly && description.length > 0)) {
+  const saved = renameOnly && !description && dependencies.autoRename?.packName ? dependencies.autoRename : null;
+  if ((!creatorOnly && !description && !saved) || (creatorOnly && description.length > 0)) {
     await sock.sendMessage(jid, {
       text: creatorOnly
         ? '🎭 Responda diretamente à figurinha com /roubarfig. A cópia manterá o pacote oficial do Tico e registrará seu nome em *Feito por:*.'
@@ -96,7 +97,7 @@ async function handleRenomearFig(sock, msg, content, jid, caption, author, stick
     const stickerPayload = createTicoStickerMessage(
       sticker,
       renameOnly
-        ? { packName: description, packPublisher: 'Tico Bot' }
+        ? (saved || { packName: description, packPublisher: 'Tico Bot' })
         : { description, creatorName },
     );
 

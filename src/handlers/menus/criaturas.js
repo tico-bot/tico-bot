@@ -16,14 +16,14 @@ const SECTIONS = Object.freeze([
 function sectionLines(section) {
   const catalog = getPublicCommandCatalog().commands.filter(c => c.category === 'creatures');
   return section.commands.flatMap(name => catalog.filter(c => c.command === name)
-    .map(c => '• *' + c.usage.replace(/^\//u, '!') + '* — ' + c.description));
+    .map(c => '• ' + c.usage.replace(/^\//u, '!')));
 }
 async function handleMenuCriaturas(sock,msg,jid,opcao='',{ sendList=sendNativeFlowList }={}) {
   const id=String(opcao || '').trim().toLowerCase();
   const section=SECTIONS.find(s=>s.id===id);
   const base=['Explore Teralume, conheça espécies e forme sua equipe.', '', 'As ações de jogo exigem um grupo habilitado. O bestiário é público.'];
   const lines=section ? [...sectionLines(section),'','↩️ !menucriaturas'] :
-    [...base,'',...SECTIONS.map(s=>'• *'+s.title+'* · !menucriaturas '+s.id),'','📖 !dex · Catálogo geral','🐾 !criaturas · Sua coleção'];
+    [...base,'',...SECTIONS.flatMap(s=>['*'+s.title+'*','• !menucriaturas '+s.id]),'','• !dex','• !criaturas'];
   // Apenas IDs de navegação enumerados; não há ações mutáveis via este menu.
   const rows=section ? [{title:'Voltar ao início',id:'tico:criaturas:menu:inicio'}] :
     SECTIONS.map(s=>({title:s.title,id:'tico:criaturas:menu:'+s.id}));

@@ -2,7 +2,7 @@
 
 const figpack = require('../../../handlers/extras/figpack');
 
-module.exports = async function dispatchFigurinhasCommands(context, {
+async function dispatchFigurinhasCommands(context, {
   stickerCount,
   getPrefix,
   figurinhaHandler,
@@ -75,7 +75,9 @@ module.exports = async function dispatchFigurinhasCommands(context, {
   }
 
   if (matchCmd(cmdWord, 'rename') || matchCmdStart(cmd, 'rename ')) {
-    await renomearFigHandler.handleRenameSticker(sock, msg, content, jid, caption, author, stickerCount);
+    await renomearFigHandler.handleRenameSticker(sock, msg, content, jid, caption, author, stickerCount, {
+      autoRename: packArgs ? null : await require('../../tico-media/auto-rename').getAutoRename(context.senderJid),
+    });
     return true;
   }
 
@@ -113,4 +115,21 @@ module.exports = async function dispatchFigurinhasCommands(context, {
   if (matchCmdStart(cmd, 'pesquisafig'))  { await figurinhaHandler.handlePesquisaFig(sock, msg, jid, caption, getPrefix, stickerCount, author); return true; }
 
   return false;
+}
+
+const CUSTOM_CREATION = ['s', 'f',
+  'brat', 'figtexto', 'attp', 'attp2', 'attp3', 'qc', 'qc2', 'emojimix', 'emoji'];
+module.exports = async function dispatchStickerPreferences(context, deps) {
+  const preferences = require('../../tico-media/auto-rename');
+  if (deps.matchCmd(context.cmdWord, 'autorename')) {
+    await preferences.handleAutoRename(context.sock, context.msg, context.jid, context.senderJid,
+      String(context.caption || '').trim().replace(/^\S+\s*/, ''), deps.getPrefix(context.jid));
+    return true;
+  }
+  if (CUSTOM_CREATION.some(command => deps.matchCmd(context.cmdWord, command))) {
+    const preference = await preferences.getAutoRename(context.senderJid);
+    return require('../../tico-media/sticker-metadata').withAutoRenameMetadata(preference,
+      () => dispatchFigurinhasCommands(context, deps));
+  }
+  return dispatchFigurinhasCommands(context, deps);
 };

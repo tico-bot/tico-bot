@@ -596,8 +596,8 @@ test('/menuwork apresenta os comandos atuais do Tico CLT no formato oficial', as
     '#empresa demitir @pessoa',
     '#vaga @pessoa | cargo | salário | mensagem',
     '#vagas',
-    '#vaga sim (respondendo à proposta)',
-    '#vaga nao (respondendo à proposta)',
+    '#vaga sim',
+    '#vaga nao',
     '#cargos',
     '#contrato',
     '#folha',
@@ -901,4 +901,33 @@ test('helpText de futebol mantém os aliases reconhecidos pelo roteador', () => 
   const routerSource = require('../../helpers/router-source');
   assert.match(footballDispatcherSource, /matchCmd\(cmdWord, 'campeonato'\)[\s\S]{0,220}handleCompetition/u);
   assert.match(routerSource, /filter\(name => name !== 'cinema'\)/u);
+});
+
+test('indices de comandos preservam sintaxe do autorename e retiram descricoes', () => {
+  const { compactarLinhasComandos } = require('../../../src/handlers/menus/helpers');
+  const linhas = [
+    '  \u25b8 !autorename <pacote> / <autor opcional> \u2014 configurar',
+    '  \u25b8 !rankppp \u2014 mais PEGO',
+    '  \u25b8 !meupainel / !site \u2014 abrir o painel',
+    '  \u25b8 !iniciar_votacao \u2014 exemplo',
+    '\u2022 Aviso importante.',
+  ];
+  assert.deepEqual(compactarLinhasComandos(linhas, '!'), [
+    '\u25b8 !autorename <pacote> / <autor opcional>',
+    '\u25b8 !rankppp',
+    '\u25b8 !meupainel',
+    '\u25b8 !site',
+    '\u25b8 !iniciar_votacao',
+    '\u2022 Aviso importante.',
+  ]);
+  const result = decorarMenuComandos(['MENU EXEMPLO', ...linhas].join('\n'), '', '!');
+  assert.match(result, /!autorename <pacote> \/ <autor opcional>/u);
+  assert.doesNotMatch(result, /configurar|mais PEGO|abrir o painel/u);
+});
+test('menu adm consulta bloqueios pelo comando sem argumentos', async () => {
+  const menu = await renderMenu('bloqcmd', () => grupo.handleMenuAdm(sock,msg,jid,getPrefix));
+  assert.ok(menu.split('\n').includes('\u250b\u27e1 !bloqcmd'));
+  assert.ok(menu.includes('!bloqcmd add <comando>'));
+  assert.ok(menu.includes('!bloqcmd del <comando>'));
+  assert.doesNotMatch(menu, /!bloqcmd lista/u);
 });

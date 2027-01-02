@@ -7,7 +7,7 @@ const { participantFor } = require('./tico-group-panel-access');
 const { normalizarJidUsuario, getParticipantJids, isGroupJid } = require('../utils/identity');
 
 const PERMISSIONS = Object.freeze(['mute', 'desmute', 'mutados', 'ban', 'delete', 'filtros']);
-const RECOVERY = new Set(['help', 'ajuda', 'menu', 'bot', 'moderador', 'moderadores', 'desmute', 'prefixo', 'meupainel', 'painel']);
+const RECOVERY = new Set(['help', 'ajuda', 'menu', 'bot', 'moderador', 'moderadores', 'desmute', 'prefixo', 'meupainel', 'painel', 'bloqcmd']);
 function active(record, now = Date.now()) {
   return record.status === 'active' && (!record.expiresAt || new Date(record.expiresAt).getTime() > now);
 }
@@ -167,7 +167,7 @@ function createGovernance({ model = Model, now = () => Date.now() } = {}) {
   async function configure(group, actor, body, targetIds = []) {
     if (!body || typeof body !== 'object') throw new TypeError('Configuração inválida.');
     const action = body.action;
-    if (!['role', 'remove-role', 'block', 'unblock', 'emergency', 'end-emergency'].includes(action)) throw new TypeError('Ação inválida.');
+    if (!['role', 'remove-role', 'block', 'unblock', 'unblock-command', 'emergency', 'end-emergency'].includes(action)) throw new TypeError('Ação inválida.');
     const ids = identities(targetIds);
     return change(group, actor, action, state => {
       if (action === 'role') {
@@ -186,6 +186,10 @@ function createGovernance({ model = Model, now = () => Date.now() } = {}) {
         if (!state.blocks.some(b => b.command === command && JSON.stringify(b.ids) === JSON.stringify(ids))) {
           state.blocks.push({ id: crypto.randomUUID(), command, ids });
         }
+      } else if (action === 'unblock-command') {
+        const command = canonicalCommand(body.command);
+        if (!command || isProtectedCommand(command)) throw new TypeError('Comando desconhecido ou protegido.');
+        state.blocks = state.blocks.filter(b => b.command !== command || b.ids.length !== 0);
       } else if (action === 'unblock') {
         state.blocks = state.blocks.filter(b => b.id !== body.id);
       } else if (action === 'emergency') {

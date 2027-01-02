@@ -1,6 +1,17 @@
 'use strict';
 
 const WebP = require('node-webpmux');
+const { AsyncLocalStorage } = require('node:async_hooks');
+const autoRenameContext = new AsyncLocalStorage();
+
+function withAutoRenameMetadata(preference, callback) {
+  return autoRenameContext.run(preference || null, callback);
+}
+function applyAutoRenameMetadata(options = {}) {
+  const preference = autoRenameContext.getStore();
+  if (!preference?.packName || Object.hasOwn(options, 'packName')) return options;
+  return { ...options, packName: preference.packName, packPublisher: preference.packPublisher || '' };
+}
 
 const STICKER_PACK_ID = 'com.tico.whatsapp.stickers';
 const STICKER_PACK_PHONE = '+55 61 98327-0461';
@@ -84,6 +95,7 @@ async function addTicoStickerMetadata(sticker, metadataOptions = {}) {
 }
 
 function createTicoStickerMessage(sticker, metadataOptions = {}) {
+  metadataOptions = applyAutoRenameMetadata(metadataOptions);
   const isMessagePayload = sticker &&
     typeof sticker === 'object' &&
     !Buffer.isBuffer(sticker) &&
@@ -120,7 +132,7 @@ function installTicoStickerMetadata(sock) {
       return originalSendMessage(jid, content, options);
     }
 
-    const metadataOptions = content[STICKER_METADATA_OPTIONS] || {};
+    const metadataOptions = applyAutoRenameMetadata(content[STICKER_METADATA_OPTIONS] || {});
     const hasCustomMetadata = Object.keys(metadataOptions).length > 0;
     let preparedContent = hasCustomMetadata ? { ...content } : content;
     try {
@@ -152,4 +164,5 @@ module.exports = {
   createTicoStickerMessage,
   addTicoStickerMetadata,
   installTicoStickerMetadata,
+  withAutoRenameMetadata,
 };

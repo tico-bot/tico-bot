@@ -123,9 +123,9 @@ function normalizarComando(linha, prefixoEsperado = '') {
     ? texto
     : texto.replace(/^(?:▸|[•●]|[-*])\s*/u, '');
   if (possuiPrefixo) {
-    return prefixoEsperado + semMarcador.slice(prefixoEsperado.length).replace(/[*_]/g, '').trim();
+    return prefixoEsperado + semMarcador.slice(prefixoEsperado.length).replace(/\*/g, '').trim();
   }
-  return semMarcador.replace(/[*_]/g, '').trim();
+  return semMarcador.replace(/\*/g, '').trim();
 }
 
 function ehPrefixo(valor) {
@@ -147,7 +147,13 @@ function separarComandos(linha, prefixoEsperado = '') {
   const separadorDescricao = comandosParte.search(/\s+[—–]\s+|\s+-\s+/u);
   if (separadorDescricao >= 0) comandosParte = comandosParte.slice(0, separadorDescricao).trim();
 
-  const comandos = comandosParte.split(/\s+\/\s+(?=[^\p{L}\p{N}\s])/u).map(item => item.trim()).filter(Boolean);
+  // A barra separa aliases somente quando o trecho seguinte inicia outro comando.
+  // Uma barra em argumentos, como "pacote / autor", faz parte da sintaxe.
+  const comandos = [];
+  for (const parte of comandosParte.split(/\s+\/\s+/u).map(item => item.trim()).filter(Boolean)) {
+    if (!comandos.length || obterPrefixoLinhaComando(parte, prefixoEsperado)) comandos.push(parte);
+    else comandos[comandos.length - 1] += ' / ' + parte;
+  }
   const saida = comandos.filter(comando =>
     prefixoEsperado && comando.startsWith(prefixoEsperado)
       ? true
@@ -163,6 +169,17 @@ function separarComandos(linha, prefixoEsperado = '') {
     }
   }
   return saida.length ? saida : null;
+}
+
+/** Remove descricoes junto a comandos em menus interativos, sem alterar avisos.
+ * Usa o mesmo parser dos menus textuais para reconhecer argumentos e aliases.
+ */
+function compactarLinhasComandos(linhas, prefixoEsperado = '') {
+  return linhas.flatMap(linha => {
+    if (ehTituloSecao(linha, prefixoEsperado)) return [linha];
+    const comandos = separarComandos(linha, prefixoEsperado);
+    return comandos ? comandos.map(comando => '\u25b8 ' + comando) : [linha];
+  });
 }
 
 function obterTituloECorpo(linhas, tituloInformado) {
@@ -307,4 +324,4 @@ async function enviarMenuComandos(sock, msg, jid, texto, titulo) {
   await sock.sendMessage(jid, { text: decorarMenuComandos(texto, titulo, prefixoEsperado) }, msg ? { quoted: msg } : {});
 }
 
-module.exports = { obterPrefixo, enviarMenu, enviarMenuComandos, decorarMenuTico, decorarMenuComandos, criarMolduraMenu };
+module.exports = { obterPrefixo, enviarMenu, enviarMenuComandos, decorarMenuTico, decorarMenuComandos, compactarLinhasComandos, criarMolduraMenu };

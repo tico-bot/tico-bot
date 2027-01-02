@@ -318,7 +318,7 @@ function isFreeGroupCommandAllowed(commandText, options = {}) {
   if (NATAL_GROUP_COMMANDS.has(comandoCanonico)) return true;
 
   // Auxiliary routes complete features already exposed by the free catalog.
-  if (FREE_GROUP_COMMAND_DEPENDENCIES.has(comandoCanonico)) return true;
+  if (FREE_GROUP_COMMAND_DEPENDENCIES.has(comandoCanonico) || comandoCanonico === 'autorename') return true;
   if (!FREE_GROUP_COMMAND_SET.has(comandoCanonico)) return false;
 
   // The handler itself verifies admin status before changing group XP settings.

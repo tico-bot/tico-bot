@@ -1,6 +1,6 @@
 'use strict';
 
-const { obterPrefixo } = require('./helpers');
+const { obterPrefixo, compactarLinhasComandos } = require('./helpers');
 const { sendNativeFlowMenu } = require('../utilidade/play-interactive');
 const { PPP_SITE_URL } = require('../../utils/ppp-site');
 
@@ -163,7 +163,7 @@ async function handleMenuPPP(sock, msg, jid, getPrefix, opcao = '', interfaceOpt
   }
 
   const linhas = [
-    ...parte.linhas,
+    ...compactarLinhasComandos(parte.linhas, P),
     '',
     '▸ ' + P + 'menuppp'
   ];

@@ -30,3 +30,17 @@ test('lista nativa oferece somente navegação conhecida e IDs do parser central
   assert.ok(row.title.length<=24);
  }
 });
+
+test('todas as seções interativas exibem somente sintaxe dos comandos', async()=>{
+  const sock={async sendMessage(){throw Error('fallback indevido');}};
+  for(const section of SECTIONS){
+    let data;
+    await handleMenuCriaturas(sock,{},'12345-67890@g.us',section.id,{sendList:async(_s,_j,o)=>{data=o;return true;}});
+    const rows=data.bodyText.split('\n').filter(l=>l.startsWith('\u2022 '));
+    assert.ok(rows.length>0);
+    for(const row of rows){
+      assert.match(row,/^\u2022 !\S+/u);
+      assert.doesNotMatch(row,/\s[\u2014\u2013]\s/u);
+    }
+  }
+});

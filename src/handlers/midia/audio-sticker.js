@@ -484,6 +484,8 @@ async function sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stick
   // Garante o limite no ponto de envio para proteger !sa, !splay e demais
   // fluxos que reutilizam este emissor, inclusive figurinhas já existentes.
   const safeSticker = await ensureSoundStickerSize(sticker);
+  // Inclui o fluxo /saudio que pode finalizar noutra mensagem.
+  const autoRename = await require('../../services/tico-media/auto-rename').getAutoRename(senderJid);
 
   // Baileys 7.2.2+ recebe o áudio pelo campo nativo `sound` e gera
   // audioStickerMessage com a estrutura de protocolo esperada pelo WhatsApp.
@@ -493,7 +495,7 @@ async function sendSoundSticker(sock, msg, jid, sticker, audio, senderJid, stick
     isAnimated: true,
     width: 512,
     height: 512,
-  }, { creatorName: creatorName || 'Usuário' }), msg?.key ? { quoted: msg } : undefined);
+  }, autoRename || { creatorName: creatorName || 'Usuário' }), msg?.key ? { quoted: msg } : undefined);
   if (sentMessage?.message) { try { cacheSoundStickerMessage(sentMessage); } catch(error) { console.warn('[sound-sticker] cache indisponível:',error.message); } }
 
   if (senderJid) registrarSticker(senderJid, jid, stickerCount);
